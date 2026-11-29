@@ -31,6 +31,11 @@ jobs:
   # after it still run.
   notes:
     runs-on: ubuntu-latest
+    # Named, so a step runs under `-eo pipefail`: a step run under the default shell is run with
+    # `-e` alone, and a command failing on the left of a pipe ends it as whatever the right answered.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.ref_type == 'tag'
@@ -65,10 +70,15 @@ jobs:
           java-version: '25'
           cache: maven
 
+      # A native command that fails does not stop a PowerShell script, and the step is judged by
+      # the last command alone, so the build's own status is asked before packaging what it left.
       - name: Package the distributions
         run: |
+          $ErrorActionPreference = 'Stop'
           mvn -B --no-transfer-progress -DskipTests package
+          if ($LASTEXITCODE -ne 0) { throw "the build ended with $LASTEXITCODE" }
           bin/package-windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw "packaging ended with $LASTEXITCODE" }
 
       # Both launchers, over the commands that need most of the runtime the image was built with: a
       # compile writes bytecode, and `japi` reads javadoc out of a library's sources through a
@@ -216,6 +226,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # As in `notes`: a pipe below ends the step with the status of whatever failed in it.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -226,8 +240,20 @@ jobs:
           java-version: '25'
           cache: maven
 
+      # On a tag, under the release profile, which is what holds a build to the commit tagged for
+      # its version: that HEAD is tagged `v<version>` for the version the poms hold, that nothing
+      # HEAD does not record is read, and that no dependency is a snapshot. What is attached here
+      # is built from the same commit as what goes to Central, so it is held to the same. The
+      # profile also signs what it builds, for Central; nothing here is signed, since the key is
+      # the publisher's and is not in this workflow, and these artifacts are attested instead.
+      # Anywhere else there is no tag for the profile to find, and the build is the plain one.
       - name: Build and test
-        run: mvn -B --no-transfer-progress verify -DrunOrder=filesystem
+        run: |
+          release=()
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            release=(-Prelease -Dgpg.skip=true)
+          fi
+          mvn -B --no-transfer-progress verify -DrunOrder=filesystem "${release[@]}"
 
       # The CLI's really-executable launcher and the shaded language server are build outputs of the
       # reactor; the grammar is a committed resource that `verify` has just checked is not stale.

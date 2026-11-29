@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,7 +31,7 @@ class InitWithNoBuildWritesTheSourcesAndTheVersionFileAndNothingElseTest {
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int code = InitCommand.run(args, Locale.ENGLISH,
                 new PrintStream(out, true, StandardCharsets.UTF_8),
-                new PrintStream(err, true, StandardCharsets.UTF_8), here, souther, null);
+                new PrintStream(err, true, StandardCharsets.UTF_8), here, souther, Map.of());
         return new Run(code, out.toString(StandardCharsets.UTF_8),
                 err.toString(StandardCharsets.UTF_8));
     }

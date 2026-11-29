@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -325,7 +326,7 @@ class WhatThisCommandCannotDecideItRefusesTest {
 
         int code = InitCommand.run(new String[] {"com.example:hello"}, Locale.ENGLISH,
                 new PrintStream(out, true, StandardCharsets.UTF_8),
-                new PrintStream(err, true, StandardCharsets.UTF_8), directory, null, null);
+                new PrintStream(err, true, StandardCharsets.UTF_8), directory, null, Map.of());
 
         assertEquals(2, code);
         try (Stream<Path> wrote = Files.list(directory)) {
@@ -348,7 +349,7 @@ class WhatThisCommandCannotDecideItRefusesTest {
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int code = InitCommand.run(args, Locale.ENGLISH,
                 new PrintStream(out, true, StandardCharsets.UTF_8),
-                new PrintStream(err, true, StandardCharsets.UTF_8), here, "9.9.9", null);
+                new PrintStream(err, true, StandardCharsets.UTF_8), here, "9.9.9", Map.of());
         return new Run(code, out.toString(StandardCharsets.UTF_8),
                 err.toString(StandardCharsets.UTF_8));
     }

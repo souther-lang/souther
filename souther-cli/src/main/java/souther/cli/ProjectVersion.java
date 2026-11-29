@@ -56,8 +56,7 @@ public sealed interface ProjectVersion {
         try {
             lines = Files.readAllLines(file);
         } catch (IOException e) {
-            return new Unreadable(file, e.getMessage() == null
-                    ? e.getClass().getSimpleName() : e.getMessage());
+            return new Unreadable(file, Why.of(e));
         }
         boolean oneVersion = lines.size() == 1 && !lines.get(0).isEmpty()
                 && lines.get(0).chars().noneMatch(Character::isWhitespace);

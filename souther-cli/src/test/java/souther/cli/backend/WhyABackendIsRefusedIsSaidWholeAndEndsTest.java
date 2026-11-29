@@ -1,5 +1,8 @@
 package souther.cli.backend;
 
+import souther.cli.EndOfTheProcess;
+import souther.cli.Why;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -46,6 +49,16 @@ class WhyABackendIsRefusedIsSaidWholeAndEndsTest {
                 + " second: caused by what is already said", Why.whole(first));
     }
 
+    /** What a failure carries beside it, a file a write left among them, is said after it. */
+    @Test
+    void whatAFailureCarriesBesideItIsSaidAfterIt() {
+        IOException thrown = new IOException("No space left on device");
+        thrown.addSuppressed(new IOException("left /p/.souther-1.part, which could not be removed"));
+
+        assertEquals("No space left on device; left /p/.souther-1.part, which could not be removed",
+                Why.of(thrown));
+    }
+
     @Test
     void whatThisCompilerThrewIsSaidAsTheSentenceItCarries() {
         assertEquals("the directory cannot replace a file atomically",
@@ -82,9 +95,9 @@ class WhyABackendIsRefusedIsSaidWholeAndEndsTest {
         StackOverflowError end = new StackOverflowError("no stack left");
 
         assertSame(end, assertThrows(StackOverflowError.class,
-                () -> BackendCommand.unlessItEndsTheProcess(
+                () -> EndOfTheProcess.unlessItEndsTheProcess(
                         new ServiceConfigurationError("could not be instantiated", end))));
-        assertDoesNotThrow(() -> BackendCommand.unlessItEndsTheProcess(
+        assertDoesNotThrow(() -> EndOfTheProcess.unlessItEndsTheProcess(
                 new ServiceConfigurationError("could not be instantiated",
                         new IllegalStateException("its own"))));
     }

@@ -1,5 +1,7 @@
 package souther.cli.backend;
 
+import souther.cli.EndOfTheProcess;
+import souther.cli.Why;
 import souther.compiler.command.Environment;
 import souther.compiler.command.TargetCommand;
 
@@ -105,22 +107,10 @@ public final class BackendCommand {
             }
             return own.getFirst().get();
         } catch (ServiceConfigurationError | LinkageError | RuntimeException e) {
-            unlessItEndsTheProcess(e);
+            // Said as the jar being unusable, the JVM out of memory or stack would be a jar
+            // refused for what the JVM ran out of, and a process carrying on past it.
+            EndOfTheProcess.unlessItEndsTheProcess(e);
             throw new Backends.Refused("cli.backend.command.unusable", backend.jar(), why(e));
-        }
-    }
-
-    /**
-     * Throws what {@code thrown} is where it ends the process and not the backend: the JVM out of
-     * memory or stack, which the lookup wraps as it wraps anything a command's constructor throws.
-     * Said as the jar being unusable, it would be a jar refused for what the JVM ran out of, and a
-     * process carrying on past it.
-     */
-    static void unlessItEndsTheProcess(Throwable thrown) {
-        Throwable itsOwn = thrown instanceof ServiceConfigurationError && thrown.getCause() != null
-                ? thrown.getCause() : thrown;
-        if (itsOwn instanceof VirtualMachineError fatal) {
-            throw fatal;
         }
     }
 

@@ -1,10 +1,13 @@
 package souther.cli.backend;
 
+import souther.cli.Why;
 import souther.compiler.command.Environment;
 import souther.compiler.io.Listing;
+import souther.compiler.io.WholeFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -15,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
@@ -270,28 +274,34 @@ public final class Backends {
      * filled after, so a run ended between the two leaves a name that is still a fetch's to
      * replace, and that names no release, so the next fetch downloads it again.
      *
+     * <p>A record that could not be filled after the move does not change that the jar is in
+     * place, and is told to {@code left} beside the answer.
+     *
      * @throws IOException where the move fails, the jar is left where it was
      */
-    Backend install(Path downloaded, Central.Release release, String southerVersion)
-            throws IOException {
+    Backend install(Path downloaded, Central.Release release, String southerVersion,
+                    Consumer<Unavailable.Line> left) throws IOException {
         Path directory = fetched();
         Path target = fetchedAs(release, southerVersion);
         Path record = record(target);
-        Files.writeString(record, "");
+        WholeFile.replace(record, new byte[0]);
         try {
             Files.move(downloaded, target, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e) {
             throw new IOException(directory + " cannot replace a file atomically", e);
         }
+        Backend installed = new Backend(release.target(), southerVersion, target);
         try {
-            Files.writeString(record, release.jar().toString());
+            WholeFile.replace(record, release.jar().toString().getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             // The jar is in place, which is what was asked for. A record left empty is the state
             // a run ended between the two leaves, and means what it means there: the name is
             // still a fetch's to replace, and the next fetch downloads it again.
+            left.accept(new Unavailable.Line("cli.backend.fetch.unrecorded",
+                    List.of(target, Why.of(e))));
         }
-        return new Backend(release.target(), southerVersion, target);
+        return installed;
     }
 
     private static Refused duplicate(String target, String southerVersion, List<Backend> built) {

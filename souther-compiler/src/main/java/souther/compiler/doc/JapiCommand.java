@@ -90,8 +90,20 @@ public final class JapiCommand {
 
     /** The same confined run, answering what a source says from {@code sources} where it can. */
     static int runConfined(String[] args, PrintStream out, PrintStream err, Path root, SourceDocs sources) {
-        return run(args, out, err, System.getProperty("java.class.path", ""), Path::of,
-                new Disk(ConfinedTree.at(root)), WorkBudget.of(BoundedRead.MOST_ENTRIES_PER_REQUEST), sources);
+        return runConfined(args, out, err, root, System.getProperty("java.class.path", ""),
+                Path::of, sources);
+    }
+
+    /**
+     * The same confined run, for a caller that is not this process: {@code defaultClassPath} and
+     * {@code located} are what {@link #run(String[], PrintStream, PrintStream, String, Function)}
+     * takes them as.
+     */
+    static int runConfined(String[] args, PrintStream out, PrintStream err, Path root,
+                           String defaultClassPath, Function<String, Path> located,
+                           SourceDocs sources) {
+        return run(args, out, err, defaultClassPath, located, new Disk(ConfinedTree.at(root)),
+                WorkBudget.of(BoundedRead.MOST_ENTRIES_PER_REQUEST), sources);
     }
 
     /**
