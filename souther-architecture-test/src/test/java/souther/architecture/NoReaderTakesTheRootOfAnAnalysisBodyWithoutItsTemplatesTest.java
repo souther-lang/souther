@@ -63,6 +63,10 @@ class NoReaderTakesTheRootOfAnAnalysisBodyWithoutItsTemplatesTest {
                     "reads the root alone: it looks for the calls the body makes of other"
                             + " behaviors, and a call inside a template is not looked for, so it"
                             + " seeds no row"),
+            Map.entry("souther/compiler/calls/CallsOfABody",
+                    "reads the root alone: what it looks for is the calls of behaviors a run makes,"
+                            + " and a value's definition makes none, since only a behavior's own"
+                            + " `let` calls a behavior (spec §a-helper-does-not-call-a-behavior)"),
             Map.entry("souther/compiler/query/CalledBehaviors",
                     "reads the root alone, as CallExampleSeeds does so that the two never disagree"
                             + " about what a body calls: a call inside a template is not looked"
