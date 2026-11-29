@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import souther.compiler.io.Place;
 
 /**
  * Whether the previous contents of a file this command edits have to be left beside it, and where.
@@ -38,8 +39,16 @@ final class Backups {
         if (git.isEmpty()) {
             return true;   // no git to ask, so nothing is known to hold the previous contents
         }
-        Path directory = file.toAbsolutePath().getParent();
-        String name = file.toAbsolutePath().toString();
+        // Git is asked of the file the edit writes, which is the place the name reaches: git reads
+        // a `..` in a path by its text, and a link is not the text it leads to.
+        Path place;
+        try {
+            place = Place.fileReachedBy(file);
+        } catch (IOException _) {
+            return true;   // where the file is cannot be said, so neither can what holds it
+        }
+        Path directory = place.getParent();
+        String name = place.toString();
         if (!ran(git.get(), variables, directory, "ls-files", "--error-unmatch", "--", name)) {
             return true;   // untracked, ignored, or not in a repository at all
         }

@@ -35,7 +35,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * of it, and one that would go through a link is refused whole.
  *
  * <p>The root is the caller's own and is taken as it is; a link in the path to it is the caller's
- * business. Everything below it is what this refuses to follow. A file is opened without following a
+ * business. It is made absolute and otherwise kept as it is spelled, so a {@code ..} in it is taken
+ * where the system takes it ({@link Place}), and names joined onto it read as the caller's own path
+ * does. Everything below it is what this refuses to follow. A file is opened without following a
  * link as well, and a file written is moved to its name, which replaces a link there rather than
  * writing through it, so a link put in place after the components were looked at is not followed
  * at the last step either.
@@ -61,7 +63,7 @@ public final class ConfinedTree {
 
     /** The tree at {@code root}. Nothing is read from disk until an operation asks. */
     public static ConfinedTree at(Path root) {
-        return new ConfinedTree(root.toAbsolutePath().normalize());
+        return new ConfinedTree(root.toAbsolutePath());
     }
 
     public Path root() {
@@ -175,7 +177,7 @@ public final class ConfinedTree {
         List<WholeFile.Beside> written = new ArrayList<>();
         try {
             for (Map.Entry<String, byte[]> file : files.entrySet()) {
-                written.add(WholeFile.beside(locate(file.getKey(), true), file.getValue()));
+                written.add(WholeFile.besideTheName(locate(file.getKey(), true), file.getValue()));
             }
             List<Path> placed = new ArrayList<>();
             for (WholeFile.Beside file : written) {

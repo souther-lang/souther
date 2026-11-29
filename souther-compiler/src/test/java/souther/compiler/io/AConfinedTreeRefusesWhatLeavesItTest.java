@@ -54,6 +54,19 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         assertEquals(dir.resolve("a/b/c.txt"), tree.resolve("a/b/c.txt"));
     }
 
+    /** The root is the caller's path, and a {@code ..} after a link in it goes where the link leads. */
+    @Test
+    void aRootIsWhereTheSystemTakesItsPath(@TempDir Path dir) throws IOException {
+        Path work = Files.createDirectory(dir.resolve("work"));
+        Path other = Files.createDirectories(dir.resolve("other/x"));
+        link(work.resolve("link"), other);
+
+        ConfinedTree.at(work.resolve("link/../out")).write("A.class", new byte[]{1});
+
+        assertTrue(Files.isRegularFile(dir.resolve("other/out/A.class")));
+        assertFalse(Files.exists(work.resolve("out")));
+    }
+
     @Test
     void aDirectoryOnTheWayThatIsALinkIsNeitherReadNorWrittenNorDeletedThrough(@TempDir Path dir)
             throws IOException {

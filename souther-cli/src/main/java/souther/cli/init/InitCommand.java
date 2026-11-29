@@ -5,6 +5,7 @@ import souther.cli.ProjectVersion;
 import souther.cli.Why;
 import souther.compiler.Reserved;
 import souther.compiler.diag.Messages;
+import souther.compiler.io.Place;
 import souther.compiler.io.WholeFile;
 import souther.compiler.text.DisplayColumns;
 import souther.compiler.meta.ModuleMetadata;
@@ -177,8 +178,13 @@ public final class InitCommand {
             }
         }
 
-        String module = moduleAsWritten != null ? moduleAsWritten
-                : coordinate != null ? coordinate.moduleName() : moduleOfDirectory(target);
+        String module;
+        try {
+            module = moduleAsWritten != null ? moduleAsWritten
+                    : coordinate != null ? coordinate.moduleName() : moduleOfDirectory(target);
+        } catch (IOException e) {
+            return ioFailure(err, locale, e);
+        }
         if (module == null) {
             return coordinate != null
                     ? refuse(err, locale, "cli.init.module.underivable", coordinate.toString())
@@ -291,9 +297,13 @@ public final class InitCommand {
         };
     }
 
-    /** The module name the directory's own name derives, or null where it derives none. */
-    private static String moduleOfDirectory(Path directory) {
-        Path name = directory.toAbsolutePath().normalize().getFileName();
+    /**
+     * The module name the directory's own name derives, or null where it derives none. Its own name
+     * is the name of the place it reaches ({@link Place}): the directory the project is written
+     * into, whichever link or {@code ..} the line reached it by.
+     */
+    private static String moduleOfDirectory(Path directory) throws IOException {
+        Path name = Place.reachedBy(directory).getFileName();
         return name == null ? null : Coordinate.moduleNameOfDirectory(name.toString());
     }
 
@@ -328,8 +338,9 @@ public final class InitCommand {
             }
         }
         if (name == null) {
-            Path absolute = at.toAbsolutePath().normalize();
-            name = absolute.getFileName() == null ? null : absolute.getFileName().toString();
+            // Gradle names it after the directory it resolves the project to, links followed.
+            Path directory = Place.reachedBy(at).getFileName();
+            name = directory == null ? null : directory.toString();
         }
         return name == null ? null : new Coordinate(group, name);
     }
@@ -414,8 +425,8 @@ public final class InitCommand {
             notes.add(new Note("cli.init.orig", display(here, backup)));
         }
         // Where the build file is a link, the file it leads to is the one edited, as the author's
-        // editor would.
-        place(file.toRealPath(), now);
+        // editor would (WholeFile writes through a link).
+        place(file, now);
         return new Line(Did.EDITED, display(here, file), notes);
     }
 
@@ -523,10 +534,28 @@ public final class InitCommand {
         return Messages.get(line.verb().key, locale);
     }
 
-    /** How a path is named in front of a reader: relative to where they ran this, where it is. */
+    /**
+     * How a path is named in front of a reader: relative to where they ran this, where it is.
+     *
+     * <p>Under is on disk ({@link Place}): the directory the file is in is where the system finds
+     * it, so the name shown reaches, from where they are, the file that was written. The file's own
+     * name is kept, so a build file that is a link is shown by the link's name. Where it is not
+     * under, or either place cannot be worked out, the path is shown as it was given, which reaches
+     * it as well.
+     */
     private static String display(Path here, Path file) {
-        Path from = here.toAbsolutePath().normalize();
-        Path to = file.toAbsolutePath().normalize();
+        Path from;
+        Path to;
+        try {
+            from = Place.reachedBy(here);
+            Path parent = file.toAbsolutePath().getParent();
+            Path name = file.getFileName();
+            to = parent == null || name == null || name.toString().equals(".")
+                    || name.toString().equals("..")
+                    ? Place.reachedBy(file) : Place.reachedBy(parent).resolve(name);
+        } catch (IOException _) {
+            return file.toString();
+        }
         if (to.startsWith(from)) {
             String relative = from.relativize(to).toString();
             return relative.isEmpty() ? "." : relative;

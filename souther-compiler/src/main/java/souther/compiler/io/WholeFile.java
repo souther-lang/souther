@@ -21,19 +21,21 @@ import java.util.concurrent.ThreadLocalRandom;
  * written over in place holds, after a failure part way through, the start of one text and
  * nothing of the other.
  *
- * <p>The name is replaced and not written through. A link at the name is replaced by the file, so
- * a caller that means the file a link leads to names that file. A file that is there keeps its
- * permissions, and one the run may not write to is refused as writing over it would be. A second
- * name for the same file, a hard link, keeps the text it had.
+ * <p>The file goes where a write through the path would put it ({@link Place#fileReachedBy}): a
+ * link at the name or on the way to it is followed, so a link to a file is left as it is and the
+ * file it leads to is replaced, and a {@code ..} is taken where the system takes it. What is at that
+ * place is replaced and not written into. A file that is there keeps its permissions, and one the
+ * run may not write to is refused as writing over it would be. A second name for the same file, a
+ * hard link, keeps the text it had.
  */
 public final class WholeFile {
 
     private WholeFile() {}
 
     /**
-     * Puts {@code bytes} at {@code target}, replacing what is there, and answers {@code target}.
-     * What was written beside it and could not be removed after a failure is carried by what is
-     * thrown, as suppressed ({@link Beside#close}).
+     * Puts {@code bytes} at the place {@code target} reaches, replacing what is there, and answers
+     * that place. What was written beside it and could not be removed after a failure is carried by
+     * what is thrown, as suppressed ({@link Beside#close}).
      */
     public static Path replace(Path target, byte[] bytes) throws IOException {
         try (Beside written = beside(target, bytes)) {
@@ -54,11 +56,21 @@ public final class WholeFile {
     }
 
     /**
-     * {@code bytes} written beside {@code target} and not yet at it. Several of these are made
-     * before any is moved, so a caller placing many files changes none of them where one of them
-     * could not be written.
+     * {@code bytes} written beside the place {@code target} reaches and not yet at it. Several of
+     * these are made before any is moved, so a caller placing many files changes none of them where
+     * one of them could not be written.
      */
     public static Beside beside(Path target, byte[] bytes) throws IOException {
+        return besideTheName(Place.fileReachedBy(target), bytes);
+    }
+
+    /**
+     * {@code bytes} written beside {@code target} as it is named, which is replaced by the move and
+     * not followed: for a caller that has looked at every name on the way itself and refuses a link
+     * among them ({@link ConfinedTree}), so that a link put at the name after it looked is replaced
+     * rather than written through.
+     */
+    static Beside besideTheName(Path target, byte[] bytes) throws IOException {
         boolean there = Files.exists(target, LinkOption.NOFOLLOW_LINKS);
         if (there && !Files.isSymbolicLink(target) && !Files.isWritable(target)) {
             throw new AccessDeniedException(target.toString(), null, "is not writable");

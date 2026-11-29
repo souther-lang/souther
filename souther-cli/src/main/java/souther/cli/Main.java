@@ -1102,9 +1102,10 @@ public final class Main {
                 if (!formatted.equals(source)) {
                     // Whole or not at all: the file is the author's source, and one cut short
                     // part way through writing it is a source they no longer have. Where the name
-                    // is a link, the file it leads to is the one written, as the author edits it.
+                    // is a link, the file it leads to is the one written, as the author edits it
+                    // (WholeFile writes through a link).
                     try {
-                        WholeFile.replace(file.toRealPath(),
+                        WholeFile.replace(file,
                                 formatted.getBytes(StandardCharsets.UTF_8));
                     } catch (IOException e) {
                         err.println("io error: " + file + ": " + Why.of(e));

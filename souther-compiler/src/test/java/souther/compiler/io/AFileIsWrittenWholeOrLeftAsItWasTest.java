@@ -96,8 +96,8 @@ class AFileIsWrittenWholeOrLeftAsItWasTest {
             Files.setPosixFilePermissions(directory, was);
         }
 
-        assertTrue(thrown.getSuppressed()[0].getMessage().startsWith("left " + directory
-                + "/.souther-"), thrown.getSuppressed()[0].getMessage());
+        assertTrue(thrown.getSuppressed()[0].getMessage().startsWith("left "
+                + directory.toRealPath() + "/.souther-"), thrown.getSuppressed()[0].getMessage());
         assertArrayEquals(text("before"), Files.readAllBytes(file));
     }
 
@@ -112,6 +112,26 @@ class AFileIsWrittenWholeOrLeftAsItWasTest {
         WholeFile.replace(file, text("after"));
 
         assertEquals(set, Files.getPosixFilePermissions(file));
+        assertArrayEquals(text("after"), Files.readAllBytes(file));
+    }
+
+    /**
+     * A name that is a link is written through, as a write to it would be: the file it leads to is
+     * replaced, and the link is left leading to it.
+     */
+    @Test
+    void aLinkAtTheNameIsWrittenThrough(@TempDir Path directory) throws IOException {
+        Path file = Files.write(directory.resolve("model.sou"), text("before"));
+        Path link = directory.resolve("link.sou");
+        try {
+            Files.createSymbolicLink(link, file.getFileName());
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "symbolic links cannot be made here: " + e);
+        }
+
+        WholeFile.replace(link, text("after"));
+
+        assertTrue(Files.isSymbolicLink(link));
         assertArrayEquals(text("after"), Files.readAllBytes(file));
     }
 

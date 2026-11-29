@@ -121,12 +121,16 @@ public final class JapiCommand {
             if (confinedTo == null) {
                 return wanted;
             }
+            // Compared as spelled, and not rewritten: a `..` dropped with the name before it would
+            // read another file than the one the name reaches, where that name is a link. What is
+            // below the root is handed to the tree as it is, which refuses a `..` or a link in it.
             Path root = confinedTo.root();
-            Path absolute = wanted.toAbsolutePath().normalize();
+            Path absolute = wanted.toAbsolutePath();
             if (!absolute.startsWith(root)) {
                 throw new ConfinementException("is not under " + root);
             }
-            return absolute.equals(root) ? root : confinedTo.resolve(root.relativize(absolute).toString());
+            return absolute.equals(root) ? root : confinedTo.resolve(
+                    absolute.subpath(root.getNameCount(), absolute.getNameCount()).toString());
         }
 
         /**
