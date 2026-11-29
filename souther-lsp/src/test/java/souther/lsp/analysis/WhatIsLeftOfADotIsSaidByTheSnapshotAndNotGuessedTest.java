@@ -3,7 +3,6 @@ package souther.lsp.analysis;
 import souther.compiler.cst.SourceLayout;
 import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
-import souther.compiler.TestDay;
 import souther.compiler.query.Abandonment;
 import souther.compiler.query.Compilation;
 import souther.compiler.sites.Evidence;
@@ -12,6 +11,7 @@ import souther.compiler.sites.SemanticSnapshot;
 import souther.compiler.sites.TypeFact;
 import souther.compiler.source.SourceId;
 import souther.compiler.types.Type;
+import souther.test.WrittenOn;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -384,7 +384,7 @@ class WhatIsLeftOfADotIsSaidByTheSnapshotAndNotGuessedTest {
         joining.put(LIB_URI, LIB);
         int cursor = text.lastIndexOf(".\n") + 1;
         SemanticProbe.Reading reading = new SemanticProbe().of(joining, Set.of(), ModulesOnThePath.NONE,
-                MODEL_URI, text, cursor, TestDay.terms(), Abandonment.NEVER);
+                MODEL_URI, text, cursor, WrittenOn.DAY, Abandonment.NEVER);
         if (reading == null) {
             throw new AssertionError("the half-written line is one the probe finishes off");
         }

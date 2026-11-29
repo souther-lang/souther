@@ -8,7 +8,6 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.diag.Located;
 import souther.compiler.execute.jvm.JvmExampleDeadlines;
-import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Acceptance;
 import souther.compiler.query.Adequacy;
@@ -153,11 +152,11 @@ public final class Compiler {
         return compiled(source, defaultModuleName, warningsOut, measure, null, null);
     }
 
-    /** As above, on a policy of its own — the steps and the depth a row is decided by. */
+    /** As above, on terms of its own: the day, and the steps and the depth a row is decided by. */
     static Compilation compiled(String source, String defaultModuleName,
                                 List<Located> warningsOut, Adequacy.Asked measure,
-                                EvaluationPolicy policy) {
-        return compiled(source, defaultModuleName, warningsOut, measure, null, null, policy);
+                                CompileTerms terms) {
+        return compiled(source, defaultModuleName, warningsOut, measure, null, null, terms);
     }
 
     /**
@@ -173,7 +172,8 @@ public final class Compiler {
     static Compilation compiled(String source, String defaultModuleName,
                                 List<Located> warningsOut, Adequacy.Asked measure,
                                 java.time.Duration exampleBudget, JvmExampleDeadlines arrangement) {
-        return compiled(source, defaultModuleName, warningsOut, measure, exampleBudget, arrangement, null);
+        return compiled(source, defaultModuleName, warningsOut, measure, exampleBudget, arrangement,
+                CompileTerms.ofThisProcess());
     }
 
     /**
@@ -201,7 +201,7 @@ public final class Compiler {
                                        List<Located> warningsOut, Adequacy.Asked measure,
                                        CompileTerms terms) {
         return driven(() -> accepted(sources.compilation(path, terms), warningsOut, measure,
-                null, null, null));
+                null, null));
     }
 
     /**
@@ -211,30 +211,29 @@ public final class Compiler {
     public static Compilation compiled(String source, String defaultModuleName,
                                        List<Located> warningsOut, ModulePath path) {
         return driven(() -> accepted(Compilation.ofSource(source, defaultModuleName, path),
-                warningsOut, Adequacy.Asked.NOTHING, null, null, null));
+                warningsOut, Adequacy.Asked.NOTHING, null, null));
     }
 
     private static Compilation compiled(String source, String defaultModuleName,
                                         List<Located> warningsOut, Adequacy.Asked measure,
                                         java.time.Duration exampleBudget, JvmExampleDeadlines arrangement,
-                                        EvaluationPolicy policy) {
-        return driven(() -> accepted(Compilation.ofSource(source, defaultModuleName),
-                warningsOut, measure, exampleBudget, arrangement, policy));
+                                        CompileTerms terms) {
+        return driven(() -> accepted(
+                Compilation.ofSource(source, defaultModuleName, ModulePath.EMPTY, terms),
+                warningsOut, measure, exampleBudget, arrangement));
     }
 
     /**
      * Asks {@code compilation} whether the language accepts it, raising the first thing it refuses,
-     * on the terms a caller gave — {@code null} takes the default for each.
+     * waiting on each row as long as a caller gave — {@code null} takes the default for each.
+     *
+     * <p>The compilation is made on its terms before it is handed here, and the wait is said after
+     * them because the wait is one of them: said the other way round, the policy would put the
+     * default wait back over the one a caller asked for, and nothing would say so.
      */
     private static Compilation accepted(Compilation compilation, List<Located> warningsOut,
                                         Adequacy.Asked measure, java.time.Duration exampleBudget,
-                                        JvmExampleDeadlines arrangement, EvaluationPolicy policy) {
-        // The terms first and the wait after, because the wait is one of them: said the other way
-        // round, a caller that asked for both would have the policy put the default wait back over
-        // the one it asked for, and nothing would say so.
-        if (policy != null) {
-            compilation.withEvaluationPolicy(policy);
-        }
+                                        JvmExampleDeadlines arrangement) {
         if (exampleBudget != null) {
             compilation.withExampleBudget(exampleBudget);
         }
@@ -412,12 +411,12 @@ public final class Compiler {
                 linked(sources, path, warningsOut, Adequacy.Asked.NOTHING).classes()));
     }
 
-    /** As {@link #compiledModules(List, ModulePath, List, Adequacy.Asked)}, on a policy of its own
-     *  — the steps and the depth a row is decided by. */
+    /** As {@link #compiledModules(List, ModulePath, List, Adequacy.Asked)}, on terms of its own:
+     *  the day, and the steps and the depth a row is decided by. */
     static Compilation compiledModules(List<String> sources, ModulePath path,
                                        List<Located> warningsOut, Adequacy.Asked measure,
-                                       EvaluationPolicy policy) {
-        return linked(sources, path, warningsOut, measure, null, null, policy);
+                                       CompileTerms terms) {
+        return linked(sources, path, warningsOut, measure, null, null, terms);
     }
 
     /** As above, on a budget of its own for each row evaluated — {@code null} takes the default —
@@ -426,20 +425,21 @@ public final class Compiler {
     static Compilation compiledModules(List<String> sources, ModulePath path,
                                        List<Located> warningsOut, Adequacy.Asked measure,
                                        java.time.Duration exampleBudget, JvmExampleDeadlines arrangement) {
-        return linked(sources, path, warningsOut, measure, exampleBudget, arrangement, null);
+        return linked(sources, path, warningsOut, measure, exampleBudget, arrangement,
+                CompileTerms.ofThisProcess());
     }
 
     private static Compilation linked(List<String> sources, ModulePath path,
                                       List<Located> warningsOut, Adequacy.Asked measure) {
-        return linked(sources, path, warningsOut, measure, null, null, null);
+        return linked(sources, path, warningsOut, measure, null, null, CompileTerms.ofThisProcess());
     }
 
     private static Compilation linked(List<String> sources, ModulePath path,
                                       List<Located> warningsOut, Adequacy.Asked measure,
                                       java.time.Duration exampleBudget, JvmExampleDeadlines arrangement,
-                                      EvaluationPolicy policy) {
-        return driven(() -> accepted(CompilationSources.modules(sources).compilation(path),
-                warningsOut, measure, exampleBudget, arrangement, policy));
+                                      CompileTerms terms) {
+        return driven(() -> accepted(CompilationSources.modules(sources).compilation(path, terms),
+                warningsOut, measure, exampleBudget, arrangement));
     }
     /**
      * Links a module set like {@link #compileModules}, but collects diagnostics per source — keyed by

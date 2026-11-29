@@ -224,7 +224,7 @@ class CompileFakeTableWhereWrittenTest {
                 fake find
                     | (N(spin(1))) -> Found { n = N(1) }
                 """, "Main", warnings, souther.compiler.query.Adequacy.Asked.NOTHING,
-                EvaluationPolicy.of(10_000L)));
+                new CompileTerms(TestDay.DATE, EvaluationPolicy.of(10_000L))));
 
         List<Located> said = only("E1921", warnings);
         assertEquals(1, said.size(), warnings.toString());

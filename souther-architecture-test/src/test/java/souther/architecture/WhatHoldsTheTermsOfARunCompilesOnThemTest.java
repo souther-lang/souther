@@ -33,20 +33,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Code that holds the terms a run asked for compiles on them, and never on the terms of the process
  * it runs in.
  *
- * <p>A compile's terms are read off the process in one place, {@code CompileTerms.ofThisProcess},
- * and every way into a compile that is handed no terms goes there. That is right for a caller with
- * nothing to say them from. It is wrong for one holding a run's: a method handed a
- * {@code CompileTerms} or the {@code Environment} of a run, or a method of a class that keeps one,
- * which reaches a compile through a way in that takes no terms compiles on the JVM's day and
- * settings and drops what it was handed. It need not name {@code System} or that method to do so,
- * and it can do it for half the terms: a compile made on the process's terms and then told the day
- * it was handed still evaluates under the JVM's policy.
+ * <p>The process's terms are read where a method asks the process for the day or a setting and
+ * answers with a run's terms or a part of them: {@code CompileTerms.ofThisProcess}, which every way
+ * into a compile that is handed no terms goes through, and {@code Environment.ofThisProcess}, which
+ * a command line starts from. That is right for a caller with nothing to say them from. It is wrong
+ * for one holding a run's: a method handed a {@code CompileTerms}, a run's {@code Environment} or
+ * an {@code EvaluationPolicy}, or a method of a class that keeps one, which reaches either compiles
+ * on the JVM's day and settings and drops what it was handed. It need not name {@code System} to do
+ * so, and it can do it for half the terms: a compile made on the process's terms and then told the
+ * day it was handed still evaluates under the JVM's policy, and one handed a policy and made on the
+ * process's day writes its rows on the JVM's.
  *
- * <p>So the rule is asked of everything that reaches the process's terms however many calls away,
- * and not of the call that names them. A walk of one call would let a helper with no terms of its
- * own carry the process's to a caller that has a run's. A call through a type of this repository
- * counts as a call of every implementation of it here, and a method reference or a lambda counts
- * as a call of what it names when it is made.
+ * <p>So the places the terms are read are found, not named here, and the rule is asked of
+ * everything that reaches one however many calls away. A walk of one call would let a helper with
+ * no terms of its own carry the process's to a caller that has a run's. A call through a type of
+ * this repository counts as a call of every implementation of it here, and a method reference or a
+ * lambda counts as a call of what it names when it is made. A constructor is where an instance is
+ * given what it keeps, so it holds what it is handed and not what its class keeps.
  *
  * <p>Read off the compiled main classes of every module of this repository.
  */
@@ -54,14 +57,24 @@ class WhatHoldsTheTermsOfARunCompilesOnThemTest {
 
     private static final CompiledOutputs COMPILED = CompiledOutputs.ofWhatThisRepositoryPublishes();
 
-    /** Where a compile's terms are read off the process. */
-    private static final String THE_PROCESSS_TERMS =
-            "souther/compiler/CompileTerms#ofThisProcess()Lsouther/compiler/CompileTerms;";
+    /** What asks the process for the day or for a setting, by the class that answers. */
+    private static final Map<String, Set<String>> ASKING_THE_PROCESS = Map.of(
+            "java/lang/System", Set.of("getenv", "getProperty", "getProperties"),
+            "java/lang/Integer", Set.of("getInteger"),
+            "java/lang/Long", Set.of("getLong"),
+            "java/lang/Boolean", Set.of("getBoolean"),
+            "java/time/LocalDate", Set.of("now"),
+            "java/time/LocalDateTime", Set.of("now"),
+            "java/time/ZonedDateTime", Set.of("now"),
+            "java/time/ZoneId", Set.of("systemDefault"),
+            "java/time/Clock", Set.of("systemDefaultZone"),
+            "java/util/TimeZone", Set.of("getDefault"));
 
-    /** What a run's terms are held as, in a descriptor: the terms, and the environment they are
-     *  said from. */
+    /** What a run's terms, or a part of them, are written as in a descriptor: the terms, the
+     *  environment they are said from, and the policy. */
     private static final Set<String> A_RUNS_TERMS = Set.of(
-            "Lsouther/compiler/CompileTerms;", "Lsouther/compiler/command/Environment;");
+            "Lsouther/compiler/CompileTerms;", "Lsouther/compiler/command/Environment;",
+            "Lsouther/compiler/execute/EvaluationPolicy;");
 
     private static final Walk WALK = new Walk(everyClass());
 
@@ -70,6 +83,17 @@ class WhatHoldsTheTermsOfARunCompilesOnThemTest {
         assertEquals(List.of(), WALK.holdersReachingTheProcesssTerms(),
                 "hand the compile the terms in hand: CompileTerms to a way in that takes them, and"
                         + " Environment.compileTerms() where a run's environment is held");
+    }
+
+    /** The control: the places the process's terms are read are found, the one every way into a
+     *  compile without terms goes through and the one a command line starts from among them. */
+    @Test
+    void theWalkFindsWhereTheProcesssTermsAreRead() {
+        assertTrue(WALK.readingTheProcesssTerms().containsAll(List.of(
+                        "souther/compiler/CompileTerms#ofThisProcess()Lsouther/compiler/CompileTerms;",
+                        "souther/compiler/command/Environment#ofThisProcess()"
+                                + "Lsouther/compiler/command/Environment;")),
+                "both read the process and answer with a run's terms: " + WALK.readingTheProcesssTerms());
     }
 
     /**
@@ -82,9 +106,7 @@ class WhatHoldsTheTermsOfARunCompilesOnThemTest {
                         + "Ljava/lang/String;)Lsouther/compiler/query/Compilation;"),
                 "a compile of a string is handed no terms and takes the process's, several calls on");
         assertTrue(WALK.reaching().contains("souther/compiler/Compiler#compiled(Ljava/lang/String;"
-                        + "Ljava/lang/String;Ljava/util/List;Lsouther/compiler/query/Adequacy$Asked;"
-                        + "Ljava/time/Duration;Lsouther/compiler/execute/jvm/JvmExampleDeadlines;"
-                        + "Lsouther/compiler/execute/EvaluationPolicy;)"
+                        + "Ljava/lang/String;Ljava/util/List;Lsouther/compiler/meta/ModulePath;)"
                         + "Lsouther/compiler/query/Compilation;"),
                 "and this one compiles inside the lambda it hands over");
     }
@@ -124,9 +146,11 @@ class WhatHoldsTheTermsOfARunCompilesOnThemTest {
         /** What each method of a class calls, by class, read when a class is first asked. */
         private final Map<String, Map<String, Set<String>>> calls = new HashMap<>();
 
+        private final Set<String> reading;
         private final Set<String> reaching;
 
         Walk(List<ClassModel> classes) {
+            Set<String> askingTheProcess = new HashSet<>();
             for (ClassModel each : classes) {
                 String name = each.thisClass().asInternalName();
                 byName.put(name, each);
@@ -135,18 +159,56 @@ class WhatHoldsTheTermsOfARunCompilesOnThemTest {
                 for (PoolEntry entry : each.constantPool()) {
                     if (entry instanceof MemberRefEntry member && !(entry instanceof FieldRefEntry)) {
                         naming.computeIfAbsent(key(member), k -> new HashSet<>()).add(name);
+                        if (ASKING_THE_PROCESS.getOrDefault(member.owner().asInternalName(), Set.of())
+                                .contains(member.name().stringValue())) {
+                            askingTheProcess.add(name);
+                        }
                     }
                 }
             }
-            reaching = reachingFrom(THE_PROCESSS_TERMS);
+            reading = readingTheProcesssTerms(askingTheProcess);
+            reaching = new TreeSet<>();
+            for (String each : reading) {
+                reaching.addAll(reachingFrom(each));
+            }
+        }
+
+        /** The methods that ask the process for the day or a setting and answer with a run's terms
+         *  or a part of them, among the classes {@code asking} names. */
+        private Set<String> readingTheProcesssTerms(Set<String> asking) {
+            Set<String> out = new TreeSet<>();
+            for (String owner : asking) {
+                for (Map.Entry<String, Set<String>> method : callsOf(owner).entrySet()) {
+                    String answers = method.getKey().substring(method.getKey().indexOf(')') + 1);
+                    boolean asks = method.getValue().stream().anyMatch(called -> {
+                        String calledOwner = called.substring(0, called.indexOf('#'));
+                        String calledName = called.substring(called.indexOf('#') + 1,
+                                called.indexOf('('));
+                        return ASKING_THE_PROCESS.getOrDefault(calledOwner, Set.of())
+                                .contains(calledName);
+                    });
+                    if (asks && A_RUNS_TERMS.contains(answers)) {
+                        out.add(method.getKey());
+                    }
+                }
+            }
+            return out;
+        }
+
+        Set<String> readingTheProcesssTerms() {
+            return reading;
         }
 
         Set<String> reaching() {
             return reaching;
         }
 
+        /** The holders of a run's terms that reach where the process's are read, and those that
+         *  read them themselves. */
         List<String> holdersReachingTheProcesssTerms() {
-            return reaching.stream().filter(this::holds).sorted().toList();
+            Set<String> out = new TreeSet<>(reaching);
+            out.addAll(reading);
+            return out.stream().filter(this::holds).toList();
         }
 
         /** Whether the method {@code key} has a run's terms in hand: among its parameters, or in a
@@ -160,6 +222,9 @@ class WhatHoldsTheTermsOfARunCompilesOnThemTest {
             }
             ClassModel model = byName.get(owner);
             String name = key.substring(key.indexOf('#') + 1, key.indexOf('('));
+            if (name.equals("<init>")) {
+                return false;
+            }
             boolean onAnInstance = model.methods().stream().anyMatch(method ->
                     method.methodName().stringValue().equals(name)
                             && method.methodType().stringValue().equals(descriptor)
@@ -264,7 +329,9 @@ class WhatHoldsTheTermsOfARunCompilesOnThemTest {
             out.add(invoke.method());
         } else if (element instanceof InvokeDynamicInstruction dynamic) {
             for (LoadableConstantEntry argument : dynamic.invokedynamic().bootstrap().arguments()) {
-                if (argument instanceof MethodHandleEntry handle) {
+                // A handle to a field, as a record's own methods hand over, calls nothing.
+                if (argument instanceof MethodHandleEntry handle
+                        && !(handle.reference() instanceof FieldRefEntry)) {
                     out.add(handle.reference());
                 }
             }

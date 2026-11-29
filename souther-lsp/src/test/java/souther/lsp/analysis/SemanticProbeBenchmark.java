@@ -3,7 +3,6 @@ package souther.lsp.analysis;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
-import souther.compiler.TestDay;
 import souther.compiler.ast.Hir;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Abandonment;
@@ -180,7 +179,7 @@ class SemanticProbeBenchmark {
         rest.remove(edited);
         String text = byId.get(edited) + halfWritten(round);
         SemanticProbe.Reading reading = probe.of(rest, Set.of(), ModulesOnThePath.NONE, edited, text,
-                text.length(), TestDay.terms(), Abandonment.NEVER);
+                text.length(), WrittenOn.DAY, Abandonment.NEVER);
         if (reading == null) {
             throw new IllegalStateException("the half-written line is one the probe finishes off");
         }

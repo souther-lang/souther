@@ -9,10 +9,12 @@ import souther.compiler.cst.SyntaxKind;
 import souther.compiler.cst.SyntaxNode;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.query.Abandonment;
 import souther.compiler.query.Compilation;
 import souther.compiler.source.SourceId;
 
+import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashMap;
@@ -124,6 +126,25 @@ final class SemanticProbe {
 
     private Compilation compile;
     private ModulesOnThePath compiledAgainst;
+
+    /**
+     * What every row this probe's compile evaluates is held to, fixed when the probe is made.
+     *
+     * <p>Held here and not handed over with each request, because the compile it is said to is
+     * kept from one request to the next and brought up to date with a day alone: a policy handed
+     * over per request would reach the first compile and none after it.
+     */
+    private final EvaluationPolicy policy;
+
+    /** A probe whose rows are held to the policy this process's settings ask for. */
+    SemanticProbe() {
+        this(CompileTerms.ofThisProcess().evaluationPolicy());
+    }
+
+    /** A probe whose rows are held to {@code policy}. */
+    SemanticProbe(EvaluationPolicy policy) {
+        this.policy = policy;
+    }
 
     /**
      * What {@code text} would be with what the cursor is in the middle of finished off, or null
@@ -281,19 +302,18 @@ final class SemanticProbe {
      * over, because which of the two a document is is a question with one answer, and a second
      * reading of it here would be a second answer free to differ.
      *
-     * <p>{@code terms} are what the compile is made on: the day its rows are written on, handed over
-     * with the sources because the compile is kept from one request to the next, and the policy of
-     * the run that started the server.
+     * <p>{@code writtenOn} is the day the rows the compile writes are written on, handed over with
+     * the sources because the compile is kept from one request to the next.
      */
     Reading of(Map<String, String> joining, Set<String> broken, ModulesOnThePath path, String uri,
-               String text, int cursor, CompileTerms terms, Abandonment abandonment) {
+               String text, int cursor, LocalDate writtenOn, Abandonment abandonment) {
         return of(joining, broken, path, uri, text, text != null && parses(text) != null, cursor,
-                terms, abandonment);
+                writtenOn, abandonment);
     }
 
     /** The same, for a caller that has already parsed the buffer and says whether it parsed. */
     Reading of(Map<String, String> joining, Set<String> broken, ModulesOnThePath path, String uri,
-               String text, boolean parses, int cursor, CompileTerms terms,
+               String text, boolean parses, int cursor, LocalDate writtenOn,
                Abandonment abandonment) {
         Repair repair = repair(text, parses, cursor);
         if (repair == null) {
@@ -302,10 +322,11 @@ final class SemanticProbe {
         Map<String, String> sources = new LinkedHashMap<>(joining);
         sources.put(uri, repair.text());
         if (compile == null || !path.equals(compiledAgainst)) {
-            compile = Compilation.ofDocuments(sources, broken, path.path(), terms);
+            compile = Compilation.ofDocuments(sources, broken, path.path(),
+                    new CompileTerms(writtenOn, policy));
             compiledAgainst = path;
         } else {
-            compile.update(sources, broken, terms.writtenOn());
+            compile.update(sources, broken, writtenOn);
         }
         compile.abandonWhen(abandonment);
         // In the document it was inserted into, and said so: a place that names no text is in the

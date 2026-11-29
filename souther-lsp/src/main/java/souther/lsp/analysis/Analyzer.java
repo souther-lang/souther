@@ -160,7 +160,7 @@ public final class Analyzer {
      * reached, which is what {@link LastAnswered} is for and what a receiver must not be read
      * through — the fields of the type that used to be there wear the shape of a right answer.
      */
-    private final SemanticProbe probe = new SemanticProbe();
+    private final SemanticProbe probe;
 
     /**
      * How much of what the rows cover this editor was told to measure. Off by default.
@@ -206,6 +206,7 @@ public final class Analyzer {
         this.clock = clock;
         this.writtenOn = LocalDate.now(clock);
         this.policy = policy;
+        this.probe = new SemanticProbe(policy);
     }
 
     /** What a compile asked for by the request being answered is made on. */
@@ -2176,7 +2177,7 @@ public final class Analyzer {
         // asked about while its closing bracket is not typed, which is most of the time.
         SemanticProbe.Reading reading =
                 probe.of(rest, sorted.broken(), graph.onThePath(), uri, text, buffer.parses(),
-                        cursor, terms(), abandonment);
+                        cursor, writtenOn, abandonment);
         Compilation compilation = reading == null ? compileOf(graph) : reading.compilation();
         String module = moduleOf(compilation, graph, uri);
         if (module == null) {
@@ -2497,7 +2498,7 @@ public final class Analyzer {
         rest.remove(uri);
         SemanticProbe.Reading reading =
                 probe.of(rest, sorted.broken(), graph.onThePath(), uri, text, buffer.parses(),
-                        cursor, terms(), abandonment);
+                        cursor, writtenOn, abandonment);
         if (reading == null) {
             return List.of();
         }

@@ -226,6 +226,10 @@ public final class Compilation {
      * across requests — an editor's, across midnight — and the day it was made on is not the day
      * a row it writes for this request is written on. Said with every update, so that no keeper
      * can bring the sources up to date and leave the day behind; the same day sets nothing.
+     *
+     * <p>The day and not the policy. The policy is a term of the compilation and stays what it was
+     * made on for as long as it is kept; a keeper whose policy is fixed for longer than a day hands
+     * it over when the compilation is made, and one whose policy changes makes another.
      */
     public void update(Map<String, String> byId, Set<String> broken, LocalDate writtenOn) {
         db.set(new Front.Day(), new Today(writtenOn));

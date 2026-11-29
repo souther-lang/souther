@@ -49,11 +49,14 @@ public final class DoesNotComeBack {
      */
     static final EvaluationPolicy POLICY = EvaluationPolicy.of(50_000L);
 
+    /** What a compile below is made on: the day the tests write rows on, and this budget. */
+    private static final CompileTerms TERMS = new CompileTerms(TestDay.DATE, POLICY);
+
     /** As {@link Compiler#compile(String)}, on this budget: the same first error, raised the same
      *  way, without waiting out a default set for models that come back. */
     static void compile(String model) {
         Compiler.compiled(model, "Main", new java.util.ArrayList<>(),
-                souther.compiler.query.Adequacy.Asked.NOTHING, POLICY);
+                souther.compiler.query.Adequacy.Asked.NOTHING, TERMS);
     }
 
     /** As {@link Compiler#compiledModules(java.util.List, souther.compiler.meta.ModulePath,
@@ -61,7 +64,7 @@ public final class DoesNotComeBack {
     static void compileModules(java.util.List<String> sources,
                                java.util.List<souther.compiler.diag.Located> warningsOut) {
         Compiler.compiledModules(sources, souther.compiler.meta.ModulePath.EMPTY, warningsOut,
-                souther.compiler.query.Adequacy.Asked.NOTHING, POLICY);
+                souther.compiler.query.Adequacy.Asked.NOTHING, TERMS);
     }
 
     /** As {@link #compile(String)}, with the work this model does not get back from said rather

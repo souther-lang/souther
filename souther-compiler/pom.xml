@@ -152,7 +152,6 @@
                                 <include>souther/compiler/ACompiledModel*.class</include>
                                 <include>souther/compiler/UnreadBesideItsStops*.class</include>
                                 <include>souther/compiler/NotRead*.class</include>
-                                <include>souther/compiler/TestDay*.class</include>
                             </includes>
                         </configuration>
                     </execution>
