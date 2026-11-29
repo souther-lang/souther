@@ -6,9 +6,13 @@ import souther.compiler.command.TargetCommand;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.Set;
+import java.util.StringJoiner;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -105,7 +109,22 @@ public final class BackendCommand {
             }
             return own.getFirst().get();
         } catch (ServiceConfigurationError | LinkageError | RuntimeException e) {
+            unlessItEndsTheProcess(e);
             throw new Backends.Refused("cli.backend.command.unusable", backend.jar(), why(e));
+        }
+    }
+
+    /**
+     * Throws what {@code thrown} is where it ends the process and not the backend: the JVM out of
+     * memory or stack, which the lookup wraps as it wraps anything a command's constructor throws.
+     * Said as the jar being unusable, it would be a jar refused for what the JVM ran out of, and a
+     * process carrying on past it.
+     */
+    static void unlessItEndsTheProcess(Throwable thrown) {
+        Throwable itsOwn = thrown instanceof ServiceConfigurationError && thrown.getCause() != null
+                ? thrown.getCause() : thrown;
+        if (itsOwn instanceof VirtualMachineError fatal) {
+            throw fatal;
         }
     }
 
@@ -115,12 +134,19 @@ public final class BackendCommand {
      * does not link, another wraps it in the lookup's and says only that the provider was not
      * found.
      */
-    private static String why(Throwable thrown) {
-        StringBuilder said = new StringBuilder(thrown.toString());
-        for (Throwable cause = thrown.getCause(); cause != null; cause = cause.getCause()) {
-            said.append(": ").append(cause);
+    static String why(Throwable thrown) {
+        // What a throwable names as its cause is whatever the jar's code set it to, itself or
+        // something that names it back among it, and saying why a jar is refused has to end.
+        Set<Throwable> said = Collections.newSetFromMap(new IdentityHashMap<>());
+        StringJoiner line = new StringJoiner(": ");
+        for (Throwable each = thrown; each != null; each = each.getCause()) {
+            if (!said.add(each)) {
+                line.add("caused by what is already said");
+                break;
+            }
+            line.add(each.toString());
         }
-        return said.toString();
+        return line.toString();
     }
 
     /**
