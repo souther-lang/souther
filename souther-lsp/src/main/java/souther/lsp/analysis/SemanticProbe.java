@@ -1,5 +1,6 @@
 package souther.lsp.analysis;
 
+import souther.compiler.CompileTerms;
 import souther.compiler.cst.SourceLayout;
 import souther.compiler.cst.CstLexer;
 import souther.compiler.cst.CstParser;
@@ -8,6 +9,7 @@ import souther.compiler.cst.SyntaxKind;
 import souther.compiler.cst.SyntaxNode;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.query.Abandonment;
 import souther.compiler.query.Compilation;
 import souther.compiler.source.SourceId;
@@ -124,6 +126,25 @@ final class SemanticProbe {
 
     private Compilation compile;
     private ModulesOnThePath compiledAgainst;
+
+    /**
+     * What every row this probe's compile evaluates is held to, fixed when the probe is made.
+     *
+     * <p>Held here and not handed over with each request, because the compile it is said to is
+     * kept from one request to the next and brought up to date with a day alone: a policy handed
+     * over per request would reach the first compile and none after it.
+     */
+    private final EvaluationPolicy policy;
+
+    /** A probe whose rows are held to the policy this process's settings ask for. */
+    SemanticProbe() {
+        this(CompileTerms.ofThisProcess().evaluationPolicy());
+    }
+
+    /** A probe whose rows are held to {@code policy}. */
+    SemanticProbe(EvaluationPolicy policy) {
+        this.policy = policy;
+    }
 
     /**
      * What {@code text} would be with what the cursor is in the middle of finished off, or null
@@ -301,7 +322,8 @@ final class SemanticProbe {
         Map<String, String> sources = new LinkedHashMap<>(joining);
         sources.put(uri, repair.text());
         if (compile == null || !path.equals(compiledAgainst)) {
-            compile = Compilation.ofDocuments(sources, broken, path.path()).writtenOn(writtenOn);
+            compile = Compilation.ofDocuments(sources, broken, path.path(),
+                    new CompileTerms(writtenOn, policy));
             compiledAgainst = path;
         } else {
             compile.update(sources, broken, writtenOn);

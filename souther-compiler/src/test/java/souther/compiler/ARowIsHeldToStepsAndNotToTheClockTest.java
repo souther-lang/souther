@@ -103,7 +103,8 @@ class ARowIsHeldToStepsAndNotToTheClockTest {
     void aRowThatSpendsItsStepsFailsTheBuild() {
         CompileException raised = assertThrows(CompileException.class,
                 () -> Compiler.compiled(LOOPS, "Main", new ArrayList<>(),
-                        souther.compiler.query.Adequacy.Asked.NOTHING, holdingTo(10_000L)));
+                        souther.compiler.query.Adequacy.Asked.NOTHING,
+                        new CompileTerms(TestDay.DATE, holdingTo(10_000L))));
 
         assertEquals("E1910", raised.code());
     }

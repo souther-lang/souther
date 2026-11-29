@@ -1,6 +1,7 @@
 package souther.compiler.execute;
 
 import java.time.Duration;
+import java.util.function.Function;
 
 /**
  * What a compile holds one row's evaluation to, whoever runs it.
@@ -105,7 +106,8 @@ public record EvaluationPolicy(long stepLimit, int recursionDepthLimit, Duration
     }
 
     /**
-     * The policy this JVM's settings ask for, read now.
+     * The policy {@code settings} ask for, where {@code settings} answers a setting's name with what
+     * it is set to, or with null where it is not set.
      *
      * <p>Read at the point a compilation is set up, and held by that compilation, rather than read
      * wherever a row happens to be evaluated. A setting read once into a static is fixed for the life
@@ -113,22 +115,27 @@ public record EvaluationPolicy(long stepLimit, int recursionDepthLimit, Duration
      * language server outlives the compile a setting was written for, and two compiles in one JVM may
      * legitimately want different answers.
      *
+     * <p>Whose settings they are is the caller's to say, and nothing here asks the process: a run
+     * handed an environment answers from that environment's properties, and settings that name none
+     * of the three are the default whatever this JVM was started with.
+     *
      * <p>A setting that is missing, unreadable or not positive leaves that part of the default in
      * place. There is nothing useful to say about a budget written as {@code "soon"}, and refusing to
      * compile over it would make a typo in a build script look like a broken model.
      */
-    public static EvaluationPolicy fromSettings() {
+    public static EvaluationPolicy fromSettings(Function<String, String> settings) {
         return new EvaluationPolicy(
-                positiveLong("souther.example.step.limit", DEFAULT_STEP_LIMIT),
+                positiveLong(settings, "souther.example.step.limit", DEFAULT_STEP_LIMIT),
                 (int) Math.min(Integer.MAX_VALUE,
-                        positiveLong("souther.example.recursion.depth",
+                        positiveLong(settings, "souther.example.recursion.depth",
                                 DEFAULT_RECURSION_DEPTH_LIMIT)),
-                Duration.ofMillis(positiveLong("souther.example.compiler.timeout.ms",
+                Duration.ofMillis(positiveLong(settings, "souther.example.compiler.timeout.ms",
                         DEFAULT_COMPILER_TIMEOUT.toMillis())));
     }
 
-    private static long positiveLong(String setting, long fallback) {
-        String written = System.getProperty(setting);
+    private static long positiveLong(Function<String, String> settings, String setting,
+                                     long fallback) {
+        String written = settings.apply(setting);
         if (written == null) {
             return fallback;
         }

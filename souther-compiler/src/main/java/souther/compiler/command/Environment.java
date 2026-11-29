@@ -1,5 +1,8 @@
 package souther.compiler.command;
 
+import souther.compiler.CompileTerms;
+import souther.compiler.execute.EvaluationPolicy;
+
 import java.io.Console;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -110,6 +113,23 @@ public record Environment(Map<String, String> variables, Map<String, String> pro
      */
     public Path path(String written) {
         return workingDirectory.resolve(written);
+    }
+
+    /**
+     * What a compile this run asks for is held to: the run's day, and the policy its properties
+     * ask for. A command and a backend it runs compile on these, so neither reads the day or a
+     * setting off the JVM that holds the run.
+     */
+    public CompileTerms compileTerms() {
+        return new CompileTerms(today, evaluationPolicy());
+    }
+
+    /**
+     * The policy this run's properties ask for, apart from its day: for a command that outlives a
+     * day, such as a language server, and reads the day off a clock as each request arrives.
+     */
+    public EvaluationPolicy evaluationPolicy() {
+        return EvaluationPolicy.fromSettings(properties::get);
     }
 
     /** The user's home, from {@code user.home}. */

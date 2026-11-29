@@ -143,9 +143,14 @@ public final class CompilationSources {
     /** A compilation of these sources, resolving an import that names none of them against
      *  {@code path}. */
     Compilation compilation(ModulePath path) {
+        return compilation(path, CompileTerms.ofThisProcess());
+    }
+
+    /** As {@link #compilation(ModulePath)}, on {@code terms}. */
+    Compilation compilation(ModulePath path, CompileTerms terms) {
         return implicitModuleName == null
-                ? Compilation.ofSources(texts, path)
-                : Compilation.ofSource(texts.get(0), implicitModuleName, path);
+                ? Compilation.ofSources(texts, path, terms)
+                : Compilation.ofSource(texts.get(0), implicitModuleName, path, terms);
     }
 
     /**

@@ -19,4 +19,13 @@ public final class TestDay {
 
     private TestDay() {
     }
+
+    /**
+     * The terms a test compiles on: this day, and the policy this JVM's settings ask for, which is
+     * what the build sets for the tests. Read each time, so a test that changes a setting is held
+     * to it.
+     */
+    public static CompileTerms terms() {
+        return new CompileTerms(DATE, CompileTerms.ofThisProcess().evaluationPolicy());
+    }
 }
