@@ -612,16 +612,16 @@ answered the same.
 `calls` is the question it answers: for each behavior, which behaviors its `let` calls, in what
 order, and under which of its own choices. The answer is a structure of five kinds of node —
 `sequence`, `choice`, `call`, `answer` and `undetermined` — that a tool folds: adding along a
-`sequence` and taking the largest across a `choice` gives the most calls of any path, or the
-greatest total of whatever cost the tool gives each call.
+`sequence` and taking the largest across a `choice` gives an upper bound on the number of calls a
+run makes, or on the total of whatever cost the tool gives each call.
 
 What the structure promises is one-sided. The calls a run makes are the start of a sequence the
-structure spells, so a total over it is a bound that holds. A sequence it spells may be one no run
-makes, so the bound may not be met, and what every run calls cannot be read off it. A `call` is a
-call this body makes and is not opened: what an implemented behavior calls in turn is that
-behavior's own entry. An `undetermined` node is calls the compiler does not place — a function that
-calls a behavior, handed to `List.map` — and a tool has no bound through one unless it supplies its
-own.
+structure spells, so a total over it is an upper bound where no cost is negative. A sequence it
+spells may be one no run makes, so the bound may not be met, and what every run calls cannot be read
+off it. A `call` is a call this body makes and is not opened: what an implemented behavior calls in
+turn is that behavior's own entry. An `undetermined` node is calls the compiler does not place — a
+function that calls a behavior, handed to `List.map` or held in a list that is handed to a helper —
+and a tool has no bound through one unless it supplies its own.
 
 `--module` and `--behavior` narrow what is answered for, and a name that names nothing is refused.
 The document carries `schemaVersion`; its schema ships beside the compiler as

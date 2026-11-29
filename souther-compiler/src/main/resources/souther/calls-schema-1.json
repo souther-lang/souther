@@ -71,7 +71,7 @@
       ]
     },
     "structure": {
-      "description": "What a run calls, as a structure a reader folds. Read as the set of sequences of calls it spells — the parts of a `sequence` one after another, one arm of each `choice` — the calls a run makes, in the order it makes them, are the start of one of those sequences, and are all of one where the run answers, with the `answer` that sequence ends in. A sequence spelled here may be one no run makes: an arm is here because the body writes it, whether or not any input takes it, and two choices one condition decides are two choices. So a cost added up over the structure is a bound that holds and may not be met, and nothing here says what every run calls or where a run may end early.",
+      "description": "What a run calls, as a structure a reader folds. Read as the set of sequences of calls it spells — the parts of a `sequence` one after another, one arm of each `choice` — the calls a run makes, in the order it makes them, are the start of one of those sequences, and are all of one where the run answers, with the `answer` that sequence ends in. A sequence spelled here may be one no run makes: an arm is here because the body writes it, whether or not any input takes it, and two choices one condition decides are two choices. So adding along a `sequence` and taking the largest across a `choice` gives an upper bound on the number of calls, or on the total of costs assigned to them where no cost is negative, and the bound may not be met. Nothing here says what every run calls or where a run may end early.",
       "oneOf": [
         {
           "$ref": "#/$defs/sequence"
@@ -238,7 +238,7 @@
           "const": "undetermined"
         },
         "reason": {
-          "description": "`functionHandedOver`: a function that calls is handed to an operation or a behavior, which applies it as many times as it does — `List.map` over a function that calls a behavior. `functionApplied`: a function value held under a name is applied, and which function it holds is not read.",
+          "description": "`functionHandedOver`: a value whose use may call is handed to an operation, a helper or a behavior, which uses it as many times as it does — `List.map` over a function that calls a behavior, and as much a list that holds such a function or a function that answers with one. `functionApplied`: a function value held under a name is applied, and which function it holds is not read.",
           "enum": [
             "functionApplied",
             "functionHandedOver"

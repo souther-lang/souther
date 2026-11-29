@@ -163,24 +163,51 @@ public final class CallsOfABody {
     }
 
     /**
-     * What handing {@code args} to whatever is applied leaves unread: a function among them is
-     * applied by what takes it, as many times as that does. One written here that calls nothing
-     * leaves nothing unread however often it is applied; any other may call, and is not placed.
+     * What handing {@code args} to whatever is applied leaves unread: what takes a value may use
+     * it, as many times as it likes, and the calls using it makes are made there and not placed.
      */
     private CallStructure handedOver(List<Core> args) {
         List<CallStructure> out = new ArrayList<>();
         for (Core arg : args) {
-            Core bare = Core.withoutStanding(arg);
-            if (bare == null || !(bare.type() instanceof Type.FnOf)) {
-                continue;
+            if (usingItMayCall(arg)) {
+                out.add(new NotRead(Why.A_FUNCTION_IS_HANDED_OVER, arg.pos()));
             }
-            if (bare instanceof Core.Block block
-                    && calledBy(block.body()).equals(InOrder.NOTHING)) {
-                continue;
-            }
-            out.add(new NotRead(Why.A_FUNCTION_IS_HANDED_OVER, bare.pos()));
         }
         return inOrder(out);
+    }
+
+    /**
+     * Whether using what {@code e} comes to may call: applying it where it is a function, or
+     * applying a function reached through it — one it holds, or one it answers with.
+     *
+     * <p>A second question beside {@link #calledBy}, and not answered by it. Working out a function
+     * calls nothing whatever applying it does, so that {@code e} calls nothing says nothing of the
+     * value it leaves.
+     *
+     * <p>No is said only where it is read off: of a value no function is reached through, and of a
+     * function written here whose body calls nothing and leaves a value of which the same holds.
+     * Every other value a function may be reached through — a name, a list or a tuple, an answer
+     * of something applied — may call, and what it was bound to or built of is not gone back to.
+     */
+    private boolean usingItMayCall(Core e) {
+        Core bare = Core.withoutStanding(e);
+        if (bare == null || !reachesAFunction(bare.type())) {
+            return false;
+        }
+        return !(bare instanceof Core.Block block)
+                || !calledBy(block.body()).equals(InOrder.NOTHING)
+                || usingItMayCall(block.body());
+    }
+
+    /**
+     * Whether a function may be reached through a value of {@code type}: the type is one, or holds
+     * one at any depth — an element, a member, a key, what a function takes or answers.
+     *
+     * <p>A data holds none, since a field takes no function (spec §blocks), so a name of one is
+     * not gone into. A type nothing has settled may stand for a function.
+     */
+    static boolean reachesAFunction(Type type) {
+        return Type.mentions(type, held -> held instanceof Type.FnOf || held instanceof Type.Open);
     }
 
     /** {@code parts} one after another, with what calls nothing left out. */

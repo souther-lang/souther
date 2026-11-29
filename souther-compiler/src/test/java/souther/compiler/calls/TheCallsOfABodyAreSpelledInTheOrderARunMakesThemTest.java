@@ -2,6 +2,7 @@ package souther.compiler.calls;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.check.BehaviorImplementation;
 import souther.compiler.query.Calls;
+import souther.compiler.types.Type;
 
 /**
  * What a body calls is spelled with every call it makes, in the order a run makes them, under the
@@ -129,6 +131,57 @@ class TheCallsOfABodyAreSpelledInTheOrderARunMakesThemTest {
                 match lookUp(item) with
                     | Missing -> Skipped
                     | Stock -> if check(item) then Done else Skipped
+
+            partial let firstOf (n: Int, askers: List<(Item) -> Bool>, item: Item) : Bool =
+                if n <= 0 then
+                    match List.get(0, askers) with
+                        | Some asker -> asker(item)
+                        | None -> false
+                else firstOf(n - 1, askers, item)
+
+            behavior heldInAList : (item: Item) -> Done | Skipped
+                depends on check
+            let heldInAList (item, check) = {
+                let askers: List<(Item) -> Bool> = [i -> check(i)]
+                if firstOf(item.id, askers, item) then Done else Skipped
+            }
+
+            behavior pureHeldInAList : (item: Item) -> Done | Skipped
+            let pureHeldInAList (item) = {
+                let askers: List<(Item) -> Bool> = [i -> i.id > 0]
+                if firstOf(item.id, askers, item) then Done else Skipped
+            }
+
+            partial let leftOf (n: Int, askers: ((Item) -> Bool, Int), item: Item) : Bool =
+                if n <= 0 then {
+                    let (asker, floor) = askers
+                    asker(item)
+                } else leftOf(n - 1, askers, item)
+
+            behavior heldInATuple : (item: Item) -> Done | Skipped
+                depends on check
+            let heldInATuple (item, check) = {
+                let askers: ((Item) -> Bool, Int) = (i -> check(i), 0)
+                if leftOf(item.id, askers, item) then Done else Skipped
+            }
+
+            behavior pureHeldInATuple : (item: Item) -> Done | Skipped
+            let pureHeldInATuple (item) = {
+                let askers: ((Item) -> Bool, Int) = (i -> i.id > 0, 0)
+                if leftOf(item.id, askers, item) then Done else Skipped
+            }
+
+            partial let made (n: Int, maker: (Int) -> (Item) -> Bool, item: Item) : Bool =
+                if n <= 0 then maker(n)(item) else made(n - 1, maker, item)
+
+            behavior madeByAFunction : (item: Item) -> Done | Skipped
+                depends on check
+            let madeByAFunction (item, check) =
+                if made(item.id, k -> i -> check(i), item) then Done else Skipped
+
+            behavior pureMadeByAFunction : (item: Item) -> Done | Skipped
+            let pureMadeByAFunction (item) =
+                if made(item.id, k -> i -> i.id > k, item) then Done else Skipped
             """;
 
     private static Map<String, CallStructure> read;
@@ -222,6 +275,41 @@ class TheCallsOfABodyAreSpelledInTheOrderARunMakesThemTest {
     void anAttemptIsAChoiceBetweenTheValueBuiltAndEachDeparture() {
         assertEquals("(check; (=Done | =Skipped) | audit; (=Done | =Skipped))",
                 said("attempted"));
+    }
+
+    @Test
+    void aFunctionThatCallsHeldInWhatIsHandedOverIsNotPlaced() {
+        assertEquals("?functionHandedOver; (=Done | =Skipped)", said("heldInAList"));
+        assertEquals("?functionHandedOver; (=Done | =Skipped)", said("heldInATuple"));
+    }
+
+    @Test
+    void aFunctionAnsweringAFunctionThatCallsIsNotPlaced() {
+        assertEquals("?functionHandedOver; (=Done | =Skipped)", said("madeByAFunction"));
+    }
+
+    @Test
+    void aFunctionAnsweringAFunctionThatCallsNothingLeavesNothingUnread() {
+        assertEquals("(=Done | =Skipped)", said("pureMadeByAFunction"));
+    }
+
+    @Test
+    void whatHoldsAFunctionIsNotGoneBackToForWhatItWasBuiltOf() {
+        assertEquals("?functionHandedOver; (=Done | =Skipped)", said("pureHeldInAList"));
+        assertEquals("?functionHandedOver; (=Done | =Skipped)", said("pureHeldInATuple"));
+    }
+
+    @Test
+    void aFunctionMayBeReachedThroughWhatHoldsOneAtAnyDepth() {
+        Type function = new Type.FnOf(List.of(Type.INT), Type.BOOL);
+        assertTrue(CallsOfABody.reachesAFunction(function));
+        assertTrue(CallsOfABody.reachesAFunction(new Type.ListOf(function)));
+        assertTrue(CallsOfABody.reachesAFunction(new Type.OptionOf(new Type.ListOf(function))));
+        assertTrue(CallsOfABody.reachesAFunction(new Type.MapOf(Type.STRING, function)));
+        assertTrue(CallsOfABody.reachesAFunction(new Type.TupleOf(List.of(Type.INT, function))));
+        assertTrue(CallsOfABody.reachesAFunction(new Type.Var("a", false)));
+        assertFalse(CallsOfABody.reachesAFunction(new Type.ListOf(Type.INT)));
+        assertFalse(CallsOfABody.reachesAFunction(new Type.TupleOf(List.of(Type.INT, Type.BOOL))));
     }
 
     private static List<Boolean> heldOnTheArmsOfTheFirstChoice(String behavior) {

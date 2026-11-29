@@ -21,8 +21,8 @@ import souther.compiler.types.ValueName;
  *
  * <p>The other direction is not promised. An arm is here because the body writes it, whether or not
  * any input takes it, and two choices one condition decides are two choices here, so a sequence
- * this spells may be one no run makes. A reader adding up a cost over it gets a bound that holds
- * and may not be met; a reader asking what every run calls gets nothing it can rely on.
+ * this spells may be one no run makes. A reader adding up costs that are not negative over it gets an upper
+ * bound that may not be met; a reader asking what every run calls gets nothing it can rely on.
  *
  * <p><b>Direct calls only.</b> A behavior called is one node whether or not the model implements
  * it, and what that behavior calls is its own structure. Opening it here would make one behavior's
@@ -91,8 +91,8 @@ public sealed interface CallStructure {
         /** A function value is applied, and which function it holds is not read. */
         A_FUNCTION_IS_APPLIED("functionApplied"),
 
-        /** A function that calls is handed to an operation or a behavior, which applies it as many
-         *  times as it does. */
+        /** A value whose use may call — a function, or what one is reached through — is handed to
+         *  an operation, a helper or a behavior, which uses it as many times as it does. */
         A_FUNCTION_IS_HANDED_OVER("functionHandedOver");
 
         private final String word;

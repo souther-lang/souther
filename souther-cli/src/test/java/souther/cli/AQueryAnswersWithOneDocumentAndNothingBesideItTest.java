@@ -88,6 +88,56 @@ class AQueryAnswersWithOneDocumentAndNothingBesideItTest {
         assertFalse(ran.err().isBlank(), "what is wrong with the source is said");
     }
 
+    @Test
+    void aCallOfAnotherModulesBehaviorNamesThatModuleAndWhereItsBodyComesFrom() throws Exception {
+        Path directory = Files.createTempDirectory("souther-query");
+        Path stock = directory.resolve("stock.sou");
+        Files.writeString(stock, """
+                module probe.stock
+
+                data Item = { id: Int }
+
+                behavior lookUp : (item: Item) -> Bool
+
+                behavior isKept : (item: Item) -> Bool
+                    depends on lookUp
+                let isKept (item, lookUp) = lookUp(item)
+                """);
+        Path orders = directory.resolve("orders.sou");
+        Files.writeString(orders, """
+                module probe.orders
+
+                import probe.stock ( Item, lookUp, isKept )
+
+                data Done
+                data Skipped
+
+                behavior decide : (item: Item) -> Done | Skipped
+                    depends on lookUp, isKept
+                let decide (item, lookUp, isKept) =
+                    if lookUp(item) then (if isKept(item) then Done else Skipped) else Skipped
+                """);
+
+        Ran ran = CliInProcess.run("query", "calls", "--module", "probe.orders",
+                stock.toString(), orders.toString());
+
+        assertEquals(0, ran.code(), ran.err());
+        JsonNode document = JSON.readTree(ran.out());
+        assertEquals(List.of("decide"), behaviorsOf(document));
+        JsonNode calls = document.get("behaviors").get(0).get("calls");
+        JsonNode supplied = calls.get("of").get(0);
+        assertEquals(List.of("probe.stock", "lookUp", "injected"), List.of(
+                supplied.get("module").asString(), supplied.get("behavior").asString(),
+                supplied.get("implementation").asString()));
+        JsonNode written = calls.get("of").get(1).get("arms").get(0).get("then").get("of").get(0);
+        assertEquals(List.of("probe.stock", "isKept", "implemented"), List.of(
+                written.get("module").asString(), written.get("behavior").asString(),
+                written.get("implementation").asString()));
+        assertEquals("probe.orders", document.get("behaviors").get(0).get("module").asString());
+        assertTrue(document.get("sources").has(supplied.get("at").get("sourceId").asString()),
+                () -> "the place of a call is in a source the document names: " + document);
+    }
+
     private static List<String> behaviorsOf(JsonNode document) {
         List<String> out = new ArrayList<>();
         document.get("behaviors").forEach(each -> out.add(each.get("behavior").asString()));
