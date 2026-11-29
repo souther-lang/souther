@@ -97,6 +97,11 @@ class AReaderOfHowAnArmWasDecidedNamesEveryWayThereIsTest {
                 + " number, and every other way of deciding states nothing of it. Read of the"
                 + " arithmetic of the comparison, which no reader of what a condition means over"
                 + " the input is handed");
+        READERS.put("souther.compiler.calls.CallsOfABody#taken", "how the arm is written for a tool"
+                + " that reads which calls a run makes: where the condition stands and which way"
+                + " it came out, the cases, the type built, the clause refused. What choosing the"
+                + " arm binds or settles is not read, since the calls of an arm are there whatever"
+                + " takes it");
     }
 
     @Test
