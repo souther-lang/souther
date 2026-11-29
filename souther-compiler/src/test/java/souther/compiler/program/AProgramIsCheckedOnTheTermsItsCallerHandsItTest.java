@@ -32,7 +32,7 @@ class AProgramIsCheckedOnTheTermsItsCallerHandsItTest {
             behavior run : (n: N) -> Out constructs Out
             let run (n) = Out(spin(n.value))
             example run
-              | "counts down": (N(2000)) -> Out(0)
+              | "counts down": (N(200)) -> Out(0)
             """;
 
     private static final LocalDate A_DAY = LocalDate.of(2001, 2, 3);

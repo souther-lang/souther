@@ -67,9 +67,12 @@ class TheCompilerAsksItsProcessForADayOrASettingOnlyWhereItSaysWhyTest {
             "souther/compiler/doc/McpServer -> java/lang/System#getProperty",
             "souther/compiler/execute/jvm/JvmDeadlines -> java/lang/System#getProperty");
 
+    /** What the compiler's classes ask, walked once for both tests below. */
+    private static final List<String> ASKED = asking();
+
     @Test
     void everyPlaceTheCompilerAsksItsProcessForADayOrASettingIsWrittenDownHere() {
-        assertEquals(ASKS, asking(),
+        assertEquals(ASKS, ASKED,
                 "a compile takes its day and its policy from the CompileTerms it was made on;"
                         + " a caller with a run of its own says them from its Environment");
     }
@@ -78,7 +81,7 @@ class TheCompilerAsksItsProcessForADayOrASettingOnlyWhereItSaysWhyTest {
      *  answer above is about the compiler's classes. */
     @Test
     void theWalkSeesWhereACompilesTermsAreRead() {
-        assertTrue(asking().contains("souther/compiler/CompileTerms -> java/time/LocalDate#now"),
+        assertTrue(ASKED.contains("souther/compiler/CompileTerms -> java/time/LocalDate#now"),
                 "CompileTerms.ofThisProcess reads the day, so a walk not finding that is finding"
                         + " nothing");
     }

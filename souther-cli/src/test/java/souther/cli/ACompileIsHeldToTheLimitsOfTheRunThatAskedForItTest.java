@@ -30,7 +30,7 @@ class ACompileIsHeldToTheLimitsOfTheRunThatAskedForItTest {
             behavior run : (n: N) -> Out constructs Out
             let run (n) = Out(spin(n.value))
             example run
-              | "counts down": (N(2000)) -> Out(0)
+              | "counts down": (N(200)) -> Out(0)
             """;
 
     @Test

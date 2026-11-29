@@ -102,9 +102,14 @@ class TheCommandLineReadsItsProcessThroughItsEnvironmentAloneTest {
                     + "Ljava/util/List;Lsouther/compiler/meta/ModulePath;)Ljava/lang/String;"
                     + " -> souther/compiler/CompileTerms#ofThisProcess");
 
+    /** What the command line asks, and the calls it makes into a compile, each walked once for the
+     *  tests below. */
+    private static final List<String> ASKED = asking();
+    private static final List<Call> INTO = intoACompile();
+
     @Test
     void everyPlaceTheCommandLineAsksItsProcessIsWrittenDownHere() {
-        assertEquals(ASKS, asking(),
+        assertEquals(ASKS, ASKED,
                 "read it from the Environment the run is handed: a path through Environment.path,"
                         + " a variable or a property through the Environment, a stream through its"
                         + " in, out and err");
@@ -134,7 +139,7 @@ class TheCommandLineReadsItsProcessThroughItsEnvironmentAloneTest {
      *  them. */
     @Test
     void theWalkSeesTheCommandLine() {
-        assertTrue(asking().stream().anyMatch(row -> row.startsWith(HANDED_TO_A_COMMAND)),
+        assertTrue(ASKED.stream().anyMatch(row -> row.startsWith(HANDED_TO_A_COMMAND)),
                 "the Environment reads the process, so a walk not finding that is finding nothing");
         assertTrue(theCommandLine().stream().anyMatch(each -> each.thisClass().asInternalName()
                         .equals("souther/cli/Main")),
@@ -171,7 +176,7 @@ class TheCommandLineReadsItsProcessThroughItsEnvironmentAloneTest {
      *  calls. */
     private static List<String> compilingOnTheProcesssTerms() {
         Set<String> out = new TreeSet<>();
-        for (Call call : intoACompile()) {
+        for (Call call : INTO) {
             if (call.onTheProcesssTerms()) {
                 out.add(call.row());
             }
@@ -181,7 +186,7 @@ class TheCommandLineReadsItsProcessThroughItsEnvironmentAloneTest {
 
     /** Every call into a compile, as the calling method and what it calls. */
     private static List<String> intoACompileRows() {
-        return intoACompile().stream().map(Call::row).sorted().toList();
+        return INTO.stream().map(Call::row).sorted().toList();
     }
 
     private static List<Call> intoACompile() {
