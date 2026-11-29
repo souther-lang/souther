@@ -66,7 +66,7 @@ class ADocumentOfCallsIsShapedTheWayItsSchemaSaysTest {
 
     @BeforeAll
     static void written() {
-        Compilation model = ACompiledModel.answered(MODEL);
+        Compilation model = ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
         document = JSON.readTree(CallsDocument.of(model, null, null)
                 .json(SourceRendering.namedByIdentity(model.texts())));
     }

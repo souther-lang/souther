@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.check.BehaviorImplementation;
 import souther.compiler.query.Calls;
+import souther.compiler.query.Compilation;
 import souther.compiler.types.Type;
 
 /**
@@ -188,7 +189,7 @@ class TheCallsOfABodyAreSpelledInTheOrderARunMakesThemTest {
 
     @BeforeAll
     static void compiled() {
-        read = ACompiledModel.answered(MODEL).db()
+        read = ACompiledModel.checks(Compilation.ofSource(MODEL, "Main")).db()
                 .ask(new Calls.Structures("probe.shapes")).value();
     }
 

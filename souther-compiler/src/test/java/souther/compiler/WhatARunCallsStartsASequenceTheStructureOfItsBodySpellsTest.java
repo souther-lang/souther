@@ -145,53 +145,66 @@ class WhatARunCallsStartsASequenceTheStructureOfItsBodySpellsTest {
         }
     }
 
-    private static final List<Long> INPUTS = List.of(0L, 1L, 2L);
+    /** Below and above every threshold a body writes, and none at and one round a helper recurs. */
+    private static final List<Long> INPUTS = List.of(0L, 1L);
+
+    /** One run, and what it was asked with. Each is made once, and every test reads the same. */
+    private record Asked(String behavior, long input, List<Long> script, Ran ran) {
+
+        @Override
+        public String toString() {
+            return behavior + "(" + input + ") answered " + script + " called " + ran.calls();
+        }
+    }
+
+    private static final List<Asked> RUNS = new ArrayList<>();
 
     private static Map<String, CallStructure> structures;
     private static ClassLoader loader;
 
     @BeforeAll
-    static void compiled() {
-        Compilation model = ACompiledModel.answered(MODEL);
+    static void compiled() throws Exception {
+        Compilation model = ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
         structures = model.db().ask(new Calls.Structures(MODULE)).value();
         loader = new BytesClassLoader(model.classes(),
                 WhatARunCallsStartsASequenceTheStructureOfItsBodySpellsTest.class.getClassLoader());
-    }
-
-    @Test
-    void everyRunCallsTheStartOfASpelledSequenceAndAllOfOneWhereItAnswers() throws Exception {
         for (String behavior : HANDED.keySet()) {
-            CallStructure structure = structures.get(behavior);
-            Set<List<String>> met = new LinkedHashSet<>();
             for (long input : INPUTS) {
                 for (List<Long> script : SCRIPTS) {
-                    Ran ran = run(behavior, input, script);
-                    met.add(ran.calls());
-                    String run = behavior + "(" + input + ") answered " + script + " called "
-                            + ran.calls() + " under " + structure;
-                    assertTrue(startsASpelledSequence(structure, ran.calls()),
-                            () -> "no spelled sequence starts with what was called: " + run);
-                    ran.answer().ifPresent(answer -> assertTrue(
-                            isASpelledSequenceAnswering(structure, ran.calls(), answer),
-                            () -> "no spelled sequence is what was called, answering "
-                                    + answer.getClass().getSimpleName() + ": " + run));
+                    RUNS.add(new Asked(behavior, input, script, run(behavior, input, script)));
                 }
             }
-            assertTrue(met.stream().anyMatch(calls -> !calls.isEmpty()),
-                    () -> "no run of " + behavior + " called anything, so nothing was held: " + met);
         }
     }
 
     @Test
-    void aRunEndsWithoutAnsweringExactlyWhereTheValueItBuildsIsRefused() throws Exception {
-        for (String behavior : HANDED.keySet()) {
-            for (long input : INPUTS) {
-                for (List<Long> script : SCRIPTS) {
-                    boolean refused = behavior.equals("endsOnTheWay") && script.getFirst() <= 0;
-                    assertEquals(refused, run(behavior, input, script).answer().isEmpty(),
-                            behavior + "(" + input + ") answered " + script);
-                }
+    void everyRunCallsTheStartOfASpelledSequenceAndAllOfOneWhereItAnswers() {
+        Set<String> called = new LinkedHashSet<>();
+        for (Asked asked : RUNS) {
+            CallStructure structure = structures.get(asked.behavior());
+            Ran ran = asked.ran();
+            if (!ran.calls().isEmpty()) {
+                called.add(asked.behavior());
             }
+            assertTrue(startsASpelledSequence(structure, ran.calls()),
+                    () -> "no spelled sequence starts with what was called: " + asked
+                            + " under " + structure);
+            ran.answer().ifPresent(answer -> assertTrue(
+                    isASpelledSequenceAnswering(structure, ran.calls(), answer),
+                    () -> "no spelled sequence is what was called, answering "
+                            + answer.getClass().getSimpleName() + ": " + asked
+                            + " under " + structure));
+        }
+        assertEquals(HANDED.keySet(), called,
+                "a behavior no run of which called anything is one nothing was held of");
+    }
+
+    @Test
+    void aRunEndsWithoutAnsweringExactlyWhereTheValueItBuildsIsRefused() {
+        for (Asked asked : RUNS) {
+            boolean refused = asked.behavior().equals("endsOnTheWay")
+                    && asked.script().getFirst() <= 0;
+            assertEquals(refused, asked.ran().answer().isEmpty(), asked.toString());
         }
     }
 
