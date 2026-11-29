@@ -2,15 +2,26 @@ package souther.compiler;
 
 import souther.compiler.source.SourceId;
 
+import souther.compiler.command.Environment;
 import souther.compiler.execute.EvaluationPolicy;
+import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.FailurePhase;
 import souther.compiler.observe.RowOutcome;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.Front;
 import souther.compiler.query.Output;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -37,7 +48,11 @@ class ASettingBelongsToTheCompileThatReadItTest {
 
     /** The row of the model, which the compile refuses with {@code refusals} and nothing else. */
     private static RowOutcome onlyRow(List<String> refusals) {
-        Compilation compilation = Compilation.ofSource(COUNTS_DOWN, "Main");
+        return onlyRow(refusals, Compilation.ofSource(COUNTS_DOWN, "Main"));
+    }
+
+    /** As above, of {@code compilation}, a compilation of the model. */
+    private static RowOutcome onlyRow(List<String> refusals, Compilation compilation) {
         ACompiledModel.refusedWith(refusals, compilation);
         SourceId sourceId = compilation.exampleSourcesOf("example.setting").getFirst();
         List<RowOutcome> rows = compilation.db()
@@ -79,12 +94,40 @@ class ASettingBelongsToTheCompileThatReadItTest {
      *  typo in a build script is not a reason to refuse to compile a model. */
     @Test
     void aSettingThatIsNotANumberLeavesTheDefaultInPlace() {
+        assertEquals(EvaluationPolicy.DEFAULT_STEP_LIMIT,
+                EvaluationPolicy.fromSettings(Map.of("souther.example.step.limit", "soon")::get)
+                        .stepLimit());
+    }
+
+    /**
+     * A compile made on an environment's terms is held to that environment's day and settings, and
+     * to none of this JVM's.
+     *
+     * <p>The JVM is set to the opposite of what each environment says, so a compile that read the
+     * JVM instead would answer the other way round: an environment naming no limit runs the row to
+     * the end while the JVM's limit would stop it, and one naming a limit stops it while the JVM
+     * says nothing.
+     */
+    @Test
+    void aCompileOnAnEnvironmentsTermsReadsNothingOfTheJvm() {
+        LocalDate anotherDay = LocalDate.of(2001, 2, 3);
         String before = System.getProperty("souther.example.step.limit");
         try {
-            System.setProperty("souther.example.step.limit", "soon");
+            System.setProperty("souther.example.step.limit", "100");
+            Compilation unbounded = Compilation.ofSource(COUNTS_DOWN, "Main", ModulePath.EMPTY,
+                    environment(anotherDay, Map.of()).compileTerms());
+            assertEquals(FailurePhase.NONE, onlyRow(List.of(), unbounded).failurePhase(),
+                    "the environment names no limit, so the JVM's does not apply");
+            assertEquals(anotherDay, unbounded.db().ask(new Front.Day()).value().date(),
+                    "the rows are written on the environment's day");
 
-            assertEquals(EvaluationPolicy.DEFAULT_STEP_LIMIT,
-                    EvaluationPolicy.fromSettings().stepLimit());
+            System.clearProperty("souther.example.step.limit");
+            Compilation bounded = Compilation.ofSource(COUNTS_DOWN, "Main", ModulePath.EMPTY,
+                    environment(anotherDay, Map.of("souther.example.step.limit", "100"))
+                            .compileTerms());
+            assertEquals(FailurePhase.STEP_LIMIT,
+                    onlyRow(List.of("E1910"), bounded).failurePhase(),
+                    "the environment's limit applies though the JVM names none");
         } finally {
             if (before == null) {
                 System.clearProperty("souther.example.step.limit");
@@ -92,5 +135,14 @@ class ASettingBelongsToTheCompileThatReadItTest {
                 System.setProperty("souther.example.step.limit", before);
             }
         }
+    }
+
+    private static Environment environment(LocalDate today, Map<String, String> properties) {
+        Map<String, String> given = new HashMap<>(properties);
+        given.put("user.home", "/nowhere");
+        return new Environment(Map.of(), given, Path.of(""), InputStream.nullInputStream(),
+                new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8),
+                false, today);
     }
 }

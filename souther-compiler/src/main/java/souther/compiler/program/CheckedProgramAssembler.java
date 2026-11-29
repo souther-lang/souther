@@ -1,6 +1,7 @@
 package souther.compiler.program;
 
 import souther.compiler.CompilationSources;
+import souther.compiler.CompileTerms;
 import souther.compiler.Compiler;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.Hir;
@@ -43,6 +44,7 @@ import souther.compiler.observe.RowStatement;
 import souther.compiler.observe.StoodIn;
 import souther.compiler.observe.ValueTypes;
 import souther.compiler.query.Acceptance;
+import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Compositions;
@@ -82,13 +84,14 @@ final class CheckedProgramAssembler {
 
     private CheckedProgramAssembler() {}
 
-    static CheckedProgram of(CompilationSources sources, ModulePath path) {
+    static CheckedProgram of(CompilationSources sources, ModulePath path, CompileTerms terms) {
         // The language's verdict, asked by the batch compile itself rather than restated here.
         // Stopping at the check would make this the one reading that accepts a program with a row
         // that disagrees, and building the compilation apart from it would make this the one that
         // names a lone file differently — and an output built on either would ship an artifact for
         // what another output refuses to build.
-        return assembled(Compiler.compiled(sources, path, new ArrayList<>()));
+        return assembled(Compiler.compiled(sources, path, new ArrayList<>(), Adequacy.Asked.NOTHING,
+                terms));
     }
 
     /**

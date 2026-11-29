@@ -3,6 +3,7 @@ package souther.cli;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.JvmClassName;
 import souther.compiler.CompilationSources;
+import souther.compiler.CompileTerms;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.Compiler;
 import souther.compiler.CanonicalNames;
@@ -574,7 +575,8 @@ public final class Main {
         List<Located> warnings = new ArrayList<>();
         Map<String, ClassFileImage> classes;
         try {
-            classes = compiledClasses(read, classPath, warnings, measure);
+            classes = compiledClasses(read, classPath, warnings, measure,
+                    environment.compileTerms());
         } catch (CompileException e) {
             reportCompileError(e, contexts, render);
             return 1;
@@ -694,7 +696,7 @@ public final class Main {
             String chosenBehavior = behavior;
             boolean leaving = !toTheEnd;
             Compilation compilation = Compiler.analyzed(read, path, warnings, measure,
-                    environment.today(), new Adequacy.Choice(module, behavior),
+                    environment.compileTerms(), new Adequacy.Choice(module, behavior),
                     early -> {
                         // A behavior whose author is told what to change, and which is dear to
                         // measure as it is written, is left for the change: whoever reads the
@@ -1151,7 +1153,7 @@ public final class Main {
         SourceContextResolver contexts = read.contexts();
         List<Located> warnings = new ArrayList<>();
         try {
-            String output = Runner.run(invocation, read, warnings);
+            String output = Runner.run(invocation, read, warnings, environment.compileTerms());
             // The warnings go to stderr and the behavior's output to stdout, so a caller piping the
             // result reads JSON and nothing else.
             report(warnings, contexts, render);
@@ -1466,36 +1468,34 @@ public final class Main {
     }
 
     /** As above, warning about what the model's {@code example}s do not cover, at the level the
-     * caller asked for. Off leaves the compile exactly as it was. */
+     * caller asked for. Off leaves the compile exactly as it was.
+     *
+     * <p>On the terms this process asks for: these are for a caller that holds no run, and a run
+     * compiles on its environment's terms. */
     static List<Path> compileToDir(List<Path> sources, Path outDir, List<Path> classPath,
                                    List<Located> warningsOut, Adequacy.Asked measure)
             throws IOException {
-        return writeClasses(compiledClasses(sources, classPath, warningsOut, measure), outDir);
+        return writeClasses(compiledClasses(read(sources), classPath, warningsOut, measure,
+                CompileTerms.ofThisProcess()), outDir);
     }
 
     /**
      * The classes the sources compile to, by binary name, with the compile's warnings collected into
-     * {@code warningsOut}.
+     * {@code warningsOut}, on {@code terms}.
      *
      * <p>Held apart from writing them because a command may read the warnings before deciding whether
      * this build is one it accepts, and a build it does not accept writes nothing: the exit code says
      * the classes are not the output of an accepted compile, and a directory holding them anyway is
      * what a later step would read as if they were.
      */
-    static Map<String, ClassFileImage> compiledClasses(List<Path> sources, List<Path> classPath,
-                                               List<Located> warningsOut, Adequacy.Asked measure)
-            throws IOException {
-        return compiledClasses(read(sources), classPath, warningsOut, measure);
-    }
-
-    /** As above, of sources already read. */
     private static Map<String, ClassFileImage> compiledClasses(CompilationSources sources,
                                                                List<Path> classPath,
                                                                List<Located> warningsOut,
-                                                               Adequacy.Asked measure) {
+                                                               Adequacy.Asked measure,
+                                                               CompileTerms terms) {
         ModulePath path = classPath.isEmpty() ? ModulePath.EMPTY : ModulePath.ofClassPath(classPath);
         List<Located> compileWarnings = new ArrayList<>();
-        Compilation compilation = Compiler.compiled(sources, path, compileWarnings, measure);
+        Compilation compilation = Compiler.compiled(sources, path, compileWarnings, measure, terms);
         warningsOut.addAll(compileWarnings);
         return compilation.classes();
     }

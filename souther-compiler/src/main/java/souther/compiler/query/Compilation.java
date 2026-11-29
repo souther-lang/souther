@@ -2,6 +2,7 @@ package souther.compiler.query;
 
 import souther.compiler.execute.jvm.JvmExampleDeadlines;
 import souther.compiler.execute.jvm.JvmProgramImages;
+import souther.compiler.CompileTerms;
 import souther.compiler.DefaultStdlib;
 import souther.compiler.source.SourceId;
 
@@ -29,7 +30,6 @@ import souther.compiler.meta.ModulePath;
 import souther.compiler.numeric.Today;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -85,16 +85,13 @@ public final class Compilation {
      *  one it has is still a loader over what there is. */
     private final LoaderOverClasses loader = new LoaderOverClasses();
 
-    private Compilation() {
-        // Read now, so this compilation is held to what the settings said when it started rather than
-        // to what the first compile in this JVM happened to read. A caller with a reason of its own
-        // says so with withEvaluationPolicy.
-        db.set(new Front.Policy(), souther.compiler.execute.EvaluationPolicy.fromSettings());
-        // The day rows are written on, read once as the compilation starts, so that every row of
-        // one compilation is written on the same day however long it runs. The day where this
-        // runs, which is the day the person reading the rows is on. A caller with a day of its own
-        // says so with writtenOn.
-        db.set(new Front.Day(), new Today(LocalDate.now(ZoneId.systemDefault())));
+    private Compilation(CompileTerms terms) {
+        // What the one asking for this compile said it is held to and what day it is, set before
+        // anything is asked so every row of one compilation is under the same policy and written on
+        // the same day however long it runs. Nothing here reads them off the process: a caller
+        // that has no terms of its own takes the process's through CompileTerms.ofThisProcess.
+        db.set(new Front.Policy(), terms.evaluationPolicy());
+        db.set(new Front.Day(), new Today(terms.writtenOn()));
         // The one place a reading policy is made. Everything that reads a declaration is handed
         // this one, so a declaration read twice in one compilation is read the same way both times.
         db.set(new Front.Reading(), Front.Reading.STANDARD);
@@ -128,9 +125,15 @@ public final class Compilation {
     }
 
     /** A compile of several sources identified by their position, the way a build hands them over.
-     * An import naming no module among them is resolved against {@code path}. */
+     * An import naming no module among them is resolved against {@code path}. On the terms this
+     * process asks for. */
     public static Compilation ofSources(List<String> sources, ModulePath path) {
-        Compilation c = new Compilation();
+        return ofSources(sources, path, CompileTerms.ofThisProcess());
+    }
+
+    /** As {@link #ofSources(List, ModulePath)}, on {@code terms}. */
+    public static Compilation ofSources(List<String> sources, ModulePath path, CompileTerms terms) {
+        Compilation c = new Compilation(terms);
         List<SourceId> ids = new ArrayList<>();
         for (int i = 0; i < sources.size(); i++) {
             SourceId id = idOfSourceIndex(i);
@@ -176,7 +179,13 @@ public final class Compilation {
      * are separate, and this is the second of them.
      */
     public static Compilation ofSource(String source, String defaultModuleName, ModulePath path) {
-        Compilation c = ofSources(List.of(source), path);
+        return ofSource(source, defaultModuleName, path, CompileTerms.ofThisProcess());
+    }
+
+    /** As {@link #ofSource(String, String, ModulePath)}, on {@code terms}. */
+    public static Compilation ofSource(String source, String defaultModuleName, ModulePath path,
+                                       CompileTerms terms) {
+        Compilation c = ofSources(List.of(source), path, terms);
         c.db.set(new Front.DefaultName(), defaultModuleName);
         return c;
     }
@@ -188,7 +197,7 @@ public final class Compilation {
      */
     public static Compilation ofDocuments(Map<String, String> byId, Set<String> broken,
                                           ModulePath path) {
-        Compilation c = new Compilation();
+        Compilation c = new Compilation(CompileTerms.ofThisProcess());
         for (Map.Entry<String, String> e : byId.entrySet()) {
             c.db.set(new Front.Text(new SourceId(e.getKey())), e.getValue());
         }

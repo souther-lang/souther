@@ -193,7 +193,15 @@ public final class Compiler {
     /** As above, telling the compile how much of the rows' coverage to measure and warn about. */
     public static Compilation compiled(CompilationSources sources, ModulePath path,
                                        List<Located> warningsOut, Adequacy.Asked measure) {
-        return driven(() -> accepted(sources.compilation(path), warningsOut, measure,
+        return compiled(sources, path, warningsOut, measure, CompileTerms.ofThisProcess());
+    }
+
+    /** As above, on {@code terms}: the day and the policy of the run asking for the compile, read
+     *  nowhere else. */
+    public static Compilation compiled(CompilationSources sources, ModulePath path,
+                                       List<Located> warningsOut, Adequacy.Asked measure,
+                                       CompileTerms terms) {
+        return driven(() -> accepted(sources.compilation(path, terms), warningsOut, measure,
                 null, null, null));
     }
 
@@ -266,16 +274,16 @@ public final class Compiler {
     }
 
     /**
-     * As above, measuring only the behaviors {@code choice} names, and handing the compilation to
-     * {@code beforeTheMeasurement} once it is told what to measure and before anything is
-     * asked of it: what a caller can say of the model without the measurement is said before it
-     * waits for one.
+     * As above, on {@code terms} rather than on the day the compilation starts, measuring only the
+     * behaviors {@code choice} names, and handing the compilation to {@code beforeTheMeasurement}
+     * once it is told what to measure and before anything is asked of it: what a caller can say of
+     * the model without the measurement is said before it waits for one.
      */
     public static Compilation analyzed(CompilationSources sources, ModulePath path,
                                        List<Located> warningsOut, Adequacy.Asked measure,
-                                       LocalDate writtenOn, Adequacy.Choice choice,
+                                       CompileTerms terms, Adequacy.Choice choice,
                                        Consumer<Compilation> beforeTheMeasurement) {
-        Compilation compilation = sources.compilation(path).writtenOn(writtenOn);
+        Compilation compilation = sources.compilation(path, terms);
         compilation.choose(choice);
         return driven(() -> {
             compilation.measure(measure);
