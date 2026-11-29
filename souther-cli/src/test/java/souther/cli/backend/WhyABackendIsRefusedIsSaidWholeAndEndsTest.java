@@ -1,7 +1,7 @@
 package souther.cli.backend;
 
 import souther.cli.EndOfTheProcess;
-import souther.cli.Why;
+import souther.compiler.command.Why;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

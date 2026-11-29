@@ -2,7 +2,7 @@ package souther.cli.init;
 
 import souther.compiler.command.Environment;
 import souther.cli.ProjectVersion;
-import souther.cli.Why;
+import souther.compiler.command.Why;
 import souther.compiler.Reserved;
 import souther.compiler.diag.Messages;
 import souther.compiler.io.Place;

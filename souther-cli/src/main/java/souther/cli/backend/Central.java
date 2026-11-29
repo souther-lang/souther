@@ -1,6 +1,6 @@
 package souther.cli.backend;
 
-import souther.cli.Why;
+import souther.compiler.command.Why;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;

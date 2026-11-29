@@ -1,6 +1,6 @@
 package souther.cli.backend;
 
-import souther.cli.Why;
+import souther.compiler.command.Why;
 import souther.compiler.command.Environment;
 import souther.compiler.io.Listing;
 import souther.compiler.io.WholeFile;

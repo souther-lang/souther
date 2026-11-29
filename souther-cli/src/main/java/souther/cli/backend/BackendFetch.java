@@ -1,6 +1,6 @@
 package souther.cli.backend;
 
-import souther.cli.Why;
+import souther.compiler.command.Why;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;

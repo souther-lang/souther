@@ -1,7 +1,7 @@
 package souther.cli.backend;
 
 import souther.cli.EndOfTheProcess;
-import souther.cli.Why;
+import souther.compiler.command.Why;
 import souther.compiler.command.Environment;
 import souther.compiler.command.TargetCommand;
 

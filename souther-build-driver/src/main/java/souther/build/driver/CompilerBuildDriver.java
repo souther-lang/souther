@@ -8,6 +8,7 @@ import souther.build.SoutherBuildDriver;
 import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.Compiler;
+import souther.compiler.command.Why;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.DiagnosticRenderer;
 import souther.compiler.diag.HumanRenderer;
@@ -53,21 +54,11 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
             // so a build that never reports one lets them accumulate while staying green.
             return new BuildResult(true, rendered(warnings, sources, locale, Severity.WARNING));
         } catch (IOException e) {
-            throw new UncheckedIOException(withWhatItCarries(e), e);
+            // A build tool says the message of what a plugin throws and not what it suppressed, so
+            // what it carries (a class file left beside its name, which names a write that failed
+            // part way replaced) is said in the message.
+            throw new UncheckedIOException(Why.whole(e), e);
         }
-    }
-
-    /**
-     * What {@code e} is, and then what it carries as suppressed: a class file left beside its
-     * name, and which names a write that failed part way replaced. A build tool says the message
-     * of what a plugin throws and not what it suppressed, so it is said in the message.
-     */
-    private static String withWhatItCarries(IOException e) {
-        StringBuilder said = new StringBuilder(e.toString());
-        for (Throwable carried : e.getSuppressed()) {
-            said.append("; ").append(carried.getMessage());
-        }
-        return said.toString();
     }
 
     /**

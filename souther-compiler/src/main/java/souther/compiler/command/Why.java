@@ -1,4 +1,4 @@
-package souther.cli;
+package souther.compiler.command;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -8,10 +8,11 @@ import java.util.Set;
 import java.util.StringJoiner;
 
 /**
- * Why something failed, as the command line says it: the one place in it a throwable becomes
- * words.
+ * Why something failed, as a command says it: the one place a throwable becomes words, for the
+ * command line, the build driver and every {@link TargetCommand} alike, so that what one of them
+ * says of a failure is what each of them says.
  *
- * <p>What this compiler's code throws carries a sentence and is said as it. What anything else
+ * <p>What Souther's code throws, a backend's among it, carries a sentence and is said as it. What anything else
  * throws does not: the message of a file that is not there is its path and nothing more, of a
  * connection that was refused it is often nothing at all, of text that is not UTF-8 it is
  * {@code Input length = 1}, and what happened is in the name of its class and in what caused it.
