@@ -10,7 +10,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -28,14 +30,20 @@ class ARunEndsInSuccessOnlyWhereItSucceededTest {
         Environment environment = CliInProcess.environment(scratch,
                 new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream(), err);
 
-        assertEquals(Main.FAILED, Main.ended(256, environment));
+        assertEquals(Main.FAILED, Main.ended(256, environment, Locale.ENGLISH));
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("256"),
                 err.toString(StandardCharsets.UTF_8));
     }
 
-    /** A success whose standard output could not be written is not one. */
+    /**
+     * A success whose standard output could not be written is not one, and that is said in the
+     * language the line asked the command to answer in.
+     */
     @Test
-    void aRunWhoseOutputCouldNotBeWrittenDoesNotEndInSuccess(@TempDir Path scratch) {
+    void aRunWhoseOutputCouldNotBeWrittenDoesNotEndInSuccess(@TempDir Path scratch)
+            throws IOException {
+        Path source = scratch.resolve("m.sou");
+        Files.writeString(source, "module m\ndata X = { a: Int }\n");
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         OutputStream closed = new OutputStream() {
             @Override
@@ -46,10 +54,11 @@ class ARunEndsInSuccessOnlyWhereItSucceededTest {
         Environment environment = CliInProcess.environment(scratch,
                 new ByteArrayInputStream(new byte[0]), closed, err);
 
-        environment.out().println("souther unreleased");
+        int code = Main.run(new String[] {"compile", "--lang", "ja", source.toString(),
+                "-d", scratch.resolve("classes").toString()}, environment);
 
-        assertEquals(Main.FAILED, Main.ended(0, environment));
-        assertTrue(err.toString(StandardCharsets.UTF_8).contains("standard output"),
-                err.toString(StandardCharsets.UTF_8));
+        String said = err.toString(StandardCharsets.UTF_8);
+        assertEquals(Main.FAILED, code, said);
+        assertTrue(said.contains("標準出力"), said);
     }
 }

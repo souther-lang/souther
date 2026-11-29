@@ -104,7 +104,9 @@ public final class Main {
      * process with.
      */
     static int run(String[] args, Environment environment) {
-        return ended(guarded(environment.err(), () -> dispatch(args, environment)), environment);
+        Main main = new Main(environment);
+        int code = guarded(environment.err(), () -> main.answer(args));
+        return ended(code, environment, main.answeredIn());
     }
 
     /** The exit status that says the run failed, where what it answered cannot be told as one. */
@@ -122,10 +124,11 @@ public final class Main {
      * to itself, so a run whose standard output was closed under it, or whose disk filled, would
      * otherwise end as though everything it wrote had been written. That is said on standard error
      * where standard error still takes it.
+     *
+     * <p>Both are said in {@code locale}, the language the command answered in, so a line that
+     * wrote {@code --lang} hears its end in the language it asked for.
      */
-    static int ended(int code, Environment environment) {
-        Locale locale = Messages.resolveLocale(null,
-                environment.variable(Messages.ENVIRONMENT_VARIABLE));
+    static int ended(int code, Environment environment, Locale locale) {
         int ending = code;
         if (code < 0 || code > 255) {
             environment.err().println(Messages.get("cli.exit.range", locale,
@@ -181,6 +184,12 @@ public final class Main {
     private final Environment environment;
     private final PrintStream out;
     private final PrintStream err;
+
+    /**
+     * The language this run last answered in, as {@link RenderOptions#locale} worked it out, or
+     * null where nothing has asked yet.
+     */
+    private Locale answeredIn;
 
     private Main(Environment environment) {
         this.environment = environment;
@@ -1257,6 +1266,15 @@ public final class Main {
     }
 
     /**
+     * The language what is said once the command has answered is said in: the one the command
+     * answered in, and where it said nothing in any, the one a line naming none answers in. Through
+     * {@link RenderOptions} either way, which is the one place this command line picks a language.
+     */
+    private Locale answeredIn() {
+        return answeredIn != null ? answeredIn : asking(null).locale();
+    }
+
+    /**
      * Rendering flags shared by both subcommands, and the extraction that strips them out.
      *
      * <p>Which of them a run has a reader for is decided here and not in {@link CliOption}. What that
@@ -1326,7 +1344,9 @@ public final class Main {
          * to.
          */
         Locale locale() {
-            return Messages.resolveLocale(named());
+            Locale locale = Messages.resolveLocale(named());
+            answeredIn = locale;
+            return locale;
         }
 
         boolean useColor() {
