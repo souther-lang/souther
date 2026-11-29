@@ -524,22 +524,30 @@ public final class Central implements BackendFetch.Source {
     private HttpResponse<Void> downloadOnce(URI at, Path to, long deadline)
             throws Stop, IOException, InterruptedException {
         Receiving receiving = new Receiving(to);
-        CompletableFuture<HttpResponse<Void>> answer = wire.send(request(at),
-                _ -> receiving.begin());
+        CompletableFuture<HttpResponse<Void>> answer = null;
         long stall = patience.stall().toNanos();
         // Looked at five times a stall, so a download that stopped is ended within a fifth of a
         // stall of the stall it was given, and not up to a stall late.
         long tick = Math.max(1, Math.min(stall / 5, TimeUnit.SECONDS.toNanos(1)));
         long grew = -1;
         long had = 0;
+        // The file is open from the line above, so everything after it is inside what closes it:
+        // a request that cannot be made is one more way out, and left the file open.
         try {
+            answer = wire.send(request(at), _ -> receiving.begin());
             while (true) {
                 // Until the answer begins, no longer than to the deadline, so that an answer
                 // that never began is given up on when it should have begun and not a tick later.
                 long wait = receiving.begun() ? tick
                         : Math.max(1, Math.min(tick, deadline - wire.nanos()));
                 try {
-                    return wire.get(answer, wait);
+                    HttpResponse<Void> done = wire.get(answer, wait);
+                    // The answer ended, and the jar is whole only once the file has taken the
+                    // last of it: a write or a close that failed is the download failing, and
+                    // answered as done it would hand on a jar cut short.
+                    receiving.close();
+                    receiving.throwUnwritten();
+                    return done;
                 } catch (ExecutionException e) {
                     receiving.throwUnwritten();
                     throw new Stop(new Failure.Unreachable(at, reason(e.getCause())));
@@ -566,7 +574,9 @@ public final class Central implements BackendFetch.Source {
                 }
             }
         } finally {
-            answer.cancel(true);
+            if (answer != null) {
+                answer.cancel(true);
+            }
             receiving.close();
         }
     }
