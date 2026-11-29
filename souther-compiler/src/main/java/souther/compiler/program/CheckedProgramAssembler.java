@@ -103,7 +103,7 @@ final class CheckedProgramAssembler {
      * and an output outside it hands over sources.
      *
      * <p>The language's verdict is asked here, of {@link Acceptance} as the batch compile asks it, so
-     * a program this answers is one {@link #of(CompilationSources, ModulePath)} answers too, and one
+     * a program this answers is one {@link #of(CompilationSources, ModulePath, CompileTerms)} answers too, and one
      * it refuses is refused there. What a refusal lists is what the compilation has found, which for
      * one whose every question was asked can be more than a batch compile finds before it stops.
      * What the sources are named by is the caller's: the compilation was built by whoever holds it.
