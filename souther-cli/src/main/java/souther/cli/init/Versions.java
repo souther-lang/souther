@@ -45,7 +45,7 @@ final class Versions {
             }
             properties.load(in);
         } catch (IOException e) {
-            throw new UncheckedIOException("unreadable " + RESOURCE, e);
+            throw new UncheckedIOException("unreadable " + RESOURCE + ": " + e, e);
         }
         return properties;
     }

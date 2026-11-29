@@ -90,8 +90,20 @@ public final class JapiCommand {
 
     /** The same confined run, answering what a source says from {@code sources} where it can. */
     static int runConfined(String[] args, PrintStream out, PrintStream err, Path root, SourceDocs sources) {
-        return run(args, out, err, System.getProperty("java.class.path", ""), Path::of,
-                new Disk(ConfinedTree.at(root)), WorkBudget.of(BoundedRead.MOST_ENTRIES_PER_REQUEST), sources);
+        return runConfined(args, out, err, root, System.getProperty("java.class.path", ""),
+                Path::of, sources);
+    }
+
+    /**
+     * The same confined run, for a caller that is not this process: {@code defaultClassPath} and
+     * {@code located} are what {@link #run(String[], PrintStream, PrintStream, String, Function)}
+     * takes them as.
+     */
+    static int runConfined(String[] args, PrintStream out, PrintStream err, Path root,
+                           String defaultClassPath, Function<String, Path> located,
+                           SourceDocs sources) {
+        return run(args, out, err, defaultClassPath, located, new Disk(ConfinedTree.at(root)),
+                WorkBudget.of(BoundedRead.MOST_ENTRIES_PER_REQUEST), sources);
     }
 
     /**
@@ -109,12 +121,16 @@ public final class JapiCommand {
             if (confinedTo == null) {
                 return wanted;
             }
+            // Compared as spelled, and not rewritten: a `..` dropped with the name before it would
+            // read another file than the one the name reaches, where that name is a link. What is
+            // below the root is handed to the tree as it is, which refuses a `..` or a link in it.
             Path root = confinedTo.root();
-            Path absolute = wanted.toAbsolutePath().normalize();
+            Path absolute = wanted.toAbsolutePath();
             if (!absolute.startsWith(root)) {
                 throw new ConfinementException("is not under " + root);
             }
-            return absolute.equals(root) ? root : confinedTo.resolve(root.relativize(absolute).toString());
+            return absolute.equals(root) ? root : confinedTo.resolve(
+                    absolute.subpath(root.getNameCount(), absolute.getNameCount()).toString());
         }
 
         /**

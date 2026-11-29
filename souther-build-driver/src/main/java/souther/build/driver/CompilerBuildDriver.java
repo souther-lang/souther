@@ -8,6 +8,7 @@ import souther.build.SoutherBuildDriver;
 import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.Compiler;
+import souther.compiler.command.Why;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.DiagnosticRenderer;
 import souther.compiler.diag.HumanRenderer;
@@ -25,7 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,7 +54,10 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
             // so a build that never reports one lets them accumulate while staying green.
             return new BuildResult(true, rendered(warnings, sources, locale, Severity.WARNING));
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            // A build tool says the message of what a plugin throws and not what it suppressed, so
+            // what it carries (a class file left beside its name, which names a write that failed
+            // part way replaced) is said in the message.
+            throw new UncheckedIOException(Why.whole(e), e);
         }
     }
 
@@ -106,12 +110,14 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
                               Path stateDirectory) throws IOException {
         ConfinedTree output = ConfinedTree.at(outputDirectory);
         ConfinedTree state = ConfinedTree.at(stateDirectory);
-        Set<String> written = new LinkedHashSet<>();
+        Map<String, byte[]> files = new LinkedHashMap<>();
         for (Map.Entry<String, ClassFileImage> entry : classes.entrySet()) {
-            String relative = entry.getKey().replace('.', '/') + ".class";
-            output.write(relative, entry.getValue().bytes());
-            written.add(relative);
+            files.put(entry.getKey().replace('.', '/') + ".class", entry.getValue().bytes());
         }
+        // Every class written before any replaces the one there, so a class that cannot be
+        // written leaves the directory as the compile before this one left it.
+        output.writeAll(files);
+        Set<String> written = files.keySet();
         remove(generatedBefore(state), written, output);
         state.write(GENERATED, String.join("\n", written).concat("\n").getBytes(StandardCharsets.UTF_8));
     }

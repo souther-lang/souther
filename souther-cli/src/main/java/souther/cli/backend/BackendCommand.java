@@ -1,5 +1,7 @@
 package souther.cli.backend;
 
+import souther.cli.EndOfTheProcess;
+import souther.compiler.command.Why;
 import souther.compiler.command.Environment;
 import souther.compiler.command.TargetCommand;
 
@@ -105,22 +107,21 @@ public final class BackendCommand {
             }
             return own.getFirst().get();
         } catch (ServiceConfigurationError | LinkageError | RuntimeException e) {
+            // Said as the jar being unusable, the JVM out of memory or stack would be a jar
+            // refused for what the JVM ran out of, and a process carrying on past it.
+            EndOfTheProcess.unlessItEndsTheProcess(e);
             throw new Backends.Refused("cli.backend.command.unusable", backend.jar(), why(e));
         }
     }
 
     /**
-     * What {@code thrown} says and what each thing that caused it says. Which of them names what
-     * is wrong with the jar depends on the JDK: one hands on the JVM's own error for a class that
+     * What {@code thrown} is and what each thing that caused it is. Which of them names what is
+     * wrong with the jar depends on the JDK: one hands on the JVM's own error for a class that
      * does not link, another wraps it in the lookup's and says only that the provider was not
-     * found.
+     * found. Said whole whoever threw it, since what is asked is what the jar's loading came to.
      */
     private static String why(Throwable thrown) {
-        StringBuilder said = new StringBuilder(thrown.toString());
-        for (Throwable cause = thrown.getCause(); cause != null; cause = cause.getCause()) {
-            said.append(": ").append(cause);
-        }
-        return said.toString();
+        return Why.whole(thrown);
     }
 
     /**

@@ -6,10 +6,12 @@ import java.io.PrintStream;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.TreeMap;
 
 /**
  * What a run of the command line is given besides its arguments: the variables and properties it
@@ -28,7 +30,8 @@ import java.util.Properties;
  * not one: {@code user.home}, under which a fetched backend goes where {@code SOUTHER_HOME} does
  * not say. A JVM sets it, so this process's environment always names it.
  *
- * @param variables the environment variables, by name
+ * @param variables the environment variables, by name, without regard to case where the
+ *        {@code os.name} among {@code properties} is a Windows one
  * @param properties the system properties, by name
  * @param workingDirectory where a project's version file is looked for from, what a relative path
  *        the run is given is read against, and where a process the run starts is started
@@ -42,8 +45,8 @@ public record Environment(Map<String, String> variables, Map<String, String> pro
     private static final List<String> NAMED = List.of("user.home");
 
     public Environment {
-        variables = Map.copyOf(variables);
         properties = Map.copyOf(properties);
+        variables = asTheSystemNamesThem(variables, properties.get("os.name"));
         if (today == null) {
             throw new IllegalArgumentException("an environment says what day a run is made on");
         }
@@ -68,6 +71,22 @@ public record Environment(Map<String, String> variables, Map<String, String> pro
         }
         return new Environment(System.getenv(), properties, Path.of(""), System.in, System.out,
                 System.err, true, LocalDate.now(ZoneId.systemDefault()));
+    }
+
+    /**
+     * The variables, looked up as the system the run is on looks them up. Windows names a variable
+     * without regard to case, so {@code Path} is what {@code PATH} asks for there, and a copy that
+     * kept the case of each name would answer it with nothing. Which system that is, is the
+     * {@code os.name} the run was given, so an environment for Windows is one whatever JVM holds it.
+     */
+    private static Map<String, String> asTheSystemNamesThem(Map<String, String> variables,
+                                                            String system) {
+        if (system == null || !system.startsWith("Windows")) {
+            return Map.copyOf(variables);
+        }
+        Map<String, String> named = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        named.putAll(variables);
+        return Collections.unmodifiableMap(named);
     }
 
     /** The variable {@code name}, or null where it is not set. */

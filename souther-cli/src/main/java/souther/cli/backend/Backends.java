@@ -1,10 +1,13 @@
 package souther.cli.backend;
 
+import souther.compiler.command.Why;
 import souther.compiler.command.Environment;
 import souther.compiler.io.Listing;
+import souther.compiler.io.WholeFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -15,8 +18,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 
 /**
  * The backends installed beside this Souther, and which of them a target names.
@@ -269,22 +274,34 @@ public final class Backends {
      * filled after, so a run ended between the two leaves a name that is still a fetch's to
      * replace, and that names no release, so the next fetch downloads it again.
      *
+     * <p>A record that could not be filled after the move does not change that the jar is in
+     * place, and is told to {@code left} beside the answer.
+     *
      * @throws IOException where the move fails, the jar is left where it was
      */
-    Backend install(Path downloaded, Central.Release release, String southerVersion)
-            throws IOException {
+    Backend install(Path downloaded, Central.Release release, String southerVersion,
+                    Consumer<Unavailable.Line> left) throws IOException {
         Path directory = fetched();
         Path target = fetchedAs(release, southerVersion);
         Path record = record(target);
-        Files.writeString(record, "");
+        WholeFile.replace(record, new byte[0]);
         try {
             Files.move(downloaded, target, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e) {
             throw new IOException(directory + " cannot replace a file atomically", e);
         }
-        Files.writeString(record, release.jar().toString());
-        return new Backend(release.target(), southerVersion, target);
+        Backend installed = new Backend(release.target(), southerVersion, target);
+        try {
+            WholeFile.replace(record, release.jar().toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            // The jar is in place, which is what was asked for. A record left empty is the state
+            // a run ended between the two leaves, and means what it means there: the name is
+            // still a fetch's to replace, and the next fetch downloads it again.
+            left.accept(new Unavailable.Line("cli.backend.fetch.unrecorded",
+                    List.of(target, Why.of(e))));
+        }
+        return installed;
     }
 
     private static Refused duplicate(String target, String southerVersion, List<Backend> built) {
@@ -311,7 +328,7 @@ public final class Backends {
             });
             entries.sort(null);
         } catch (IOException e) {
-            throw new Refused("cli.backend.directory", directory, e.getMessage());
+            throw new Refused("cli.backend.directory", directory, Why.of(e));
         }
         List<Backend> found = new ArrayList<>();
         for (Path entry : entries) {
@@ -340,8 +357,15 @@ public final class Backends {
             try (InputStream in = archive.getInputStream(entry)) {
                 descriptor.load(in);
             }
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (ZipException | IllegalArgumentException e) {
+            // Read, and no archive, or one whose descriptor is no properties file: what the file
+            // says of itself is not what a backend says, which is the descriptor's refusal.
             throw new Refused("cli.backend.descriptor", jar);
+        } catch (IOException e) {
+            // Not read at all: a file this user may not open, a disk that failed. It says nothing
+            // of itself, right or wrong, and said as a jar with no descriptor it would send
+            // whoever reads that to look inside a jar that may be a backend's and whole.
+            throw new Refused("cli.backend.unreadable", jar, Why.of(e));
         }
         String name = descriptor.getProperty(NAME);
         String version = descriptor.getProperty(SOUTHER_VERSION);

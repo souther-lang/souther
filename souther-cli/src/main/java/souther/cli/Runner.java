@@ -4,6 +4,7 @@ import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.Compiler;
 import souther.compiler.command.Environment;
+import souther.compiler.command.Why;
 import souther.compiler.generated.GeneratedBehavior;
 import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.JsonBoundary;
@@ -690,7 +691,7 @@ public final class Runner {
         try {
             return Files.readString(file);
         } catch (IOException e) {
-            throw fail("run.read.failed", file.toString(), e.getMessage());
+            throw fail("run.read.failed", file.toString(), Why.of(e));
         }
     }
 
@@ -801,7 +802,7 @@ public final class Runner {
             if (refusedForDepth(e, where, WRITE_REFUSAL_DEPTH)) {
                 throw tooDeep("run.output.toodeep", where, WRITE_DEPTH_LIMIT);
             }
-            throw fail("run.output.json", e.getMessage());
+            throw fail("run.output.json", Why.of(e));
         } finally {
             generator.close();
         }

@@ -2,19 +2,23 @@ package souther.cli.init;
 
 import souther.compiler.command.Environment;
 import souther.cli.ProjectVersion;
+import souther.compiler.command.Why;
 import souther.compiler.Reserved;
 import souther.compiler.diag.Messages;
+import souther.compiler.io.Place;
+import souther.compiler.io.WholeFile;
 import souther.compiler.text.DisplayColumns;
 import souther.compiler.meta.ModuleMetadata;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * {@code souther init}: starts a project, or adds Souther to one that exists.
@@ -36,28 +40,30 @@ public final class InitCommand {
 
     private InitCommand() {}
 
-    /** Run in the directory, with the streams and the {@code PATH} that {@code environment} gives. */
+    /** Run in the directory, with the streams and the variables that {@code environment} gives. */
     public static int run(String[] args, Locale locale, Environment environment) {
         return run(args, locale, environment.out(), environment.err(),
                 environment.workingDirectory(), ModuleMetadata.releasedVersion(),
-                environment.variable("PATH"));
+                environment.variables());
     }
 
     /**
-     * As above, from a directory, a version and a {@code PATH} the caller states; a null
-     * {@code searchPath} is a run with no {@code PATH}, on which no command is found.
+     * As above, from a directory, a version and environment variables the caller states. A
+     * command this looks for, or starts, is found on the {@code PATH} among {@code variables}, and
+     * one it starts is given {@code variables} as its environment; with no {@code PATH} no command
+     * is found.
      *
      * <p>All three are the run's own facts rather than the process's, so that a test drives this
      * command the way a shell does: in a directory of its own, and as a release that has a version.
      * A compiler running from class files has no manifest and no version to write into a build file,
      * which is a refusal here and not a placeholder somebody has to find later.
      *
-     * <p>A relative path, the directory on the line or an entry of {@code searchPath}, is read from
+     * <p>A relative path, the directory on the line or an entry of the {@code PATH}, is read from
      * {@code here} as {@link Environment#path} reads one, so a run in a directory other than the
      * JVM's writes where it was told.
      */
     static int run(String[] args, Locale locale, PrintStream out, PrintStream err, Path here,
-                   String souther, String searchPath) {
+                   String souther, Map<String, String> variables) {
         String coordinateAsWritten = null;
         Path directory = null;
         String buildAsWritten = null;
@@ -117,12 +123,21 @@ public final class InitCommand {
             // from the copy beside it — told by a command that reported success. Asked before the
             // coordinate, which is read out of the same file: one this cannot read has no
             // coordinate to read, and that is not the reason to give.
-            String unreadable = cannotBeAddedTo(existing, at);
+            String unreadable;
+            try {
+                unreadable = cannotBeAddedTo(existing, at);
+            } catch (IOException e) {
+                return ioFailure(err, locale, e);
+            }
             if (unreadable != null) {
                 return refuse(err, locale, unreadable, display(here, existing.fileIn(at)),
                         souther);
             }
-            coordinate = coordinateOf(existing, at);
+            try {
+                coordinate = coordinateOf(existing, at);
+            } catch (IOException e) {
+                return ioFailure(err, locale, e);
+            }
             if (coordinate == null) {
                 return refuse(err, locale, "cli.init.coordinate.unreadable",
                         display(here, existing.fileIn(at)), Coordinate.FORM);
@@ -163,8 +178,13 @@ public final class InitCommand {
             }
         }
 
-        String module = moduleAsWritten != null ? moduleAsWritten
-                : coordinate != null ? coordinate.moduleName() : moduleOfDirectory(target);
+        String module;
+        try {
+            module = moduleAsWritten != null ? moduleAsWritten
+                    : coordinate != null ? coordinate.moduleName() : moduleOfDirectory(target);
+        } catch (IOException e) {
+            return ioFailure(err, locale, e);
+        }
         if (module == null) {
             return coordinate != null
                     ? refuse(err, locale, "cli.init.module.underivable", coordinate.toString())
@@ -187,17 +207,22 @@ public final class InitCommand {
                         : new Line(line.verb(), line.subject(), notes));
             }
             if (existing != null) {
-                report.add(edit(existing, at, project, here));
+                report.add(edit(existing, at, project, here, variables));
             }
         } catch (IOException e) {
             say(out, report, locale);
-            err.println(Messages.get("cli.init.io", locale, e.getMessage()));
-            return 1;
+            return ioFailure(err, locale, e);
         }
         say(out, report, locale);
         out.println();
-        next(out, project, target, here, locale, existing == null, searchPath);
+        next(out, project, target, here, locale, existing == null, variables);
         return 0;
+    }
+
+    /** Says that reading or writing a file failed, and why, and answers the code for it. */
+    private static int ioFailure(PrintStream err, Locale locale, IOException e) {
+        err.println(Messages.get("cli.init.io", locale, Why.of(e)));
+        return 1;
     }
 
     /**
@@ -257,71 +282,67 @@ public final class InitCommand {
      * plugin and says no {@code southerVersion} is one whose version this command can neither see
      * nor safely write ({@link GradleBuild.Applied#UNTOLD}).
      */
-    private static String cannotBeAddedTo(BuildSystem build, Path at) {
-        try {
-            Path file = build.fileIn(at);
-            String text = Files.readString(file);
-            if (build == BuildSystem.MAVEN) {
-                return MavenBuild.canBeAddedTo(text) ? null : "cli.init.pom.unreadable";
-            }
-            return switch (GradleBuild.appliedIn(text,
-                    GradleBuild.isKotlin(file.getFileName().toString()))) {
-                case UNREAD -> "cli.init.gradle.unreadable";
-                case SOMEWHERE_ELSE -> "cli.init.gradle.elsewhere";
-                case UNTOLD -> "cli.init.gradle.unversioned";
-                case ALREADY, NOT_YET -> null;
-            };
-        } catch (IOException e) {
-            return build == BuildSystem.MAVEN ? "cli.init.pom.unreadable"
-                    : "cli.init.gradle.elsewhere";
+    private static String cannotBeAddedTo(BuildSystem build, Path at) throws IOException {
+        Path file = build.fileIn(at);
+        String text = read(file);
+        if (build == BuildSystem.MAVEN) {
+            return MavenBuild.canBeAddedTo(text) ? null : "cli.init.pom.unreadable";
         }
+        return switch (GradleBuild.appliedIn(text,
+                GradleBuild.isKotlin(file.getFileName().toString()))) {
+            case UNREAD -> "cli.init.gradle.unreadable";
+            case SOMEWHERE_ELSE -> "cli.init.gradle.elsewhere";
+            case UNTOLD -> "cli.init.gradle.unversioned";
+            case ALREADY, NOT_YET -> null;
+        };
     }
 
-    /** The module name the directory's own name derives, or null where it derives none. */
-    private static String moduleOfDirectory(Path directory) {
-        Path name = directory.toAbsolutePath().normalize().getFileName();
+    /**
+     * The module name the directory's own name derives, or null where it derives none. Its own name
+     * is the name of the place it reaches ({@link Place}): the directory the project is written
+     * into, whichever link or {@code ..} the line reached it by.
+     */
+    private static String moduleOfDirectory(Path directory) throws IOException {
+        Path name = Place.reachedBy(directory).getFileName();
         return name == null ? null : Coordinate.moduleNameOfDirectory(name.toString());
     }
 
     /** What the build that is already here calls the project, or null where it does not say. */
-    private static Coordinate coordinateOf(BuildSystem build, Path at) {
-        try {
-            Path file = build.fileIn(at);
-            String text = Files.readString(file);
-            if (build == BuildSystem.MAVEN) {
-                return MavenBuild.coordinateOf(text);
-            }
-            String group = GradleBuild.groupOf(text,
-                    GradleBuild.isKotlin(file.getFileName().toString()));
-            if (group == null) {
-                return null;
-            }
-            // Gradle's own rule for a project that names none: the directory it is in. Read rather
-            // than guessed at — this is the name the build itself would use.
-            String name = null;
-            for (String settings : List.of("settings.gradle.kts", "settings.gradle")) {
-                Path path = at.resolve(settings);
-                if (name == null && Files.isRegularFile(path)) {
-                    // The first that names it, and not the last that was read. A project may hold
-                    // both files, and one of them saying nothing is not that project saying nothing.
-                    String read = Files.readString(path);
-                    boolean kotlin = GradleBuild.isKotlin(settings);
-                    if (!GradleBuild.readable(read, kotlin)) {
-                        // Not a settings file naming nothing: one whose name this cannot read,
-                        // which the directory's name is no answer to.
-                        return null;
-                    }
-                    name = GradleBuild.rootProjectNameOf(read, kotlin);
-                }
-            }
-            if (name == null) {
-                Path absolute = at.toAbsolutePath().normalize();
-                name = absolute.getFileName() == null ? null : absolute.getFileName().toString();
-            }
-            return name == null ? null : new Coordinate(group, name);
-        } catch (IOException e) {
+    private static Coordinate coordinateOf(BuildSystem build, Path at) throws IOException {
+        Path file = build.fileIn(at);
+        String text = read(file);
+        if (build == BuildSystem.MAVEN) {
+            return MavenBuild.coordinateOf(text);
+        }
+        String group = GradleBuild.groupOf(text,
+                GradleBuild.isKotlin(file.getFileName().toString()));
+        if (group == null) {
             return null;
         }
+        // Gradle's own rule for a project that names none: the directory it is in. Read rather
+        // than guessed at — this is the name the build itself would use.
+        String name = null;
+        for (String settings : List.of("settings.gradle.kts", "settings.gradle")) {
+            Path path = at.resolve(settings);
+            if (name == null && Files.isRegularFile(path)) {
+                // The first that names it, and not the last that was read. A project may hold
+                // both files, and one of them saying nothing is not that project saying nothing.
+                String read = read(path);
+                boolean kotlin = GradleBuild.isKotlin(settings);
+                if (!GradleBuild.readable(read, kotlin)) {
+                    // Not a settings file naming nothing: one whose name this cannot read,
+                    // which the directory's name is no answer to.
+                    return null;
+                }
+                name = GradleBuild.rootProjectNameOf(read, kotlin);
+            }
+        }
+        if (name == null) {
+            // Gradle names it after the directory it resolves the project to, links followed.
+            Path directory = Place.reachedBy(at).getFileName();
+            name = directory == null ? null : directory.toString();
+        }
+        return name == null ? null : new Coordinate(group, name);
     }
 
     /**
@@ -339,8 +360,33 @@ public final class InitCommand {
         if (parent != null) {
             Files.createDirectories(parent);
         }
-        Files.writeString(file, content);
+        place(file, content);
         return new Line(Did.CREATED, display(here, file));
+    }
+
+    /**
+     * Puts {@code content} at {@code file} whole ({@link WholeFile}), and names the file in what is
+     * thrown where it could not.
+     *
+     * <p>Whole, because what is at a name is what the next run reads as there. A file cut short by
+     * a run that failed while it wrote would be kept by the next one as a model somebody had begun,
+     * and a build file cut short is a build the author no longer has.
+     */
+    private static void place(Path file, String content) throws IOException {
+        try {
+            WholeFile.replace(file, content.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new IOException(file + ": " + Why.of(e), e);
+        }
+    }
+
+    /** What {@code file} holds, naming the file in what is thrown where it cannot be read. */
+    private static String read(Path file) throws IOException {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            throw new IOException(file + ": " + Why.of(e), e);
+        }
     }
 
     /**
@@ -351,10 +397,10 @@ public final class InitCommand {
      * check that answered "already declared" to it would leave a build that stops with the plugin's
      * own refusal.
      */
-    private static Line edit(BuildSystem build, Path at, Project project, Path here)
-            throws IOException {
+    private static Line edit(BuildSystem build, Path at, Project project, Path here,
+                             Map<String, String> variables) throws IOException {
         Path file = build.fileIn(at);
-        String was = Files.readString(file);
+        String was = read(file);
         boolean kotlin = GradleBuild.isKotlin(file.getFileName().toString());
         String now = build == BuildSystem.MAVEN
                 ? MavenBuild.withSoutherDeclared(was, project.southerVersion())
@@ -371,12 +417,16 @@ public final class InitCommand {
             return new Line(Did.KEPT, display(here, file));
         }
         List<Note> notes = new ArrayList<>();
-        if (Backups.areNeededFor(file)) {
-            Path backup = file.resolveSibling(file.getFileName() + ".orig");
-            Files.writeString(backup, was);
+        // The copy is wholly in place before the file is touched, so whichever of the two a
+        // failure stops at, the author's text is at one of the names.
+        if (Backups.areNeededFor(file, variables, here)) {
+            Path backup = Backups.copyBeside(file);
+            place(backup, was);
             notes.add(new Note("cli.init.orig", display(here, backup)));
         }
-        Files.writeString(file, now);
+        // Where the build file is a link, the file it leads to is the one edited, as the author's
+        // editor would (WholeFile writes through a link).
+        place(file, now);
         return new Line(Did.EDITED, display(here, file), notes);
     }
 
@@ -390,7 +440,7 @@ public final class InitCommand {
      * those is what says the model now beside them compiles and breaks nothing.
      */
     private static void next(PrintStream out, Project project, Path target, Path here, Locale locale,
-                             boolean creating, String searchPath) {
+                             boolean creating, Map<String, String> variables) {
         String where = display(here, target);
         String cd = where.isEmpty() || where.equals(".") ? "" : "cd " + where + " && ";
         if (project.build() == BuildSystem.NONE) {
@@ -411,24 +461,10 @@ public final class InitCommand {
         String task = creating ? "classes" : "test";
         out.println("    " + cd
                 + (wrapper ? "./gradlew " + task : "gradle wrapper && ./gradlew " + task));
-        if (!wrapper && !onThePath("gradle", searchPath, here)) {
+        if (!wrapper && SearchPath.find("gradle", variables, here).isEmpty()) {
             out.println();
             out.println("    " + Messages.get("cli.init.gradle", locale));
         }
-    }
-
-    /** Whether a command of this name is on {@code searchPath}, the {@code PATH} the run was given,
-     *  a relative entry of which is read from {@code here}. */
-    private static boolean onThePath(String command, String searchPath, Path here) {
-        if (searchPath == null) {
-            return false;
-        }
-        for (String entry : searchPath.split(File.pathSeparator)) {
-            if (!entry.isBlank() && Files.isExecutable(here.resolve(entry).resolve(command))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -498,10 +534,28 @@ public final class InitCommand {
         return Messages.get(line.verb().key, locale);
     }
 
-    /** How a path is named in front of a reader: relative to where they ran this, where it is. */
+    /**
+     * How a path is named in front of a reader: relative to where they ran this, where it is.
+     *
+     * <p>Under is on disk ({@link Place}): the directory the file is in is where the system finds
+     * it, so the name shown reaches, from where they are, the file that was written. The file's own
+     * name is kept, so a build file that is a link is shown by the link's name. Where it is not
+     * under, or either place cannot be worked out, the path is shown as it was given, which reaches
+     * it as well.
+     */
     private static String display(Path here, Path file) {
-        Path from = here.toAbsolutePath().normalize();
-        Path to = file.toAbsolutePath().normalize();
+        Path from;
+        Path to;
+        try {
+            from = Place.reachedBy(here);
+            Path parent = file.toAbsolutePath().getParent();
+            Path name = file.getFileName();
+            to = parent == null || name == null || name.toString().equals(".")
+                    || name.toString().equals("..")
+                    ? Place.reachedBy(file) : Place.reachedBy(parent).resolve(name);
+        } catch (IOException _) {
+            return file.toString();
+        }
         if (to.startsWith(from)) {
             String relative = from.relativize(to).toString();
             return relative.isEmpty() ? "." : relative;

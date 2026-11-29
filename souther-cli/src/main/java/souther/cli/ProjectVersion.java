@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
+import souther.compiler.command.Why;
+import souther.compiler.io.Place;
 
 /**
  * The Souther a project says its direct command-line use requires, read from the nearest
@@ -40,9 +42,20 @@ public sealed interface ProjectVersion {
      * project that holds something it did not mean to under this name is told so, and not run as
      * though it held none. A link is looked at as itself, because the nearest file is the one that
      * is written, whether or not what it points at can be read.
+     *
+     * <p>Above is on disk: the directories the system finds by {@code ..} from the place the
+     * directory reaches ({@link Place}), and not the names before it in how it is spelled. Where
+     * that place cannot be worked out, which files are above it cannot be either, and the file is
+     * unreadable for that reason.
      */
     static ProjectVersion nearest(Path directory) {
-        for (Path at = directory.toAbsolutePath().normalize(); at != null; at = at.getParent()) {
+        Path start;
+        try {
+            start = Place.reachedBy(directory);
+        } catch (IOException e) {
+            return new Unreadable(directory.toAbsolutePath().resolve(FILE), Why.of(e));
+        }
+        for (Path at = start; at != null; at = at.getParent()) {
             Path file = at.resolve(FILE);
             if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
                 return read(file);
@@ -56,8 +69,7 @@ public sealed interface ProjectVersion {
         try {
             lines = Files.readAllLines(file);
         } catch (IOException e) {
-            return new Unreadable(file, e.getMessage() == null
-                    ? e.getClass().getSimpleName() : e.getMessage());
+            return new Unreadable(file, Why.of(e));
         }
         boolean oneVersion = lines.size() == 1 && !lines.get(0).isEmpty()
                 && lines.get(0).chars().noneMatch(Character::isWhitespace);

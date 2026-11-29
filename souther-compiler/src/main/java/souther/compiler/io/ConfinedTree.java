@@ -14,11 +14,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,9 +35,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * of it, and one that would go through a link is refused whole.
  *
  * <p>The root is the caller's own and is taken as it is; a link in the path to it is the caller's
- * business. Everything below it is what this refuses to follow. A file is opened without following a
- * link as well, so a link put in place after the components were looked at is not followed at the
- * last step either.
+ * business. It is made absolute and otherwise kept as it is spelled, so a {@code ..} in it is taken
+ * where the system takes it ({@link Place}), and names joined onto it read as the caller's own path
+ * does. Everything below it is what this refuses to follow. A file is opened without following a
+ * link as well, and a file written is moved to its name, which replaces a link there rather than
+ * writing through it, so a link put in place after the components were looked at is not followed
+ * at the last step either.
  */
 public final class ConfinedTree {
 
@@ -60,7 +63,7 @@ public final class ConfinedTree {
 
     /** The tree at {@code root}. Nothing is read from disk until an operation asks. */
     public static ConfinedTree at(Path root) {
-        return new ConfinedTree(root.toAbsolutePath().normalize());
+        return new ConfinedTree(root.toAbsolutePath());
     }
 
     public Path root() {
@@ -153,13 +156,61 @@ public final class ConfinedTree {
     /**
      * Writes {@code bytes} to {@code relative}, making the directories on the way, and answers the
      * path written. A directory on the way that is a link is an error and is not written through.
+     * The file is written whole beside where it goes and moved there ({@link WholeFile}).
      */
     public Path write(String relative, byte[] bytes) throws IOException {
+        return writeAll(Map.of(relative, bytes)).getFirst();
+    }
+
+    /**
+     * Writes each file of {@code files}, by the name relative to the root it goes under, as
+     * {@link #write} writes one, and answers the paths written in the order {@code files} gives.
+     *
+     * <p>Every file is written beside where it goes before any is moved there, so a file that
+     * cannot be written leaves every name under the root as it was. The moves come after, one name
+     * at a time; a move that fails leaves the names before it replaced and the rest as they were,
+     * and what it throws carries, as suppressed, which names those are. A file written beside a
+     * name and not removed after a failure is carried the same way ({@link WholeFile.Beside#close}).
+     */
+    public List<Path> writeAll(Map<String, byte[]> files) throws IOException {
         Files.createDirectories(root);
-        Path file = locate(relative, true);
-        Files.write(file, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-        return file;
+        List<WholeFile.Beside> written = new ArrayList<>();
+        try {
+            for (Map.Entry<String, byte[]> file : files.entrySet()) {
+                written.add(WholeFile.besideTheName(locate(file.getKey(), true), file.getValue()));
+            }
+            List<Path> placed = new ArrayList<>();
+            for (WholeFile.Beside file : written) {
+                try {
+                    placed.add(file.moveIntoPlace());
+                } catch (IOException e) {
+                    if (!placed.isEmpty()) {
+                        e.addSuppressed(new IOException(partly(placed, written)));
+                    }
+                    throw e;
+                }
+            }
+            return placed;
+        } catch (IOException | RuntimeException e) {
+            for (WholeFile.Beside file : written) {
+                WholeFile.letGo(file, e);
+            }
+            throw e;
+        }
+    }
+
+    /** Which names a move that failed part way left replaced, and which as they were. */
+    private static String partly(List<Path> placed, List<WholeFile.Beside> written) {
+        List<String> left = new ArrayList<>();
+        for (WholeFile.Beside file : written.subList(placed.size(), written.size())) {
+            left.add(file.target().toString());
+        }
+        List<String> replaced = new ArrayList<>();
+        for (Path file : placed) {
+            replaced.add(file.toString());
+        }
+        return "replaced before it: " + String.join(", ", replaced)
+                + "; left as they were: " + String.join(", ", left);
     }
 
     /** Deletes the file {@code relative} names, if there is one, and says whether there was. */

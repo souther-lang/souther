@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -84,13 +85,53 @@ class TheTextAnEditReplacesIsKeptWhereNothingElseHoldsItTest {
                 "the text that was there is not what was kept");
     }
 
-    /** Runs the command in {@code here} and answers with what it wrote to stdout. */
+    /** A copy an earlier run left is the text before that run, and this run's goes beside it. */
+    @Test
+    void aCopyAnEarlierRunLeftIsNotWrittenOver(@TempDir Path directory) throws IOException {
+        Files.writeString(directory.resolve("pom.xml"), POM);
+        String earlier = "<project><!-- before the earlier run --></project>\n";
+        Files.writeString(directory.resolve("pom.xml.orig"), earlier);
+
+        String said = run(directory);
+
+        assertEquals(earlier, Files.readString(directory.resolve("pom.xml.orig")),
+                "the copy an earlier run left was written over");
+        assertEquals(POM, Files.readString(directory.resolve("pom.xml.2.orig")),
+                "this run's copy is not beside it");
+        assertTrue(said.contains("pom.xml.2.orig"), "the copy is not reported:\n" + said);
+    }
+
+    /**
+     * Which git is asked is the one the run's {@code PATH} names. A run whose {@code PATH} names
+     * none has nobody to ask whether git holds the file, whatever this process could find, and
+     * keeps the copy.
+     */
+    @Test
+    void theGitAskedIsTheOneTheRunsPathNames(@TempDir Path directory) throws Exception {
+        git(directory, "init", "--quiet");
+        Files.writeString(directory.resolve("pom.xml"), POM);
+        git(directory, "add", "pom.xml");
+        git(directory, "-c", "user.email=t@example.com", "-c", "user.name=T",
+                "commit", "--quiet", "-m", "the pom");
+
+        run(directory, Map.of());
+
+        assertEquals(POM, Files.readString(directory.resolve("pom.xml.orig")),
+                "git was found on a PATH the run was not given");
+    }
+
+    /** Runs the command in {@code here} with this process's {@code PATH}. */
     private static String run(Path here) {
+        return run(here, Map.of("PATH", System.getenv("PATH")));
+    }
+
+    /** Runs the command in {@code here} and answers with what it wrote to stdout. */
+    private static String run(Path here, Map<String, String> variables) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int code = InitCommand.run(new String[0], Locale.ENGLISH,
                 new PrintStream(out, true, StandardCharsets.UTF_8),
-                new PrintStream(err, true, StandardCharsets.UTF_8), here, "9.9.9", null);
+                new PrintStream(err, true, StandardCharsets.UTF_8), here, "9.9.9", variables);
         assertEquals(0, code, err.toString(StandardCharsets.UTF_8));
         return out.toString(StandardCharsets.UTF_8);
     }
