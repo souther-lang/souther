@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.calls.CallStructure;
 import souther.compiler.query.Calls;
+import souther.compiler.query.Compilation;
 import souther.compiler.types.TypeSymbol;
 import souther.runtime.Behavior;
 
@@ -151,8 +152,9 @@ class WhatARunCallsStartsASequenceTheStructureOfItsBodySpellsTest {
 
     @BeforeAll
     static void compiled() {
-        structures = ACompiledModel.answered(MODEL).db().ask(new Calls.Structures(MODULE)).value();
-        loader = new BytesClassLoader(Compiler.compile(MODEL),
+        Compilation model = ACompiledModel.answered(MODEL);
+        structures = model.db().ask(new Calls.Structures(MODULE)).value();
+        loader = new BytesClassLoader(model.classes(),
                 WhatARunCallsStartsASequenceTheStructureOfItsBodySpellsTest.class.getClassLoader());
     }
 
