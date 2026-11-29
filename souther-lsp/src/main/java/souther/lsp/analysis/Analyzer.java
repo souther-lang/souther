@@ -17,6 +17,8 @@ import souther.compiler.check.Resolve;
 import souther.compiler.check.Scoping;
 import souther.compiler.check.SpecImplementation;
 import souther.compiler.examples.ExampleProvisioning;
+import souther.compiler.CompileTerms;
+import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.query.Abandonment;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.ArmSummary;
@@ -183,6 +185,12 @@ public final class Analyzer {
      */
     private LocalDate writtenOn;
 
+    /**
+     * What every row a compile of this analyzer evaluates is held to: the policy of the run that
+     * started the server. Unlike the day, it does not change while the server runs.
+     */
+    private final EvaluationPolicy policy;
+
     /** An analyzer whose rows are written on the day where it runs. */
     public Analyzer() {
         this(Clock.system(ZoneId.systemDefault()));
@@ -190,8 +198,19 @@ public final class Analyzer {
 
     /** An analyzer whose rows are written on the day {@code clock} says, as each request arrives. */
     public Analyzer(Clock clock) {
+        this(clock, CompileTerms.ofThisProcess().evaluationPolicy());
+    }
+
+    /** The same, holding every row to {@code policy}. */
+    public Analyzer(Clock clock, EvaluationPolicy policy) {
         this.clock = clock;
         this.writtenOn = LocalDate.now(clock);
+        this.policy = policy;
+    }
+
+    /** What a compile asked for by the request being answered is made on. */
+    private CompileTerms terms() {
+        return new CompileTerms(writtenOn, policy);
     }
 
     /**
@@ -275,7 +294,8 @@ public final class Analyzer {
             // it imports is resolved like
             // any other import, against a path this document is given none of.
             List<Located> warnings = new ArrayList<>();
-            Compiler.compiled(CompilationSources.text(text), ModulePath.EMPTY, warnings);
+            Compiler.compiled(CompilationSources.text(text), ModulePath.EMPTY, warnings,
+                    Adequacy.Asked.NOTHING, terms());
             for (Located w : warnings) {
                 out.add(fromDiagnostic(text, lines, w.diagnostic()));
             }
@@ -411,8 +431,7 @@ public final class Analyzer {
         readings.keySet().retainAll(graph.uris());
         ModulesOnThePath path = graph.onThePath();
         if (workspaceCompile == null || !path.equals(compiledAgainst)) {
-            workspaceCompile = Compilation.ofDocuments(sources, broken, path.path())
-                    .writtenOn(writtenOn);
+            workspaceCompile = Compilation.ofDocuments(sources, broken, path.path(), terms());
             workspaceCompile.measure(measure);
             compiledAgainst = path;
         } else {
@@ -474,7 +493,7 @@ public final class Analyzer {
         ModulesOnThePath path = graph.onThePath();
         if (composingCompile == null || !path.equals(composedAgainst)) {
             composingCompile = Compilation.ofDocuments(sorted.joining(), sorted.broken(),
-                    path.path()).writtenOn(writtenOn);
+                    path.path(), terms());
             composingCompile.observe(RowObservation.RECORD_ARMS);
             composingCompile.measure(measure);
             composedAgainst = path;
@@ -2157,7 +2176,7 @@ public final class Analyzer {
         // asked about while its closing bracket is not typed, which is most of the time.
         SemanticProbe.Reading reading =
                 probe.of(rest, sorted.broken(), graph.onThePath(), uri, text, buffer.parses(),
-                        cursor, writtenOn, abandonment);
+                        cursor, terms(), abandonment);
         Compilation compilation = reading == null ? compileOf(graph) : reading.compilation();
         String module = moduleOf(compilation, graph, uri);
         if (module == null) {
@@ -2478,7 +2497,7 @@ public final class Analyzer {
         rest.remove(uri);
         SemanticProbe.Reading reading =
                 probe.of(rest, sorted.broken(), graph.onThePath(), uri, text, buffer.parses(),
-                        cursor, writtenOn, abandonment);
+                        cursor, terms(), abandonment);
         if (reading == null) {
             return List.of();
         }

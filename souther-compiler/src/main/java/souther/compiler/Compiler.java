@@ -14,7 +14,6 @@ import souther.compiler.query.Acceptance;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -265,17 +264,16 @@ public final class Compiler {
         return answered(sources.compilation(path), warningsOut, measure);
     }
 
-    /** As above, with the rows written on {@code writtenOn} rather than on the day the
-     *  compilation starts ({@link Compilation#writtenOn}). */
+    /** As above, on {@code terms} rather than on this process's. */
     public static Compilation analyzed(CompilationSources sources, ModulePath path,
                                        List<Located> warningsOut, Adequacy.Asked measure,
-                                       LocalDate writtenOn) {
-        return answered(sources.compilation(path).writtenOn(writtenOn), warningsOut, measure);
+                                       CompileTerms terms) {
+        return answered(sources.compilation(path, terms), warningsOut, measure);
     }
 
     /**
-     * As above, on {@code terms} rather than on the day the compilation starts, measuring only the
-     * behaviors {@code choice} names, and handing the compilation to {@code beforeTheMeasurement}
+     * As {@link #analyzed(CompilationSources, ModulePath, List, Adequacy.Asked)}, on {@code terms}
+     * rather than on this process's, measuring only the behaviors {@code choice} names, and handing the compilation to {@code beforeTheMeasurement}
      * once it is told what to measure and before anything is asked of it: what a caller can say of
      * the model without the measurement is said before it waits for one.
      */
@@ -315,12 +313,11 @@ public final class Compiler {
         return analyzed(CompilationSources.modules(sources), path, warningsOut, measure);
     }
 
-    /** As above, with the rows written on {@code writtenOn}. */
+    /** As above, on {@code terms} rather than on this process's. */
     public static Compilation analyzedModules(List<String> sources, ModulePath path,
                                               List<Located> warningsOut, Adequacy.Asked measure,
-                                              LocalDate writtenOn) {
-        return analyzed(CompilationSources.modules(sources), path, warningsOut, measure,
-                writtenOn);
+                                              CompileTerms terms) {
+        return analyzed(CompilationSources.modules(sources), path, warningsOut, measure, terms);
     }
 
     /**

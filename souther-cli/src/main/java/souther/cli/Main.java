@@ -891,7 +891,7 @@ public final class Main {
             err.println(Usage.of(CliCommand.LSP));
             return 2;
         }
-        return LspServer.serve(environment.in(), out);
+        return LspServer.serve(environment.in(), out, environment.evaluationPolicy());
     }
 
     /**

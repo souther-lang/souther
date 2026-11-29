@@ -121,7 +121,15 @@ public record Environment(Map<String, String> variables, Map<String, String> pro
      * setting off the JVM that holds the run.
      */
     public CompileTerms compileTerms() {
-        return new CompileTerms(today, EvaluationPolicy.fromSettings(properties::get));
+        return new CompileTerms(today, evaluationPolicy());
+    }
+
+    /**
+     * The policy this run's properties ask for, apart from its day: for a command that outlives a
+     * day, such as a language server, and reads the day off a clock as each request arrives.
+     */
+    public EvaluationPolicy evaluationPolicy() {
+        return EvaluationPolicy.fromSettings(properties::get);
     }
 
     /** The user's home, from {@code user.home}. */

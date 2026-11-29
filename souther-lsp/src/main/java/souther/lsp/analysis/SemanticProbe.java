@@ -1,5 +1,6 @@
 package souther.lsp.analysis;
 
+import souther.compiler.CompileTerms;
 import souther.compiler.cst.SourceLayout;
 import souther.compiler.cst.CstLexer;
 import souther.compiler.cst.CstParser;
@@ -12,7 +13,6 @@ import souther.compiler.query.Abandonment;
 import souther.compiler.query.Compilation;
 import souther.compiler.source.SourceId;
 
-import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashMap;
@@ -281,18 +281,19 @@ final class SemanticProbe {
      * over, because which of the two a document is is a question with one answer, and a second
      * reading of it here would be a second answer free to differ.
      *
-     * <p>{@code writtenOn} is the day the rows the compile writes are written on, handed over with
-     * the sources because the compile is kept from one request to the next.
+     * <p>{@code terms} are what the compile is made on: the day its rows are written on, handed over
+     * with the sources because the compile is kept from one request to the next, and the policy of
+     * the run that started the server.
      */
     Reading of(Map<String, String> joining, Set<String> broken, ModulesOnThePath path, String uri,
-               String text, int cursor, LocalDate writtenOn, Abandonment abandonment) {
+               String text, int cursor, CompileTerms terms, Abandonment abandonment) {
         return of(joining, broken, path, uri, text, text != null && parses(text) != null, cursor,
-                writtenOn, abandonment);
+                terms, abandonment);
     }
 
     /** The same, for a caller that has already parsed the buffer and says whether it parsed. */
     Reading of(Map<String, String> joining, Set<String> broken, ModulesOnThePath path, String uri,
-               String text, boolean parses, int cursor, LocalDate writtenOn,
+               String text, boolean parses, int cursor, CompileTerms terms,
                Abandonment abandonment) {
         Repair repair = repair(text, parses, cursor);
         if (repair == null) {
@@ -301,10 +302,10 @@ final class SemanticProbe {
         Map<String, String> sources = new LinkedHashMap<>(joining);
         sources.put(uri, repair.text());
         if (compile == null || !path.equals(compiledAgainst)) {
-            compile = Compilation.ofDocuments(sources, broken, path.path()).writtenOn(writtenOn);
+            compile = Compilation.ofDocuments(sources, broken, path.path(), terms);
             compiledAgainst = path;
         } else {
-            compile.update(sources, broken, writtenOn);
+            compile.update(sources, broken, terms.writtenOn());
         }
         compile.abandonWhen(abandonment);
         // In the document it was inserted into, and said so: a place that names no text is in the

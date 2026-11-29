@@ -16,8 +16,12 @@ import java.time.ZoneId;
  * in an environment of its own, and a backend handed that environment, compile on that
  * environment's day and under its settings, and a compile made from these reads nothing else.
  *
- * <p>Not a place for whatever else a compile comes to take. A new input of the compiler is one of
- * these only if it too is decided by whoever asks for the compile rather than by the sources.
+ * <p>Not the whole of a request for a compile. Whoever asks also says what is compiled (the sources
+ * and the module path they import from) and what is asked of it (what to measure, which behaviors
+ * to choose), and none of that is here. These two are the circumstances the answer is given under:
+ * the same question about the same sources, asked on another day or under another policy, can come
+ * back otherwise. An input belongs here only if it is of that kind, and being decided by the one
+ * asking is not enough.
  *
  * @param writtenOn the day the compile's rows are written on
  * @param evaluationPolicy what each row's evaluation is held to

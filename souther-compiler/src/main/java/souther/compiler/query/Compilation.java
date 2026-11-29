@@ -197,7 +197,13 @@ public final class Compilation {
      */
     public static Compilation ofDocuments(Map<String, String> byId, Set<String> broken,
                                           ModulePath path) {
-        Compilation c = new Compilation(CompileTerms.ofThisProcess());
+        return ofDocuments(byId, broken, path, CompileTerms.ofThisProcess());
+    }
+
+    /** As {@link #ofDocuments(Map, Set, ModulePath)}, on {@code terms}. */
+    public static Compilation ofDocuments(Map<String, String> byId, Set<String> broken,
+                                          ModulePath path, CompileTerms terms) {
+        Compilation c = new Compilation(terms);
         for (Map.Entry<String, String> e : byId.entrySet()) {
             c.db.set(new Front.Text(new SourceId(e.getKey())), e.getValue());
         }

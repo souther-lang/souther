@@ -2,6 +2,7 @@ package souther.lsp.analysis;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
+import souther.compiler.TestDay;
 import souther.compiler.ast.Hir;
 import souther.compiler.query.Abandonment;
 import souther.compiler.query.Compilation;
@@ -10,7 +11,6 @@ import souther.compiler.sites.MemberReceiver;
 import souther.compiler.sites.SemanticSnapshot;
 import souther.lsp.analysis.SemanticProbe.Reading;
 import souther.lsp.analysis.SemanticProbe.Repair;
-import souther.test.WrittenOn;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -148,7 +148,7 @@ class WhatIsAskedOfAHalfWrittenLineIsAskedOfWhatItSaysNowTest {
         Map<String, String> joining = new LinkedHashMap<>();
         Reading reading = probe.of(joining, Set.of(), ModulesOnThePath.NONE, URI, text,
                 text.indexOf(".\n") < 0 ? text.length() : text.lastIndexOf(".\n") + 1,
-                WrittenOn.DAY, Abandonment.NEVER);
+                TestDay.terms(), Abandonment.NEVER);
         assertNotNull(reading, "the half-written line is one this knows how to finish");
         return reading;
     }
