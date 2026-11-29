@@ -160,15 +160,38 @@ public final class BackendFetch {
         try {
             Files.createDirectories(directory);
             synchronized (FETCHING) {
-                try (FileChannel channel = FileChannel.open(directory.resolve(LOCK),
+                FileChannel channel = FileChannel.open(directory.resolve(LOCK),
                         StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                     FileLock _ = channel.lock()) {
-                    return held.run(central, directory);
+                try {
+                    FileLock lock = channel.lock();
+                    try {
+                        return held.run(central, directory);
+                    } finally {
+                        letGo(lock);
+                    }
+                } finally {
+                    letGo(channel);
                 }
             }
         } catch (IOException e) {
-            return failing.apply(new Failed(new Central.Failure.Unwritable(directory,
-                    e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())));
+            return failing.apply(new Failed(
+                    new Central.Failure.Unwritable(directory, Why.of(e))));
+        }
+    }
+
+    /**
+     * Lets go of what a fetch held while it worked: the directory's lock, its channel, a file it
+     * downloaded into. By then what the fetch answers is decided, the jar in place or the reason
+     * it is not, and one of these not closing or not deleting changes neither; thrown, it would
+     * take the answer's place, and a jar that was fetched would be said to be unavailable. A lock
+     * goes with its channel and a channel with the process, and a part left behind is read by no
+     * search as a backend.
+     */
+    private static void letGo(AutoCloseable held) {
+        try {
+            held.close();
+        } catch (Exception _) {
+            // Nothing the fetch answers turns on it.
         }
     }
 
@@ -195,7 +218,7 @@ public final class BackendFetch {
         } catch (Central.Stop stop) {
             return new Failed(stop.failure());
         } finally {
-            Files.deleteIfExists(part);
+            letGo(() -> Files.deleteIfExists(part));
         }
     }
 

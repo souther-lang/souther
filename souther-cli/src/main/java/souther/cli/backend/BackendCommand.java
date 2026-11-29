@@ -6,13 +6,9 @@ import souther.compiler.command.TargetCommand;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
-import java.util.Set;
-import java.util.StringJoiner;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -129,24 +125,13 @@ public final class BackendCommand {
     }
 
     /**
-     * What {@code thrown} says and what each thing that caused it says. Which of them names what
-     * is wrong with the jar depends on the JDK: one hands on the JVM's own error for a class that
+     * What {@code thrown} is and what each thing that caused it is. Which of them names what is
+     * wrong with the jar depends on the JDK: one hands on the JVM's own error for a class that
      * does not link, another wraps it in the lookup's and says only that the provider was not
-     * found.
+     * found. Said whole whoever threw it, since what is asked is what the jar's loading came to.
      */
-    static String why(Throwable thrown) {
-        // What a throwable names as its cause is whatever the jar's code set it to, itself or
-        // something that names it back among it, and saying why a jar is refused has to end.
-        Set<Throwable> said = Collections.newSetFromMap(new IdentityHashMap<>());
-        StringJoiner line = new StringJoiner(": ");
-        for (Throwable each = thrown; each != null; each = each.getCause()) {
-            if (!said.add(each)) {
-                line.add("caused by what is already said");
-                break;
-            }
-            line.add(each.toString());
-        }
-        return line.toString();
+    private static String why(Throwable thrown) {
+        return Why.whole(thrown);
     }
 
     /**

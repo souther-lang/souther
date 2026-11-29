@@ -1,18 +1,27 @@
 package souther.cli.backend;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.ServiceConfigurationError;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Why a backend's jar is refused is said with everything that caused it, and saying it ends
- * whatever the jar's code made of the causes. The JVM's own end is not a jar's fault however it
- * arrives, as it was thrown or wrapped by the lookup that made the command.
+ * Why something about a backend failed is said in one place, whole, and saying it ends.
+ *
+ * <p>What this compiler threw carries a sentence and is said as it. What anything else threw is
+ * said as what it is and everything that caused it: its message alone is a path, or nothing. The
+ * JVM's own end is not a jar's fault however it arrives, as it was thrown or wrapped by the lookup
+ * that made the command.
  */
 class WhyABackendIsRefusedIsSaidWholeAndEndsTest {
 
@@ -22,7 +31,7 @@ class WhyABackendIsRefusedIsSaidWholeAndEndsTest {
                 new NoClassDefFoundError("some/Missing"));
 
         assertEquals("java.util.ServiceConfigurationError: not found:"
-                + " java.lang.NoClassDefFoundError: some/Missing", BackendCommand.why(thrown));
+                + " java.lang.NoClassDefFoundError: some/Missing", Why.whole(thrown));
     }
 
     /** A cause is whatever someone's code set it to, and two that name each other never end. */
@@ -34,7 +43,38 @@ class WhyABackendIsRefusedIsSaidWholeAndEndsTest {
         second.initCause(first);
 
         assertEquals("java.lang.IllegalStateException: first: java.lang.IllegalStateException:"
-                + " second: caused by what is already said", BackendCommand.why(first));
+                + " second: caused by what is already said", Why.whole(first));
+    }
+
+    @Test
+    void whatThisCompilerThrewIsSaidAsTheSentenceItCarries() {
+        assertEquals("the directory cannot replace a file atomically",
+                Why.of(new IOException("the directory cannot replace a file atomically")));
+    }
+
+    /** The message of a file that is not there is its path, which says nothing of what happened. */
+    @Test
+    void whatTheFileSystemThrewIsSaidAsWhatItIs(@TempDir Path dir) {
+        Path absent = dir.resolve("absent");
+        IOException thrown = assertThrows(NoSuchFileException.class,
+                () -> Files.readAllBytes(absent));
+
+        assertEquals(absent.toString(), thrown.getMessage());
+        assertEquals(NoSuchFileException.class.getName() + ": " + absent, Why.of(thrown));
+    }
+
+    /** A jar that cannot be read at all is not said to be a jar without a descriptor. */
+    @Test
+    void aJarThatCannotBeOpenedIsSaidAsThatAndNotAsAJarWithNoDescriptor(@TempDir Path dir) {
+        Path absent = dir.resolve("gone.jar");
+
+        Backends.Refused said = assertThrows(Backends.Refused.class,
+                () -> Backends.describe(absent));
+
+        assertEquals("cli.backend.unreadable", said.key());
+        assertSame(absent, said.arguments()[0]);
+        assertTrue(said.arguments()[1].toString().contains(NoSuchFileException.class.getName()),
+                said.arguments()[1].toString());
     }
 
     @Test

@@ -742,7 +742,7 @@ public final class Central implements BackendFetch.Source {
     }
 
     private static String reason(Throwable e) {
-        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        return Why.of(e);
     }
 
     private URI artifactRoot(Coordinate group, Coordinate artifactId) {

@@ -17,6 +17,7 @@ import java.util.Properties;
 import java.util.TreeSet;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 
 /**
  * The backends installed beside this Souther, and which of them a target names.
@@ -283,7 +284,13 @@ public final class Backends {
         } catch (AtomicMoveNotSupportedException e) {
             throw new IOException(directory + " cannot replace a file atomically", e);
         }
-        Files.writeString(record, release.jar().toString());
+        try {
+            Files.writeString(record, release.jar().toString());
+        } catch (IOException e) {
+            // The jar is in place, which is what was asked for. A record left empty is the state
+            // a run ended between the two leaves, and means what it means there: the name is
+            // still a fetch's to replace, and the next fetch downloads it again.
+        }
         return new Backend(release.target(), southerVersion, target);
     }
 
@@ -311,7 +318,7 @@ public final class Backends {
             });
             entries.sort(null);
         } catch (IOException e) {
-            throw new Refused("cli.backend.directory", directory, e.getMessage());
+            throw new Refused("cli.backend.directory", directory, Why.of(e));
         }
         List<Backend> found = new ArrayList<>();
         for (Path entry : entries) {
@@ -340,8 +347,15 @@ public final class Backends {
             try (InputStream in = archive.getInputStream(entry)) {
                 descriptor.load(in);
             }
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (ZipException | IllegalArgumentException e) {
+            // Read, and no archive, or one whose descriptor is no properties file: what the file
+            // says of itself is not what a backend says, which is the descriptor's refusal.
             throw new Refused("cli.backend.descriptor", jar);
+        } catch (IOException e) {
+            // Not read at all: a file this user may not open, a disk that failed. It says nothing
+            // of itself, right or wrong, and said as a jar with no descriptor it would send
+            // whoever reads that to look inside a jar that may be a backend's and whole.
+            throw new Refused("cli.backend.unreadable", jar, Why.of(e));
         }
         String name = descriptor.getProperty(NAME);
         String version = descriptor.getProperty(SOUTHER_VERSION);
