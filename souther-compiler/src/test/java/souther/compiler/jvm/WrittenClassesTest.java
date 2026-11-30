@@ -1,0 +1,302 @@
+package souther.compiler.jvm;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import souther.compiler.io.ConfinedTree;
+import souther.compiler.jvm.WrittenClasses.Outcome;
+import souther.compiler.jvm.WrittenClasses.Scope;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** A write replaces what its owners wrote, and takes back only what they wrote and is still theirs. */
+class WrittenClassesTest {
+
+    private static final String RECORD = ".souther-generated";
+
+    @Test
+    void aClassItsOwnerNoLongerWritesIsTakenBackWithTheDirectoriesItLeavesEmpty(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("a", Map.of("old.Gone", cls("gone"), "kept.Kept", cls("kept"))), Set.of("a"));
+
+        Outcome outcome = write(dir, Map.of("a", Map.of("kept.Kept", cls("kept"))), Set.of("a"));
+
+        assertEquals(List.of(dir.resolve("old/Gone.class")), outcome.removed());
+        assertFalse(Files.exists(dir.resolve("old")), "the package directory it emptied is gone");
+        assertTrue(Files.exists(dir.resolve("kept/Kept.class")));
+        assertEquals(List.of(line("kept/Kept.class", "a", "kept")), recorded(dir));
+    }
+
+    @Test
+    void aCompileOfOneSourceLeavesWhatAnotherSourceWrote(@TempDir Path dir) throws IOException {
+        write(dir, Map.of("a", Map.of("p.A", cls("a"))), Set.of("a"));
+
+        Outcome outcome = write(dir, Map.of("b", Map.of("p.B", cls("b"))), Set.of("b"));
+
+        assertEquals(List.of(), outcome.removed());
+        assertTrue(Files.exists(dir.resolve("p/A.class")));
+        assertTrue(Files.exists(dir.resolve("p/B.class")));
+        assertEquals(List.of(line("p/A.class", "a", "a"), line("p/B.class", "b", "b")), recorded(dir));
+    }
+
+    @Test
+    void aSourceInScopeThatNowWritesNothingHasEverythingItWroteTakenBack(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("a", Map.of("p.A", cls("a"))), Set.of("a"));
+
+        Outcome outcome = write(dir, Map.of(), Set.of("a"));
+
+        assertEquals(List.of(dir.resolve("p/A.class")), outcome.removed());
+        assertEquals(List.of(), recorded(dir));
+    }
+
+    @Test
+    void aFileSomethingElseWroteOverIsKeptAndNoLongerRecorded(@TempDir Path dir) throws IOException {
+        write(dir, Map.of("a", Map.of("p.Foo", cls("souther's"))), Set.of("a"));
+        Files.writeString(dir.resolve("p/Foo.class"), "javac's");
+
+        Outcome outcome = write(dir, Map.of(), Set.of("a"));
+
+        assertEquals(List.of(), outcome.removed());
+        assertEquals("javac's", Files.readString(dir.resolve("p/Foo.class")));
+        assertEquals(List.of(), recorded(dir));
+    }
+
+    @Test
+    void aPathThatMovesToAnotherOwnerIsRecordedUnderThatOwnerAlone(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("b", Map.of("p.Foo", cls("foo"))), Set.of("b"));
+
+        write(dir, Map.of("a", Map.of("p.Foo", cls("foo"))), Set.of("a"));
+        Outcome later = write(dir, Map.of(), Set.of("b"));
+
+        assertEquals(List.of(line("p/Foo.class", "a", "foo")), recorded(dir));
+        assertEquals(List.of(), later.removed());
+        assertTrue(Files.exists(dir.resolve("p/Foo.class")));
+    }
+
+    /**
+     * A record a write left widened, with what is on disk, and a compile of {@code a} or of {@code b}
+     * alone that no longer writes Foo. What is on disk is taken back only when a line in scope says it
+     * was written so, and no line outside says the same.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // first line, second line, on disk, scope, taken back
+        "a:H1, a:H2, H1, a, true",
+        "a:H1, a:H2, H2, a, true",
+        "a:H1, a:H2, H3, a, false",
+        "b:H1, a:H1, H1, b, false",
+        "b:H1, a:H2, H2, b, false",
+        "b:H1, a:H2, H1, b, true",
+    })
+    void aRecordWidenedByAWriteThatStoppedIsReadBackSafely(String first, String second, String onDisk,
+                                                          String scope, boolean takenBack,
+                                                          @TempDir Path dir) throws IOException {
+        Files.createDirectories(dir.resolve("p"));
+        Files.writeString(dir.resolve("p/Foo.class"), onDisk);
+        Files.writeString(dir.resolve(RECORD),
+                lineOf(first) + "\n" + lineOf(second) + "\n");
+
+        Outcome outcome = write(dir, Map.of(), Set.of(scope));
+
+        assertEquals(takenBack, outcome.removed().equals(List.of(dir.resolve("p/Foo.class"))));
+        assertEquals(!takenBack, Files.exists(dir.resolve("p/Foo.class")));
+    }
+
+    @Test
+    void aWriteThatFailsLeavesTheRecordNamingWhatWasThereAndWhatWasToBe(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("a", Map.of("p.Foo", cls("old"))), Set.of("a"));
+        // A directory where a class is to go cannot be replaced by a file.
+        Files.createDirectories(dir.resolve("p/Blocked.class/inside"));
+
+        assertThrows(IOException.class, () -> write(dir,
+                Map.of("a", Map.of("p.Foo", cls("new"), "p.Blocked", cls("blocked"))), Set.of("a")));
+
+        assertEquals(Set.of(line("p/Blocked.class", "a", "blocked"), line("p/Foo.class", "a", "new"),
+                line("p/Foo.class", "a", "old")), Set.copyOf(recorded(dir)));
+    }
+
+    @Test
+    void aLineOfAPathAloneIsTakenBackOnlyByAWriteForEveryOwner(@TempDir Path dir) throws IOException {
+        Files.createDirectories(dir.resolve("p"));
+        Files.writeString(dir.resolve("p/Old.class"), "anything");
+        Files.writeString(dir.resolve(RECORD), "p/Old.class\n" + line("p/New.class", "a", "new") + "\n");
+
+        Outcome some = write(dir, Map.of("a", Map.of("p.New", cls("new"))), Set.of("a"));
+        assertEquals(List.of(), some.removed());
+
+        Outcome every = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Map.of("a", Map.of("p.New", cls("new"))), Scope.everyOwner());
+        assertEquals(List.of(dir.resolve("p/Old.class")), every.removed());
+        assertEquals(List.of(line("p/New.class", "a", "new")), recorded(dir));
+    }
+
+    @Test
+    void onlyARegularClassFileIsEverDeleted(@TempDir Path dir) throws IOException {
+        Files.createDirectories(dir.resolve("p/Dir.class"));
+        Files.writeString(dir.resolve("notes.txt"), "mine");
+        Files.writeString(dir.resolve(RECORD), "p/Dir.class\nnotes.txt\n");
+
+        Outcome outcome = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Map.of(), Scope.everyOwner());
+
+        assertEquals(List.of(), outcome.removed());
+        assertTrue(Files.isDirectory(dir.resolve("p/Dir.class")));
+        assertTrue(Files.exists(dir.resolve("notes.txt")));
+    }
+
+    @Test
+    void aLineThatLeavesTheOutputOrGoesThroughALinkDeletesNothing(@TempDir Path dir)
+            throws IOException {
+        Path out = Files.createDirectories(dir.resolve("out"));
+        Path elsewhere = Files.createDirectories(dir.resolve("elsewhere"));
+        Files.writeString(elsewhere.resolve("Victim.class"), "x");
+        Files.createSymbolicLink(out.resolve("link"), elsewhere);
+        Files.writeString(out.resolve(RECORD), "../elsewhere/Victim.class\nlink/Victim.class\n");
+
+        Outcome outcome = WrittenClasses.write(ConfinedTree.at(out), ConfinedTree.at(out), RECORD,
+                Map.of(), Scope.everyOwner());
+
+        assertEquals(List.of(), outcome.removed());
+        assertTrue(Files.exists(elsewhere.resolve("Victim.class")));
+    }
+
+    @Test
+    void aDirectoryWithNoRecordHasNothingTakenBack(@TempDir Path dir) throws IOException {
+        Files.createDirectories(dir.resolve("p"));
+        Files.writeString(dir.resolve("p/Earlier.class"), "from before there was a record");
+
+        Outcome outcome = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Map.of(), Scope.everyOwner());
+
+        assertEquals(List.of(), outcome.removed());
+        assertTrue(Files.exists(dir.resolve("p/Earlier.class")));
+    }
+
+    @Test
+    void anOutputThatDoesNotExistYetIsMadeAndRecorded(@TempDir Path dir) throws IOException {
+        Path out = dir.resolve("not/yet");
+
+        write(out, Map.of("a", Map.of("p.A", cls("a"))), Set.of("a"));
+
+        assertEquals(List.of(line("p/A.class", "a", "a")), recorded(out));
+    }
+
+    @Test
+    void anOwnerWithSpacesAndOtherScriptsIsReadBackAsTheSameOwner(@TempDir Path dir)
+            throws IOException {
+        String owner = "/プロジェクト/my sources/金額.sou";
+        write(dir, Map.of(owner, Map.of("p.Gone", cls("gone"))), Set.of(owner));
+
+        Outcome outcome = write(dir, Map.of(), Set.of(owner));
+
+        assertEquals(List.of(dir.resolve("p/Gone.class")), outcome.removed());
+    }
+
+    @Test
+    void aRecordThatIsNotOneThisWritesIsRefusedAndNothingIsTouched(@TempDir Path dir)
+            throws IOException {
+        Path out = Files.createDirectories(dir.resolve("out"));
+        Files.writeString(out.resolve("Kept.class"), "kept");
+        for (byte[] record : List.of("not\ta line\n".getBytes(StandardCharsets.UTF_8),
+                new byte[] {(byte) 0xff, (byte) 0xfe, '\n'})) {
+            Files.write(out.resolve(RECORD), record);
+
+            assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(out),
+                    ConfinedTree.at(out), RECORD, Map.of("a", Map.of("New", cls("new"))),
+                    Scope.everyOwner()));
+
+            assertTrue(Files.exists(out.resolve("Kept.class")));
+            assertFalse(Files.exists(out.resolve("New.class")), "nothing is written");
+            assertTrue(Files.isRegularFile(out.resolve(RECORD)), "the record is left as it was");
+        }
+    }
+
+    @Test
+    void aRecordThatIsADirectoryOrALinkIsRefused(@TempDir Path dir) throws IOException {
+        Path asDirectory = Files.createDirectories(dir.resolve("a"));
+        Files.createDirectories(asDirectory.resolve(RECORD));
+        Path asLink = Files.createDirectories(dir.resolve("b"));
+        Files.writeString(dir.resolve("target"), "");
+        Files.createSymbolicLink(asLink.resolve(RECORD), dir.resolve("target"));
+
+        for (Path out : List.of(asDirectory, asLink)) {
+            assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(out),
+                    ConfinedTree.at(out), RECORD, Map.of(), Scope.everyOwner()), out.toString());
+        }
+    }
+
+    @Test
+    void aRecordLargerThanTheBoundIsRefused(@TempDir Path dir) throws IOException {
+        try (RandomAccessFile record = new RandomAccessFile(dir.resolve(RECORD).toFile(), "rw")) {
+            record.setLength(WrittenClasses.MOST_BYTES_OF_THE_RECORD + 1);
+        }
+
+        assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(dir),
+                ConfinedTree.at(dir), RECORD, Map.of(), Scope.everyOwner()));
+    }
+
+    @Test
+    void twoOwnersWritingOnePathOrAnOwnerOutsideTheScopeAreRefused(@TempDir Path dir) {
+        Map<String, Map<String, ClassFileImage>> twice = new LinkedHashMap<>();
+        twice.put("a", Map.of("p.Foo", cls("one")));
+        twice.put("b", Map.of("p.Foo", cls("two")));
+
+        assertThrows(IllegalArgumentException.class, () -> write(dir, twice, Set.of("a", "b")));
+        assertThrows(IllegalArgumentException.class,
+                () -> write(dir, Map.of("c", Map.of("p.C", cls("c"))), Set.of("a")));
+        assertFalse(Files.exists(dir.resolve(RECORD)), "nothing is written");
+    }
+
+    private static Outcome write(Path dir, Map<String, Map<String, ClassFileImage>> classes,
+                                 Set<String> scope) throws IOException {
+        return WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD, classes,
+                Scope.owners(scope));
+    }
+
+    private static ClassFileImage cls(String content) {
+        return ClassFileImage.of(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static List<String> recorded(Path dir) throws IOException {
+        return Files.readString(dir.resolve(RECORD)).lines().toList();
+    }
+
+    /** {@code owner:content} as a line of the record for {@code p/Foo.class}. */
+    private static String lineOf(String ownerAndContent) {
+        String[] parts = ownerAndContent.split(":");
+        return line("p/Foo.class", parts[0], parts[1]);
+    }
+
+    private static String line(String path, String owner, String content) {
+        return digestOf(content) + "\t" + path + "\t" + owner;
+    }
+
+    private static String digestOf(String content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(content.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

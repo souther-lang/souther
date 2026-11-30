@@ -1,7 +1,8 @@
 package souther.cli;
 
-import souther.compiler.jvm.ClassFileImage;
-import souther.compiler.jvm.JvmClassName;
+import souther.compiler.jvm.WrittenClasses;
+import souther.compiler.jvm.WrittenClasses.Outcome;
+import souther.compiler.jvm.WrittenClasses.Scope;
 import souther.compiler.CompilationSources;
 import souther.compiler.CompileTerms;
 import souther.compiler.CompilationSources.SourceFile;
@@ -58,7 +59,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -573,10 +573,9 @@ public final class Main {
         }
         SourceContextResolver contexts = read.contexts();
         List<Located> warnings = new ArrayList<>();
-        Map<String, ClassFileImage> classes;
+        Compilation compilation;
         try {
-            classes = compiledClasses(read, classPath, warnings, measure,
-                    environment.compileTerms());
+            compilation = compiled(read, classPath, warnings, measure, environment.compileTerms());
         } catch (CompileException e) {
             reportCompileError(e, contexts, render);
             return 1;
@@ -589,14 +588,17 @@ public final class Main {
         if (refuseWarnings && !warnings.isEmpty()) {
             return refused(render);
         }
-        List<Path> written;
+        Outcome outcome;
         try {
-            written = writeClasses(classes, outDir);
+            outcome = writeClasses(compilation, sources, outDir);
         } catch (IOException e) {
             return ioError(e);
         }
-        for (Path file : written) {
+        for (Path file : outcome.written()) {
             out.println("wrote " + file);
+        }
+        for (Path file : outcome.removed()) {
+            out.println("removed " + file);
         }
         return 0;
     }
@@ -1475,29 +1477,27 @@ public final class Main {
     static List<Path> compileToDir(List<Path> sources, Path outDir, List<Path> classPath,
                                    List<Located> warningsOut, Adequacy.Asked measure)
             throws IOException {
-        return writeClasses(compiledClasses(read(sources), classPath, warningsOut, measure,
-                CompileTerms.ofThisProcess()), outDir);
+        return writeClasses(compiled(read(sources), classPath, warningsOut, measure,
+                CompileTerms.ofThisProcess()), sources, outDir).written();
     }
 
     /**
-     * The classes the sources compile to, by binary name, with the compile's warnings collected into
-     * {@code warningsOut}, on {@code terms}.
+     * The compile of the sources, with its warnings collected into {@code warningsOut}, on
+     * {@code terms}.
      *
-     * <p>Held apart from writing them because a command may read the warnings before deciding whether
-     * this build is one it accepts, and a build it does not accept writes nothing: the exit code says
-     * the classes are not the output of an accepted compile, and a directory holding them anyway is
-     * what a later step would read as if they were.
+     * <p>Held apart from writing its classes because a command may read the warnings before deciding
+     * whether this build is one it accepts, and a build it does not accept writes nothing: the exit
+     * code says the classes are not the output of an accepted compile, and a directory holding them
+     * anyway is what a later step would read as if they were.
      */
-    private static Map<String, ClassFileImage> compiledClasses(CompilationSources sources,
-                                                               List<Path> classPath,
-                                                               List<Located> warningsOut,
-                                                               Adequacy.Asked measure,
-                                                               CompileTerms terms) {
+    private static Compilation compiled(CompilationSources sources, List<Path> classPath,
+                                        List<Located> warningsOut, Adequacy.Asked measure,
+                                        CompileTerms terms) {
         ModulePath path = classPath.isEmpty() ? ModulePath.EMPTY : ModulePath.ofClassPath(classPath);
         List<Located> compileWarnings = new ArrayList<>();
         Compilation compilation = Compiler.compiled(sources, path, compileWarnings, measure, terms);
         warningsOut.addAll(compileWarnings);
-        return compilation.classes();
+        return compilation;
     }
 
     /**
@@ -1519,23 +1519,32 @@ public final class Main {
     }
 
     /**
-     * Writes each class under {@code outDir}, and answers with the paths written, in order.
+     * Writes each class of {@code compilation} under {@code outDir}, and takes back what an earlier
+     * compile of one of {@code sources} wrote there and this one does not.
      *
      * <p>All of them are written before any replaces the class file there
-     * ({@link ConfinedTree#writeAll}), so a class that cannot be written leaves the directory as it
-     * was, rather than holding this compile's classes beside the last one's.
+     * ({@link ConfinedTree#writeAll}), so a class that cannot be written leaves every class file as
+     * it was, rather than holding this compile's classes beside the last one's.
      *
-     * <p>A class file this compile does not write is left where it is, a class of the last compile
-     * whose type is gone from the source among them. What else the directory holds is not this
-     * compile's to know: it is the directory the line named, the one the command is run in where it
-     * named none, and it is where javac writes as well.
+     * <p>What is taken back is named by {@link #RECORD} in {@code outDir}, under the source that wrote
+     * it: a source not on this line keeps what it wrote, so compiling one file and then another into
+     * one directory leaves both. What the record does not name is not this compile's to know — the
+     * directory is the one the line named, the one the command is run in where it named none, and it
+     * is where javac writes as well — so a directory written before there was a record keeps what it
+     * holds ({@link WrittenClasses}).
      */
-    static List<Path> writeClasses(Map<String, ClassFileImage> classes, Path outDir)
+    static Outcome writeClasses(Compilation compilation, List<Path> sources, Path outDir)
             throws IOException {
-        Map<String, byte[]> files = new LinkedHashMap<>();
-        for (Map.Entry<String, ClassFileImage> entry : classes.entrySet()) {
-            files.put(JvmClassName.classFile(entry.getKey()), entry.getValue().bytes());
+        List<String> owners = new ArrayList<>(sources.size());
+        for (Path source : sources) {
+            // The file itself, however the line spelled it, so the same source is the same owner.
+            owners.add(source.toRealPath().toString());
         }
-        return ConfinedTree.at(outDir).writeAll(files);
+        ConfinedTree tree = ConfinedTree.at(outDir);
+        return WrittenClasses.write(tree, tree, RECORD, compilation.classesByOwner(owners),
+                Scope.owners(Set.copyOf(owners)));
     }
+
+    /** What a compile into a directory keeps there of what it wrote. */
+    static final String RECORD = ".souther-generated";
 }

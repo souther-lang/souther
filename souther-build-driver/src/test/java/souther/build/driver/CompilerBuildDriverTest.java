@@ -83,6 +83,55 @@ class CompilerBuildDriverTest {
     }
 
     @Test
+    void aClassJavacWroteOverWhereThisCompileOnceWroteIsKept(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount, Fee )\ndata Amount = Int\ndata Fee = Int\n");
+        compiled(sources, classes, state);
+        Files.writeString(classes.resolve("shared/money/Fee.class"), "javac's Fee");
+
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+
+        assertEquals("javac's Fee", Files.readString(classes.resolve("shared/money/Fee.class")));
+    }
+
+    @Test
+    void aRecordOfPathsAloneFromAnEarlierBuildIsStillTakenBack(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = Files.createDirectories(dir.resolve("state"));
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        Path earlier = Files.createDirectories(classes.resolve("shared/old")).resolve("$Module.class");
+        Files.writeString(earlier, "what an earlier build wrote");
+        Files.writeString(state.resolve("generated"), "shared/old/$Module.class\n");
+
+        compiled(sources, classes, state);
+
+        assertFalse(Files.exists(earlier));
+        assertTrue(Files.exists(classes.resolve("shared/money/Amount.class")));
+    }
+
+    @Test
+    void aBuildWithNoSourcesLeftTakesBackEverythingItWrote(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+
+        Files.delete(sources.resolve("money.sou"));
+        compiled(sources, classes, state);
+
+        assertFalse(Files.exists(classes.resolve("shared")));
+    }
+
+    @Test
     void aLineInTheGeneratedRecordThatNamesSomethingOutsideTheOutputIsNotDeleted(@TempDir Path dir)
             throws IOException {
         Path sources = Files.createDirectories(dir.resolve("src"));

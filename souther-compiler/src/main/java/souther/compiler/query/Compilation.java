@@ -672,6 +672,35 @@ public final class Compilation {
     }
 
     /**
+     * The classes of {@link #classes()}, under the source that declares the module each one is of,
+     * named as the caller names its sources: {@code ownerOfEachSource} has one name for each source,
+     * in the order they were given ({@link #idOfSourceIndex}).
+     *
+     * <p>A source that declares no module, or one whose module generated nothing, has no entry: what a
+     * source of rows is for is the module it is part of, and its classes are that module's.
+     *
+     * @throws IllegalArgumentException when there is not one name for each source
+     */
+    public Map<String, Map<String, ClassFileImage>> classesByOwner(List<String> ownerOfEachSource) {
+        if (ownerOfEachSource.size() != sourceIds().size()) {
+            throw new IllegalArgumentException(ownerOfEachSource.size() + " names for "
+                    + sourceIds().size() + " sources");
+        }
+        Map<SourceId, String> ownerOf = new LinkedHashMap<>();
+        for (int i = 0; i < ownerOfEachSource.size(); i++) {
+            ownerOf.put(idOfSourceIndex(i), ownerOfEachSource.get(i));
+        }
+        Map<String, Map<String, ClassFileImage>> byOwner = new LinkedHashMap<>();
+        for (String module : modules()) {
+            Map<String, ClassFileImage> classes = db.ask(new Output.Classes(module)).value();
+            if (classes != null) {
+                byOwner.put(ownerOf.get(sourceIdOf(module)), classes);
+            }
+        }
+        return byOwner;
+    }
+
+    /**
      * The problems that stop this compilation before any module is looked at: a source that names a
      * module twice, one that shadows a module already on the path, a cycle among them, and a module
      * on the path that needs one compiled here or was built against another version of what it
