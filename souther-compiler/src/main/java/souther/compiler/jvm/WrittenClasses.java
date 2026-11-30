@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.SortedSet;
+import java.util.NavigableSet;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
@@ -131,7 +131,7 @@ public final class WrittenClasses {
                                 Map<String, Map<String, ClassFileImage>> classesByOwner, Scope scope)
             throws IOException {
         Map<String, byte[]> files = new LinkedHashMap<>();
-        SortedSet<Line> now = new TreeSet<>(Line.ORDER);
+        NavigableSet<Line> now = new TreeSet<>(Line.ORDER);
         for (Map.Entry<String, Map<String, ClassFileImage>> owned : classesByOwner.entrySet()) {
             String owner = owned.getKey();
             if (!scope.holds(owner)) {
@@ -151,7 +151,7 @@ public final class WrittenClasses {
         }
         Set<Line> before = read(recordTree, recordName, scope);
 
-        SortedSet<Line> widened = new TreeSet<>(Line.ORDER);
+        NavigableSet<Line> widened = new TreeSet<>(Line.ORDER);
         widened.addAll(before);
         widened.addAll(now);
         // What is written last is a subset of this, so a record within the bound here is within it
@@ -177,7 +177,7 @@ public final class WrittenClasses {
             }
         }
 
-        SortedSet<Line> after = new TreeSet<>(Line.ORDER);
+        NavigableSet<Line> after = new TreeSet<>(Line.ORDER);
         for (Line line : before) {
             boolean outsideAndNotWritten = !scope.holds(line.owner())
                     && !files.containsKey(line.path());
