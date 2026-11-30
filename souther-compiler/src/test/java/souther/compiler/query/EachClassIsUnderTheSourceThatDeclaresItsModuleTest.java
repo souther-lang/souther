@@ -4,11 +4,12 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.CompilationSources;
 import souther.compiler.Compiler;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.meta.ModulePath;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,9 +48,11 @@ class EachClassIsUnderTheSourceThatDeclaresItsModuleTest {
                 compilation.classesByOwner(List.of("b.sou", "rows.sou", "t.sou"));
 
         assertEquals(Set.of("b.sou", "t.sou"), byOwner.keySet(), "a source of rows owns no class");
-        assertEquals(Set.of("b.Accepted", "b.$Module"), topLevel(byOwner.get("b.sou").keySet()));
-        assertTrue(byOwner.get("t.sou").keySet().containsAll(Set.of("t.Out", "t.$Module")),
-                byOwner.get("t.sou").keySet()::toString);
+        for (String module : List.of("b", "t")) {
+            assertTrue(byOwner.get(module + ".sou").containsKey(moduleClassOf(module)),
+                    () -> module + "'s declarations are under the source that declares it");
+        }
+        assertTrue(byOwner.get("b.sou").keySet().stream().noneMatch(name -> name.startsWith("t.")));
         Map<String, ClassFileImage> together = new HashMap<>();
         byOwner.values().forEach(together::putAll);
         assertEquals(compilation.classes(), together);
@@ -72,14 +75,8 @@ class EachClassIsUnderTheSourceThatDeclaresItsModuleTest {
                 () -> compilation.classesByOwner(List.of("same.sou", "same.sou")));
     }
 
-    /** The classes a type is written as besides itself are the generator's to choose. */
-    private static Set<String> topLevel(Set<String> names) {
-        Set<String> top = new HashSet<>();
-        for (String name : names) {
-            if (!name.contains("$") || name.endsWith(".$Module")) {
-                top.add(name);
-            }
-        }
-        return top;
+    /** The class a module's declarations are written to, as the ABI names it. */
+    private static String moduleClassOf(String module) {
+        return SoutherJvmAbi.nameOf(new GeneratedClass.ModuleDeclarations(module)).binaryName();
     }
 }

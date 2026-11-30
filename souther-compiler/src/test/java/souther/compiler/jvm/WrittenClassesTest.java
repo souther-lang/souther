@@ -332,7 +332,7 @@ class WrittenClassesTest {
             throws IOException {
         String within = line("p/Old.class", "a", "old") + "\n";
         Files.writeString(dir.resolve(RECORD), within);
-        long bound = within.length() + 10;
+        long bound = within.length() + 10L;
 
         WrittenClasses into = WrittenClasses.at(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
                 Scope.owners(Set.of("a")), bound);
