@@ -1,11 +1,13 @@
 package souther.compiler.program;
 
+import souther.compiler.copied.CopyContract;
 import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
+import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -39,6 +41,6 @@ class AValueEntryBelongsToExactlyThePublishedValuesTest {
 
         assertThrows(IllegalStateException.class, () -> new CheckedModule("m", List.of(), List.of(),
                 List.of(kept), List.of(entryForKept), List.of(), Set.of(),
-                Set.of(kept.name(), entryForYs.value())));
+                Set.of(kept.name(), entryForYs.value()), new CopyContract(new TreeMap<>(), new TreeMap<>())));
     }
 }
