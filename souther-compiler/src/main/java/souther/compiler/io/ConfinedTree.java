@@ -110,9 +110,15 @@ public final class ConfinedTree {
      */
     public byte[] read(String relative, long maxBytes) throws IOException {
         Path file = resolve(relative);
-        if (!Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-                .isRegularFile()) {
+        BasicFileAttributes attributes =
+                Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!attributes.isRegularFile()) {
             throw new ConfinementException(relative + " is not a regular file");
+        }
+        // Refused by its size before any of it is read; the read is bounded as well, for a file
+        // that grows after this looked.
+        if (attributes.size() > maxBytes) {
+            throw new LimitExceededException("more than " + maxBytes + " bytes");
         }
         try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             return BoundedRead.bytes(in, maxBytes);

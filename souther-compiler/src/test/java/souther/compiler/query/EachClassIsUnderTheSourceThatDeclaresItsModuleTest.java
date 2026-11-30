@@ -57,8 +57,7 @@ class EachClassIsUnderTheSourceThatDeclaresItsModuleTest {
 
     @Test
     void aNameIsAskedForEverySource() {
-        Compilation compilation = Compiler.compiled(CompilationSources.modules(List.of(
-                "module b\n\ndata Accepted = Int\n")), ModulePath.EMPTY, new ArrayList<>());
+        Compilation compilation = Compilation.ofSources(List.of("module b\n"), ModulePath.EMPTY);
 
         assertThrows(IllegalArgumentException.class,
                 () -> compilation.classesByOwner(List.of("b.sou", "extra.sou")));

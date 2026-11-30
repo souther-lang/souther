@@ -15,6 +15,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -45,6 +46,17 @@ class WrittenClassesTest {
         assertFalse(Files.exists(dir.resolve("old")), "the package directory it emptied is gone");
         assertTrue(Files.exists(dir.resolve("kept/Kept.class")));
         assertEquals(List.of(line("kept/Kept.class", "a", "kept")), recorded(dir));
+    }
+
+    @Test
+    void aWriteOfWhatWasWrittenBeforeLeavesTheRecordAsItIs(@TempDir Path dir) throws IOException {
+        write(dir, Map.of("a", Map.of("p.A", cls("a"))), Set.of("a"));
+        FileTime longAgo = FileTime.fromMillis(0);
+        Files.setLastModifiedTime(dir.resolve(RECORD), longAgo);
+
+        write(dir, Map.of("a", Map.of("p.A", cls("a"))), Set.of("a"));
+
+        assertEquals(longAgo, Files.getLastModifiedTime(dir.resolve(RECORD)));
     }
 
     @Test

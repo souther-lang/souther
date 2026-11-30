@@ -132,6 +132,7 @@ public final class WrittenClasses {
             throws IOException {
         Map<String, byte[]> files = new LinkedHashMap<>();
         NavigableSet<Line> now = new TreeSet<>(Line.ORDER);
+        MessageDigest digest = sha256();
         for (Map.Entry<String, Map<String, ClassFileImage>> owned : classesByOwner.entrySet()) {
             String owner = owned.getKey();
             if (!scope.holds(owner)) {
@@ -143,7 +144,7 @@ public final class WrittenClasses {
                 if (files.putIfAbsent(path, bytes) != null) {
                     throw new IllegalArgumentException(path + " is written by two owners at once");
                 }
-                now.add(new Line(owner, path, digestOf(bytes)));
+                now.add(new Line(owner, path, HexFormat.of().formatHex(digest.digest(bytes))));
             }
         }
         for (Line line : now) {
@@ -155,9 +156,12 @@ public final class WrittenClasses {
         widened.addAll(before);
         widened.addAll(now);
         // What is written last is a subset of this, so a record within the bound here is within it
-        // at the end too.
+        // at the end too. A record that already holds every line this writes is left as it is: a
+        // compile of sources that did not change writes it neither here nor at the end.
         byte[] widenedRecord = rendered(widened, recordName);
-        recordTree.write(recordName, widenedRecord);
+        if (!widened.equals(before)) {
+            recordTree.write(recordName, widenedRecord);
+        }
 
         List<Path> written = output.writeAll(files);
 
@@ -186,7 +190,9 @@ public final class WrittenClasses {
             }
         }
         after.addAll(now);
-        recordTree.write(recordName, rendered(after, recordName));
+        if (!after.equals(before)) {
+            recordTree.write(recordName, rendered(after, recordName));
+        }
         return new Outcome(written, removed, notRemoved);
     }
 
@@ -282,10 +288,6 @@ public final class WrittenClasses {
         } catch (NoSuchFileException _) {
             return null;
         }
-    }
-
-    private static String digestOf(byte[] bytes) {
-        return HexFormat.of().formatHex(sha256().digest(bytes));
     }
 
     private static MessageDigest sha256() {
