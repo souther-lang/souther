@@ -82,6 +82,20 @@ class ACompileIntoADirectoryTakesBackWhatItsSourcesNoLongerWriteTest {
     }
 
     @Test
+    void aSourceWhosePathHasSpacesAndOtherScriptsIsTheSameOwnerTheNextTime(@TempDir Path dir)
+            throws IOException {
+        Path folder = Files.createDirectories(dir.resolve("my sources/金額"));
+        Files.writeString(folder.resolve("お金.sou"), "module m\n\ndata Gone = Int\n");
+        compiled(dir, "my sources/金額/お金.sou", "-d", "out");
+
+        Files.writeString(folder.resolve("お金.sou"), "module m\n\ndata Kept = Int\n");
+        compiled(dir, dir.resolve("my sources/金額/お金.sou").toString(), "-d", "out");
+
+        assertFalse(Files.exists(dir.resolve("out/m/Gone.class")));
+        assertTrue(Files.exists(dir.resolve("out/m/Kept.class")));
+    }
+
+    @Test
     void aCompileTheWarningsRefuseLeavesTheClassesAndTheRecordAsTheyWere(@TempDir Path dir)
             throws IOException {
         Files.writeString(dir.resolve("m.sou"), "module m\n\ndata Gone = Int\n");

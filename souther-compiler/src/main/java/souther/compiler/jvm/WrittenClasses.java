@@ -38,9 +38,13 @@ import java.util.regex.Pattern;
  * that scope wrote it, this compile does not write it, and the file is still what was written.
  *
  * <p>The record holds one line per class written: its content's SHA-256, its path under the output
- * directory, and its owner. A line of a path alone is one a build driver wrote before the record
- * held more; it has no owner and no digest, is in scope only of a compile that speaks for every
- * owner, and is taken back without its content being compared.
+ * directory, and its owner. A line of a path alone has no owner and no digest: it is read only by a
+ * compile that speaks for every owner, is in scope of that compile, and is taken back without its
+ * content being compared. A compile that speaks for some owners refuses a record holding one.
+ *
+ * <p>A class file that should be taken back and cannot be — it cannot be read, or its directory will
+ * not let it go — is left, its lines kept in the record so a later write tries again, and is named in
+ * what the write answers ({@link Outcome#notRemoved}); the classes this write wrote stay written.
  *
  * <p>What holds of it:
  * <ul>
@@ -105,8 +109,12 @@ public final class WrittenClasses {
      *
      * @param written each class file written, in the order the classes were given
      * @param removed each class file taken back
+     * @param notRemoved each class file that should have been taken back and could not be, with why
      */
-    public record Outcome(List<Path> written, List<Path> removed) {}
+    public record Outcome(List<Path> written, List<Path> removed, List<NotRemoved> notRemoved) {}
+
+    /** A class file left where it was, and what stopped it being taken back. */
+    public record NotRemoved(Path file, IOException why) {}
 
     /**
      * Writes {@code classesByOwner} under {@code output}, takes back what the scope's owners wrote
@@ -141,7 +149,7 @@ public final class WrittenClasses {
         for (Line line : now) {
             line.mustBeWritable(recordName);
         }
-        Set<Line> before = read(recordTree, recordName);
+        Set<Line> before = read(recordTree, recordName, scope);
 
         SortedSet<Line> widened = new TreeSet<>(Line.ORDER);
         widened.addAll(before);
@@ -154,30 +162,49 @@ public final class WrittenClasses {
         List<Path> written = output.writeAll(files);
 
         List<Path> removed = new ArrayList<>();
-        for (String path : stalePaths(before, files.keySet(), scope)) {
-            Path gone = takeBack(path, before, scope, output);
-            if (gone != null) {
-                removed.add(gone);
+        List<NotRemoved> notRemoved = new ArrayList<>();
+        Set<String> stillRecorded = new LinkedHashSet<>();
+        for (Map.Entry<String, List<Line>> stale : stalePaths(before, files.keySet(), scope).entrySet()) {
+            String path = stale.getKey();
+            try {
+                Path gone = takeBack(path, stale.getValue(), scope, output);
+                if (gone != null) {
+                    removed.add(gone);
+                }
+            } catch (IOException e) {
+                notRemoved.add(new NotRemoved(output.root().resolve(path), e));
+                stillRecorded.add(path);
             }
         }
 
         SortedSet<Line> after = new TreeSet<>(Line.ORDER);
         for (Line line : before) {
-            if (!scope.holds(line.owner()) && !files.containsKey(line.path())) {
+            boolean outsideAndNotWritten = !scope.holds(line.owner())
+                    && !files.containsKey(line.path());
+            if (outsideAndNotWritten || stillRecorded.contains(line.path())) {
                 after.add(line);
             }
         }
         after.addAll(now);
         recordTree.write(recordName, rendered(after, recordName));
-        return new Outcome(written, removed);
+        return new Outcome(written, removed, notRemoved);
     }
 
-    /** The paths the scope's owners were recorded as writing and this write does not, in order. */
-    private static Set<String> stalePaths(Set<Line> before, Set<String> writtenNow, Scope scope) {
-        Set<String> stale = new LinkedHashSet<>();
+    /**
+     * The paths the scope's owners were recorded as writing and this write does not, in order, each
+     * with every line of the record that names it.
+     */
+    private static Map<String, List<Line>> stalePaths(Set<Line> before, Set<String> writtenNow,
+                                                      Scope scope) {
+        Map<String, List<Line>> byPath = new LinkedHashMap<>();
         for (Line line : before) {
-            if (scope.holds(line.owner()) && !writtenNow.contains(line.path())) {
-                stale.add(line.path());
+            byPath.computeIfAbsent(line.path(), _ -> new ArrayList<>()).add(line);
+        }
+        Map<String, List<Line>> stale = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Line>> entry : byPath.entrySet()) {
+            boolean ownedInScope = entry.getValue().stream().anyMatch(line -> scope.holds(line.owner()));
+            if (ownedInScope && !writtenNow.contains(entry.getKey())) {
+                stale.put(entry.getKey(), entry.getValue());
             }
         }
         return stale;
@@ -186,8 +213,11 @@ public final class WrittenClasses {
     /**
      * Deletes the class file at {@code path} when a line in scope says what is there was written
      * under it and no line outside the scope says the same; answers the file deleted, or null.
+     *
+     * @param lines every line of the record that names {@code path}
+     * @throws IOException when the file is there and cannot be read or deleted
      */
-    private static Path takeBack(String path, Set<Line> before, Scope scope, ConfinedTree output)
+    private static Path takeBack(String path, List<Line> lines, Scope scope, ConfinedTree output)
             throws IOException {
         if (!path.endsWith(CLASS_SUFFIX)) {
             return null;
@@ -203,10 +233,7 @@ public final class WrittenClasses {
             return null;
         }
         boolean taken = false;
-        for (Line line : before) {
-            if (!line.path().equals(path)) {
-                continue;
-            }
+        for (Line line : lines) {
             boolean itsContent = line.sha256() == null || line.sha256().equals(onDisk);
             if (!scope.holds(line.owner()) && Objects.equals(line.sha256(), onDisk)) {
                 // An owner this write does not speak for wrote what is there: a write that moved the
@@ -224,9 +251,13 @@ public final class WrittenClasses {
             if (!output.deleteIfExists(path)) {
                 return null;
             }
-            output.deleteEmptyParents(path);
         } catch (ConfinementException _) {
             return null;
+        }
+        try {
+            output.deleteEmptyParents(path);
+        } catch (IOException _) {
+            // The class is gone; a directory it leaves empty is left, and holds nothing to load.
         }
         return file;
     }
@@ -268,9 +299,11 @@ public final class WrittenClasses {
     /**
      * The record's lines; none when there is no record. A record that is there and cannot be read —
      * a directory, a link, bytes that are not UTF-8, more than the bound, a line this does not write —
-     * is an error, since reading it as empty would forget what it names.
+     * is an error, since reading it as empty would forget what it names. So is a line of a path alone
+     * in the record of a compile that speaks for some owners, which writes none.
      */
-    private static Set<Line> read(ConfinedTree recordTree, String recordName) throws IOException {
+    private static Set<Line> read(ConfinedTree recordTree, String recordName, Scope scope)
+            throws IOException {
         String text;
         try {
             text = recordTree.readString(recordName, MOST_BYTES_OF_THE_RECORD);
@@ -287,7 +320,12 @@ public final class WrittenClasses {
             if (raw.isEmpty()) {
                 continue;
             }
-            lines.add(Line.parsed(raw, recordTree.root().resolve(recordName), number));
+            Line line = Line.parsed(raw, recordTree.root().resolve(recordName), number);
+            if (line.owner() == null && !scope.holds(null)) {
+                throw new IOException(recordTree.root().resolve(recordName) + ":" + number
+                        + ": not a line of the record of what was written");
+            }
+            lines.add(line);
         }
         return lines;
     }
@@ -301,7 +339,8 @@ public final class WrittenClasses {
         if (bytes.length > MOST_BYTES_OF_THE_RECORD) {
             throw new IOException(recordName + ": the record of what was written would hold "
                     + bytes.length + " bytes, more than the " + MOST_BYTES_OF_THE_RECORD
-                    + " it may be read back at");
+                    + " it may be read back at; deleting it starts a new one, and leaves the classes"
+                    + " it names where they are");
         }
         return bytes;
     }

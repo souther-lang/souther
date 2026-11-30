@@ -16,6 +16,8 @@ import souther.compiler.diag.Located;
 import souther.compiler.diag.Messages;
 import souther.compiler.io.ConfinedTree;
 import souther.compiler.jvm.WrittenClasses;
+import souther.compiler.jvm.WrittenClasses.NotRemoved;
+import souther.compiler.jvm.WrittenClasses.Outcome;
 import souther.compiler.jvm.WrittenClasses.Scope;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
@@ -46,10 +48,19 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
                 return new BuildResult(false,
                         rendered(e.locatedDiagnostics(), sources, locale, Severity.ERROR));
             }
-            write(compilation, files, request.outputDirectory(), request.stateDirectory());
+            Outcome outcome = write(compilation, files, request.outputDirectory(),
+                    request.stateDirectory());
             // A warning is the whole of what the checker has to say about an unproven construction,
             // so a build that never reports one lets them accumulate while staying green.
-            return new BuildResult(true, rendered(warnings, sources, locale, Severity.WARNING));
+            List<BuildDiagnostic> said = new ArrayList<>(
+                    rendered(warnings, sources, locale, Severity.WARNING));
+            // The classes are written; a class of an earlier build that could not be taken back is
+            // still in the record, and the next build tries again.
+            for (NotRemoved left : outcome.notRemoved()) {
+                said.add(new BuildDiagnostic(Severity.WARNING,
+                        "not removed " + left.file() + ": " + Why.of(left.why())));
+            }
+            return new BuildResult(true, said);
         } catch (IOException e) {
             // A build tool says the message of what a plugin throws and not what it suppressed, so
             // what it carries (a class file left beside its name, which names a write that failed
@@ -104,13 +115,13 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
      * no longer written anywhere. A build is handed every source it has, so what it speaks for is
      * every owner the record names ({@link WrittenClasses}).
      */
-    private static void write(Compilation compilation, List<SourceFile> files, Path outputDirectory,
-                              Path stateDirectory) throws IOException {
+    private static Outcome write(Compilation compilation, List<SourceFile> files,
+                                 Path outputDirectory, Path stateDirectory) throws IOException {
         List<String> owners = new ArrayList<>(files.size());
         for (SourceFile file : files) {
             owners.add(Path.of(file.path()).toRealPath().toString());
         }
-        WrittenClasses.write(ConfinedTree.at(outputDirectory), ConfinedTree.at(stateDirectory),
+        return WrittenClasses.write(ConfinedTree.at(outputDirectory), ConfinedTree.at(stateDirectory),
                 GENERATED, compilation.classesByOwner(owners), Scope.everyOwner());
     }
 }

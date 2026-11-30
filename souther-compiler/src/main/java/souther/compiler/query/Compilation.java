@@ -674,7 +674,7 @@ public final class Compilation {
     /**
      * The classes of {@link #classes()}, under the source that declares the module each one is of,
      * named as the caller names its sources: {@code ownerOfEachSource} has one name for each source,
-     * in the order they were given ({@link #idOfSourceIndex}).
+     * in the order they were given ({@link #sourceIds}).
      *
      * <p>A source that declares no module, or one whose module generated nothing, has no entry: what a
      * source of rows is for is the module it is part of, and its classes are that module's.
@@ -682,13 +682,14 @@ public final class Compilation {
      * @throws IllegalArgumentException when there is not one name for each source
      */
     public Map<String, Map<String, ClassFileImage>> classesByOwner(List<String> ownerOfEachSource) {
-        if (ownerOfEachSource.size() != sourceIds().size()) {
+        List<SourceId> ids = sourceIds();
+        if (ownerOfEachSource.size() != ids.size()) {
             throw new IllegalArgumentException(ownerOfEachSource.size() + " names for "
-                    + sourceIds().size() + " sources");
+                    + ids.size() + " sources");
         }
         Map<SourceId, String> ownerOf = new LinkedHashMap<>();
-        for (int i = 0; i < ownerOfEachSource.size(); i++) {
-            ownerOf.put(idOfSourceIndex(i), ownerOfEachSource.get(i));
+        for (int i = 0; i < ids.size(); i++) {
+            ownerOf.put(ids.get(i), ownerOfEachSource.get(i));
         }
         Map<String, Map<String, ClassFileImage>> byOwner = new LinkedHashMap<>();
         for (String module : modules()) {

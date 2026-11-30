@@ -1,6 +1,7 @@
 package souther.cli;
 
 import souther.compiler.jvm.WrittenClasses;
+import souther.compiler.jvm.WrittenClasses.NotRemoved;
 import souther.compiler.jvm.WrittenClasses.Outcome;
 import souther.compiler.jvm.WrittenClasses.Scope;
 import souther.compiler.CompilationSources;
@@ -599,6 +600,11 @@ public final class Main {
         }
         for (Path file : outcome.removed()) {
             out.println("removed " + file);
+        }
+        // The compile was accepted and its classes are written; what is left is a class of an
+        // earlier one, still in the record, which the next compile tries to take back again.
+        for (NotRemoved left : outcome.notRemoved()) {
+            err.println("not removed " + left.file() + ": " + Why.of(left.why()));
         }
         return 0;
     }

@@ -106,7 +106,8 @@ derives is one, and no caller chooses which.
 
 A class a source on the line wrote into `-d` before and no longer writes — a type removed, a module
 renamed — is deleted, and printed as `removed <path>`. What was written is kept in
-`<outdir>/.souther-generated`, under the source that wrote it, so a source not on this line keeps its
+`<outdir>/.souther-generated` (in the working directory when there is no `-d`), under the source that
+wrote it, so a source not on this line keeps its
 classes, and a file the record does not name, or one something else wrote over since, is left as it
 is. A directory written before there was a record keeps the classes it already held; delete them
 once by hand. Leave `.souther-generated` out of a jar made from the directory: it names the sources

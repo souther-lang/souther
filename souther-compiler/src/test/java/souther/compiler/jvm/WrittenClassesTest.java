@@ -1,10 +1,12 @@
 package souther.compiler.jvm;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import souther.compiler.io.ConfinedTree;
+import souther.compiler.jvm.WrittenClasses.NotRemoved;
 import souther.compiler.jvm.WrittenClasses.Outcome;
 import souther.compiler.jvm.WrittenClasses.Scope;
 
@@ -13,6 +15,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -141,13 +144,37 @@ class WrittenClassesTest {
         Files.writeString(dir.resolve("p/Old.class"), "anything");
         Files.writeString(dir.resolve(RECORD), "p/Old.class\n" + line("p/New.class", "a", "new") + "\n");
 
-        Outcome some = write(dir, Map.of("a", Map.of("p.New", cls("new"))), Set.of("a"));
-        assertEquals(List.of(), some.removed());
+        assertThrows(IOException.class,
+                () -> write(dir, Map.of("a", Map.of("p.New", cls("new"))), Set.of("a")),
+                "a write for some owners writes no such line, so one in its record is not its record");
+        assertTrue(Files.exists(dir.resolve("p/Old.class")));
 
         Outcome every = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
                 Map.of("a", Map.of("p.New", cls("new"))), Scope.everyOwner());
         assertEquals(List.of(dir.resolve("p/Old.class")), every.removed());
         assertEquals(List.of(line("p/New.class", "a", "new")), recorded(dir));
+    }
+
+    @Test
+    void aClassThatCannotBeReadIsLeftRecordedAndTakenBackOnceItCanBe(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("a", Map.of("p.Old", cls("old"), "p.Kept", cls("kept"))), Set.of("a"));
+        Path old = dir.resolve("p/Old.class");
+        Files.setPosixFilePermissions(old, Set.of());
+        Assumptions.assumeFalse(Files.isReadable(old), "a file nobody may read is readable here");
+
+        Outcome stuck = write(dir, Map.of("a", Map.of("p.Kept", cls("kept"))), Set.of("a"));
+
+        assertEquals(List.of(old), stuck.notRemoved().stream().map(NotRemoved::file).toList());
+        assertTrue(Files.exists(old));
+        assertEquals(List.of(line("p/Kept.class", "a", "kept"), line("p/Old.class", "a", "old")),
+                recorded(dir), "the class left is still recorded, and the record is narrowed");
+
+        Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rw-r--r--"));
+        Outcome later = write(dir, Map.of("a", Map.of("p.Kept", cls("kept"))), Set.of("a"));
+
+        assertEquals(List.of(old), later.removed());
+        assertEquals(List.of(line("p/Kept.class", "a", "kept")), recorded(dir));
     }
 
     @Test
