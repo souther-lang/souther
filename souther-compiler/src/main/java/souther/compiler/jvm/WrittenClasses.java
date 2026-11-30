@@ -43,9 +43,11 @@ import java.util.regex.Pattern;
  * written and not which process wrote it: a file something else wrote with exactly that content is
  * taken as written.
  *
- * <p>One file is one class, as the file system tells files apart: where cases are not told apart,
- * {@code p/Amount.class} in the record and {@code p/AMOUNT.class} written now are one file, and every
- * question below is asked of the file, not of how its name is spelled.
+ * <p>What is kept a record of is a name in the output, the place a class file takes there, and not
+ * the file's contents: where cases are not told apart, {@code p/Amount.class} in the record and
+ * {@code p/AMOUNT.class} written now are one name, and every question below is asked of the name the
+ * file system has, not of how a line spells it; two hard links to one file's contents are two names,
+ * since deleting one leaves the other.
  *
  * <p>The record holds one line per class written: its content's SHA-256, its path under the output
  * directory, and its owner. A line of a path alone has no owner and no digest: it is read only by a
@@ -236,9 +238,9 @@ public final class WrittenClasses {
                 return false;
             }
             if (recordedFiles == null) {
-                recordedFiles = Recorded.of(output, before);
+                recordedFiles = Recorded.of(output, before, scope);
             }
-            List<Line> lines = recordedFiles.of(found.identity());
+            List<Line> lines = recordedFiles.of(found.name());
             return lines != null && replaces(found, lines);
         }
     }
@@ -286,21 +288,20 @@ public final class WrittenClasses {
         }
 
         List<Path> written = output.writeAll(files);
-        Set<Object> writtenFiles = identitiesOf(written);
+        Set<String> writtenNames = namesOf(written);
 
-        // A class that is to be taken back and cannot be ends the write here, with the record still
-        // widened: the directory does not hold what this compile owns, so the compile has not
-        // succeeded, and the next write reads the same lines and tries again.
-        // Looked at again now: writing a file replaces it, and the file system's key for what is
-        // there now is not the key it gave before.
+        // Looked at now, after the classes are written, for the names as they are now. A class that
+        // is to be taken back and cannot be ends the write here, with the record still widened: the
+        // directory does not hold what this compile owns, so the compile has not succeeded, and the
+        // next write reads the same lines and tries again.
         List<Path> removed = new ArrayList<>();
-        Recorded recordedFiles = Recorded.of(output, before);
-        for (Map.Entry<Object, List<Line>> file : recordedFiles.byFile().entrySet()) {
-            if (writtenFiles.contains(file.getKey())
-                    || file.getValue().stream().noneMatch(line -> scope.holds(line.owner()))) {
+        Recorded recordedFiles = Recorded.of(output, before, scope);
+        for (Map.Entry<String, List<Line>> name : recordedFiles.byName().entrySet()) {
+            if (writtenNames.contains(name.getKey())
+                    || name.getValue().stream().noneMatch(line -> scope.holds(line.owner()))) {
                 continue;
             }
-            Path gone = takeBack(recordedFiles.found(file.getKey()), file.getValue());
+            Path gone = takeBack(recordedFiles.found(name.getKey()), name.getValue());
             if (gone != null) {
                 removed.add(gone);
             }
@@ -308,9 +309,9 @@ public final class WrittenClasses {
 
         NavigableSet<Line> after = new TreeSet<>(Line.ORDER);
         for (Line line : before) {
-            Object file = recordedFiles.identityOf(line.path());
+            String name = recordedFiles.nameOf(line.path());
             boolean writtenNow = files.containsKey(line.path())
-                    || (file != null && writtenFiles.contains(file));
+                    || (name != null && writtenNames.contains(name));
             if (!scope.holds(line.owner()) && !writtenNow) {
                 after.add(line);
             }
@@ -323,28 +324,31 @@ public final class WrittenClasses {
     }
 
     /**
-     * The file system's identity of each file written. Two classes written to one file — names that
+     * The name in the output of each file written. Two classes written to one name — names that
      * differ only in case, where cases are not told apart — are an error: the second replaced the
      * first, and the directory does not hold both.
      */
-    private static Set<Object> identitiesOf(List<Path> written) throws IOException {
-        Map<Object, Path> byIdentity = new HashMap<>();
+    private static Set<String> namesOf(List<Path> written) throws IOException {
+        Map<String, Path> byName = new HashMap<>();
         for (Path path : written) {
-            BasicFileAttributes attributes =
-                    Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            Path other = byIdentity.putIfAbsent(identityOf(path, attributes), path);
+            Path other = byName.putIfAbsent(nameOf(path), path);
             if (other != null) {
                 throw new IOException(other + " and " + path + " are one file here: two classes"
                         + " whose names differ only in case cannot both be written to this directory");
             }
         }
-        return byIdentity.keySet();
+        return byName.keySet();
     }
 
-    /** The file system's key for a file, or, where it gives none, the file's own name for itself. */
-    private static Object identityOf(Path file, BasicFileAttributes attributes) throws IOException {
-        Object key = attributes.fileKey();
-        return key != null ? key : file.toRealPath(LinkOption.NOFOLLOW_LINKS).toString();
+    /**
+     * Which name in the output {@code file} is — what this keeps a record of, and what deleting
+     * takes away. The path with the names the directories and the file actually have
+     * ({@link Path#toRealPath}), so spellings the file system takes as one name — in another case,
+     * where cases are not told apart — are one; and two names for one file's contents — hard links —
+     * are two, as deleting one leaves the other.
+     */
+    private static String nameOf(Path file) throws IOException {
+        return file.toRealPath().toString();
     }
 
     /** Whether two directories are one, as the file system tells them apart; false when either is absent. */
@@ -356,8 +360,8 @@ public final class WrittenClasses {
         }
     }
 
-    /** A file a line of the record names, as it is on disk now. */
-    private record Found(Path file, BasicFileAttributes attributes, Object identity) {
+    /** A file a line of the record names, as it is on disk now, and which name in the output it is. */
+    private record Found(Path file, BasicFileAttributes attributes, String name) {
 
         /** The file at {@code path} under {@code output}, or null when there is none or it is refused. */
         static Found at(ConfinedTree output, String path) throws IOException {
@@ -365,7 +369,7 @@ public final class WrittenClasses {
                 Path file = output.resolve(path);
                 BasicFileAttributes attributes =
                         Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                return new Found(file, attributes, identityOf(file, attributes));
+                return new Found(file, attributes, nameOf(file));
             } catch (ConfinementException | NoSuchFileException _) {
                 return null;
             }
@@ -373,44 +377,62 @@ public final class WrittenClasses {
     }
 
     /**
-     * The record's lines grouped by the file each names, for the files that are there when it is
-     * made. A file's identity is what the file system says of it at that moment, and replacing the
-     * file changes it, so one of these answers for the moment it was made in and no later.
+     * The record's lines grouped by the name in the output each one is about, for the names there
+     * when it is made. Which name a spelling is depends on what is on disk at that moment, so one of
+     * these answers for the moment it was made in and no later.
+     *
+     * <p>A line in scope whose file cannot be looked at is an error: it may be one to take back. One
+     * outside the scope is left out, and so left in the record as it is: every name this compile
+     * writes or takes back is one it can look at, and a name is looked at through the same
+     * directories however it is spelled, so a line whose file cannot be looked at is about none of
+     * them.
      */
-    private record Recorded(Map<Object, List<Line>> byFile, Map<Object, Found> files,
-                            Map<String, Object> identities) {
+    private record Recorded(Map<String, List<Line>> byName, Map<String, Found> files,
+                            Map<String, String> names) {
 
-        static Recorded of(ConfinedTree output, Set<Line> lines) throws IOException {
-            Map<Object, List<Line>> byFile = new LinkedHashMap<>();
-            Map<Object, Found> files = new HashMap<>();
-            Map<String, Object> identities = new HashMap<>();
+        static Recorded of(ConfinedTree output, Set<Line> lines, Scope scope) throws IOException {
+            Map<String, List<Line>> byName = new LinkedHashMap<>();
+            Map<String, Found> files = new HashMap<>();
+            Map<String, String> names = new HashMap<>();
             Map<String, Found> foundAt = new HashMap<>();
+            Map<String, IOException> unseen = new HashMap<>();
             for (Line line : lines) {
-                if (!foundAt.containsKey(line.path())) {
-                    foundAt.put(line.path(), Found.at(output, line.path()));
+                String path = line.path();
+                if (!foundAt.containsKey(path) && !unseen.containsKey(path)) {
+                    try {
+                        foundAt.put(path, Found.at(output, path));
+                    } catch (IOException e) {
+                        unseen.put(path, e);
+                    }
                 }
-                Found found = foundAt.get(line.path());
+                if (unseen.containsKey(path)) {
+                    if (scope.holds(line.owner())) {
+                        throw unseen.get(path);
+                    }
+                    continue;
+                }
+                Found found = foundAt.get(path);
                 if (found == null) {
                     continue;
                 }
-                byFile.computeIfAbsent(found.identity(), _ -> new ArrayList<>()).add(line);
-                files.putIfAbsent(found.identity(), found);
-                identities.put(line.path(), found.identity());
+                byName.computeIfAbsent(found.name(), _ -> new ArrayList<>()).add(line);
+                files.putIfAbsent(found.name(), found);
+                names.put(path, found.name());
             }
-            return new Recorded(byFile, files, identities);
+            return new Recorded(byName, files, names);
         }
 
-        List<Line> of(Object identity) {
-            return byFile.get(identity);
+        List<Line> of(String name) {
+            return byName.get(name);
         }
 
-        Found found(Object identity) {
-            return files.get(identity);
+        Found found(String name) {
+            return files.get(name);
         }
 
-        /** The identity of the file {@code path} names, or null when there is none there. */
-        Object identityOf(String path) {
-            return identities.get(path);
+        /** Which name in the output {@code path} is, or null when there is none there to look at. */
+        String nameOf(String path) {
+            return names.get(path);
         }
     }
 
@@ -521,9 +543,12 @@ public final class WrittenClasses {
             throw new IOException(recordTree.root().resolve(recordName)
                     + ": the record of what was written cannot be read", e);
         }
+        // Lines end as String.lines ends them, the way the record of paths alone was read, so one
+        // written with the platform's line ends reads the same as one written with \n, which is what
+        // this writes.
         Set<Line> lines = new LinkedHashSet<>();
         int number = 0;
-        for (String raw : text.split("\n", -1)) {
+        for (String raw : text.lines().toList()) {
             number++;
             if (raw.isEmpty()) {
                 continue;

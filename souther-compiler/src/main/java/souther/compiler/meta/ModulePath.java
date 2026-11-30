@@ -74,18 +74,28 @@ public interface ModulePath {
     record Withholding(List<Path> entries, BiPredicate<Path, String> withheld) implements ModulePath {
         @Override
         public byte[] bytes(String binaryName) {
-            String resource = JvmClassName.classFile(binaryName);
-            for (Path entry : entries) {
-                if (withheld.test(entry, resource)) {
-                    continue;
-                }
-                byte[] bytes = read(entry, resource);
-                if (bytes != null) {
-                    return bytes;
-                }
-            }
-            return null;
+            return found(entries, binaryName, withheld);
         }
+    }
+
+    /**
+     * The class file of {@code binaryName} from the first of {@code entries} that has it and does
+     * not withhold it, or null when none does. The one walk of a class path, with or without
+     * something withheld.
+     */
+    private static byte[] found(List<Path> entries, String binaryName,
+                                BiPredicate<Path, String> withheld) {
+        String resource = JvmClassName.classFile(binaryName);
+        for (Path entry : entries) {
+            if (withheld.test(entry, resource)) {
+                continue;
+            }
+            byte[] bytes = read(entry, resource);
+            if (bytes != null) {
+                return bytes;
+            }
+        }
+        return null;
     }
 
     /**
@@ -127,14 +137,7 @@ public interface ModulePath {
     record ClassPath(List<Path> entries) implements ModulePath {
         @Override
         public byte[] bytes(String binaryName) {
-            String resource = JvmClassName.classFile(binaryName);
-            for (Path entry : entries) {
-                byte[] bytes = read(entry, resource);
-                if (bytes != null) {
-                    return bytes;
-                }
-            }
-            return null;
+            return found(entries, binaryName, (_, _) -> false);
         }
     }
 

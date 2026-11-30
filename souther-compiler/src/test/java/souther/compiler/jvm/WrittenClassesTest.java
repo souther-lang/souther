@@ -369,6 +369,63 @@ class WrittenClassesTest {
         assertEquals(List.of(line("p/AMOUNT.class", "b", "b's")), recorded(dir));
     }
 
+    /** Two hard links to one file's contents are two names, and taking back both deletes both. */
+    @Test
+    void twoNamesForOneFilesContentsAreTwoNamesToTakeBack(@TempDir Path dir) throws IOException {
+        Path p = Files.createDirectories(dir.resolve("p")).resolve("Foo.class");
+        Files.writeString(p, "an earlier build's");
+        Path q = Files.createDirectories(dir.resolve("q")).resolve("Foo.class");
+        try {
+            Files.createLink(q, p);
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.assumeTrue(false, "hard links cannot be made here: " + e);
+        }
+        Files.writeString(dir.resolve(RECORD), "p/Foo.class\nq/Foo.class\n");
+
+        Outcome outcome = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Map.of(), Scope.everyOwner());
+
+        assertEquals(Set.of(p, q), Set.copyOf(outcome.removed()));
+        assertEquals(List.of(), recorded(dir));
+    }
+
+    @Test
+    void aRecordOfPathsAloneWrittenWithAnotherPlatformsLineEndsIsReadTheSame(@TempDir Path dir)
+            throws IOException {
+        Path old = Files.createDirectories(dir.resolve("p")).resolve("Old.class");
+        Files.writeString(old, "an earlier build's");
+        Files.writeString(dir.resolve(RECORD), "p/Old.class\r\n");
+
+        Outcome outcome = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Map.of(), Scope.everyOwner());
+
+        assertEquals(List.of(old), outcome.removed());
+    }
+
+    /**
+     * What another owner wrote, in a directory this write cannot look into, is no name this write
+     * writes or takes back: it is left, and left in the record, and the write goes on.
+     */
+    @Test
+    void aClassOutsideTheScopeThatCannotBeLookedAtDoesNotStopTheWrite(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("a", Map.of("p.A", cls("a"))), Set.of("a"));
+        write(dir, Map.of("b", Map.of("q.B", cls("b"))), Set.of("b"));
+        Path q = dir.resolve("q");
+        Assumptions.assumeTrue(q.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "permissions here are not POSIX ones");
+        Files.setPosixFilePermissions(q, Set.of());
+        try {
+            Assumptions.assumeFalse(Files.isReadable(q), "a directory nobody may read is readable here");
+
+            write(dir, Map.of("a", Map.of("p.A", cls("a, again"))), Set.of("a"));
+
+            assertTrue(recorded(dir).contains(line("q/B.class", "b", "b")));
+        } finally {
+            Files.setPosixFilePermissions(q, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
     @Test
     void twoClassesWhoseNamesAreOneFileHereFailTheWrite(@TempDir Path dir) throws IOException {
         caseInsensitive(dir);
