@@ -57,8 +57,8 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
             // The classes are written; a class of an earlier build that could not be taken back is
             // still in the record, and the next build tries again.
             for (NotRemoved left : outcome.notRemoved()) {
-                said.add(new BuildDiagnostic(Severity.WARNING,
-                        "not removed " + left.file() + ": " + Why.of(left.why())));
+                said.add(new BuildDiagnostic(Severity.WARNING, Messages.get("classes.not.removed",
+                        locale, left.file(), Why.of(left.why()))));
             }
             return new BuildResult(true, said);
         } catch (IOException e) {
@@ -119,7 +119,7 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
                                  Path outputDirectory, Path stateDirectory) throws IOException {
         List<String> owners = new ArrayList<>(files.size());
         for (SourceFile file : files) {
-            owners.add(Path.of(file.path()).toRealPath().toString());
+            owners.add(WrittenClasses.ownerOf(Path.of(file.path())));
         }
         return WrittenClasses.write(ConfinedTree.at(outputDirectory), ConfinedTree.at(stateDirectory),
                 GENERATED, compilation.classesByOwner(owners), Scope.everyOwner());

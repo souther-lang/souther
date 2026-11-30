@@ -695,7 +695,12 @@ public final class Compilation {
         for (String module : modules()) {
             Map<String, ClassFileImage> classes = db.ask(new Output.Classes(module)).value();
             if (classes != null) {
-                byOwner.put(ownerOf.get(sourceIdOf(module)), classes);
+                String owner = ownerOf.get(sourceIdOf(module));
+                if (owner == null) {
+                    throw new IllegalStateException(
+                            module + " is declared by no source of this compilation");
+                }
+                byOwner.put(owner, classes);
             }
         }
         return byOwner;

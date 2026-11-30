@@ -604,7 +604,8 @@ public final class Main {
         // The compile was accepted and its classes are written; what is left is a class of an
         // earlier one, still in the record, which the next compile tries to take back again.
         for (NotRemoved left : outcome.notRemoved()) {
-            err.println("not removed " + left.file() + ": " + Why.of(left.why()));
+            err.println(Messages.get("classes.not.removed", render.locale(), left.file(),
+                    Why.of(left.why())));
         }
         return 0;
     }
@@ -1543,8 +1544,7 @@ public final class Main {
             throws IOException {
         List<String> owners = new ArrayList<>(sources.size());
         for (Path source : sources) {
-            // The file itself, however the line spelled it, so the same source is the same owner.
-            owners.add(source.toRealPath().toString());
+            owners.add(WrittenClasses.ownerOf(source));
         }
         ConfinedTree tree = ConfinedTree.at(outDir);
         return WrittenClasses.write(tree, tree, RECORD, compilation.classesByOwner(owners),

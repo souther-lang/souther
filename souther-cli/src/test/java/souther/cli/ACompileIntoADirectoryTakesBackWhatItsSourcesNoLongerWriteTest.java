@@ -3,6 +3,7 @@ package souther.cli;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.cli.CliProcess.Ran;
+import souther.compiler.jvm.WrittenClasses;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -144,7 +145,7 @@ class ACompileIntoADirectoryTakesBackWhatItsSourcesNoLongerWriteTest {
 
         assertFalse(Files.exists(dir.resolve("out/a")), "what a.sou declared before is taken back");
         assertTrue(Files.exists(dir.resolve("out/t/Out.class")));
-        String owner = dir.resolve("a.sou").toRealPath().toString();
+        String owner = WrittenClasses.ownerOf(dir.resolve("a.sou"));
         assertFalse(Files.readString(dir.resolve("out/" + Main.RECORD)).contains(owner),
                 "a source of examples is recorded as writing nothing");
     }

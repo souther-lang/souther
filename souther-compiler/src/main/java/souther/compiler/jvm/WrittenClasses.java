@@ -70,6 +70,14 @@ public final class WrittenClasses {
 
     private WrittenClasses() {}
 
+    /**
+     * The owner a source file is recorded under: the file itself, however it was spelled when it was
+     * handed over, so the same source is the same owner from one compile to the next.
+     */
+    public static String ownerOf(Path source) throws IOException {
+        return source.toRealPath().toString();
+    }
+
     /** The most the record may hold, written or read: a record this would refuse is never written. */
     public static final long MOST_BYTES_OF_THE_RECORD = 64L * 1024 * 1024;
 
