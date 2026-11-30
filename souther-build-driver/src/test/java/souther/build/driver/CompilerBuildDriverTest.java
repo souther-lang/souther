@@ -6,6 +6,7 @@ import souther.build.BuildResult;
 import souther.compiler.diag.Messages;
 import souther.compiler.diag.msg.InvariantMessage.NothingKnownHereEstablishesTheInvariant;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +14,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Locale;
 
@@ -80,6 +82,101 @@ class CompilerBuildDriverTest {
                 "and not an empty directory where it was");
         assertTrue(Files.exists(handWritten),
                 "what this compile did not write is not this compile's to remove");
+    }
+
+    @Test
+    void aClassJavacWroteOverWhereThisCompileOnceWroteIsKept(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount, Fee )\ndata Amount = Int\ndata Fee = Int\n");
+        compiled(sources, classes, state);
+        Files.writeString(classes.resolve("shared/money/Fee.class"), "javac's Fee");
+
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+
+        assertEquals("javac's Fee", Files.readString(classes.resolve("shared/money/Fee.class")));
+    }
+
+    /** The output on the build's class path does not keep a module the build renames away importable. */
+    @Test
+    void aModuleTheBuildReplacesIsNotOneItsSourcesMayImportFromItsOutput(@TempDir Path dir)
+            throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.wallet exposing ( Amount )\ndata Amount = Int\n");
+        Files.writeString(sources.resolve("order.sou"),
+                "module shop.order\nimport shared.money ( Amount )\ndata Order = { amount: Amount }\n");
+
+        BuildResult result = new CompilerBuildDriver().compile(
+                new BuildRequest(List.of(sources), List.of(classes), classes, state, "en"));
+
+        assertFalse(result.succeeded(), "shop.order imports a module this build takes back");
+        assertTrue(Files.exists(classes.resolve("shared/money/$Module.class")));
+    }
+
+    @Test
+    void aClassThatCannotBeDeletedFailsTheBuild(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"), "module shared.money\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+        Path old = classes.resolve("shared/money");
+        Assumptions.assumeTrue(
+                old.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "permissions here are not POSIX ones");
+        Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            Assumptions.assumeFalse(Files.isWritable(old), "a directory nobody may write is writable here");
+            Files.writeString(sources.resolve("money.sou"), "module shared.wallet\ndata Amount = Int\n");
+
+            assertThrows(UncheckedIOException.class, () -> new CompilerBuildDriver().compile(
+                    new BuildRequest(List.of(sources), List.of(), classes, state, "en")));
+            assertTrue(Files.exists(old.resolve("$Module.class")));
+        } finally {
+            Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
+    @Test
+    void aRecordOfPathsAloneFromAnEarlierBuildIsStillTakenBack(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = Files.createDirectories(dir.resolve("state"));
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        Path earlier = Files.createDirectories(classes.resolve("shared/old")).resolve("$Module.class");
+        Files.writeString(earlier, "what an earlier build wrote");
+        Files.writeString(state.resolve("generated"), "shared/old/$Module.class\n");
+
+        compiled(sources, classes, state);
+
+        assertFalse(Files.exists(earlier));
+        assertTrue(Files.exists(classes.resolve("shared/money/Amount.class")));
+    }
+
+    @Test
+    void aBuildWithNoSourcesLeftTakesBackEverythingItWrote(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+
+        Files.delete(sources.resolve("money.sou"));
+        compiled(sources, classes, state);
+
+        assertFalse(Files.exists(classes.resolve("shared")));
     }
 
     @Test
@@ -158,7 +255,7 @@ class CompilerBuildDriverTest {
         try {
             Files.createSymbolicLink(link, target);
         } catch (UnsupportedOperationException | IOException e) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
+            Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
     }
 

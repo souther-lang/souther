@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -58,6 +59,46 @@ public interface ModulePath {
     }
 
     /**
+     * As {@link #ofClassPath(List)}, with a class read as absent from an entry where
+     * {@code withheld} says so of the entry and the class file's path under it. The next entry is
+     * still asked, so a class withheld from one entry is found in another that has it.
+     *
+     * <p>For a compile that writes into a directory on its own class path: what it is about to
+     * replace there is not something it may depend on.
+     */
+    static ModulePath ofClassPath(List<Path> entries, BiPredicate<Path, String> withheld) {
+        return new Withholding(List.copyOf(entries), withheld);
+    }
+
+    /** A class path, with what {@code withheld} names read as absent; see {@link #ofClassPath(List, BiPredicate)}. */
+    record Withholding(List<Path> entries, BiPredicate<Path, String> withheld) implements ModulePath {
+        @Override
+        public byte[] bytes(String binaryName) {
+            return found(entries, binaryName, withheld);
+        }
+    }
+
+    /**
+     * The class file of {@code binaryName} from the first of {@code entries} that has it and does
+     * not withhold it, or null when none does. The one walk of a class path, with or without
+     * something withheld.
+     */
+    private static byte[] found(List<Path> entries, String binaryName,
+                                BiPredicate<Path, String> withheld) {
+        String resource = JvmClassName.classFile(binaryName);
+        for (Path entry : entries) {
+            if (withheld.test(entry, resource)) {
+                continue;
+            }
+            byte[] bytes = read(entry, resource);
+            if (bytes != null) {
+                return bytes;
+            }
+        }
+        return null;
+    }
+
+    /**
      * A path over class files already in hand — what another compile came to, without writing them
      * anywhere.
      *
@@ -96,14 +137,7 @@ public interface ModulePath {
     record ClassPath(List<Path> entries) implements ModulePath {
         @Override
         public byte[] bytes(String binaryName) {
-            String resource = JvmClassName.classFile(binaryName);
-            for (Path entry : entries) {
-                byte[] bytes = read(entry, resource);
-                if (bytes != null) {
-                    return bytes;
-                }
-            }
-            return null;
+            return found(entries, binaryName, (_, _) -> false);
         }
     }
 

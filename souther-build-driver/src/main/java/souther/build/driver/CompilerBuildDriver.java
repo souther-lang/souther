@@ -15,22 +15,18 @@ import souther.compiler.diag.HumanRenderer;
 import souther.compiler.diag.Located;
 import souther.compiler.diag.Messages;
 import souther.compiler.io.ConfinedTree;
-import souther.compiler.io.ConfinementException;
-import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.WrittenClasses;
+import souther.compiler.jvm.WrittenClasses.Scope;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 
 /** Drives the compiler for a build plugin. */
 public final class CompilerBuildDriver implements SoutherBuildDriver {
@@ -38,9 +34,15 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
     @Override
     public BuildResult compile(BuildRequest request) {
         try {
-            CompilationSources sources = read(request.sourcePaths());
+            Read read = read(request.sourcePaths());
+            CompilationSources sources = CompilationSources.files(read.files());
             Locale locale = Messages.resolveLocale(request.languageTag());
-            ModulePath path = ModulePath.ofClassPath(request.classPath());
+            // Read before the compile: what the build replaces in its output is not on the class
+            // path it compiles against, where a build tool may well have put that output.
+            WrittenClasses into = WrittenClasses.at(ConfinedTree.at(request.outputDirectory()),
+                    ConfinedTree.at(request.stateDirectory()), GENERATED, Scope.everyOwner());
+            ModulePath path = ModulePath.ofClassPath(request.classPath(),
+                    into.withheldFromTheClassPath());
             List<Located> warnings = new ArrayList<>();
             Compilation compilation;
             try {
@@ -49,7 +51,7 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
                 return new BuildResult(false,
                         rendered(e.locatedDiagnostics(), sources, locale, Severity.ERROR));
             }
-            write(compilation.classes(), request.outputDirectory(), request.stateDirectory());
+            write(compilation, read.owners(), into);
             // A warning is the whole of what the checker has to say about an unproven construction,
             // so a build that never reports one lets them accumulate while staying green.
             return new BuildResult(true, rendered(warnings, sources, locale, Severity.WARNING));
@@ -81,17 +83,33 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
      * within each of them, and in the order they were given, so a source set with several
      * directories compiles the same way twice.
      */
-    private static CompilationSources read(List<Path> sourcePaths) throws IOException {
-        List<SourceFile> sources = new ArrayList<>();
+    private static Read read(List<Path> sourcePaths) throws IOException {
+        List<SourceFile> files = new ArrayList<>();
+        List<String> owners = new ArrayList<>();
         for (Path sourcePath : sourcePaths) {
-            if (Files.isDirectory(sourcePath)) {
-                sources.addAll(CompilationSources.readTree(sourcePath));
+            // Each source is read from the file its owner names, resolved as it is read, so the
+            // classes are recorded under the file they were compiled from. It is shown under the
+            // name the request gave.
+            Path resolved = WrittenClasses.sourceFileOf(sourcePath);
+            if (Files.isDirectory(resolved)) {
+                // A tree is read without passing a link below its root, so each file found under the
+                // resolved root is the file it was read from.
+                for (SourceFile found : CompilationSources.readTree(resolved)) {
+                    Path file = Path.of(found.path());
+                    owners.add(WrittenClasses.ownerOf(file));
+                    files.add(new SourceFile(sourcePath.resolve(resolved.relativize(file)).toString(),
+                            found.text()));
+                }
             } else {
-                sources.add(new SourceFile(sourcePath.toString(), Files.readString(sourcePath)));
+                owners.add(WrittenClasses.ownerOf(resolved));
+                files.add(new SourceFile(sourcePath.toString(), Files.readString(resolved)));
             }
         }
-        return CompilationSources.files(sources);
+        return new Read(files, owners);
     }
+
+    /** The sources a request names, read, and the owner of each, in the same order. */
+    private record Read(List<SourceFile> files, List<String> owners) {}
 
     /** What this compile generated, from the last one, so it can be taken back. */
     private static final String GENERATED = "generated";
@@ -104,55 +122,11 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
      * the directory: on Maven that directory is where javac writes too. A renamed module would
      * otherwise leave the old name's classes behind — its {@code $Module} among them, which is what
      * another project imports it by, so a build downstream would go on importing a module that is
-     * no longer written anywhere.
+     * no longer written anywhere. A build is handed every source it has, so what it speaks for is
+     * every owner the record names ({@link WrittenClasses}).
      */
-    private static void write(Map<String, ClassFileImage> classes, Path outputDirectory,
-                              Path stateDirectory) throws IOException {
-        ConfinedTree output = ConfinedTree.at(outputDirectory);
-        ConfinedTree state = ConfinedTree.at(stateDirectory);
-        Map<String, byte[]> files = new LinkedHashMap<>();
-        for (Map.Entry<String, ClassFileImage> entry : classes.entrySet()) {
-            files.put(entry.getKey().replace('.', '/') + ".class", entry.getValue().bytes());
-        }
-        // Every class written before any replaces the one there, so a class that cannot be
-        // written leaves the directory as the compile before this one left it.
-        output.writeAll(files);
-        Set<String> written = files.keySet();
-        remove(generatedBefore(state), written, output);
-        state.write(GENERATED, String.join("\n", written).concat("\n").getBytes(StandardCharsets.UTF_8));
-    }
-
-    /** What the compile before this one wrote, or nothing when there was none. */
-    private static List<String> generatedBefore(ConfinedTree state) throws IOException {
-        return state.isRegularFile(GENERATED)
-                ? state.readString(GENERATED, MOST_BYTES_OF_THE_RECORD).lines().toList() : List.of();
-    }
-
-    /**
-     * Takes back what an earlier compile wrote and this one did not.
-     *
-     * <p>The record is a file on disk, so a line in it names a file only as far as the output tree
-     * agrees: a line that goes outside the tree, or through a link in it, is skipped and deletes
-     * nothing.
-     */
-    private static void remove(List<String> before, Set<String> written, ConfinedTree output)
+    private static void write(Compilation compilation, List<String> owners, WrittenClasses into)
             throws IOException {
-        for (String previous : before) {
-            if (previous.isBlank() || written.contains(previous)) {
-                continue;
-            }
-            takeBack(previous, output);
-        }
+        into.write(compilation.classesByOwner(owners));
     }
-
-    private static void takeBack(String previous, ConfinedTree output) throws IOException {
-        try {
-            output.deleteIfExists(previous);
-            output.deleteEmptyParents(previous);
-        } catch (ConfinementException _) {
-            // A line that names something outside the output tree deletes nothing.
-        }
-    }
-
-    private static final long MOST_BYTES_OF_THE_RECORD = 64L * 1024 * 1024;
 }

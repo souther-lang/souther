@@ -672,6 +672,47 @@ public final class Compilation {
     }
 
     /**
+     * The classes of {@link #classes()}, under the source that declares the module each one is of,
+     * named as the caller names its sources: {@code ownerOfEachSource} has one name for each source,
+     * in the order they were given ({@link #sourceIds}).
+     *
+     * <p>A source that declares no module, or one whose module generated nothing, has no entry: what a
+     * source of rows is for is the module it is part of, and its classes are that module's.
+     *
+     * @throws IllegalArgumentException when there is not one name for each source, or a name is
+     *         given to two
+     */
+    public Map<String, Map<String, ClassFileImage>> classesByOwner(List<String> ownerOfEachSource) {
+        List<SourceId> ids = sourceIds();
+        if (ownerOfEachSource.size() != ids.size()) {
+            throw new IllegalArgumentException(ownerOfEachSource.size() + " names for "
+                    + ids.size() + " sources");
+        }
+        // One name for one source: two sources under one name would have the classes of one
+        // replace the other's here.
+        if (Set.copyOf(ownerOfEachSource).size() != ownerOfEachSource.size()) {
+            throw new IllegalArgumentException("a name is given to two sources: " + ownerOfEachSource);
+        }
+        Map<SourceId, String> ownerOf = new LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i++) {
+            ownerOf.put(ids.get(i), ownerOfEachSource.get(i));
+        }
+        Map<String, Map<String, ClassFileImage>> byOwner = new LinkedHashMap<>();
+        for (String module : modules()) {
+            Map<String, ClassFileImage> classes = db.ask(new Output.Classes(module)).value();
+            if (classes != null) {
+                String owner = ownerOf.get(sourceIdOf(module));
+                if (owner == null) {
+                    throw new IllegalStateException(
+                            module + " is declared by no source of this compilation");
+                }
+                byOwner.put(owner, classes);
+            }
+        }
+        return byOwner;
+    }
+
+    /**
      * The problems that stop this compilation before any module is looked at: a source that names a
      * module twice, one that shadows a module already on the path, a cycle among them, and a module
      * on the path that needs one compiled here or was built against another version of what it

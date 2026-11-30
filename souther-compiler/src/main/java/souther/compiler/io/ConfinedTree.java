@@ -110,10 +110,21 @@ public final class ConfinedTree {
      */
     public byte[] read(String relative, long maxBytes) throws IOException {
         Path file = resolve(relative);
-        if (!Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-                .isRegularFile()) {
+        BasicFileAttributes attributes =
+                Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!attributes.isRegularFile()) {
             throw new ConfinementException(relative + " is not a regular file");
         }
+        return bounded(file, attributes, maxBytes);
+    }
+
+    /**
+     * What the regular file {@code file} holds, refused by its size before any of it is read; the
+     * read is bounded as well, for a file that grows after its size was looked at.
+     */
+    private static byte[] bounded(Path file, BasicFileAttributes attributes, long maxBytes)
+            throws IOException {
+        BoundedRead.mustFit(attributes.size(), maxBytes);
         try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             return BoundedRead.bytes(in, maxBytes);
         }
@@ -135,13 +146,12 @@ public final class ConfinedTree {
             return Optional.empty();
         }
         try {
-            if (!Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-                    .isRegularFile()) {
+            BasicFileAttributes attributes =
+                    Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile()) {
                 return Optional.empty();
             }
-            try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-                return Optional.of(BoundedRead.bytes(in, maxBytes));
-            }
+            return Optional.of(bounded(file, attributes, maxBytes));
         } catch (NoSuchFileException _) {
             return Optional.empty();
         }

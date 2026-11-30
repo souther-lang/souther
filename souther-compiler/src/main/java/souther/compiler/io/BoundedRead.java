@@ -37,9 +37,19 @@ public final class BoundedRead {
     public static byte[] bytes(InputStream in, long maxBytes) throws IOException {
         long wanted = Math.min(maxBytes + 1, Integer.MAX_VALUE - 8L);
         byte[] data = in.readNBytes((int) wanted);
-        if (data.length > maxBytes) {
+        mustFit(data.length, maxBytes);
+        return data;
+    }
+
+    /**
+     * Refuses {@code size} bytes where at most {@code maxBytes} may be read: what a reader that knows
+     * a file's size asks before reading any of it.
+     *
+     * @throws LimitExceededException when {@code size} is more
+     */
+    public static void mustFit(long size, long maxBytes) throws LimitExceededException {
+        if (size > maxBytes) {
             throw new LimitExceededException("more than " + maxBytes + " bytes");
         }
-        return data;
     }
 }
