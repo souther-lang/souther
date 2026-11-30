@@ -11,6 +11,7 @@ import souther.compiler.check.Lower;
 import souther.compiler.check.TypeOps;
 import souther.compiler.check.ValueAtAReference;
 import souther.compiler.copied.CopiedIdentity;
+import souther.compiler.copied.CopyContract;
 import souther.compiler.copied.CopyRecord;
 import souther.compiler.copied.CopyTarget;
 import souther.compiler.meta.PublishedCopies;
@@ -315,6 +316,31 @@ public final class Copies {
                 }
             });
             return Answer.of(Collections.unmodifiableSortedMap(out));
+        }
+    }
+
+    /**
+     * What a module compiled here offers another module to copy and what it copied, as one contract:
+     * {@link Provided}'s offers and {@link Required}'s copies, taken together once.
+     *
+     * <p>One query, so every output of a compile is handed the same contract — the JVM classes
+     * stamped with it and a backend reading the checked program — rather than two contracts built
+     * the same way.
+     */
+    public record Contract(String name) implements Key<CopyContract> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<CopyContract> compute(Db db) {
+            Answer<Of> offers = db.ask(new Provided(name));
+            Answer<SortedMap<CopyTarget, CopyRecord>> copied = db.ask(new Required(name));
+            if (!offers.present() || !copied.present()) {
+                return Answer.absent();
+            }
+            return Answer.of(new CopyContract(offers.value().provides(), copied.value()));
         }
     }
 

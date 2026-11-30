@@ -47,8 +47,6 @@ import souther.compiler.codegen.Emissions;
 import souther.compiler.codegen.Instrumentation;
 import souther.compiler.codegen.LinkageReader;
 import souther.compiler.copied.CopyContract;
-import souther.compiler.copied.CopyRecord;
-import souther.compiler.copied.CopyTarget;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.Diagnostic;
@@ -77,7 +75,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.SortedMap;
 
 /**
  * The bytecode a module comes to, and the two things that can only be asked once it exists: whether
@@ -130,9 +127,8 @@ public final class Output {
             }
             // What these classes offer another module to copy, and what they copied: worked out where
             // the bodies were expanded, and stamped with the declarations.
-            Answer<Copies.Of> offers = db.ask(new Copies.Provided(name));
-            Answer<SortedMap<CopyTarget, CopyRecord>> copied = db.ask(new Copies.Required(name));
-            if (!offers.present() || !copied.present()) {
+            Answer<CopyContract> copies = db.ask(new Copies.Contract(name));
+            if (!copies.present()) {
                 return Answer.absent();
             }
             try {
@@ -143,7 +139,7 @@ public final class Output {
                         in.requirements(), in.checked(), in.compositions(),
                         in.shapes(), in.checks(),
                         in.standingCalls(), new TheTextsThisCompileHolds(db), in.linkage());
-                emitted.copied(new CopyContract(offers.value().provides(), copied.value()));
+                emitted.copied(copies.value());
                 publishDeclarations(db, emitted);
                 return Answer.of(emitted.seal());
             } catch (CompileException e) {
