@@ -6,12 +6,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import souther.compiler.io.ConfinedTree;
-import souther.compiler.jvm.WrittenClasses.NotRemoved;
 import souther.compiler.jvm.WrittenClasses.Outcome;
 import souther.compiler.jvm.WrittenClasses.Scope;
 
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -168,25 +166,58 @@ class WrittenClassesTest {
     }
 
     @Test
-    void aClassThatCannotBeReadIsLeftRecordedAndTakenBackOnceItCanBe(@TempDir Path dir)
+    void aClassThatCannotBeComparedFailsTheWriteAndIsTakenBackOnceItCanBe(@TempDir Path dir)
             throws IOException {
         write(dir, Map.of("a", Map.of("p.Old", cls("old"), "p.Kept", cls("kept"))), Set.of("a"));
         Path old = dir.resolve("p/Old.class");
-        Files.setPosixFilePermissions(old, Set.of());
-        Assumptions.assumeFalse(Files.isReadable(old), "a file nobody may read is readable here");
+        unreadable(old);
 
-        Outcome stuck = write(dir, Map.of("a", Map.of("p.Kept", cls("kept"))), Set.of("a"));
+        assertThrows(IOException.class,
+                () -> write(dir, Map.of("a", Map.of("p.Kept", cls("kept"))), Set.of("a")));
 
-        assertEquals(List.of(old), stuck.notRemoved().stream().map(NotRemoved::file).toList());
         assertTrue(Files.exists(old));
         assertEquals(List.of(line("p/Kept.class", "a", "kept"), line("p/Old.class", "a", "old")),
-                recorded(dir), "the class left is still recorded, and the record is narrowed");
+                recorded(dir), "the record still names the class the next write is to take back");
 
         Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rw-r--r--"));
         Outcome later = write(dir, Map.of("a", Map.of("p.Kept", cls("kept"))), Set.of("a"));
 
         assertEquals(List.of(old), later.removed());
         assertEquals(List.of(line("p/Kept.class", "a", "kept")), recorded(dir));
+    }
+
+    @Test
+    void aLineOfAPathAloneTakesBackAFileNobodyMayReadWithoutReadingIt(@TempDir Path dir)
+            throws IOException {
+        Path old = Files.createDirectories(dir.resolve("p")).resolve("Old.class");
+        Files.writeString(old, "an earlier build's");
+        unreadable(old);
+        Files.writeString(dir.resolve(RECORD), "p/Old.class\n");
+
+        Outcome outcome = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Map.of(), Scope.everyOwner());
+
+        assertEquals(List.of(old), outcome.removed());
+    }
+
+    /**
+     * Where the file system does not tell cases apart, a line of a path alone in one case names the
+     * file this write wrote in another, and it is not taken back. Asked only of such a file system.
+     */
+    @Test
+    void aFileThisWriteWroteIsNotTakenBackUnderAnotherSpellingOfItsName(@TempDir Path dir)
+            throws IOException {
+        Files.writeString(dir.resolve("probe"), "");
+        Assumptions.assumeTrue(Files.exists(dir.resolve("PROBE")), "this file system tells cases apart");
+        Files.createDirectories(dir.resolve("p"));
+        Files.writeString(dir.resolve("p/Amount.class"), "an earlier build's");
+        Files.writeString(dir.resolve(RECORD), "p/Amount.class\n");
+
+        Outcome outcome = WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Map.of("a", Map.of("p.AMOUNT", cls("amount"))), Scope.everyOwner());
+
+        assertEquals(List.of(), outcome.removed());
+        assertEquals("amount", Files.readString(dir.resolve("p/AMOUNT.class")));
     }
 
     @Test
@@ -209,7 +240,7 @@ class WrittenClassesTest {
         Path out = Files.createDirectories(dir.resolve("out"));
         Path elsewhere = Files.createDirectories(dir.resolve("elsewhere"));
         Files.writeString(elsewhere.resolve("Victim.class"), "x");
-        Files.createSymbolicLink(out.resolve("link"), elsewhere);
+        linked(out.resolve("link"), elsewhere);
         Files.writeString(out.resolve(RECORD), "../elsewhere/Victim.class\nlink/Victim.class\n");
 
         Outcome outcome = WrittenClasses.write(ConfinedTree.at(out), ConfinedTree.at(out), RECORD,
@@ -276,7 +307,7 @@ class WrittenClassesTest {
         Files.createDirectories(asDirectory.resolve(RECORD));
         Path asLink = Files.createDirectories(dir.resolve("b"));
         Files.writeString(dir.resolve("target"), "");
-        Files.createSymbolicLink(asLink.resolve(RECORD), dir.resolve("target"));
+        linked(asLink.resolve(RECORD), dir.resolve("target"));
 
         for (Path out : List.of(asDirectory, asLink)) {
             assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(out),
@@ -285,13 +316,39 @@ class WrittenClassesTest {
     }
 
     @Test
-    void aRecordLargerThanTheBoundIsRefused(@TempDir Path dir) throws IOException {
-        try (RandomAccessFile record = new RandomAccessFile(dir.resolve(RECORD).toFile(), "rw")) {
-            record.setLength(WrittenClasses.MOST_BYTES_OF_THE_RECORD + 1);
-        }
+    void aRecordLargerThanTheBoundIsRefusedRead(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve(RECORD), "p/A.class\n".repeat(11));
 
         assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(dir),
-                ConfinedTree.at(dir), RECORD, Map.of(), Scope.everyOwner()));
+                ConfinedTree.at(dir), RECORD, Map.of(), Scope.everyOwner(), 100));
+    }
+
+    /**
+     * The record is widened past what the end holds, so the bound is asked of the widened one: a
+     * write whose record the next could not read writes nothing.
+     */
+    @Test
+    void aWriteWhoseWidenedRecordWouldPassTheBoundWritesNothing(@TempDir Path dir)
+            throws IOException {
+        String within = line("p/Old.class", "a", "old") + "\n";
+        Files.writeString(dir.resolve(RECORD), within);
+        long bound = within.length() + 10;
+
+        assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(dir),
+                ConfinedTree.at(dir), RECORD, Map.of("a", Map.of("p.New", cls("new"))),
+                Scope.owners(Set.of("a")), bound));
+
+        assertFalse(Files.exists(dir.resolve("p/New.class")));
+        assertEquals(within, Files.readString(dir.resolve(RECORD)));
+    }
+
+    @Test
+    void anOwnerARecordLineCannotHoldIsRefusedBeforeAnythingIsWritten(@TempDir Path dir) {
+        String owner = "/sources/a\tb.sou";
+
+        assertThrows(IOException.class,
+                () -> write(dir, Map.of(owner, Map.of("p.A", cls("a"))), Set.of(owner)));
+        assertFalse(Files.exists(dir.resolve("p/A.class")));
     }
 
     @Test
@@ -310,6 +367,27 @@ class WrittenClassesTest {
                                  Set<String> scope) throws IOException {
         return WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD, classes,
                 Scope.owners(scope));
+    }
+
+    /** A link, where links can be made; elsewhere the test is passed over. */
+    private static void linked(Path link, Path target) throws IOException {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
+        }
+    }
+
+    /**
+     * {@code file} made one nobody may read, where permissions are POSIX ones and the test does not
+     * run as a user that reads anything; elsewhere the test is passed over.
+     */
+    private static void unreadable(Path file) throws IOException {
+        Assumptions.assumeTrue(
+                file.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "permissions here are not POSIX ones");
+        Files.setPosixFilePermissions(file, Set.of());
+        Assumptions.assumeFalse(Files.isReadable(file), "a file nobody may read is readable here");
     }
 
     private static ClassFileImage cls(String content) {

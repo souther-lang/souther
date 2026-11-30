@@ -1,5 +1,6 @@
 package souther.cli;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.cli.CliProcess.Ran;
@@ -8,6 +9,7 @@ import souther.compiler.jvm.WrittenClasses;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -145,9 +147,61 @@ class ACompileIntoADirectoryTakesBackWhatItsSourcesNoLongerWriteTest {
 
         assertFalse(Files.exists(dir.resolve("out/a")), "what a.sou declared before is taken back");
         assertTrue(Files.exists(dir.resolve("out/t/Out.class")));
-        String owner = WrittenClasses.ownerOf(dir.resolve("a.sou"));
+        String owner = WrittenClasses.ownerOf(WrittenClasses.sourceFileOf(dir.resolve("a.sou")));
         assertFalse(Files.readString(dir.resolve("out/" + Main.RECORD)).contains(owner),
                 "a source of examples is recorded as writing nothing");
+    }
+
+    @Test
+    void aClassThatCannotBeDeletedFailsTheCompile(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("lib.sou"), "module old\n\ndata Amount = Int\n");
+        compiled(dir, "lib.sou", "-d", "out");
+        Path old = dir.resolve("out/old");
+        Assumptions.assumeTrue(old.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "permissions here are not POSIX ones");
+        Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            Files.writeString(dir.resolve("lib.sou"), "module renamed\n\ndata Amount = Int\n");
+            Ran ran = CliInProcess.run(dir, Map.of(), "compile", "lib.sou", "-d", "out");
+
+            assertNotEquals(0, ran.code(), "the directory still holds the old module: " + ran.out());
+            assertTrue(Files.exists(old.resolve("$Module.class")));
+        } finally {
+            Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
+    @Test
+    void aCompileThatFailsLeavesTheClassesAndTheRecordAsTheyWere(@TempDir Path dir)
+            throws IOException {
+        Files.writeString(dir.resolve("m.sou"), "module m\n\ndata Gone = Int\n");
+        compiled(dir, "m.sou", "-d", "out");
+        byte[] record = Files.readAllBytes(dir.resolve("out/" + Main.RECORD));
+
+        Files.writeString(dir.resolve("m.sou"), "module m\n\ndata Kept = Missing\n");
+        Ran failed = CliInProcess.run(dir, Map.of(), "compile", "m.sou", "-d", "out");
+
+        assertEquals(1, failed.code(), failed.out() + failed.err());
+        assertTrue(Files.exists(dir.resolve("out/m/Gone.class")));
+        assertArrayEquals(record, Files.readAllBytes(dir.resolve("out/" + Main.RECORD)));
+    }
+
+    @Test
+    void aDirectoryNamedThroughALinkIsTheDirectoryItLinksTo(@TempDir Path dir) throws IOException {
+        Path real = Files.createDirectories(dir.resolve("real"));
+        try {
+            Files.createSymbolicLink(dir.resolve("out"), real);
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
+        }
+        Files.writeString(dir.resolve("m.sou"), "module m\n\ndata Gone = Int\n");
+        compiled(dir, "m.sou", "-d", "out");
+
+        Files.writeString(dir.resolve("m.sou"), "module m\n\ndata Kept = Int\n");
+        compiled(dir, "m.sou", "-d", "out");
+
+        assertFalse(Files.exists(real.resolve("m/Gone.class")));
+        assertTrue(Files.exists(real.resolve(Main.RECORD)));
     }
 
     @Test

@@ -6,6 +6,7 @@ import souther.build.BuildResult;
 import souther.compiler.diag.Messages;
 import souther.compiler.diag.msg.InvariantMessage.NothingKnownHereEstablishesTheInvariant;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +14,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Locale;
 
@@ -97,6 +99,29 @@ class CompilerBuildDriverTest {
         compiled(sources, classes, state);
 
         assertEquals("javac's Fee", Files.readString(classes.resolve("shared/money/Fee.class")));
+    }
+
+    @Test
+    void aClassThatCannotBeDeletedFailsTheBuild(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"), "module shared.money\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+        Path old = classes.resolve("shared/money");
+        Assumptions.assumeTrue(
+                old.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "permissions here are not POSIX ones");
+        Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            Files.writeString(sources.resolve("money.sou"), "module shared.wallet\ndata Amount = Int\n");
+
+            assertThrows(UncheckedIOException.class, () -> new CompilerBuildDriver().compile(
+                    new BuildRequest(List.of(sources), List.of(), classes, state, "en")));
+            assertTrue(Files.exists(old.resolve("$Module.class")));
+        } finally {
+            Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
     }
 
     @Test
@@ -207,7 +232,7 @@ class CompilerBuildDriverTest {
         try {
             Files.createSymbolicLink(link, target);
         } catch (UnsupportedOperationException | IOException e) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
+            Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
     }
 

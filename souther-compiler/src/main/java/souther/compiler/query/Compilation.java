@@ -679,13 +679,19 @@ public final class Compilation {
      * <p>A source that declares no module, or one whose module generated nothing, has no entry: what a
      * source of rows is for is the module it is part of, and its classes are that module's.
      *
-     * @throws IllegalArgumentException when there is not one name for each source
+     * @throws IllegalArgumentException when there is not one name for each source, or a name is
+     *         given to two
      */
     public Map<String, Map<String, ClassFileImage>> classesByOwner(List<String> ownerOfEachSource) {
         List<SourceId> ids = sourceIds();
         if (ownerOfEachSource.size() != ids.size()) {
             throw new IllegalArgumentException(ownerOfEachSource.size() + " names for "
                     + ids.size() + " sources");
+        }
+        // One name for one source: two sources under one name would have the classes of one
+        // replace the other's here.
+        if (Set.copyOf(ownerOfEachSource).size() != ownerOfEachSource.size()) {
+            throw new IllegalArgumentException("a name is given to two sources: " + ownerOfEachSource);
         }
         Map<SourceId, String> ownerOf = new LinkedHashMap<>();
         for (int i = 0; i < ids.size(); i++) {

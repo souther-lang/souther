@@ -1,7 +1,6 @@
 package souther.cli;
 
 import souther.compiler.jvm.WrittenClasses;
-import souther.compiler.jvm.WrittenClasses.NotRemoved;
 import souther.compiler.jvm.WrittenClasses.Outcome;
 import souther.compiler.jvm.WrittenClasses.Scope;
 import souther.compiler.CompilationSources;
@@ -566,17 +565,18 @@ public final class Main {
             err.println(Usage.of(CliCommand.COMPILE));
             return 2;
         }
-        CompilationSources read;
+        Read read;
         try {
-            read = read(sources);
+            read = readOwned(sources);
         } catch (IOException e) {
             return ioError(e);
         }
-        SourceContextResolver contexts = read.contexts();
+        SourceContextResolver contexts = read.sources().contexts();
         List<Located> warnings = new ArrayList<>();
         Compilation compilation;
         try {
-            compilation = compiled(read, classPath, warnings, measure, environment.compileTerms());
+            compilation = compiled(read.sources(), classPath, warnings, measure,
+                    environment.compileTerms());
         } catch (CompileException e) {
             reportCompileError(e, contexts, render);
             return 1;
@@ -591,7 +591,7 @@ public final class Main {
         }
         Outcome outcome;
         try {
-            outcome = writeClasses(compilation, sources, outDir);
+            outcome = writeClasses(compilation, read.owners(), outDir);
         } catch (IOException e) {
             return ioError(e);
         }
@@ -600,12 +600,6 @@ public final class Main {
         }
         for (Path file : outcome.removed()) {
             out.println("removed " + file);
-        }
-        // The compile was accepted and its classes are written; what is left is a class of an
-        // earlier one, still in the record, which the next compile tries to take back again.
-        for (NotRemoved left : outcome.notRemoved()) {
-            err.println(Messages.get("classes.not.removed", render.locale(), left.file(),
-                    Why.of(left.why())));
         }
         return 0;
     }
@@ -1484,8 +1478,9 @@ public final class Main {
     static List<Path> compileToDir(List<Path> sources, Path outDir, List<Path> classPath,
                                    List<Located> warningsOut, Adequacy.Asked measure)
             throws IOException {
-        return writeClasses(compiled(read(sources), classPath, warningsOut, measure,
-                CompileTerms.ofThisProcess()), sources, outDir).written();
+        Read read = readOwned(sources);
+        return writeClasses(compiled(read.sources(), classPath, warningsOut, measure,
+                CompileTerms.ofThisProcess()), read.owners(), outDir).written();
     }
 
     /**
@@ -1512,18 +1507,36 @@ public final class Main {
      * named in what is thrown, since what the platform throws for one often does not name it.
      */
     static CompilationSources read(List<Path> sources) throws IOException {
+        return readOwned(sources).sources();
+    }
+
+    /**
+     * As {@link #read}, with the owner each source's classes are recorded under, in the same order.
+     *
+     * <p>Each text is read from the file its owner names, resolved as it is read, so the classes are
+     * recorded under the file they were compiled from and not one a link names by the time they are
+     * written. It is shown under the name the line gave.
+     */
+    static Read readOwned(List<Path> sources) throws IOException {
         List<SourceFile> files = new ArrayList<>();
+        List<String> owners = new ArrayList<>();
         for (Path source : sources) {
+            Path file;
             String text;
             try {
-                text = Files.readString(source);
+                file = WrittenClasses.sourceFileOf(source);
+                text = Files.readString(file);
             } catch (IOException e) {
                 throw new IOException(source + ": " + Why.of(e), e);
             }
+            owners.add(WrittenClasses.ownerOf(file));
             files.add(new SourceFile(source.toString(), text));
         }
-        return CompilationSources.files(files);
+        return new Read(CompilationSources.files(files), owners);
     }
+
+    /** Sources read, and the owner of each, in the order the compile identifies them by. */
+    record Read(CompilationSources sources, List<String> owners) {}
 
     /**
      * Writes each class of {@code compilation} under {@code outDir}, and takes back what an earlier
@@ -1538,14 +1551,13 @@ public final class Main {
      * one directory leaves both. What the record does not name is not this compile's to know — the
      * directory is the one the line named, the one the command is run in where it named none, and it
      * is where javac writes as well — so a directory written before there was a record keeps what it
-     * holds ({@link WrittenClasses}).
+     * holds ({@link WrittenClasses}). A class that is to be taken back and cannot be is thrown: the
+     * directory does not hold what this compile owns.
+     *
+     * @param owners the owner of each source, as {@link #readOwned} read them
      */
-    static Outcome writeClasses(Compilation compilation, List<Path> sources, Path outDir)
+    static Outcome writeClasses(Compilation compilation, List<String> owners, Path outDir)
             throws IOException {
-        List<String> owners = new ArrayList<>(sources.size());
-        for (Path source : sources) {
-            owners.add(WrittenClasses.ownerOf(source));
-        }
         ConfinedTree tree = ConfinedTree.at(outDir);
         return WrittenClasses.write(tree, tree, RECORD, compilation.classesByOwner(owners),
                 Scope.owners(Set.copyOf(owners)));

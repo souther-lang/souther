@@ -63,6 +63,15 @@ class EachClassIsUnderTheSourceThatDeclaresItsModuleTest {
                 () -> compilation.classesByOwner(List.of("b.sou", "extra.sou")));
     }
 
+    @Test
+    void aNameGivenToTwoSourcesIsRefused() {
+        Compilation compilation = Compilation.ofSources(List.of("module a\n", "module b\n"),
+                ModulePath.EMPTY);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> compilation.classesByOwner(List.of("same.sou", "same.sou")));
+    }
+
     /** The classes a type is written as besides itself are the generator's to choose. */
     private static Set<String> topLevel(Set<String> names) {
         Set<String> top = new HashSet<>();

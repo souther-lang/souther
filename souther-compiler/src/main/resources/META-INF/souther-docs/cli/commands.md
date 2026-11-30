@@ -109,7 +109,8 @@ renamed — is deleted, and printed as `removed <path>`. What was written is kep
 `<outdir>/.souther-generated` (in the working directory when there is no `-d`), under the source that
 wrote it, so a source not on this line keeps its
 classes, and a file the record does not name, or one something else wrote over since, is left as it
-is. A directory written before there was a record keeps the classes it already held; delete them
+is. A class that is to be deleted and cannot be read or deleted fails the compile, and the next
+compile tries again. A directory written before there was a record keeps the classes it already held; delete them
 once by hand. Leave `.souther-generated` out of a jar made from the directory: it names the sources
 by their absolute paths.
 

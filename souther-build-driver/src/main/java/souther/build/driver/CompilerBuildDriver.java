@@ -16,8 +16,6 @@ import souther.compiler.diag.Located;
 import souther.compiler.diag.Messages;
 import souther.compiler.io.ConfinedTree;
 import souther.compiler.jvm.WrittenClasses;
-import souther.compiler.jvm.WrittenClasses.NotRemoved;
-import souther.compiler.jvm.WrittenClasses.Outcome;
 import souther.compiler.jvm.WrittenClasses.Scope;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
@@ -36,8 +34,8 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
     @Override
     public BuildResult compile(BuildRequest request) {
         try {
-            List<SourceFile> files = read(request.sourcePaths());
-            CompilationSources sources = CompilationSources.files(files);
+            Read read = read(request.sourcePaths());
+            CompilationSources sources = CompilationSources.files(read.files());
             Locale locale = Messages.resolveLocale(request.languageTag());
             ModulePath path = ModulePath.ofClassPath(request.classPath());
             List<Located> warnings = new ArrayList<>();
@@ -48,19 +46,10 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
                 return new BuildResult(false,
                         rendered(e.locatedDiagnostics(), sources, locale, Severity.ERROR));
             }
-            Outcome outcome = write(compilation, files, request.outputDirectory(),
-                    request.stateDirectory());
+            write(compilation, read.owners(), request.outputDirectory(), request.stateDirectory());
             // A warning is the whole of what the checker has to say about an unproven construction,
             // so a build that never reports one lets them accumulate while staying green.
-            List<BuildDiagnostic> said = new ArrayList<>(
-                    rendered(warnings, sources, locale, Severity.WARNING));
-            // The classes are written; a class of an earlier build that could not be taken back is
-            // still in the record, and the next build tries again.
-            for (NotRemoved left : outcome.notRemoved()) {
-                said.add(new BuildDiagnostic(Severity.WARNING, Messages.get("classes.not.removed",
-                        locale, left.file(), Why.of(left.why()))));
-            }
-            return new BuildResult(true, said);
+            return new BuildResult(true, rendered(warnings, sources, locale, Severity.WARNING));
         } catch (IOException e) {
             // A build tool says the message of what a plugin throws and not what it suppressed, so
             // what it carries (a class file left beside its name, which names a write that failed
@@ -89,17 +78,33 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
      * within each of them, and in the order they were given, so a source set with several
      * directories compiles the same way twice.
      */
-    private static List<SourceFile> read(List<Path> sourcePaths) throws IOException {
-        List<SourceFile> sources = new ArrayList<>();
+    private static Read read(List<Path> sourcePaths) throws IOException {
+        List<SourceFile> files = new ArrayList<>();
+        List<String> owners = new ArrayList<>();
         for (Path sourcePath : sourcePaths) {
-            if (Files.isDirectory(sourcePath)) {
-                sources.addAll(CompilationSources.readTree(sourcePath));
+            // Each source is read from the file its owner names, resolved as it is read, so the
+            // classes are recorded under the file they were compiled from. It is shown under the
+            // name the request gave.
+            Path resolved = WrittenClasses.sourceFileOf(sourcePath);
+            if (Files.isDirectory(resolved)) {
+                // A tree is read without passing a link below its root, so each file found under the
+                // resolved root is the file it was read from.
+                for (SourceFile found : CompilationSources.readTree(resolved)) {
+                    Path file = Path.of(found.path());
+                    owners.add(WrittenClasses.ownerOf(file));
+                    files.add(new SourceFile(sourcePath.resolve(resolved.relativize(file)).toString(),
+                            found.text()));
+                }
             } else {
-                sources.add(new SourceFile(sourcePath.toString(), Files.readString(sourcePath)));
+                owners.add(WrittenClasses.ownerOf(resolved));
+                files.add(new SourceFile(sourcePath.toString(), Files.readString(resolved)));
             }
         }
-        return sources;
+        return new Read(files, owners);
     }
+
+    /** The sources a request names, read, and the owner of each, in the same order. */
+    private record Read(List<SourceFile> files, List<String> owners) {}
 
     /** What this compile generated, from the last one, so it can be taken back. */
     private static final String GENERATED = "generated";
@@ -115,13 +120,9 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
      * no longer written anywhere. A build is handed every source it has, so what it speaks for is
      * every owner the record names ({@link WrittenClasses}).
      */
-    private static Outcome write(Compilation compilation, List<SourceFile> files,
-                                 Path outputDirectory, Path stateDirectory) throws IOException {
-        List<String> owners = new ArrayList<>(files.size());
-        for (SourceFile file : files) {
-            owners.add(WrittenClasses.ownerOf(Path.of(file.path())));
-        }
-        return WrittenClasses.write(ConfinedTree.at(outputDirectory), ConfinedTree.at(stateDirectory),
+    private static void write(Compilation compilation, List<String> owners, Path outputDirectory,
+                              Path stateDirectory) throws IOException {
+        WrittenClasses.write(ConfinedTree.at(outputDirectory), ConfinedTree.at(stateDirectory),
                 GENERATED, compilation.classesByOwner(owners), Scope.everyOwner());
     }
 }
