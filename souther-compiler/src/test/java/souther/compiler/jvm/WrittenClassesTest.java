@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -207,8 +208,7 @@ class WrittenClassesTest {
     @Test
     void aFileThisWriteWroteIsNotTakenBackUnderAnotherSpellingOfItsName(@TempDir Path dir)
             throws IOException {
-        Files.writeString(dir.resolve("probe"), "");
-        Assumptions.assumeTrue(Files.exists(dir.resolve("PROBE")), "this file system tells cases apart");
+        caseInsensitive(dir);
         Files.createDirectories(dir.resolve("p"));
         Files.writeString(dir.resolve("p/Amount.class"), "an earlier build's");
         Files.writeString(dir.resolve(RECORD), "p/Amount.class\n");
@@ -319,8 +319,8 @@ class WrittenClassesTest {
     void aRecordLargerThanTheBoundIsRefusedRead(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve(RECORD), "p/A.class\n".repeat(11));
 
-        assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(dir),
-                ConfinedTree.at(dir), RECORD, Map.of(), Scope.everyOwner(), 100));
+        assertThrows(IOException.class, () -> WrittenClasses.at(ConfinedTree.at(dir),
+                ConfinedTree.at(dir), RECORD, Scope.everyOwner(), 100));
     }
 
     /**
@@ -334,9 +334,11 @@ class WrittenClassesTest {
         Files.writeString(dir.resolve(RECORD), within);
         long bound = within.length() + 10;
 
-        assertThrows(IOException.class, () -> WrittenClasses.write(ConfinedTree.at(dir),
-                ConfinedTree.at(dir), RECORD, Map.of("a", Map.of("p.New", cls("new"))),
-                Scope.owners(Set.of("a")), bound));
+        WrittenClasses into = WrittenClasses.at(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD,
+                Scope.owners(Set.of("a")), bound);
+
+        assertThrows(IOException.class,
+                () -> into.write(Map.of("a", Map.of("p.New", cls("new")))));
 
         assertFalse(Files.exists(dir.resolve("p/New.class")));
         assertEquals(within, Files.readString(dir.resolve(RECORD)));
@@ -344,11 +346,56 @@ class WrittenClassesTest {
 
     @Test
     void anOwnerARecordLineCannotHoldIsRefusedBeforeAnythingIsWritten(@TempDir Path dir) {
-        String owner = "/sources/a\tb.sou";
+        for (String owner : List.of("/sources/a\tb.sou", "")) {
+            assertThrows(IOException.class,
+                    () -> write(dir, Map.of(owner, Map.of("p.A", cls("a"))), Set.of(owner)),
+                    () -> "`" + owner + "` is not one a reading of the record accepts");
+            assertFalse(Files.exists(dir.resolve("p/A.class")));
+        }
+    }
 
-        assertThrows(IOException.class,
-                () -> write(dir, Map.of(owner, Map.of("p.A", cls("a"))), Set.of(owner)));
-        assertFalse(Files.exists(dir.resolve("p/A.class")));
+    /**
+     * Where cases are not told apart, a file one owner wrote under one spelling and another writes
+     * under another is one file, and it is the second owner's alone.
+     */
+    @Test
+    void aFileWrittenUnderAnotherSpellingIsRecordedUnderTheOwnerThatWroteItAlone(@TempDir Path dir)
+            throws IOException {
+        caseInsensitive(dir);
+        write(dir, Map.of("a", Map.of("p.Amount", cls("a's"))), Set.of("a"));
+
+        write(dir, Map.of("b", Map.of("p.AMOUNT", cls("b's"))), Set.of("b"));
+
+        assertEquals(List.of(line("p/AMOUNT.class", "b", "b's")), recorded(dir));
+    }
+
+    @Test
+    void twoClassesWhoseNamesAreOneFileHereFailTheWrite(@TempDir Path dir) throws IOException {
+        caseInsensitive(dir);
+
+        assertThrows(IOException.class, () -> write(dir,
+                Map.of("a", Map.of("p.Amount", cls("one"), "p.AMOUNT", cls("two"))), Set.of("a")));
+    }
+
+    /**
+     * What a compile replaces is read as absent from a class path entry that is the output, however
+     * the entry is spelled, and nothing else is: not a class another owner wrote there, and not the
+     * same class in another entry.
+     */
+    @Test
+    void aClassThisCompileReplacesIsWithheldFromTheOutputOnTheClassPathAndNothingElse(
+            @TempDir Path dir) throws IOException {
+        Path out = dir.resolve("out");
+        write(out, Map.of("a", Map.of("p.Mine", cls("mine"))), Set.of("a"));
+        write(out, Map.of("b", Map.of("p.Theirs", cls("theirs"))), Set.of("b"));
+        Path elsewhere = Files.createDirectories(dir.resolve("elsewhere"));
+
+        BiPredicate<Path, String> withheld = WrittenClasses.at(ConfinedTree.at(out),
+                ConfinedTree.at(out), RECORD, Scope.owners(Set.of("a"))).withheldFromTheClassPath();
+
+        assertTrue(withheld.test(dir.resolve("./out"), "p/Mine.class"));
+        assertFalse(withheld.test(out, "p/Theirs.class"));
+        assertFalse(withheld.test(elsewhere, "p/Mine.class"));
     }
 
     @Test
@@ -367,6 +414,14 @@ class WrittenClassesTest {
                                  Set<String> scope) throws IOException {
         return WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD, classes,
                 Scope.owners(scope));
+    }
+
+    /** Passes the test over unless the file system under {@code dir} does not tell cases apart. */
+    private static void caseInsensitive(Path dir) throws IOException {
+        Path probe = Files.writeString(dir.resolve("probe"), "");
+        boolean oneFile = Files.exists(dir.resolve("PROBE"));
+        Files.delete(probe);
+        Assumptions.assumeTrue(oneFile, "this file system tells cases apart");
     }
 
     /** A link, where links can be made; elsewhere the test is passed over. */

@@ -5,6 +5,7 @@ import souther.compiler.io.ConfinementException;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -15,8 +16,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,52 +25,65 @@ import java.util.Map;
 import java.util.NavigableSet;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 
 /**
- * Writes a compile's classes into an output directory and takes back the ones its owners wrote before
- * and no longer write, going by a record of what was written.
+ * The classes a compile's owners wrote into an output directory, going by a record of what was
+ * written: what the compile replaces, and so neither reads as something it depends on nor leaves
+ * behind once it has written its own.
  *
  * <p>What a compile replaces is the classes its owners own, not what the directory holds: javac and
  * other tools write into the same directory, and a compile of one source says nothing about the
  * classes of another. An owner is what a caller names the source a module is declared in by — a path
  * that stays the same however the sources are ordered or spelled on a command line. The caller says
- * which owners this compile speaks for ({@link Scope}); a class is taken back only when an owner in
- * that scope wrote it, this compile does not write it, and the file is still what was written.
+ * which owners this compile speaks for ({@link Scope}). A class is replaced when an owner in that
+ * scope is recorded as writing it, the file still holds content recorded for it there, and no owner
+ * outside the scope is recorded with that same content there. The record says what content was
+ * written and not which process wrote it: a file something else wrote with exactly that content is
+ * taken as written.
+ *
+ * <p>One file is one class, as the file system tells files apart: where cases are not told apart,
+ * {@code p/Amount.class} in the record and {@code p/AMOUNT.class} written now are one file, and every
+ * question below is asked of the file, not of how its name is spelled.
  *
  * <p>The record holds one line per class written: its content's SHA-256, its path under the output
  * directory, and its owner. A line of a path alone has no owner and no digest: it is read only by a
- * compile that speaks for every owner, is in scope of that compile, and is taken back without its
- * content being compared. A compile that speaks for some owners refuses a record holding one.
+ * compile that speaks for every owner, is in scope of that compile, and names its file as replaced
+ * without its content being compared. A compile that speaks for some owners refuses a record holding
+ * one.
  *
- * <p>A write answers only once the directory holds what its owners own and nothing they no longer
- * own. A class that is to be taken back and cannot be read or deleted is an error, thrown with the
- * record still widened, so the next write reads the same lines and tries again.
+ * <p>The record is read once, by {@link #at}, before the compile: what it replaces is then left out
+ * of the class path the compile reads ({@link #withheldFromTheClassPath}), so a compile never accepts
+ * an import of a module it is about to take away. {@link #write} then writes the classes, and answers
+ * only once the directory holds what its owners own and nothing they no longer own: a class that is
+ * to be taken back and cannot be read or deleted is an error, thrown with the record still widened,
+ * so the next write reads the same lines and tries again.
  *
  * <p>What holds of it:
  * <ul>
- * <li>Ownership: once a write has finished, every path it wrote is recorded under the owner that wrote
- *     it and no other. A path outside the scope may still be recorded under more than one owner, left
- *     so by a write that stopped part way.</li>
+ * <li>Ownership: once a write has finished, every file it wrote is recorded under the owner that
+ *     wrote it and no other. A file outside the scope may still be recorded under more than one
+ *     owner, left so by a write that stopped part way.</li>
  * <li>Confinement: nothing outside the output directory is touched, and nothing reached through a
  *     link in it.</li>
- * <li>Scope: a class recorded only under owners outside the scope is not taken back.</li>
- * <li>Identity: a file whose content is not one recorded for it is not taken back — except under a
- *     line of a path alone. A file this write wrote is not taken back under any spelling of its
- *     name. Only a regular file whose name ends in {@code .class} is ever deleted.</li>
+ * <li>Scope: a class recorded only under owners outside the scope is not replaced.</li>
+ * <li>Identity: a file whose content is not one recorded for it is not replaced — except under a
+ *     line of a path alone. A file this write wrote is not taken back. Only a regular file whose
+ *     name ends in {@code .class} is ever deleted.</li>
  * <li>Recoverability: the record is widened to what was there and what is about to be written before
  *     any class is, and narrowed only after, so a write that stops part way leaves a record that
  *     names both what was replaced and what replaced it.</li>
- * <li>Acceptance: this is called only for a compile the caller accepted; a compile it refused leaves
- *     the classes and the record as they were by never reaching here.</li>
+ * <li>Grammar: a record is written only as one the reading of it accepts — in its lines and in its
+ *     size.</li>
+ * <li>Acceptance: a write is made only for a compile the caller accepted; a compile it refused leaves
+ *     the classes and the record as they were by never writing.</li>
  * </ul>
  *
  * <p>Two records kept for one directory — one by the command line, one by a build — know nothing of
  * each other, and what one wrote is outside the other's scope.
  */
 public final class WrittenClasses {
-
-    private WrittenClasses() {}
 
     /**
      * The file {@code source} names, however it was spelled when it was handed over: what the source
@@ -131,27 +145,116 @@ public final class WrittenClasses {
      */
     public record Outcome(List<Path> written, List<Path> removed) {}
 
+    private final ConfinedTree output;
+    private final ConfinedTree recordTree;
+    private final String recordName;
+    private final Scope scope;
+    private final long mostBytes;
+    private final Set<Line> before;
+
+    private WrittenClasses(ConfinedTree output, ConfinedTree recordTree, String recordName,
+                           Scope scope, long mostBytes, Set<Line> before) {
+        this.output = output;
+        this.recordTree = recordTree;
+        this.recordName = recordName;
+        this.scope = scope;
+        this.mostBytes = mostBytes;
+        this.before = before;
+    }
+
     /**
-     * Writes {@code classesByOwner} under {@code output}, takes back what the scope's owners wrote
-     * before and this does not write, and keeps the record at {@code recordName} under
-     * {@code recordTree}.
+     * What the record at {@code recordName} under {@code recordTree} says the scope's owners wrote
+     * under {@code output}, read now.
+     *
+     * @throws IOException when the record is there and cannot be read or is not one this writes
+     */
+    public static WrittenClasses at(ConfinedTree output, ConfinedTree recordTree, String recordName,
+                                    Scope scope) throws IOException {
+        return at(output, recordTree, recordName, scope, MOST_BYTES_OF_THE_RECORD);
+    }
+
+    /** As above, with a record held to at most {@code mostBytes}, read and written. */
+    static WrittenClasses at(ConfinedTree output, ConfinedTree recordTree, String recordName,
+                             Scope scope, long mostBytes) throws IOException {
+        return new WrittenClasses(output, recordTree, recordName, scope, mostBytes,
+                read(recordTree, recordName, scope, mostBytes));
+    }
+
+    /** {@link #at} and {@link #write(Map)} in one, for a caller that reads no class path. */
+    public static Outcome write(ConfinedTree output, ConfinedTree recordTree, String recordName,
+                                Map<String, Map<String, ClassFileImage>> classesByOwner, Scope scope)
+            throws IOException {
+        return at(output, recordTree, recordName, scope).write(classesByOwner);
+    }
+
+    /**
+     * What a class path entry is to read as absent: a class under the output directory that this
+     * compile replaces. Asked of the entry and the class file's path under it; any other entry, and
+     * any class this compile does not replace, is read as it is — a module another source wrote into
+     * the same directory is still one this compile may import.
+     */
+    public BiPredicate<Path, String> withheldFromTheClassPath() {
+        return new Withheld();
+    }
+
+    /**
+     * {@link #withheldFromTheClassPath}, answered for the directory as the compile finds it — the
+     * directory as it is until the classes are written, since a compile reads the output and does
+     * not write it — and once for each entry and each class asked about.
+     */
+    private final class Withheld implements BiPredicate<Path, String> {
+
+        private final Map<Path, Boolean> isTheOutput = new HashMap<>();
+        private final Map<String, Boolean> replaced = new HashMap<>();
+        private Recorded recordedFiles;
+
+        @Override
+        public boolean test(Path entry, String resource) {
+            try {
+                Boolean theOutput = isTheOutput.get(entry);
+                if (theOutput == null) {
+                    theOutput = sameFile(entry, output.root());
+                    isTheOutput.put(entry, theOutput);
+                }
+                if (!theOutput) {
+                    return false;
+                }
+                Boolean answer = replaced.get(resource);
+                if (answer == null) {
+                    answer = replacesWhatIsAt(resource);
+                    replaced.put(resource, answer);
+                }
+                return answer;
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        private boolean replacesWhatIsAt(String resource) throws IOException {
+            Found found = Found.at(output, resource);
+            if (found == null) {
+                return false;
+            }
+            if (recordedFiles == null) {
+                recordedFiles = Recorded.of(output, before);
+            }
+            List<Line> lines = recordedFiles.of(found.identity());
+            return lines != null && replaces(found, lines);
+        }
+    }
+
+    /**
+     * Writes {@code classesByOwner} under the output, takes back what the scope's owners wrote
+     * before and this does not write, and keeps the record.
      *
      * @param classesByOwner the classes of each owner, by binary name; every owner in the scope
      * @throws IllegalArgumentException when an owner is outside the scope, or two owners write one
      *         path
-     * @throws IOException when the record cannot be read or is not one this writes, before anything
-     *         is changed; or when an owner or a path cannot be written as a line of it
+     * @throws IOException when an owner or a path cannot be written as a line of the record, or the
+     *         record would pass its bound, before anything is changed; when two classes written are
+     *         one file here; or when a class to be taken back cannot be read or deleted
      */
-    public static Outcome write(ConfinedTree output, ConfinedTree recordTree, String recordName,
-                                Map<String, Map<String, ClassFileImage>> classesByOwner, Scope scope)
-            throws IOException {
-        return write(output, recordTree, recordName, classesByOwner, scope, MOST_BYTES_OF_THE_RECORD);
-    }
-
-    /** As above, with a record held to at most {@code mostBytes}, read and written. */
-    static Outcome write(ConfinedTree output, ConfinedTree recordTree, String recordName,
-                         Map<String, Map<String, ClassFileImage>> classesByOwner, Scope scope,
-                         long mostBytes) throws IOException {
+    public Outcome write(Map<String, Map<String, ClassFileImage>> classesByOwner) throws IOException {
         Map<String, byte[]> files = new LinkedHashMap<>();
         NavigableSet<Line> now = new TreeSet<>(Line.ORDER);
         MessageDigest digest = sha256();
@@ -167,13 +270,9 @@ public final class WrittenClasses {
                     throw new IllegalArgumentException(path + " is written by two owners at once");
                 }
                 digest.update(bytes);
-                now.add(new Line(owner, path, hexOf(digest)));
+                now.add(Line.of(owner, path, hexOf(digest), recordName));
             }
         }
-        for (Line line : now) {
-            line.mustBeWritable(recordName);
-        }
-        Set<Line> before = read(recordTree, recordName, scope, mostBytes);
 
         NavigableSet<Line> widened = new TreeSet<>(Line.ORDER);
         widened.addAll(before);
@@ -181,20 +280,27 @@ public final class WrittenClasses {
         // What is written last is a subset of this, so a record within the bound here is within it
         // at the end too. A record that already holds every line this writes is left as it is: a
         // compile of sources that did not change writes it neither here nor at the end.
-        byte[] widenedRecord = rendered(widened, recordName, mostBytes);
+        byte[] widenedRecord = rendered(widened);
         if (!widened.equals(before)) {
             recordTree.write(recordName, widenedRecord);
         }
 
         List<Path> written = output.writeAll(files);
+        Set<Object> writtenFiles = identitiesOf(written);
 
         // A class that is to be taken back and cannot be ends the write here, with the record still
         // widened: the directory does not hold what this compile owns, so the compile has not
         // succeeded, and the next write reads the same lines and tries again.
+        // Looked at again now: writing a file replaces it, and the file system's key for what is
+        // there now is not the key it gave before.
         List<Path> removed = new ArrayList<>();
-        WrittenFiles writtenFiles = new WrittenFiles(written);
-        for (Map.Entry<String, List<Line>> stale : stalePaths(before, files.keySet(), scope).entrySet()) {
-            Path gone = takeBack(stale.getKey(), stale.getValue(), scope, output, writtenFiles);
+        Recorded recordedFiles = Recorded.of(output, before);
+        for (Map.Entry<Object, List<Line>> file : recordedFiles.byFile().entrySet()) {
+            if (writtenFiles.contains(file.getKey())
+                    || file.getValue().stream().noneMatch(line -> scope.holds(line.owner()))) {
+                continue;
+            }
+            Path gone = takeBack(recordedFiles.found(file.getKey()), file.getValue());
             if (gone != null) {
                 removed.add(gone);
             }
@@ -202,101 +308,127 @@ public final class WrittenClasses {
 
         NavigableSet<Line> after = new TreeSet<>(Line.ORDER);
         for (Line line : before) {
-            if (!scope.holds(line.owner()) && !files.containsKey(line.path())) {
+            Object file = recordedFiles.identityOf(line.path());
+            boolean writtenNow = files.containsKey(line.path())
+                    || (file != null && writtenFiles.contains(file));
+            if (!scope.holds(line.owner()) && !writtenNow) {
                 after.add(line);
             }
         }
         after.addAll(now);
         if (!after.equals(before)) {
-            recordTree.write(recordName, rendered(after, recordName, mostBytes));
+            recordTree.write(recordName, rendered(after));
         }
         return new Outcome(written, removed);
     }
 
     /**
-     * The files this write wrote, as the file system tells files apart: a name spelled another way —
-     * in another case, where the file system does not tell cases apart — can be one of them, and a
-     * file this write wrote is never one it takes back. Looked at only once a file is about to be
-     * taken back, and then once.
+     * The file system's identity of each file written. Two classes written to one file — names that
+     * differ only in case, where cases are not told apart — are an error: the second replaced the
+     * first, and the directory does not hold both.
      */
-    private static final class WrittenFiles {
-
-        private final List<Path> written;
-        private Set<Object> identities;
-
-        WrittenFiles(List<Path> written) {
-            this.written = written;
-        }
-
-        boolean holds(Path file, BasicFileAttributes attributes) throws IOException {
-            if (identities == null) {
-                identities = new HashSet<>();
-                for (Path path : written) {
-                    identities.add(identityOf(path, Files.readAttributes(path,
-                            BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)));
-                }
-            }
-            return identities.contains(identityOf(file, attributes));
-        }
-
-        /** The file system's key for the file, or, where it gives none, the file's own name for it. */
-        private static Object identityOf(Path file, BasicFileAttributes attributes)
-                throws IOException {
-            Object key = attributes.fileKey();
-            return key != null ? key : file.toRealPath(LinkOption.NOFOLLOW_LINKS).toString();
-        }
-    }
-
-    /**
-     * The paths the scope's owners were recorded as writing and this write does not, in order, each
-     * with every line of the record that names it.
-     */
-    private static Map<String, List<Line>> stalePaths(Set<Line> before, Set<String> writtenNow,
-                                                      Scope scope) {
-        Map<String, List<Line>> byPath = new LinkedHashMap<>();
-        for (Line line : before) {
-            byPath.computeIfAbsent(line.path(), _ -> new ArrayList<>()).add(line);
-        }
-        Map<String, List<Line>> stale = new LinkedHashMap<>();
-        for (Map.Entry<String, List<Line>> entry : byPath.entrySet()) {
-            boolean ownedInScope = entry.getValue().stream().anyMatch(line -> scope.holds(line.owner()));
-            if (ownedInScope && !writtenNow.contains(entry.getKey())) {
-                stale.put(entry.getKey(), entry.getValue());
+    private static Set<Object> identitiesOf(List<Path> written) throws IOException {
+        Map<Object, Path> byIdentity = new HashMap<>();
+        for (Path path : written) {
+            BasicFileAttributes attributes =
+                    Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            Path other = byIdentity.putIfAbsent(identityOf(path, attributes), path);
+            if (other != null) {
+                throw new IOException(other + " and " + path + " are one file here: two classes"
+                        + " whose names differ only in case cannot both be written to this directory");
             }
         }
-        return stale;
+        return byIdentity.keySet();
     }
 
-    /**
-     * Deletes the class file at {@code path} when the record gives a reason to and nothing says to
-     * keep it; answers the file deleted, or null when it is kept.
-     *
-     * <p>A reason to delete is a line in scope that says what is there was written under it: by its
-     * digest matching the content, or, on a line of a path alone, by naming the path at all. Either
-     * is outweighed by a line outside the scope with the content's digest — a write that moved the
-     * path from one owner to another stopped before it narrowed the record — and by the file being
-     * one this write wrote under another spelling. The content is read only when a line asks for it
-     * to be compared, so a line of a path alone deletes a file nobody may read, as it always has.
-     *
-     * @param lines every line of the record that names {@code path}
-     * @throws IOException when a file to be taken back cannot be read or deleted
-     */
-    private static Path takeBack(String path, List<Line> lines, Scope scope, ConfinedTree output,
-                                 WrittenFiles writtenFiles) throws IOException {
-        if (!path.endsWith(CLASS_SUFFIX)) {
-            return null;
-        }
-        Path file;
-        BasicFileAttributes attributes;
+    /** The file system's key for a file, or, where it gives none, the file's own name for itself. */
+    private static Object identityOf(Path file, BasicFileAttributes attributes) throws IOException {
+        Object key = attributes.fileKey();
+        return key != null ? key : file.toRealPath(LinkOption.NOFOLLOW_LINKS).toString();
+    }
+
+    /** Whether two directories are one, as the file system tells them apart; false when either is absent. */
+    private static boolean sameFile(Path a, Path b) {
         try {
-            file = output.resolve(path);
-            attributes = Files.readAttributes(file, BasicFileAttributes.class,
-                    LinkOption.NOFOLLOW_LINKS);
-        } catch (ConfinementException | NoSuchFileException _) {
-            return null;
+            return Files.isSameFile(a, b);
+        } catch (IOException _) {
+            return false;
         }
-        if (!attributes.isRegularFile() || writtenFiles.holds(file, attributes)) {
-            return null;
+    }
+
+    /** A file a line of the record names, as it is on disk now. */
+    private record Found(Path file, BasicFileAttributes attributes, Object identity) {
+
+        /** The file at {@code path} under {@code output}, or null when there is none or it is refused. */
+        static Found at(ConfinedTree output, String path) throws IOException {
+            try {
+                Path file = output.resolve(path);
+                BasicFileAttributes attributes =
+                        Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                return new Found(file, attributes, identityOf(file, attributes));
+            } catch (ConfinementException | NoSuchFileException _) {
+                return null;
+            }
+        }
+    }
+
+    /**
+     * The record's lines grouped by the file each names, for the files that are there when it is
+     * made. A file's identity is what the file system says of it at that moment, and replacing the
+     * file changes it, so one of these answers for the moment it was made in and no later.
+     */
+    private record Recorded(Map<Object, List<Line>> byFile, Map<Object, Found> files,
+                            Map<String, Object> identities) {
+
+        static Recorded of(ConfinedTree output, Set<Line> lines) throws IOException {
+            Map<Object, List<Line>> byFile = new LinkedHashMap<>();
+            Map<Object, Found> files = new HashMap<>();
+            Map<String, Object> identities = new HashMap<>();
+            Map<String, Found> foundAt = new HashMap<>();
+            for (Line line : lines) {
+                if (!foundAt.containsKey(line.path())) {
+                    foundAt.put(line.path(), Found.at(output, line.path()));
+                }
+                Found found = foundAt.get(line.path());
+                if (found == null) {
+                    continue;
+                }
+                byFile.computeIfAbsent(found.identity(), _ -> new ArrayList<>()).add(line);
+                files.putIfAbsent(found.identity(), found);
+                identities.put(line.path(), found.identity());
+            }
+            return new Recorded(byFile, files, identities);
+        }
+
+        List<Line> of(Object identity) {
+            return byFile.get(identity);
+        }
+
+        Found found(Object identity) {
+            return files.get(identity);
+        }
+
+        /** The identity of the file {@code path} names, or null when there is none there. */
+        Object identityOf(String path) {
+            return identities.get(path);
+        }
+    }
+
+    /**
+     * Whether {@code found} is a class this compile replaces, going by {@code lines}, every line of
+     * the record that names it.
+     *
+     * <p>A reason to replace it is a line in scope that says what is there was written under it: by
+     * its digest matching the content, or, on a line of a path alone, by naming it at all. Either is
+     * outweighed by a line outside the scope with the content's digest — a write that moved the file
+     * from one owner to another stopped before it narrowed the record. The content is read only when
+     * a line asks for it to be compared, so a line of a path alone replaces a file nobody may read, as
+     * it always has.
+     */
+    private boolean replaces(Found found, List<Line> lines) throws IOException {
+        if (!found.attributes().isRegularFile()
+                || !found.file().getFileName().toString().endsWith(CLASS_SUFFIX)) {
+            return false;
         }
         boolean namedAlone = lines.stream()
                 .anyMatch(line -> line.sha256() == null && scope.holds(line.owner()));
@@ -304,18 +436,28 @@ public final class WrittenClasses {
                 .anyMatch(line -> line.sha256() != null && scope.holds(line.owner()));
         boolean digestOutside = lines.stream()
                 .anyMatch(line -> line.sha256() != null && !scope.holds(line.owner()));
-        if (digestOutside || (digestInScope && !namedAlone)) {
-            String onDisk = digestOf(file);
-            boolean keptOutside = lines.stream().anyMatch(
-                    line -> !scope.holds(line.owner()) && onDisk.equals(line.sha256()));
-            boolean writtenInScope = lines.stream().anyMatch(
-                    line -> scope.holds(line.owner()) && onDisk.equals(line.sha256()));
-            if (keptOutside || !(namedAlone || writtenInScope)) {
-                return null;
-            }
-        } else if (!namedAlone) {
+        if (!digestOutside && !(digestInScope && !namedAlone)) {
+            return namedAlone;
+        }
+        String onDisk = digestOf(found.file());
+        boolean keptOutside = lines.stream()
+                .anyMatch(line -> !scope.holds(line.owner()) && onDisk.equals(line.sha256()));
+        boolean writtenInScope = lines.stream()
+                .anyMatch(line -> scope.holds(line.owner()) && onDisk.equals(line.sha256()));
+        return !keptOutside && (namedAlone || writtenInScope);
+    }
+
+    /**
+     * Deletes {@code found} when this compile replaces it; answers the file deleted, or null when it
+     * is kept.
+     *
+     * @throws IOException when a file to be taken back cannot be read or deleted
+     */
+    private Path takeBack(Found found, List<Line> lines) throws IOException {
+        if (!replaces(found, lines)) {
             return null;
         }
+        String path = lines.getFirst().path();
         try {
             if (!output.deleteIfExists(path)) {
                 return null;
@@ -328,7 +470,7 @@ public final class WrittenClasses {
         } catch (IOException _) {
             // The class is gone; a directory it leaves empty is left, and holds nothing to load.
         }
-        return file;
+        return found.file();
     }
 
     private static final String CLASS_SUFFIX = ".class";
@@ -396,8 +538,7 @@ public final class WrittenClasses {
         return lines;
     }
 
-    private static byte[] rendered(Set<Line> lines, String recordName, long mostBytes)
-            throws IOException {
+    private byte[] rendered(Set<Line> lines) throws IOException {
         StringBuilder text = new StringBuilder();
         for (Line line : lines) {
             text.append(line.rendered()).append('\n');
@@ -415,6 +556,9 @@ public final class WrittenClasses {
     /**
      * One line of the record: a class file at {@code path} with content {@code sha256}, written under
      * {@code owner}. Owner and digest are both null on a line of a path alone.
+     *
+     * <p>What a field may hold is said once ({@link #holds}), and both the line written and the line
+     * read are held to it, so this never writes a line it would refuse to read.
      */
     private record Line(String owner, String path, String sha256) {
 
@@ -425,28 +569,35 @@ public final class WrittenClasses {
 
         private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
 
+        /** A line to write, refused when a reading of it would refuse it. */
+        static Line of(String owner, String path, String sha256, String recordName)
+                throws IOException {
+            for (String field : List.of(owner, path)) {
+                if (!holds(field)) {
+                    throw new IOException(recordName + ": `" + field + "` cannot be a field of a"
+                            + " line of the record, which is not empty and holds no tab or line break");
+                }
+            }
+            return new Line(owner, path, sha256);
+        }
+
         static Line parsed(String text, Path record, int number) throws IOException {
             String[] fields = text.split("\t", -1);
-            if (fields.length == 1) {
+            if (fields.length == 1 && holds(fields[0])) {
                 return new Line(null, fields[0], null);
             }
             if (fields.length == 3 && DIGEST.matcher(fields[0]).matches()
-                    && !fields[1].isEmpty() && !fields[2].isEmpty()) {
+                    && holds(fields[1]) && holds(fields[2])) {
                 return new Line(fields[2], fields[1], fields[0]);
             }
             throw new IOException(record + ":" + number
                     + ": not a line of the record of what was written");
         }
 
-        void mustBeWritable(String recordName) throws IOException {
-            if (unwritable(owner) || unwritable(path)) {
-                throw new IOException(recordName + ": " + (unwritable(owner) ? owner : path)
-                        + " has a tab or a line break, which a line of the record cannot hold");
-            }
-        }
-
-        private static boolean unwritable(String field) {
-            return field.indexOf('\t') >= 0 || field.indexOf('\n') >= 0 || field.indexOf('\r') >= 0;
+        /** Whether {@code field} can be a field of a line: not empty, and no tab or line break. */
+        private static boolean holds(String field) {
+            return !field.isEmpty() && field.indexOf('\t') < 0 && field.indexOf('\n') < 0
+                    && field.indexOf('\r') < 0;
         }
 
         String rendered() {

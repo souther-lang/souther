@@ -37,7 +37,12 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
             Read read = read(request.sourcePaths());
             CompilationSources sources = CompilationSources.files(read.files());
             Locale locale = Messages.resolveLocale(request.languageTag());
-            ModulePath path = ModulePath.ofClassPath(request.classPath());
+            // Read before the compile: what the build replaces in its output is not on the class
+            // path it compiles against, where a build tool may well have put that output.
+            WrittenClasses into = WrittenClasses.at(ConfinedTree.at(request.outputDirectory()),
+                    ConfinedTree.at(request.stateDirectory()), GENERATED, Scope.everyOwner());
+            ModulePath path = ModulePath.ofClassPath(request.classPath(),
+                    into.withheldFromTheClassPath());
             List<Located> warnings = new ArrayList<>();
             Compilation compilation;
             try {
@@ -46,7 +51,7 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
                 return new BuildResult(false,
                         rendered(e.locatedDiagnostics(), sources, locale, Severity.ERROR));
             }
-            write(compilation, read.owners(), request.outputDirectory(), request.stateDirectory());
+            write(compilation, read.owners(), into);
             // A warning is the whole of what the checker has to say about an unproven construction,
             // so a build that never reports one lets them accumulate while staying green.
             return new BuildResult(true, rendered(warnings, sources, locale, Severity.WARNING));
@@ -120,9 +125,8 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
      * no longer written anywhere. A build is handed every source it has, so what it speaks for is
      * every owner the record names ({@link WrittenClasses}).
      */
-    private static void write(Compilation compilation, List<String> owners, Path outputDirectory,
-                              Path stateDirectory) throws IOException {
-        WrittenClasses.write(ConfinedTree.at(outputDirectory), ConfinedTree.at(stateDirectory),
-                GENERATED, compilation.classesByOwner(owners), Scope.everyOwner());
+    private static void write(Compilation compilation, List<String> owners, WrittenClasses into)
+            throws IOException {
+        into.write(compilation.classesByOwner(owners));
     }
 }

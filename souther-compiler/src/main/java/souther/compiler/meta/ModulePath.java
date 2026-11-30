@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -55,6 +56,36 @@ public interface ModulePath {
      * open between reads, so a path can be built as often as a compile is run. */
     static ModulePath ofClassPath(List<Path> entries) {
         return new ClassPath(List.copyOf(entries));
+    }
+
+    /**
+     * As {@link #ofClassPath(List)}, with a class read as absent from an entry where
+     * {@code withheld} says so of the entry and the class file's path under it. The next entry is
+     * still asked, so a class withheld from one entry is found in another that has it.
+     *
+     * <p>For a compile that writes into a directory on its own class path: what it is about to
+     * replace there is not something it may depend on.
+     */
+    static ModulePath ofClassPath(List<Path> entries, BiPredicate<Path, String> withheld) {
+        return new Withholding(List.copyOf(entries), withheld);
+    }
+
+    /** A class path, with what {@code withheld} names read as absent; see {@link #ofClassPath(List, BiPredicate)}. */
+    record Withholding(List<Path> entries, BiPredicate<Path, String> withheld) implements ModulePath {
+        @Override
+        public byte[] bytes(String binaryName) {
+            String resource = JvmClassName.classFile(binaryName);
+            for (Path entry : entries) {
+                if (withheld.test(entry, resource)) {
+                    continue;
+                }
+                byte[] bytes = read(entry, resource);
+                if (bytes != null) {
+                    return bytes;
+                }
+            }
+            return null;
+        }
     }
 
     /**

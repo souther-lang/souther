@@ -110,7 +110,9 @@ renamed — is deleted, and printed as `removed <path>`. What was written is kep
 wrote it, so a source not on this line keeps its
 classes, and a file the record does not name, or one something else wrote over since, is left as it
 is. A class that is to be deleted and cannot be read or deleted fails the compile, and the next
-compile tries again. A directory written before there was a record keeps the classes it already held; delete them
+compile tries again. When `-cp` names `<outdir>` as well, the classes this compile replaces there
+are not on the class path, so a source cannot import a module the compile is about to delete; a
+module another source wrote there can still be imported. A directory written before there was a record keeps the classes it already held; delete them
 once by hand. Leave `.souther-generated` out of a jar made from the directory: it names the sources
 by their absolute paths.
 

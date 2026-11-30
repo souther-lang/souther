@@ -101,6 +101,28 @@ class CompilerBuildDriverTest {
         assertEquals("javac's Fee", Files.readString(classes.resolve("shared/money/Fee.class")));
     }
 
+    /** The output on the build's class path does not keep a module the build renames away importable. */
+    @Test
+    void aModuleTheBuildReplacesIsNotOneItsSourcesMayImportFromItsOutput(@TempDir Path dir)
+            throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.wallet exposing ( Amount )\ndata Amount = Int\n");
+        Files.writeString(sources.resolve("order.sou"),
+                "module shop.order\nimport shared.money ( Amount )\ndata Order = { amount: Amount }\n");
+
+        BuildResult result = new CompilerBuildDriver().compile(
+                new BuildRequest(List.of(sources), List.of(classes), classes, state, "en"));
+
+        assertFalse(result.succeeded(), "shop.order imports a module this build takes back");
+        assertTrue(Files.exists(classes.resolve("shared/money/$Module.class")));
+    }
+
     @Test
     void aClassThatCannotBeDeletedFailsTheBuild(@TempDir Path dir) throws IOException {
         Path sources = Files.createDirectories(dir.resolve("src"));
@@ -114,6 +136,7 @@ class CompilerBuildDriverTest {
                 "permissions here are not POSIX ones");
         Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("r-xr-xr-x"));
         try {
+            Assumptions.assumeFalse(Files.isWritable(old), "a directory nobody may write is writable here");
             Files.writeString(sources.resolve("money.sou"), "module shared.wallet\ndata Amount = Int\n");
 
             assertThrows(UncheckedIOException.class, () -> new CompilerBuildDriver().compile(

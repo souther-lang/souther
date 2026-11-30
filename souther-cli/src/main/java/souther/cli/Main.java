@@ -566,8 +566,10 @@ public final class Main {
             return 2;
         }
         Read read;
+        WrittenClasses into;
         try {
             read = readOwned(sources);
+            into = writtenInto(outDir, read.owners());
         } catch (IOException e) {
             return ioError(e);
         }
@@ -575,7 +577,7 @@ public final class Main {
         List<Located> warnings = new ArrayList<>();
         Compilation compilation;
         try {
-            compilation = compiled(read.sources(), classPath, warnings, measure,
+            compilation = compiled(read.sources(), classPathOf(classPath, into), warnings, measure,
                     environment.compileTerms());
         } catch (CompileException e) {
             reportCompileError(e, contexts, render);
@@ -591,7 +593,7 @@ public final class Main {
         }
         Outcome outcome;
         try {
-            outcome = writeClasses(compilation, read.owners(), outDir);
+            outcome = writeClasses(compilation, read.owners(), into);
         } catch (IOException e) {
             return ioError(e);
         }
@@ -1479,8 +1481,9 @@ public final class Main {
                                    List<Located> warningsOut, Adequacy.Asked measure)
             throws IOException {
         Read read = readOwned(sources);
-        return writeClasses(compiled(read.sources(), classPath, warningsOut, measure,
-                CompileTerms.ofThisProcess()), read.owners(), outDir).written();
+        WrittenClasses into = writtenInto(outDir, read.owners());
+        return writeClasses(compiled(read.sources(), classPathOf(classPath, into), warningsOut,
+                measure, CompileTerms.ofThisProcess()), read.owners(), into).written();
     }
 
     /**
@@ -1492,10 +1495,9 @@ public final class Main {
      * code says the classes are not the output of an accepted compile, and a directory holding them
      * anyway is what a later step would read as if they were.
      */
-    private static Compilation compiled(CompilationSources sources, List<Path> classPath,
+    private static Compilation compiled(CompilationSources sources, ModulePath path,
                                         List<Located> warningsOut, Adequacy.Asked measure,
                                         CompileTerms terms) {
-        ModulePath path = classPath.isEmpty() ? ModulePath.EMPTY : ModulePath.ofClassPath(classPath);
         List<Located> compileWarnings = new ArrayList<>();
         Compilation compilation = Compiler.compiled(sources, path, compileWarnings, measure, terms);
         warningsOut.addAll(compileWarnings);
@@ -1539,14 +1541,14 @@ public final class Main {
     record Read(CompilationSources sources, List<String> owners) {}
 
     /**
-     * Writes each class of {@code compilation} under {@code outDir}, and takes back what an earlier
-     * compile of one of {@code sources} wrote there and this one does not.
+     * Writes each class of {@code compilation} into the directory {@code into} read, and takes back
+     * what an earlier compile of one of these sources wrote there and this one does not.
      *
      * <p>All of them are written before any replaces the class file there
      * ({@link ConfinedTree#writeAll}), so a class that cannot be written leaves every class file as
      * it was, rather than holding this compile's classes beside the last one's.
      *
-     * <p>What is taken back is named by {@link #RECORD} in {@code outDir}, under the source that wrote
+     * <p>What is taken back is named by {@link #RECORD} in the directory, under the source that wrote
      * it: a source not on this line keeps what it wrote, so compiling one file and then another into
      * one directory leaves both. What the record does not name is not this compile's to know — the
      * directory is the one the line named, the one the command is run in where it named none, and it
@@ -1556,11 +1558,29 @@ public final class Main {
      *
      * @param owners the owner of each source, as {@link #readOwned} read them
      */
-    static Outcome writeClasses(Compilation compilation, List<String> owners, Path outDir)
+    static Outcome writeClasses(Compilation compilation, List<String> owners, WrittenClasses into)
             throws IOException {
+        return into.write(compilation.classesByOwner(owners));
+    }
+
+    /**
+     * What compiles of {@code owners} wrote into {@code outDir}, read before this one compiles: what
+     * it replaces there, and so leaves out of the class path it reads.
+     */
+    static WrittenClasses writtenInto(Path outDir, List<String> owners) throws IOException {
         ConfinedTree tree = ConfinedTree.at(outDir);
-        return WrittenClasses.write(tree, tree, RECORD, compilation.classesByOwner(owners),
-                Scope.owners(Set.copyOf(owners)));
+        return WrittenClasses.at(tree, tree, RECORD, Scope.owners(Set.copyOf(owners)));
+    }
+
+    /**
+     * The modules a compile into a directory resolves its imports against: {@code classPath}, with
+     * what that compile replaces in the directory left out. A module another source wrote there is
+     * still on it; one this compile is about to take back is not, so the compile cannot accept an
+     * import of it and then delete it.
+     */
+    static ModulePath classPathOf(List<Path> classPath, WrittenClasses into) {
+        return classPath.isEmpty() ? ModulePath.EMPTY
+                : ModulePath.ofClassPath(classPath, into.withheldFromTheClassPath());
     }
 
     /** What a compile into a directory keeps there of what it wrote. */
