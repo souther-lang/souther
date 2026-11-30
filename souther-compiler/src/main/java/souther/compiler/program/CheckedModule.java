@@ -1,5 +1,6 @@
 package souther.compiler.program;
 
+import souther.compiler.copied.CopyContract;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
@@ -32,18 +33,22 @@ public final class CheckedModule {
     private final Set<TypeSymbol.AtModule> declaredData;
     private final Set<String> published;
     private final Set<ValueName.Helper> declaredValues;
+    private final CopyContract copies;
 
     /**
      * @param declaredValues every value this module declares, published or kept, including one that
      *             folds to a constant and so has no {@link CheckedValue}: a constant has no
      *             execution to place (ADR-0074), which is a fact about what became of the
      *             declaration and not about whether the module declares it
+     * @param copies what the module's code copied of other modules' declarations, and what each of
+     *             its own declarations offers another module to copy
      */
     CheckedModule(String name, List<CheckedBehavior> behaviors, List<CheckedHelper> helpers,
                   List<CheckedValue> values, List<CheckedValueEntry> valueEntries,
                   List<CheckedData> data, Set<String> published,
-                  Set<ValueName.Helper> declaredValues) {
+                  Set<ValueName.Helper> declaredValues, CopyContract copies) {
         this.name = name;
+        this.copies = copies;
         this.published = Set.copyOf(published);
         this.declaredValues = Set.copyOf(declaredValues);
         for (ValueName.Helper declared : this.declaredValues) {
@@ -213,6 +218,20 @@ public final class CheckedModule {
     /** What the module is called: what its own declarations are under, and what an import names. */
     public String name() {
         return name;
+    }
+
+    /**
+     * What this module's code copied of other modules' declarations, and what each of its own
+     * declarations offers another module to copy: a constant folded in, a helper inlined, the
+     * clauses of a type it constructs.
+     *
+     * <p>The checker makes those copies before an output sees anything, so what a body here holds
+     * no longer says where a copy came from, and an output that keeps what it built apart from what
+     * it was built against has this to hold the two to. The same contract the JVM classes of the
+     * module are stamped with.
+     */
+    public CopyContract copies() {
+        return copies;
     }
 
     /** Its behaviors, in the order they were declared. */

@@ -24,6 +24,7 @@ import souther.compiler.check.Sig;
 import souther.compiler.check.SpecImplementation;
 import souther.compiler.check.Symbols;
 import souther.compiler.check.TypeOps;
+import souther.compiler.copied.CopyContract;
 import souther.compiler.derive.CodecShape;
 import souther.compiler.derive.Deriver;
 import souther.compiler.abort.AbortSites;
@@ -48,6 +49,7 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Compositions;
+import souther.compiler.query.Copies;
 import souther.compiler.query.Db;
 import souther.compiler.query.Front;
 import souther.compiler.query.Names;
@@ -522,7 +524,8 @@ final class CheckedProgramAssembler {
                                  Map<String, List<Output.RowsRead.ReadRow>> rowsByBehavior,
                                  Map<String, List<ValueName.Behavior>> requirements,
                                  Set<String> published,
-                                 Set<ValueName.Helper> valuesDeclared) {}
+                                 Set<ValueName.Helper> valuesDeclared,
+                                 CopyContract copies) {}
 
     /**
      * The rows this compile read for {@code module}, by the behavior each is a row of.
@@ -599,6 +602,14 @@ final class CheckedProgramAssembler {
         // second reading of a decision the check already made — and the two would agree until one
         // of them learnt something.
         Set<String> published = db.ask(new Front.PublishedNames(module)).value();
+        // What the module's code copied of other modules' declarations and offers them to copy:
+        // the contract the JVM classes are stamped with, asked of the same query, so a backend
+        // holding its objects to one another holds them to what the checker copied.
+        CopyContract copies = db.ask(new Copies.Contract(module)).value();
+        if (copies == null) {
+            throw new IllegalStateException("`" + module + "` was taken as checked and what it"
+                    + " copied was not read");
+        }
         if (published == null) {
             // The same reading as every other answer above: a module taken as checked is one every
             // question about it has been answered for, and nothing here turns an answer that was
@@ -621,7 +632,8 @@ final class CheckedProgramAssembler {
                 implementations,
                 compositions, checks,
                 dataOf(declarations, db, shapes, codecDefs),
-                rowsOf(db, module), requirementsOf(requirements), published, valuesDeclared);
+                rowsOf(db, module), requirementsOf(requirements), published, valuesDeclared,
+                copies);
     }
 
     /**
@@ -656,7 +668,8 @@ final class CheckedProgramAssembler {
                         rowsOf(read.rowsByBehavior().getOrDefault(named.name(), List.of()), types,
                                 target.signature(), targets, emitted.rowValues()))));
         return new CheckedModule(read.name(), behaviors, emitted.helpers(), emitted.values(),
-                emitted.valueEntries(), read.data(), read.published(), read.valuesDeclared());
+                emitted.valueEntries(), read.data(), read.published(), read.valuesDeclared(),
+                read.copies());
     }
 
     /**
