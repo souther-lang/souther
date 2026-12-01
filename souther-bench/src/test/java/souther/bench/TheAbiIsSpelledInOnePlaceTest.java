@@ -174,7 +174,7 @@ class TheAbiIsSpelledInOnePlaceTest {
         }
         out.add(beyond(new GeneratedClass.Ctfe(value), value));
         GeneratedClass.BehaviorInterface behavior = new GeneratedClass.BehaviorInterface("m", "x");
-        out.add(beyond(new GeneratedClass.ExampleFake(behavior), behavior));
+        out.add(beyond(new GeneratedClass.BehaviorStandIn(behavior), behavior));
         out.add(afterTheModule(new GeneratedClass.ModuleDeclarations("m")));
         out.add(afterTheModule(new GeneratedClass.Helpers("m")));
         // A lambda is numbered, and the number is not part of the spelling.

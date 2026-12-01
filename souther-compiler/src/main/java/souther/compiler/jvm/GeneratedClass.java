@@ -134,8 +134,10 @@ public sealed interface GeneratedClass {
     }
 
     /**
-     * The stand-in an example builds for an injected behavior it has to answer for: a subclass of
-     * that behavior's base, defined into the run rather than emitted with the module.
+     * A class standing in for an injected behavior: a subclass of that behavior's base, answering
+     * through what it is handed, defined into a run rather than emitted with the module
+     * ({@link BehaviorStandIns}). An example builds one for each injected behavior it has to answer
+     * for, and so does a caller outside this compiler with a host to put behind generated code.
      *
      * <p>Not part of what a module ships, and here anyway. It is a class this compiler invents and
      * then loads by name, which is the whole of what makes a name a rule two places can disagree
@@ -148,8 +150,8 @@ public sealed interface GeneratedClass {
      * it is built from is a behavior's interface: a module cannot declare anything whose name ends
      * this way.
      */
-    record ExampleFake(BehaviorInterface of) implements GeneratedClass {
-        public ExampleFake {
+    record BehaviorStandIn(BehaviorInterface of) implements GeneratedClass {
+        public BehaviorStandIn {
             Require.derivedFrom(of);
         }
     }
@@ -164,7 +166,7 @@ public sealed interface GeneratedClass {
      * interface is one address all three name the same way, and the interface is a name a module
      * cannot declare anything else under.
      *
-     * <p>Built from the interface for the reason {@link ExampleFake} is: a behavior with a body and
+     * <p>Built from the interface for the reason {@link BehaviorStandIn} is: a behavior with a body and
      * an injected one are both under {@link BehaviorInterface}, so one key reaches either.
      */
     record Ensures(BehaviorInterface of) implements GeneratedClass {
