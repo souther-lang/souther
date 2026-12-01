@@ -120,7 +120,7 @@ public final class LinkageReader implements DeclarationReads {
             case GeneratedClass.Decoder d -> named(d.of());
             case GeneratedClass.Ctfe c -> named(c.of());
             case GeneratedClass.Ensures e -> named(e.of());
-            case GeneratedClass.ExampleFake f -> named(f.of());
+            case GeneratedClass.BehaviorStandIn f -> named(f.of());
             case GeneratedClass.BridgeCase _, GeneratedClass.Values _,
                  GeneratedClass.ModuleDeclarations _, GeneratedClass.Helpers _,
                  GeneratedClass.Lambda _ -> { }

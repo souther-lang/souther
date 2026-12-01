@@ -3,9 +3,9 @@ package souther.compiler.examples;
 import souther.compiler.generated.GeneratedImplementations;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.generated.MemoryClassLoader;
+import souther.compiler.jvm.BehaviorStandIns;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
-import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.observe.Applied;
 import souther.compiler.types.ValueName;
 
@@ -13,7 +13,6 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.List;
@@ -183,25 +182,20 @@ final class GeneratedImplementation implements Answerer {
         Function<Object[], Object> answers = returning(answering, standin);
         return held.isInterface()
                 ? proxyOf(held, answering, answers)
-                : subclassOf(held, answering, standin.dependency(), answers);
+                : subclassOf(held, standin.dependency(), answers);
     }
 
     /**
      * The method a stand-in held as {@code held} answers: the one abstract method a behavior's class
-     * has, whichever of the ABI's forms it is. A class with none or with several is not one the ABI
-     * makes, and a stand-in that picked one of several would be answering for a method nothing said
-     * it stands for.
+     * has, whichever of the ABI's forms it is ({@link BehaviorStandIns#appliedBy}). A class with none
+     * or with several is not one the ABI makes, which is this compiler failing.
      */
     private static Method answeredBy(Class<?> held) {
-        List<Method> abstracts = Arrays.stream(held.getMethods())
-                .filter(m -> Modifier.isAbstract(m.getModifiers()))
-                .toList();
-        if (abstracts.size() != 1) {
-            throw new GeneratedClassDefect("`" + held.getName() + "` has " + abstracts.size()
-                    + " abstract methods, and a behavior's class has the one it is applied by",
-                    null);
+        try {
+            return BehaviorStandIns.appliedBy(held);
+        } catch (IllegalArgumentException e) {
+            throw new GeneratedClassDefect(e.getMessage(), e);
         }
-        return abstracts.getFirst();
     }
 
     /**
@@ -300,77 +294,23 @@ final class GeneratedImplementation implements Answerer {
     }
 
     /**
-     * Generates (once) and instantiates a subclass of the abstract base {@code base}, whose typed
-     * {@code apply} packs its arguments into an {@code Object[]} and delegates to what the stand-in
-     * answers.
+     * Defines (once) and instantiates the stand-in {@link BehaviorStandIns} builds for the abstract
+     * base {@code base}, handing it what the stand-in answers.
      *
-     * <p>The subclass is named for the dependency, in the module that declares it, which is where its
+     * <p>Defined under the dependency's name, in the module that declares it, which is where its
      * base was generated (spec §java-base-class) and not always the module being applied.
      */
-    private Object subclassOf(Class<?> base, Method answering, ValueName.Behavior dependency,
+    private Object subclassOf(Class<?> base, ValueName.Behavior dependency,
                               Function<Object[], Object> answers) {
         GeneratedClass.BehaviorInterface baseClass = new GeneratedClass.BehaviorInterface(
                 dependency.module(), dependency.name());
         try {
-            String fakeName = SoutherJvmAbi.nameOf(new GeneratedClass.ExampleFake(baseClass)).binaryName();
-            Class<?> fakeClass = loader.define(fakeName,
-                    () -> fakeSubclassBytes(fakeName, base, answering));
-            return fakeClass.getConstructor(Function.class).newInstance(answers);
-        } catch (ReflectiveOperationException e) {
+            Class<?> standIn = loader.define(BehaviorStandIns.nameOf(baseClass).binaryName(),
+                    () -> BehaviorStandIns.imageOf(baseClass, base).bytes());
+            return standIn.getConstructor(Function.class).newInstance(answers);
+        } catch (ReflectiveOperationException | IllegalArgumentException e) {
             throw new GeneratedClassDefect("the subclass standing in for `" + dependency
                     + "` could not be made", e);
         }
-    }
-
-    private byte[] fakeSubclassBytes(String fakeName, Class<?> base, Method apply) {
-        java.lang.constant.ClassDesc cdFake = java.lang.constant.ClassDesc.of(fakeName);
-        java.lang.constant.ClassDesc cdBase = java.lang.constant.ClassDesc.of(base.getName());
-        java.lang.constant.ClassDesc cdFunc =
-                java.lang.constant.ClassDesc.of("java.util.function.Function");
-        java.lang.constant.ClassDesc cdObject = java.lang.constant.ConstantDescs.CD_Object;
-        java.lang.constant.ClassDesc[] paramDescs = new java.lang.constant.ClassDesc[apply.getParameterCount()];
-        for (int i = 0; i < paramDescs.length; i++) {
-            paramDescs[i] = apply.getParameterTypes()[i].describeConstable().orElseThrow();
-        }
-        java.lang.constant.ClassDesc retDesc = apply.getReturnType().describeConstable().orElseThrow();
-        java.lang.constant.MethodTypeDesc applyDesc = java.lang.constant.MethodTypeDesc.of(retDesc, paramDescs);
-        java.lang.constant.MethodTypeDesc voidCtor =
-                java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void);
-        java.lang.constant.MethodTypeDesc funcApply =
-                java.lang.constant.MethodTypeDesc.of(cdObject, cdObject);
-        return java.lang.classfile.ClassFile.of().build(cdFake, cb -> {
-            cb.withSuperclass(cdBase);
-            cb.withFlags(java.lang.classfile.ClassFile.ACC_PUBLIC | java.lang.classfile.ClassFile.ACC_FINAL
-                    | java.lang.classfile.ClassFile.ACC_SUPER);
-            cb.withField("body", cdFunc, java.lang.classfile.ClassFile.ACC_PRIVATE
-                    | java.lang.classfile.ClassFile.ACC_FINAL);
-            cb.withMethodBody("<init>",
-                    java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void, cdFunc),
-                    java.lang.classfile.ClassFile.ACC_PUBLIC, code -> {
-                        code.aload(0);
-                        code.invokespecial(cdBase, "<init>", voidCtor);
-                        code.aload(0);
-                        code.aload(1);
-                        code.putfield(cdFake, "body", cdFunc);
-                        code.return_();
-                    });
-            cb.withMethodBody("apply", applyDesc, java.lang.classfile.ClassFile.ACC_PUBLIC, code -> {
-                code.aload(0);
-                code.getfield(cdFake, "body", cdFunc);
-                code.loadConstant(paramDescs.length);
-                code.anewarray(cdObject);
-                for (int i = 0; i < paramDescs.length; i++) {
-                    code.dup();
-                    code.loadConstant(i);
-                    code.aload(i + 1);   // every apply param is a reference (Int boxes to Long, etc.)
-                    code.aastore();
-                }
-                code.invokeinterface(cdFunc, "apply", funcApply);
-                if (!retDesc.equals(cdObject)) {
-                    code.checkcast(retDesc);
-                }
-                code.areturn();
-            });
-        });
     }
 }

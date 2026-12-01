@@ -77,7 +77,7 @@ class SoutherJvmAbiTest {
                 new GeneratedClass.BehaviorResult("shop", "findOrder")), "shop.FindOrderResult$Enc"});
 
         rows.add(new Object[] {new GeneratedClass.Ctfe(order), "shop.Order$Ctfe"});
-        rows.add(new Object[] {new GeneratedClass.ExampleFake(
+        rows.add(new Object[] {new GeneratedClass.BehaviorStandIn(
                 new GeneratedClass.BehaviorInterface("shop", "findOrder")), "shop.FindOrder$Fake"});
         rows.add(new Object[] {new GeneratedClass.Ensures(
                 new GeneratedClass.BehaviorInterface("shop", "findOrder")), "shop.FindOrder$Ensures"});
