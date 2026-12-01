@@ -141,7 +141,7 @@ public final class FixtureReader {
         // caller holds one of these and asks it about every candidate of every behavior it is
         // measuring, and a reader bound into it once would be a session spanning all of them. It is
         // the loader that is shared, and has to be — it caches the classes it has defined and loaded,
-        // and a fake's subclass is generated once.
+        // and a stand-in's class is defined once.
         MemoryClassLoader loader = new MemoryClassLoader(classes, parent);
         return new BoundaryValues() {
 

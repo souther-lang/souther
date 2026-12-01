@@ -61,24 +61,25 @@ public final class BehaviorStandIns {
     }
 
     /**
-     * The image of the stand-in for {@code behavior}, extending {@code base}, the class the JVM
-     * wrote for it: public, taking the {@code Function<Object[], Object>} it answers through in its
-     * one constructor, and implementing {@link #appliedBy} of {@code base} by handing that function
-     * its arguments, in order, and casting what it returns to the method's return type.
+     * The image of the stand-in for {@code behavior}, extending {@code base}: public, taking the
+     * {@code Function<Object[], Object>} it answers through in its one constructor, and implementing
+     * {@link #appliedBy} of {@code base} by handing that function its arguments, in order, and
+     * casting what it returns to the method's return type.
      *
-     * @throws IllegalArgumentException where {@code base} is not the class {@code behavior} is
-     *         written as, or is not a class a stand-in can extend
+     * <p>{@code base} is the class Souther writes for {@code behavior}, a behavior a host implements
+     * (spec §java-base-class), and nothing else: the image is built on what that section says of it,
+     * and each of those facts is read off {@code base} before anything is built on it. A class that
+     * is not it is refused here rather than turned into an image that fails when it is defined or
+     * constructed.
+     *
+     * @throws IllegalArgumentException where {@code base}, as read, is not the base
+     *         §java-base-class says is written for {@code behavior}: the class named for it, public,
+     *         abstract and not an interface, a subclass of which can call a constructor taking
+     *         nothing, and applied by one abstract method ({@link #appliedBy}) that takes and answers
+     *         references
      */
     public static ClassFileImage imageOf(GeneratedClass.BehaviorInterface behavior, Class<?> base) {
-        if (!base.getName().equals(SoutherJvmAbi.nameOf(behavior).binaryName())) {
-            throw new IllegalArgumentException("`" + base.getName() + "` is not the class `"
-                    + behavior.module() + "." + behavior.behavior() + "` is written as");
-        }
-        if (base.isInterface() || Modifier.isFinal(base.getModifiers())) {
-            throw new IllegalArgumentException("`" + base.getName() + "` is no base a stand-in"
-                    + " extends: only a behavior a host implements is written as one");
-        }
-        Method apply = appliedBy(base);
+        Method apply = asItsBase(behavior, base);
         ClassDesc standIn = nameOf(behavior).classDesc();
         ClassDesc extended = base.describeConstable().orElseThrow();
         ClassDesc[] takes = Arrays.stream(apply.getParameterTypes())
@@ -120,5 +121,37 @@ public final class BehaviorStandIns {
                         code.areturn();
                     });
         }));
+    }
+
+    /**
+     * The method {@code base} is applied by, where {@code base} is, as read, what §java-base-class
+     * says is written for {@code behavior}; refused where it is not.
+     */
+    private static Method asItsBase(GeneratedClass.BehaviorInterface behavior, Class<?> base) {
+        String said = "`" + base.getName() + "` is not the base written for `" + behavior.module()
+                + "." + behavior.behavior() + "`: ";
+        if (!base.getName().equals(SoutherJvmAbi.nameOf(behavior).binaryName())) {
+            throw new IllegalArgumentException(said + "it is named for another declaration");
+        }
+        int modifiers = base.getModifiers();
+        if (base.isInterface() || !Modifier.isAbstract(modifiers) || !Modifier.isPublic(modifiers)) {
+            throw new IllegalArgumentException(said + "it is not a public abstract class, which only"
+                    + " a behavior a host implements is written as");
+        }
+        boolean constructible = Arrays.stream(base.getDeclaredConstructors())
+                .anyMatch(c -> c.getParameterCount() == 0 && (Modifier.isPublic(c.getModifiers())
+                        || Modifier.isProtected(c.getModifiers())));
+        if (!constructible) {
+            throw new IllegalArgumentException(said + "a subclass cannot call a constructor of it"
+                    + " taking nothing");
+        }
+        Method apply = appliedBy(base);
+        boolean referencesOnly = !apply.getReturnType().isPrimitive()
+                && Arrays.stream(apply.getParameterTypes()).noneMatch(Class::isPrimitive);
+        if (!referencesOnly) {
+            throw new IllegalArgumentException(said + apply + " takes or answers a primitive, where"
+                    + " every value a behavior takes and answers is a reference");
+        }
+        return apply;
     }
 }
