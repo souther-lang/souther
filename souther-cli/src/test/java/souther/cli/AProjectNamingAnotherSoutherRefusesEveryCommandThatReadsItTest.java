@@ -54,7 +54,7 @@ class AProjectNamingAnotherSoutherRefusesEveryCommandThatReadsItTest {
         }
 
         assertEquals(EnumSet.of(CliCommand.COMPILE, CliCommand.RUN, CliCommand.FMT,
-                CliCommand.EXAMPLES), constrained);
+                CliCommand.EXAMPLES, CliCommand.QUERY), constrained);
     }
 
     @Test

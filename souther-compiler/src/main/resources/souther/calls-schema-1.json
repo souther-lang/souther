@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://souther-lang.org/schema/calls-1.json",
+  "title": "Souther call structure",
+  "description": "The calls each behavior of a model makes: which behaviors it calls, in what order, and under which of its own choices. Emitted by `souther query calls`. A reader keys on `schemaVersion`, which is open until a release first ships it and frozen from then on. Once it is frozen, every later schema of that version accepts every document any release of it accepted: a key added since is optional and a word added to an enumerated field is one no earlier document carried, and a change that removes, renames or requires anything raises the number instead. Every object here is closed, so an older copy of this schema refuses a document carrying a key added since.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "compilerVersion",
+    "behaviors",
+    "sources"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "compilerVersion": {
+      "type": "string",
+      "description": "The Souther that wrote this document."
+    },
+    "behaviors": {
+      "type": "array",
+      "description": "One entry for each behavior asked about, in the order the sources declare them.",
+      "items": {
+        "$ref": "#/$defs/behavior"
+      }
+    },
+    "sources": {
+      "type": "object",
+      "description": "What each source identity written in this document is called, keyed on the identity. Every `sourceId` the document carries has an entry.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "behavior": {
+      "type": "object",
+      "description": "One behavior and what it calls.",
+      "required": [
+        "module",
+        "behavior",
+        "implementation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "module": {
+          "type": "string",
+          "description": "The module that declares the behavior."
+        },
+        "behavior": {
+          "type": "string",
+          "description": "The behavior's name in that module."
+        },
+        "implementation": {
+          "$ref": "#/$defs/implementation"
+        },
+        "calls": {
+          "$ref": "#/$defs/structure",
+          "description": "What a run of the behavior calls. Present exactly where the model writes the behavior's body as a `let`. Absent for a behavior supplied from outside, one not written yet, and a `>->` composition, whose stages are in its declaration."
+        }
+      }
+    },
+    "implementation": {
+      "description": "Where a behavior's body comes from: `implemented` by a `let` or a `>->` composition of the model, `injected` from outside it, or `unimplemented` where the model is to write it and has not.",
+      "enum": [
+        "implemented",
+        "unimplemented",
+        "injected"
+      ]
+    },
+    "structure": {
+      "description": "What a run calls, as a structure a reader folds. Read as the set of sequences of calls it spells — the parts of a `sequence` one after another, one arm of each `choice` — the calls a run makes, in the order it makes them, are the start of one of those sequences, and are all of one where the run answers, with the `answer` that sequence ends in. A sequence spelled here may be one no run makes: an arm is here because the body writes it, whether or not any input takes it, and two choices one condition decides are two choices. So adding along a `sequence` and taking the largest across a `choice` gives an upper bound on the number of calls, or on the total of costs assigned to them where no cost is negative, and the bound may not be met. Nothing here says what every run calls or where a run may end early.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/sequence"
+        },
+        {
+          "$ref": "#/$defs/choice"
+        },
+        {
+          "$ref": "#/$defs/call"
+        },
+        {
+          "$ref": "#/$defs/answer"
+        },
+        {
+          "$ref": "#/$defs/undetermined"
+        }
+      ]
+    },
+    "sequence": {
+      "type": "object",
+      "description": "Each part after the one before. Empty where nothing is called and nothing answered.",
+      "required": [
+        "kind",
+        "of"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "sequence"
+        },
+        "of": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/structure"
+          }
+        }
+      }
+    },
+    "choice": {
+      "type": "object",
+      "description": "One of the arms, as a choice the body writes falls: an `if`, a `match`, an attempted construction, or the right operand of `&&` or `||`. What decides the choice has run before it, and is before it in the enclosing `sequence`.",
+      "required": [
+        "kind",
+        "arms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "choice"
+        },
+        "at": {
+          "$ref": "#/$defs/place",
+          "description": "Where the choice is written."
+        },
+        "arms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "when",
+              "then"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "when": {
+                "$ref": "#/$defs/taken"
+              },
+              "then": {
+                "$ref": "#/$defs/structure"
+              }
+            }
+          }
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "description": "A behavior called directly by this body, once its arguments have run. What that behavior calls in turn is its own entry's `calls` and is not opened here.",
+      "required": [
+        "kind",
+        "module",
+        "behavior",
+        "implementation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "call"
+        },
+        "module": {
+          "type": "string",
+          "description": "The module that declares the behavior called."
+        },
+        "behavior": {
+          "type": "string"
+        },
+        "implementation": {
+          "$ref": "#/$defs/implementation"
+        },
+        "at": {
+          "$ref": "#/$defs/place",
+          "description": "Where the call is written."
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "description": "The behavior answers here. Only where the value is the behavior's own answer: a value worked out on the way is no answer.",
+      "required": [
+        "kind",
+        "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "answer"
+        },
+        "result": {
+          "description": "What is answered: the case, where the body builds the value here, and `unknown` where the value was made elsewhere — a name, a field, what a call answered. Not knowing the result says nothing about the calls, every one of which is still before this.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "case"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "case"
+                },
+                "case": {
+                  "$ref": "#/$defs/type"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "unknown"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "undetermined": {
+      "type": "object",
+      "description": "Calls this compiler does not place: some number of them, of behaviors it does not name, may be made here. What stands before and after it in a `sequence` is still before and after. A reader adding up a cost has no bound through this unless it supplies one.",
+      "required": [
+        "kind",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "undetermined"
+        },
+        "reason": {
+          "description": "`functionHandedOver`: a value whose use may call is handed to an operation, a helper or a behavior, which uses it as many times as it does — `List.map` over a function that calls a behavior, and as much a list that holds such a function or a function that answers with one. `functionApplied`: a function value held under a name is applied, and which function it holds is not read.",
+          "enum": [
+            "functionApplied",
+            "functionHandedOver"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/place",
+          "description": "Where what was not read is written."
+        }
+      }
+    },
+    "taken": {
+      "description": "What taking an arm is.",
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "A condition came out one way. The condition has run already; this asks nothing again.",
+          "required": [
+            "kind",
+            "held"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "condition"
+            },
+            "at": {
+              "$ref": "#/$defs/place",
+              "description": "Where the condition is written."
+            },
+            "held": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The value matched is one of these cases.",
+          "required": [
+            "kind",
+            "cases"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "case"
+            },
+            "cases": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/type"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The value an attempted construction asked for was built.",
+          "required": [
+            "kind",
+            "type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "built"
+            },
+            "type": {
+              "$ref": "#/$defs/type"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "description": "The value an attempted construction asked for was refused, and this departure was taken.",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "refused"
+            },
+            "clause": {
+              "type": "string",
+              "description": "The clause the departure names, where it names one."
+            }
+          }
+        }
+      ]
+    },
+    "type": {
+      "type": "object",
+      "description": "A type by the module that declares it and its name there, or by its name alone where the language declares it.",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "module": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "place": {
+      "type": "object",
+      "description": "A place in a source, as the source is laid out now. A place is left out where it is in code this compilation holds no file of.",
+      "required": [
+        "sourceId",
+        "line",
+        "column"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sourceId": {
+          "type": "string",
+          "description": "The source as the compilation identifies it; `sources` says what it is called."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

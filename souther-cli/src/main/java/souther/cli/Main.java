@@ -8,6 +8,7 @@ import souther.compiler.CompileTerms;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.Compiler;
 import souther.compiler.CanonicalNames;
+import souther.compiler.calls.CallsDocument;
 import souther.compiler.command.Environment;
 import souther.compiler.command.Why;
 import souther.compiler.cst.CstError;
@@ -486,6 +487,7 @@ public final class Main {
             case BACKEND -> () -> backendSubcommand(rest);
             case FMT -> () -> fmtSubcommand(rest);
             case EXAMPLES -> () -> examplesSubcommand(rest);
+            case QUERY -> () -> querySubcommand(rest);
             case DOC -> () -> DocCommand.run(rest, out, err);
             case API -> () -> ApiCommand.run(rest, out, err);
             case JAPI -> () -> japiSubcommand(rest);
@@ -804,6 +806,85 @@ public final class Main {
             return 1;
         }
     }
+
+    /**
+     * {@code souther query <question> <file.sou>...}: one question about the model, answered as a
+     * JSON document on the output and nothing else there.
+     *
+     * <p>The question is the first argument and is resolved before anything is read, as a command
+     * is. What a question is answered from is what the compile settled, so no row is run and
+     * nothing is measured: a model with no {@code example} in it is answered the same.
+     *
+     * <p>A model with an error is answered nothing. A document about bodies some of which did not
+     * check would read as the whole model to whoever takes it, and what is wrong with the source
+     * is on the error stream already.
+     */
+    private int querySubcommand(String[] rawArgs) {
+        RenderOptions render = new RenderOptions();
+        String[] args = render.extract(rawArgs);
+        if (args == null) {
+            return 2;
+        }
+        if (args.length == 0 || !QUERY_CALLS.equals(args[0])) {
+            err.println(args.length == 0 ? "query takes a question: " + QUERY_CALLS
+                    : "query has no question named `" + args[0] + "`. It answers: " + QUERY_CALLS);
+            err.println(Usage.of(CliCommand.QUERY));
+            return 2;
+        }
+        List<Path> sources = new ArrayList<>();
+        List<Path> classPath = new ArrayList<>();
+        String module = null;
+        String behavior = null;
+        for (int i = 1; i < args.length; i++) {
+            switch (args[i]) {
+                case "-cp", "--class-path" -> classPath.addAll(Runner.entriesOf(args[++i],
+                        environment));
+                case "--module" -> module = CanonicalNames.name(args[++i]);   // a name from outside
+                case "--behavior" -> behavior = CanonicalNames.name(args[++i]);   // a name from outside
+                default -> sources.add(environment.path(args[i]));
+            }
+        }
+        if (sources.isEmpty()) {
+            err.println("query takes at least one .sou file");
+            err.println(Usage.of(CliCommand.QUERY));
+            return 2;
+        }
+        CompilationSources read;
+        try {
+            read = read(sources);
+        } catch (IOException e) {
+            err.println("io error: " + e.getMessage());
+            return 1;
+        }
+        SourceContextResolver contexts = read.contexts();
+        List<Located> warnings = new ArrayList<>();
+        try {
+            ModulePath path = classPath.isEmpty() ? ModulePath.EMPTY
+                    : ModulePath.ofClassPath(classPath);
+            Compilation compilation = Compiler.analyzed(read, path, warnings);
+            List<Located> errors = compilation.errors();
+            List<Located> said = new ArrayList<>(errors);
+            said.addAll(warnings);
+            report(said, contexts, render);
+            if (!errors.isEmpty()) {
+                return 1;
+            }
+            Selection.Refusal refused = new Selection(module, behavior).unresolved(compilation);
+            if (refused != null) {
+                err.println(Messages.get(refused.key(), render.locale(), refused.args()));
+                return 2;
+            }
+            out.println(CallsDocument.of(compilation, module, behavior)
+                    .json(new SourceRendering(read.names(), compilation.texts())));
+            return 0;
+        } catch (CompileException e) {
+            reportCompileError(e, contexts, render);
+            return 1;
+        }
+    }
+
+    /** The question {@code query} answers what each behavior calls with. */
+    private static final String QUERY_CALLS = "calls";
 
     /**
      * Each helper of the behaviors {@code module} and {@code behavior} select whose comparisons
