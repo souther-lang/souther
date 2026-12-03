@@ -70,7 +70,7 @@ public final class WhatABodyStates implements RevisionWork<MeaningsOfABody> {
 
     @Override
     public SourcePos bodyRead() {
-        return analysis.core().pos();
+        return analysis.writtenAt();
     }
 
     @Override
