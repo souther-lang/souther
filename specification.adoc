@@ -47,11 +47,11 @@ Each construct of the spec DSL maps to Souther as follows.
 
 | `+List<T>+` / `+T?+` | `+List<T>+` / `+T?+`
 
-| `+behavior f = In -> Out+` (Out has multiple success states) | `+behavior f : (...) -> Out1 \| Out2+` (bare sum)
+| `+behavior F = In -> Out+` (Out has multiple success states) | `+behavior F : (...) -> Out1 \| Out2+` (bare sum)
 
-| `+behavior f = In -> Out OR Failed+` | `+behavior f : (...) -> Out \| Rejected+` (a failure is just data; departure from the mainline is decided by composition)
+| `+behavior F = In -> Out OR Failed+` | `+behavior F : (...) -> Out \| Rejected+` (a failure is just data; departure from the mainline is decided by composition)
 
-| `+f >-> g+` | `+f >-> g+`
+| `+F >-> G+` | `+F >-> G+`
 
 | `+// depends+` / `+// side effect+` | A `+behavior+` with no `+let+`
 
@@ -127,7 +127,7 @@ Outside-world dependencies — DB, HTTP, files, clock, ID generation — MUST NO
 
 [,souther]
 ----
-behavior findMember : (id: MemberId) -> Member | NoSuchMember // no let
+behavior FindMember : (id: MemberId) -> Member | NoSuchMember // no let
 ----
 
 The implementation is injected from Java. Writing no implementation (`+let+`) is what "provided from outside" means (<<injected-behavior>>). A caller writes that name in its `+depends on+` (<<depends-on>>). The distinction between dependency (only reads the outside) and side effect (changes the outside) is documentation of intent; it does not affect the rules of value composition.
@@ -276,7 +276,7 @@ module example.open
 module example.closed exposing ()
 // example.closed publishes no declaration
 
-module example.businesstrip exposing ( TravelRequest, submitTravelRequest, preApprove )
+module example.businesstrip exposing ( TravelRequest, SubmitTravelRequest, PreApprove )
 // only these three are published
 ----
 
@@ -289,7 +289,7 @@ When a behavior named by the clause is a `+>->+` composition, its output SHALL b
 
 [,souther]
 ----
-module example.order exposing ( placeOrder : PlacedOrder | OutOfStock )
+module example.order exposing ( PlaceOrder : PlacedOrder | OutOfStock )
 ----
 
 `+exposing+` is the module's interface description: implementations are inferred, only the boundary is stated explicitly.
@@ -477,18 +477,18 @@ A behavior of another module is named the same way, as a `+>->+` stage and as a 
 
 [,souther]
 ----
-behavior ship = inventory.allocate >-> makeInvoice
-behavior notify : (order: PlacedOrder) -> Notified
+behavior Ship = inventory.Allocate >-> MakeInvoice
+behavior Notify : (order: PlacedOrder) -> Notified
     constructs Notified
-    depends on messaging.sendMail
+    depends on messaging.SendMail
 ----
 
-A behavior is the module that declares it and its name, so two modules declaring one name declare two behaviors. A qualified reference says which of them is meant, and a module may reach both — as a type of one name from two modules is reached, and for the same reason. A behavior this module declares is one of the two: `+inventory.allocate+` and an `+allocate+` written here are different stages, and each is held to its own declaration.
+A behavior is the module that declares it and its name, so two modules declaring one name declare two behaviors. A qualified reference says which of them is meant, and a module may reach both — as a type of one name from two modules is reached, and for the same reason. A behavior this module declares is one of the two: `+inventory.Allocate+` and an `+Allocate+` written here are different stages, and each is held to its own declaration.
 
 [,souther]
 ----
-behavior fromPrimary = primary.allocate >-> confirm
-behavior fromSecondary = secondary.allocate >-> confirm
+behavior FromPrimary = primary.Allocate >-> Confirm
+behavior FromSecondary = secondary.Allocate >-> Confirm
 ----
 
 What cannot be told apart is a bare spelling two `+import+` lines both claim: written here, the name has two answers and neither line is the one to prefer, which is a compile error (<<e1508>>). Qualifying one of them is what says which is meant, and is the fix that error names.
@@ -928,7 +928,7 @@ When the construction of a data with an invariant violates it inside the domain 
 
 [,souther]
 ----
-behavior discount : (d: Quote) -> Discounted
+behavior Discount : (d: Quote) -> Discounted
     constructs Discounted
 ----
 
@@ -965,7 +965,7 @@ Where the boundary refuses it, what replaces it is a name the model owns. To sta
 
 [,souther]
 ----
-behavior findMember : (id: MemberId) -> Member | NoSuchMember // write this
+behavior FindMember : (id: MemberId) -> Member | NoSuchMember // write this
 ----
 
 `+Some(T)+` is an exception to the rules of <<sum-data>> (a case is a reference to a named data and cannot carry a payload). Because `+Option+` is built in, users cannot imitate this form. Its contents are taken out with `+match+`; the `+v+` in `+| Some v+` is positionally bound to the wrapped value, not to `+Some+` (<<match>>).
@@ -1212,7 +1212,7 @@ data CostBearer = OwnCost | ClientCost
 data OwnCost = Reimbursement | Advance | CorporateCard
 // Reimbursement, Advance, CorporateCard and ClientCost are units; nothing else declares them
 
-behavior quote : (c: Cart) -> PricedCart | EmptyCart // EmptyCart is a unit
+behavior Quote : (c: Cart) -> PricedCart | EmptyCart // EmptyCart is a unit
 ----
 
 Everywhere else a type is *referred to*, and a name nothing declares is unknown there and reported: a parameter type, a field's type, `+constructs+`, `+depends on+`, a `+match+` arm, a codec variant, a `+let+`'s declared return type.
@@ -1426,7 +1426,7 @@ A `+let+` may be called from an invariant when it satisfies all of the following
 * it constructs no data (the construction set of any helper `+let+` it calls is also empty; <<blocks>>)
 * it reaches nothing `+partial+`
 
-The first is decided by reading the declaration. `+let preApprove+` does not touch the outside world directly and so is pure in the sense of <<purity>>, but `+behavior preApprove+` writes `+depends on now+`, so its requirement set is non-empty and that `+let+` MUST NOT be called from an invariant.
+The first is decided by reading the declaration. `+let PreApprove+` does not touch the outside world directly and so is pure in the sense of <<purity>>, but `+behavior PreApprove+` writes `+depends on Now+`, so its requirement set is non-empty and that `+let+` MUST NOT be called from an invariant.
 
 A helper `+let+` always satisfies the first and second. To touch the outside world it can only receive a function as an argument (<<fn-declaration>>), and an invariant has no way to pass one. The third is about termination: an invariant is checked on every construction and must terminate. A `+partial+` helper carries no termination guarantee, so it cannot appear in an invariant — nor be reached from one through any chain of calls, which is how the condition is decided. Inlining leaves a recursive helper standing, so what a clause names is not all it runs, and the whole path is reported. A *total* helper is admissible even when it recurses — the compiler has proven it terminates (<<fn-declaration>>). This is what lets the list quantifiers `+List.all+` / `+List.any+` / `+List.contains+` and the uniqueness checks `+List.distinct+` / `+List.allDistinctBy+` appear in an invariant: each derives from the total stdlib fold `+List.foldFrom+`, which is bounded by the finite list.
 
@@ -1447,7 +1447,7 @@ data Discounted =
     }
     invariant amount >= 0
 
-behavior discount : (d: Quote) -> Discounted // no violation case needed
+behavior Discount : (d: Quote) -> Discounted // no violation case needed
     constructs Discounted
 ----
 
@@ -1482,8 +1482,8 @@ data WithdrawRequest =
     , amount: Money
     }
 
-behavior withdraw : (req: WithdrawRequest) -> Money | InsufficientBalance
-let withdraw (req) = {
+behavior Withdraw : (req: WithdrawRequest) -> Money | InsufficientBalance
+let Withdraw (req) = {
     guard req.amount <= req.balance else InsufficientBalance
     req.balance - req.amount // discharged: the guard proves balance - amount >= 0
 }
@@ -1503,8 +1503,8 @@ A term it compares is the numeric content of a location — a parameter, a field
 data Lines = List<Line>
     invariant List.length(value) >= 1
 
-behavior build : (rows: List<Line>) -> Lines | NoRows
-let build (rows) = {
+behavior Build : (rows: List<Line>) -> Lines | NoRows
+let Build (rows) = {
     guard List.length(rows) >= 1 else NoRows
     Lines(rows) // discharged: the guard sizes the same list
 }
@@ -1522,9 +1522,9 @@ data NonNeg = Int
     invariant value >= 0
 data Fine
 
-behavior settle : (xs: List<Int>, bill: Int) -> NonNeg | Fine
+behavior Settle : (xs: List<Int>, bill: Int) -> NonNeg | Fine
     constructs NonNeg
-let settle (xs, bill) = {
+let Settle (xs, bill) = {
     guard List.sum(xs) >= bill else Fine
     NonNeg(List.sum(xs) - bill) // discharged: the guard is about this value
 }
@@ -1548,14 +1548,14 @@ data A =
     { q: Q
     }
 
-behavior viaMatch : (x: Held, m: M) -> Q
-let viaMatch (x, m) =
+behavior ViaMatch : (x: Held, m: M) -> Q
+let ViaMatch (x, m) =
     match m with
         | A as a -> x.q + a.q // discharged: `a` carries A's invariant, as `x` does
         | B -> x.q
 
-behavior total : (xs: List<Held>) -> Q
-let total (xs) = List.fold((acc, i) -> acc + i.q, Q(0), xs) // discharged: both are Q
+behavior Total : (xs: List<Held>) -> Q
+let Total (xs) = List.fold((acc, i) -> acc + i.q, Q(0), xs) // discharged: both are Q
 ----
 
 A binding given a location *is* that location, so `+let c = cart+` makes `+c.quantity+` the term `+cart.quantity+`. A helper is expanded by binding each argument and reading the parameter through that binding (<<invariant-discharge-representation>>), which is why a construction moved into a helper still reads the terms the caller's guards and input types settled. A binding given anything else is the term that expression is, so a name and the expression it was given are read alike: a guard about either states the same thing about the same value, and a construction from either owes the same clauses.
@@ -1570,9 +1570,9 @@ data Cart =
     invariant quantity >= 1
 
 let one (c: Cart): Qty = Qty(c.quantity) // `c` is `cart`, so this is discharged
-behavior toQty : (cart: Cart) -> Qty
+behavior ToQty : (cart: Cart) -> Qty
     constructs Qty
-let toQty (cart) = one(cart)
+let ToQty (cart) = one(cart)
 ----
 
 [#invariant-discharge-representation]
@@ -1626,8 +1626,8 @@ So `+List.length(List.map(f, xs))+` *is* `+List.length(xs)+` — how the element
 data Lines = List<Line>
     invariant List.length(value) >= 1
 
-behavior build : (rows: List<Row>) -> Lines | NoRows
-let build (rows) = {
+behavior Build : (rows: List<Row>) -> Lines | NoRows
+let Build (rows) = {
     guard List.length(rows) >= 1 else NoRows
     Lines(List.map(toLine, rows)) // discharged: a mapping keeps the length
 }
@@ -1658,8 +1658,8 @@ So a lower bound on any source named above is a lower bound on the result, and a
 data Lines = List<Line>
     invariant List.length(value) >= 1
 
-behavior joined : (a: Lines, b: List<Line>) -> Lines
-let joined (a, b) = Lines(a.value ++ b) // discharged: no shorter than `a`
+behavior Joined : (a: Lines, b: List<Line>) -> Lines
+let Joined (a, b) = Lines(a.value ++ b) // discharged: no shorter than `a`
 ----
 
 Nothing is said the other way by the operation alone. A union answers one of what both sides hold, and an insert of something already there adds none, so the result is not the sum of what was read; an upper bound on the sources does not bound it.
@@ -1675,8 +1675,8 @@ data Seats =
     }
     invariant Set.size(taken) + free == cap && free >= 0
 
-behavior take : (s: Seats, n: Int) -> Seats | Already | Full
-let take (s, n) = {
+behavior Take : (s: Seats, n: Int) -> Seats | Already | Full
+let Take (s, n) = {
     guard Bool.not(Set.contains(n, s.taken)) else Already
     guard s.free > 0 else Full
     Seats { ...s, taken = Set.insert(n, s.taken), free = s.free - 1 } // discharged
@@ -1693,8 +1693,8 @@ data Outcomes =
     }
     invariant Set.isEmpty(Set.intersection(seated, refused))
 
-behavior refuse : (o: Outcomes, n: Int) -> Outcomes | Already
-let refuse (o, n) = {
+behavior Refuse : (o: Outcomes, n: Int) -> Outcomes | Already
+let Refuse (o, n) = {
     guard Bool.not(Set.contains(n, o.seated)) else Already
     Outcomes { ...o, refused = Set.insert(n, o.refused) } // discharged
 }
@@ -1712,8 +1712,8 @@ data QuoteLines = List<QuoteLine> invariant List.allDistinctBy(.product, value)
 let toLine (r: LineRequest): QuoteLine =
     QuoteLine { product = r.product, quantity = Quantity(r.quantity), ... }
 
-behavior buildQuote : (lines: List<LineRequest>, ...) -> Quote | DuplicateProduct | NoLines
-let buildQuote (lines, ...) = {
+behavior BuildQuote : (lines: List<LineRequest>, ...) -> Quote | DuplicateProduct | NoLines
+let BuildQuote (lines, ...) = {
     guard List.length(lines) >= 1
         else NoLines
     guard List.allDistinctBy(.product, lines)
@@ -1764,8 +1764,8 @@ So a smaller of two non-negative numbers is non-negative, and a value clamped to
 data Pct = Int
     invariant value >= 0 && value <= 100
 
-behavior score : (raw: Int) -> Pct
-let score (raw) = Pct(Int.clamp(0, 100, raw)) // discharged: every case is inside both ends
+behavior Score : (raw: Int) -> Pct
+let Score (raw) = Pct(Int.clamp(0, 100, raw)) // discharged: every case is inside both ends
 ----
 
 A case is reached where its condition, the equality saying the call answered that argument, and what the path already establishes can hold at once. What the path knows can put a case out of reach: a value the guards put above four and below six is neither below zero nor above ten, so `+Int.clamp(0, 10, n)+` answers `+n+` and the clause is read there and nowhere else.
@@ -1808,11 +1808,11 @@ Over the cases that are reached, the clause is established where every one of th
 data Idx = Int
     invariant value >= 0
 
-behavior positions : (xs: List<Int>) -> List<Idx>
-let positions (xs) = List.mapIndexed((i, x) -> Idx(i), xs) // discharged: an index is not negative
+behavior Positions : (xs: List<Int>) -> List<Idx>
+let Positions (xs) = List.mapIndexed((i, x) -> Idx(i), xs) // discharged: an index is not negative
 
-behavior kept : (xs: List<Int>) -> List<Idx>
-let kept (xs) = List.map(x -> Idx(x), List.filter(x -> x >= 0, xs)) // discharged: every element kept is not negative
+behavior Kept : (xs: List<Int>) -> List<Idx>
+let Kept (xs) = List.map(x -> Idx(x), List.filter(x -> x >= 0, xs)) // discharged: every element kept is not negative
 ----
 
 What a construction over an answer keeps is what it keeps of the elements: `+List.take+`, `+List.drop+`, `+List.reverse+` and `+List.sort+` hand on what held of the elements they were given, and `+List.map+` does not, since its elements are new ones. The answer may be named first. For an operation that answers an element, the guarantee is about the value of the `+Some+` arm and nothing is assumed in the `+None+` arm; it is the same account a closure handed an element is read by, so `+match List.max(List.filter(x -> x >= 0, xs)) with | Some x -> Idx(x)+` is discharged, and so is the closure of `+Option.map+` over that answer. That some element meets `+p+` is what makes `+List.find+` answer a `+Some+`, and it names no element.
@@ -1835,8 +1835,8 @@ Where an end of the product is at zero, whether the product *reaches* it is a se
 data NonNeg = Int
     invariant value >= 0
 
-behavior total : (a: Int, b: Int) -> NonNeg | Bad
-let total (a, b) = {
+behavior Total : (a: Int, b: Int) -> NonNeg | Bad
+let Total (a, b) = {
     guard a >= 0 else Bad
     guard b >= 0 else Bad
     NonNeg(a * b) // discharged: both factors are at or above zero, so the product is
@@ -1925,8 +1925,8 @@ An arm is read under what choosing it settles. What settles it holds exactly whe
 data Money = Int
     invariant value >= 0
 
-behavior pick : (a: Int, b: Int) -> Money | Bad
-let pick (a, b) = {
+behavior Pick : (a: Int, b: Int) -> Money | Bad
+let Pick (a, b) = {
     guard a >= 0 else Bad
     guard b >= 0 else Bad
     Money(if a > b then a else b) // discharged: both arms are at or above zero
@@ -1955,8 +1955,8 @@ data Line =
     { amount: NonNeg
     }
 
-behavior total : (xs: List<Line>) -> Money
-let total (xs) = Money(List.fold((sum, x) -> sum + x.amount.value, 0, xs))
+behavior Total : (xs: List<Line>) -> Money
+let Total (xs) = Money(List.fold((sum, x) -> sum + x.amount.value, 0, xs))
 // discharged: the seed is at zero, and an accumulator at or above zero
 // plus an amount at or above zero is at or above zero again
 ----
@@ -1970,22 +1970,22 @@ The seed and what the step answers must both be values the procedure names. A st
 data Positive = Int
     invariant value >= 1
 
-behavior product : (xs: List<Positive>) -> AtLeastOne
-let product (xs) = AtLeastOne(List.fold((acc, x) -> acc * x.value, 1, xs))
+behavior Product : (xs: List<Positive>) -> AtLeastOne
+let Product (xs) = AtLeastOne(List.fold((acc, x) -> acc * x.value, 1, xs))
 // discharged: one is at or above one, and something at or above one times
 // something at or above one is at or above one
 ----
 
 [,souther]
 ----
-behavior total : (xs: List<Line>) -> Money
-let total (xs) =
+behavior Total : (xs: List<Line>) -> Money
+let Total (xs) =
     // discharged: one arm is the accumulator and the other adds an amount at
     // or above zero, so every arm leaves the range where it was handed it
     Money(List.fold((sum, x) -> if x.amount.value > 0 then sum + x.amount.value else sum, 0, xs))
 
-behavior other : (xs: List<Line>) -> Money
-let other (xs) =
+behavior Other : (xs: List<Line>) -> Money
+let Other (xs) =
     // reported: the second arm is below the seed, and what chose it is not read
     Money(List.fold((sum, x) -> if x.amount.value > 0 then sum else 0 - 1, 0, xs))
 ----
@@ -1996,12 +1996,12 @@ A relation a guard states about *some* element is not this: it says nothing abou
 
 [,souther]
 ----
-behavior total : () -> Money
-let total = Money(List.fold((sum, x) -> sum + x, 0, [1, 2]))
+behavior Total : () -> Money
+let Total = Money(List.fold((sum, x) -> sum + x, 0, [1, 2]))
 // discharged: every element written there is above zero
 
-behavior other : () -> Money
-let other = Money(List.fold((sum, x) -> sum + x, 0, [1, 0 - 2]))
+behavior Other : () -> Money
+let Other = Money(List.fold((sum, x) -> sum + x, 0, [1, 0 - 2]))
 // reported: an element written there is below zero, so the answer may be
 ----
 
@@ -2026,9 +2026,9 @@ data Cart =
     }
     invariant List.all(i -> i.quantity >= 1, items)
 
-behavior toQty : (cart: Cart) -> List<Qty>
+behavior ToQty : (cart: Cart) -> List<Qty>
     constructs Qty
-let toQty (cart) = List.map(i -> Qty(i.quantity), cart.items) // discharged
+let ToQty (cart) = List.map(i -> Qty(i.quantity), cart.items) // discharged
 ----
 
 Both sources of a relation read alike: an input type's invariant clause, and a `+guard+` or `+if+` on the path stating the relation of the same container.
@@ -2049,8 +2049,8 @@ Not every invariant is a comparison. `+List.allDistinctBy(.product, value)+`, `+
 data Lines = List<Line>
     invariant List.allDistinctBy(.product, value)
 
-behavior build : (rows: List<Line>) -> Lines | DuplicateProduct
-let build (rows) = {
+behavior Build : (rows: List<Line>) -> Lines | DuplicateProduct
+let Build (rows) = {
     guard List.allDistinctBy(.product, rows) else DuplicateProduct
     Lines(rows) // discharged: the guard states the clause
 }
@@ -2105,8 +2105,8 @@ data WithdrawRequest =
     }
     invariant amount <= balance // the relation lives in the type
 
-behavior withdraw : (req: WithdrawRequest) -> Money
-let withdraw (req) = req.balance - req.amount // discharged with no guard here
+behavior Withdraw : (req: WithdrawRequest) -> Money
+let Withdraw (req) = req.balance - req.amount // discharged with no guard here
 ----
 
 So a possible-violation warning over the fields of one input data is a prompt to declare their relation as that data's invariant.
@@ -2375,25 +2375,25 @@ Both are the same form as the spec DSL's `+behavior+`. The DSL writes both with 
 [,text]
 ----
 // spec DSL
-behavior preApprove = AwaitingPreApproval AND ApproverId -> PreApproved OR NotAuthorized   // right side is a type
-behavior placeOrder = validateOrder >-> priceOrder >-> allocateStock                      // right side is a composition
+behavior PreApprove = AwaitingPreApproval AND ApproverId -> PreApproved OR NotAuthorized   // right side is a type
+behavior PlaceOrder = ValidateOrder >-> PriceOrder >-> AllocateStock                      // right side is a composition
 ----
 
 That a type or a term may come to the right of `+=+` is because the DSL writes it that way; it is not a distinction Souther introduced. The same two lines map to Souther as:
 
 [,souther]
 ----
-behavior preApprove : (
+behavior PreApprove : (
     request: AwaitingPreApproval,
     approverId: EmployeeId
 ) -> PreApproved | NotAuthorized
     constructs PreApproved // a type. Implementation is a let or Java injection
 
-behavior placeOrder = validateOrder >-> priceOrder >-> allocateStock
+behavior PlaceOrder = ValidateOrder >-> PriceOrder >-> AllocateStock
 // a composition. It is itself the implementation
 
 // spec DSL: // depends: clock
-behavior now : () -> DateTime // write the type, no let → injected from Java
+behavior Now : () -> DateTime // write the type, no let → injected from Java
 ----
 
 Specification and implementation are separated not because `+data+` already does so, but *so that one line of the spec DSL remains as is* (<<non-functional>>). Just as `+invariant+` rides on `+data+`, `+constructs+` rides on `+behavior+`. Both are the part Souther makes executable of what the spec DSL left in comments (<<mapping-principle>>).
@@ -2410,8 +2410,8 @@ The spec DSL's input `+AND+` maps to an argument list. A parameter is always wri
 
 [,souther]
 ----
-// spec DSL: behavior decidePreApproval = EstimatedCost AND Applicant AND CostBearer -> PreApprovalReasons
-behavior decidePreApproval : (
+// spec DSL: behavior DecidePreApproval = EstimatedCost AND Applicant AND CostBearer -> PreApprovalReasons
+behavior DecidePreApproval : (
     estimatedCost: Amount,
     applicant: Employee,
     costBearer: CostBearer
@@ -2420,7 +2420,7 @@ behavior decidePreApproval : (
 
 A parameter name is for the reader and does not affect type identity. It is still the name a clause reads the parameter by, so the parameters of one signature are named apart (<<a-declaration-is-made-once>>). The implementation (`+let+`) gives its own names and corresponds by position. A type MUST NOT be written without a name: if `+(String)+` were writable, whether it meant "the type String" or "the name String" would be unreadable.
 
-Zero arguments is written `+()+` (as in `+now+`). "No argument" and "takes one `+Unit+`" are different; `+Unit+` is not exposed at the surface (<<algebraic-types>>).
+Zero arguments is written `+()+` (as in `+Now+`). "No argument" and "takes one `+Unit+`" are different; `+Unit+` is not exposed at the surface (<<algebraic-types>>).
 
 [#unmarked-output]
 === Output is a bare sum
@@ -2429,13 +2429,13 @@ The spec DSL's output `+OR+` maps directly to a bare sum. No success/failure dis
 
 [,souther]
 ----
-// spec DSL: behavior submitTravelRequest = Drafting -> Submitted OR AwaitingPreApproval
-behavior submitTravelRequest : (request: Drafting) -> Submitted | AwaitingPreApproval
+// spec DSL: behavior SubmitTravelRequest = Drafting -> Submitted OR AwaitingPreApproval
+behavior SubmitTravelRequest : (request: Drafting) -> Submitted | AwaitingPreApproval
     constructs Submitted, AwaitingPreApproval
 
-// spec DSL: behavior preApprove = AwaitingPreApproval AND ApproverId -> PreApproved OR NotAuthorized
+// spec DSL: behavior PreApprove = AwaitingPreApproval AND ApproverId -> PreApproved OR NotAuthorized
 // NotAuthorized is just data. Not an error, not a Result.
-behavior preApprove : (
+behavior PreApprove : (
     request: AwaitingPreApproval,
     approverId: EmployeeId
 ) -> PreApproved | NotAuthorized
@@ -2446,15 +2446,15 @@ The commonest shape a model asks for is "the amount, or the reason there is none
 
 [,souther]
 ----
-// spec DSL: behavior computeTaxableAmount = Remuneration AND UpliftPay AND SocialInsurance -> Yen OR DeductionsExceedGross
-behavior computeTaxableAmount : (
+// spec DSL: behavior ComputeTaxableAmount = Remuneration AND UpliftPay AND SocialInsurance -> Yen OR DeductionsExceedGross
+behavior ComputeTaxableAmount : (
     remuneration: Remuneration,
     upliftPay: Yen,
     socialInsurance: Yen
 ) -> Yen | DeductionsExceedGross // Yen is imported; it is the answer, not a wrapper around it
     constructs Yen, DeductionsExceedGross
 
-behavior half : (n: Int) -> Int | NoAnswer // a primitive is a member the same way
+behavior Half : (n: Int) -> Int | NoAnswer // a primitive is a member the same way
     constructs NoAnswer
 ----
 
@@ -2469,8 +2469,8 @@ An input may be a sum (spec DSL `+(Submitted OR PreApproved) AND ...+`). A behav
 // name (Submitted OR PreApproved)
 data CompletableRequest = Submitted | PreApproved
 
-// spec DSL: behavior completeTravel : (Submitted OR PreApproved) AND ActualCost AND TravelReport -> TravelCompleted OR InvalidActualCost OR NoTravelReport
-behavior completeTravel : (
+// spec DSL: behavior CompleteTravel : (Submitted OR PreApproved) AND ActualCost AND TravelReport -> TravelCompleted OR InvalidActualCost OR NoTravelReport
+behavior CompleteTravel : (
     request: CompletableRequest,
     actualCost: Amount,
     travelReport: String
@@ -2499,7 +2499,7 @@ What the set is made of is <<constructs-excludes-unit-data>>: a unit data is con
 
 [,souther]
 ----
-behavior applyChange : (input: ChangeEmailRequest) -> Member
+behavior ApplyChange : (input: ChangeEmailRequest) -> Member
     constructs Member
 ----
 
@@ -2521,13 +2521,13 @@ data Kind = Domestic | Overseas
 data Missing
 
 // `Domestic` is compared against, not declared: the clause names `Decision` alone
-behavior classify : (r: Request) -> Decision
+behavior Classify : (r: Request) -> Decision
     constructs Decision
-let classify (r) =
+let Classify (r) =
     if r.kind == Domestic then Decision { auto = true } else Decision { auto = false }
 
 // and `Missing` is a unit, so it is not named either
-behavior find : (id: MemberId) -> Member | Missing
+behavior Find : (id: MemberId) -> Member | Missing
     constructs Member
 ----
 
@@ -2543,19 +2543,19 @@ The built-in `+Some+` / `+None+` (<<algebraic-types>>) do not count as data cons
 
 [,souther]
 ----
-behavior preApprove : (
+behavior PreApprove : (
     request: AwaitingPreApproval,
     approverId: EmployeeId
 ) -> PreApproved | NotAuthorized
     constructs PreApproved // creates new states
 
-behavior checkCeiling : (a: Amount) -> Amount | OverCeiling
+behavior CheckCeiling : (a: Amount) -> Amount | OverCeiling
     constructs OverCeiling // Amount returns the input as is; not created
 ----
 
 Both have `+Amount+` / `+PreApproved+` in the output, but one creates and the other passes through. This distinction does not appear in the output type. Writing it leaves it in the declaration and makes a check against reading and mis-taking. Omit it and it is inferred — write it (opt-in) if you want the reading and the check.
 
-Creating a type that does not appear in the output also shows here. The `+constructs HighValueTravel, InsufficientAuthority+` of `+decidePreApproval = (...) -> List<PreApprovalReason>+` is information nowhere in the output type.
+Creating a type that does not appear in the output also shows here. The `+constructs HighValueTravel, InsufficientAuthority+` of `+DecidePreApproval = (...) -> List<PreApprovalReason>+` is information nowhere in the output type.
 
 A helper `+let+` (with no corresponding behavior) may also construct data, but a helper `+let+` is not a specification statement and does not declare its own `+constructs+`. Its *construction set is inferred transitively* (folding in any helper `+let+` it calls). If the calling behavior writes `+constructs+`, it MUST include that set (E1002 if it does not); if omitted, that set is folded into the inference. A block is the same, constructing under the enclosing behavior's authority (<<blocks>>).
 
@@ -2587,7 +2587,7 @@ PreApproved {
     applicant     = request.applicant,
     estimatedCost = request.estimatedCost,
     submittedAt   = request.submittedAt,
-    preApprovedAt = now(),
+    preApprovedAt = Now(),
     preApprover   = approverId
     // ... list the rest of the common items too
 }
@@ -2598,7 +2598,7 @@ To fill same-named fields together, use a spread `+...src+`. It copies `+src+`'s
 [,text]
 ----
 // copy the common items and submittedAt of request (AwaitingPreApproval), and add two
-PreApproved { ...request, preApprovedAt = now(), preApprover = approverId }
+PreApproved { ...request, preApprovedAt = Now(), preApprover = approverId }
 ----
 
 To replace only some fields while keeping the same type, also write the type name and use a spread.
@@ -2630,9 +2630,9 @@ To apply processing to each element of a list, pass a block as an argument. A bl
 // spec DSL: data UnvalidatedOrder  = ... AND List<UnvalidatedOrderLine>
 //           data ValidatedOrder = ... AND List<ValidatedOrderLine>
 // validate and repack each detail. A block is needed here.
-behavior validateLines : (xs: List<UnvalidatedOrderLine>) -> List<ValidatedOrderLine>
+behavior ValidateLines : (xs: List<UnvalidatedOrderLine>) -> List<ValidatedOrderLine>
 
-let validateLines (xs) = List.map(x -> validateLine(x), xs)
+let ValidateLines (xs) = List.map(x -> validateLine(x), xs)
 ----
 
 A block is an anonymous `+let+`. It is the same as a `+let+` (<<fn>>), only unnamed. A named one may be passed by name.
@@ -2690,8 +2690,8 @@ let (k, _) = pair                       // ... reading one of its members
 
 let count (TagSet(ts)) = Set.size(ts)   // a helper's parameter
 
-behavior size : (set: TagSet) -> Int
-let size (TagSet(ts)) = Set.size(ts)    // a behavior implementation's parameter
+behavior Size : (set: TagSet) -> Int
+let Size (TagSet(ts)) = Set.size(ts)    // a behavior implementation's parameter
 
 List.map((TagSet(ts)) -> Set.size(ts), sets)   // a lambda's parameter
 ----
@@ -2706,7 +2706,7 @@ Outside `+match+` the name a constructor pattern writes is also checked against 
 
 A helper's parameter written as a constructor pattern needs no type beside it — `+let count (TagSet(ts))+` already says the parameter is a `+TagSet+`. A tuple or record pattern names no type, so a helper whose parameter type its body does not determine still annotates it (`+let twice ({ quantity }: Line)+`).
 
-On a behavior's implementation the pattern is not a type either way: the parameter types come from the behavior (<<fn-declaration>>), and a pattern only opens the input the behavior has already typed. The name the pattern writes is checked against that input, so `+behavior size : (set: TagSet) -> Int+` implemented as `+let size (LabelSet(ts))+` is refused. A `+depends on+` parameter names an injected behavior, so it takes a name, not a pattern.
+On a behavior's implementation the pattern is not a type either way: the parameter types come from the behavior (<<fn-declaration>>), and a pattern only opens the input the behavior has already typed. The name the pattern writes is checked against that input, so `+behavior Size : (set: TagSet) -> Int+` implemented as `+let Size (LabelSet(ts))+` is refused. A `+depends on+` parameter names an injected behavior, so it takes a name, not a pattern.
 
 A lambda's `+(a, b) -> ...+` is its parameter list, not a tuple pattern; a single tuple parameter is `+((a, b)) -> ...+`.
 
@@ -2722,17 +2722,17 @@ A behavior that touches the outside world writes what it depends on in `+depends
 
 [,souther]
 ----
-behavior preApprove : (
+behavior PreApprove : (
     request: AwaitingPreApproval,
     approverId: EmployeeId
 ) -> PreApproved | NotAuthorized
-    depends on now
+    depends on Now
     constructs PreApproved
 ----
 
 What is written is the name of a behavior whose *requirement set is not empty* (<<requirement-propagation>>) — one with no implementation (<<injected-behavior>>), or one whose own `+let+` declares `+depends on+` — declared in this module or imported from another (<<modules>>). Write it if the `+let+` uses that name. Even when used indirectly by passing it to a helper `+let+`, the one passing is you, so you write it.
 
-Two entries of one clause MUST go by different bare names, however they are written and whichever modules declare them (<<e1011>>). What the clause decides is the implementing `+let+`'s trailing parameters, and each is named after the entry it takes; `+depends on up.now, other.now+` names two behaviors and leaves no `+let+` that could be written for them. Which behaviors they are is settled by resolving the names, so the same pair under an alias is refused the same way.
+Two entries of one clause MUST go by different bare names, however they are written and whichever modules declare them (<<e1011>>). What the clause decides is the implementing `+let+`'s trailing parameters, and each is named after the entry it takes; `+depends on up.Now, other.Now+` names two behaviors and leaves no `+let+` that could be written for them. Which behaviors they are is settled by resolving the names, so the same pair under an alias is refused the same way.
 
 A behavior with an empty requirement set is not written here. It depends on nothing, so there is nothing to inject, and it is called directly (<<calling-a-behavior>>). Writing one in `+depends on+` is rejected where the clause is written (<<e1607>>), as is a `+>->+` composition — whose requirements are inferred from its stages and are not written, so requiring one would make a caller declare a set that changes when an upstream stage changes — and as is a name that is no behavior in scope.
 
@@ -2747,7 +2747,7 @@ The DSL attaches `+// depends:+` / `+// side effect:+` to a *leaf*.
 // responsibility 2: save the business-trip application to the database
 // depends: travelRequestDatabase
 // side effect: save to the database
-behavior saveTravelRequest = UnvalidatedTravelRequest AND PreApprovalNeeded -> SavedTravelRequest
+behavior SaveTravelRequest =UnvalidatedTravelRequest AND PreApprovalNeeded -> SavedTravelRequest
 ----
 
 In Souther this becomes a behavior with no implementation, so no `+depends on+` is needed. The same as the DSL attaching no note to a composition: it is readable from the stages.
@@ -2760,10 +2760,10 @@ What is written in `+depends on+` appears as a `+let+` argument, after the busin
 
 [,souther]
 ----
-let preApprove (request, approverId, now) = {
+let PreApprove (request, approverId, Now) = {
     guard approverId == request.applicant.managerId else NotAuthorized
 
-    PreApproved { ...request, preApprovedAt = now(), preApprover = approverId }
+    PreApproved { ...request, preApprovedAt = Now(), preApprover = approverId }
 }
 ----
 
@@ -2771,14 +2771,14 @@ The behavior has 2 arguments and the `+let+` has 3 because *the behavior's type 
 
 [,text]
 ----
-let:      (request, approverId, now) -> PreApproved | NotAuthorized
-bind:     fix now                             f_a(x) = f(x, a)
+let:      (request, approverId, Now) -> PreApproved | NotAuthorized
+bind:     fix Now                           f_a(x) = f(x, a)
 behavior: (request, approverId)      -> PreApproved | NotAuthorized
 ----
 
 `+PreApprove.bind(new JdbcClock())+` (<<jvm-behavior>>) is this partial application. What remains after binding is the behavior's declared type, and Java calls `+apply(request, approverId)+` with 2 arguments. `+depends on+` does not appear in the caller's arguments.
 
-This merely surfaces the "requirements are constructor arguments" of the end of <<blocks>>. In the `+let+`, `+now+` is just an argument, not an effect or a special type. So the `+let+` side needs no place to write `+depends on+`.
+This merely surfaces the "requirements are constructor arguments" of the end of <<blocks>>. In the `+let+`, `+Now+` is just an argument, not an effect or a special type. So the `+let+` side needs no place to write `+depends on+`.
 
 A helper `+let+` (with no corresponding behavior) fits the same form. To touch the outside world, it receives a function as an argument — a helper writes its own type (<<fn-declaration>>), so it writes it there.
 
@@ -2810,10 +2810,10 @@ An `+ensures+` clause declares the relation between a behavior's named parameter
 
 [,souther]
 ----
-behavior findBuildings : (cond: SearchCriteria) -> List<Building>
+behavior FindBuildings : (cond: SearchCriteria) -> List<Building>
     ensures inTheAreaAsked = List.all(b -> b.area == cond.area, value)
 
-behavior findTodo : (id: TodoId) -> Todo | NotFound
+behavior FindTodo : (id: TodoId) -> Todo | NotFound
     ensures Todo | NotFound -> value.id == id
 ----
 
@@ -2882,13 +2882,13 @@ A behavior's `+let+` may call a behavior. Which ones it may call is decided by o
 
 [,souther]
 ----
-behavior preApprove : (request: AwaitingPreApproval) -> PreApproved | NotAuthorized
-    depends on now
+behavior PreApprove : (request: AwaitingPreApproval) -> PreApproved | NotAuthorized
+    depends on Now
 
-behavior rejectAndNotify : (request: AwaitingPreApproval) -> Notified | NotAuthorized
-    depends on preApprove
-let rejectAndNotify (request, preApprove) =
-    match preApprove(request) with
+behavior RejectAndNotify : (request: AwaitingPreApproval) -> Notified | NotAuthorized
+    depends on PreApprove
+let RejectAndNotify (request, PreApprove) =
+    match PreApprove(request) with
         | PreApproved as p -> Notified { to = p.applicant }
         | NotAuthorized as r -> r
 ----
@@ -2974,17 +2974,17 @@ A value is named where the value it stands for would be written, and it may be s
 
 [,souther]
 ----
-behavior preApprove : (
+behavior PreApprove : (
     request: AwaitingPreApproval,
     approverId: EmployeeId
 ) -> PreApproved | NotAuthorized
-    depends on now
+    depends on Now
     constructs PreApproved
 
-let preApprove (request, approverId, now) = {
+let PreApprove (request, approverId, Now) = {
     guard approverId == request.applicant.managerId else NotAuthorized
 
-    PreApproved { ...request, preApprovedAt = now(), preApprover = approverId }
+    PreApproved { ...request, preApprovedAt = Now(), preApprover = approverId }
 }
 ----
 
@@ -3070,10 +3070,10 @@ An implementation is either a same-named `+let+` (<<fn-declaration>>) or a right
 [,souther]
 ----
 // spec DSL: // depends: clock
-behavior now : () -> DateTime
+behavior Now : () -> DateTime
 
 // spec DSL: // depends: memberRepository
-behavior findMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
+behavior FindMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
     constructs NoSuchMember, CorruptStoredData
 ----
 
@@ -3081,7 +3081,7 @@ Output cases are domain outcomes only. `+NoSuchMember+` (not found) and `+Corrup
 
 No keyword is needed. Having no implementation is what "provided from outside" means. The spec DSL also has no word for `+required+`; whether something is a dependency is only noted in a comment. This form keeps the DSL line as is.
 
-`+constructs+` is required on a behavior with no implementation too (<<constructs>>). The declaration reads the same as when implemented in Souther. `+findMember+` creates two failures and does not create `+Member+`; `+Member+` is obtained by passing a value read from outside through the decoder. The factory of <<java-base-class>> distributes from here.
+`+constructs+` is required on a behavior with no implementation too (<<constructs>>). The declaration reads the same as when implemented in Souther. `+FindMember+` creates two failures and does not create `+Member+`; `+Member+` is obtained by passing a value read from outside through the decoder. The factory of <<java-base-class>> distributes from here.
 
 Typical uses: DB query, HTTP call, file I/O, clock, ID generation, message sending. The concrete APIs are not brought into the language core. The distinction between dependency (only reads) and side effect (changes) is documentation of intent and does not affect value composition.
 
@@ -3096,8 +3096,8 @@ A behavior that declares `+depends on+` and writes no `+let+` is one whose imple
 
 [,souther]
 ----
-behavior quote : (cart: Cart) -> Priced
-    depends on price
+behavior Quote : (cart: Cart) -> Priced
+    depends on Price
 ----
 
 This is the state a model written example-first passes through. The rows go down before the body, and until the `+let+` arrives they are recorded rather than evaluated (<<example-pending>>) — the same as the rows of a behavior with no `+let+` and no clause. Waiting is not an error and is not warned about; how many rows are waiting is reported by `+souther examples+`.
@@ -3113,7 +3113,7 @@ A behavior subject to injection (wrote a type, no `+let+`; <<injected-behavior>>
 
 [,souther]
 ----
-behavior findMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
+behavior FindMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
     constructs NoSuchMember, CorruptStoredData
 ----
 
@@ -3163,20 +3163,20 @@ An invariant that a single object cannot decide (schedule overlap, uniqueness) M
 
 [,souther]
 ----
-// spec DSL: behavior checkScheduleOverlap = SameApplicantRequests AND Drafting -> Drafting OR ScheduleOverlap
+// spec DSL: behavior CheckScheduleOverlap = SameApplicantRequests AND Drafting -> Drafting OR ScheduleOverlap
 data ScheduleOverlap
 
-behavior checkScheduleOverlap : (
+behavior CheckScheduleOverlap : (
     sameApplicantRequests: List<TravelRequest>,
     request: Drafting
 ) -> Drafting | ScheduleOverlap
 // neither is created: `Drafting` is the input returned as is, and `ScheduleOverlap` is a unit
 
 // a behavior with no implementation (reads the outside)
-behavior readRequestsOfApplicant : (applicant: EmployeeId) -> List<TravelRequest>
+behavior ReadRequestsOfApplicant : (applicant: EmployeeId) -> List<TravelRequest>
 ----
 
-`+checkScheduleOverlap+` stays a pure judgment; the side effect is on the outer behavior with no implementation. This corresponds to the conclusion of SMDD's DDD trilemma (purity is not layer separation but making explicit which functions have side effects).
+`+CheckScheduleOverlap+` stays a pure judgment; the side effect is on the outer behavior with no implementation. This corresponds to the conclusion of SMDD's DDD trilemma (purity is not layer separation but making explicit which functions have side effects).
 
 [#requirement-propagation]
 === Requirement propagation
@@ -3190,10 +3190,10 @@ At the destination, whether to write or infer diverges (<<depends-on>>).
 
 [,souther]
 ----
-behavior loadAndConvert = findMember >-> toView // depends on not written
+behavior LoadAndConvert = FindMember >-> ToView // depends on not written
 ----
 
-This requires the implementation of `+findMember+`. Composing several gives a union. A composition is not made to write it, because it is readable from the stage declarations; the spec DSL also attaches no `+// depends:+` to a composition.
+This requires the implementation of `+FindMember+`. Composing several gives a union. A composition is not made to write it, because it is readable from the stage declarations; the spec DSL also attaches no `+// depends:+` to a composition.
 
 A stage and a call differ in who owns the behavior. A `+>->+` composition *builds* its stages, so a stage's requirements become the composition's and accumulate outward. A `+let+` that calls a behavior *receives* it, so the behavior itself is the caller's requirement and its own requirements stay with it (<<calling-a-behavior>>). One behavior may be reached both ways; which a module writes says which relationship it means.
 
@@ -3227,7 +3227,7 @@ include::syntax/grammar.ebnf[tag=sequential-composition]
 
 [,souther]
 ----
-behavior handle = findMember >-> toResponse
+behavior Handle = FindMember >-> ToResponse
 ----
 
 The stage following `+>->+` is single-input (a 1-argument behavior). `+>->+` passes one value to the next stage, so the receiver cannot take two or more. To place a multi-argument behavior downstream, call it inline in the implementation or receive it with `+match+` instead of making it a stage.
@@ -3236,11 +3236,11 @@ The stage following `+>->+` is single-input (a 1-argument behavior). `+>->+` pas
 
 [,souther]
 ----
-// spec DSL: behavior reject = AwaitingPreApproval AND RejecterId -> PreApprovalRejected OR NotAuthorized
-//           behavior returnToDraft = PreApprovalRejected -> Drafting
-//           behavior rejectAndReturn = reject >-> returnToDraft
-behavior rejectAndReturn = reject >-> returnToDraft
-// rejectAndReturn : (AwaitingPreApproval, EmployeeId) -> Drafting | NotAuthorized
+// spec DSL: behavior Reject = AwaitingPreApproval AND RejecterId -> PreApprovalRejected OR NotAuthorized
+//           behavior ReturnToDraft = PreApprovalRejected -> Drafting
+//           behavior RejectAndReturn = Reject >-> ReturnToDraft
+behavior RejectAndReturn = Reject >-> ReturnToDraft
+// RejectAndReturn :(AwaitingPreApproval, EmployeeId) -> Drafting | NotAuthorized
 ----
 
 The rule of <<type-routing>> requires single input only for the right side; however many the left side takes is irrelevant to routing.
@@ -3284,21 +3284,21 @@ That a case departed the mainline is remembered by the composition, and not forg
 
 [,souther]
 ----
-behavior fg = f >-> g // mainline D, departed C
-behavior x = fg >-> h // only mainline D passes to h; C stays departed. x : A -> E | C
+behavior Fg = F >-> G // mainline D, departed C
+behavior X = Fg >-> H // only mainline D passes to H; C stays departed. X : A -> E | C
 ----
 
-`+fg+` remembers mainline `+D+` and departed `+C+`. In `+fg >-> h+`, only mainline `+D+` passes to `+h+`, and `+C+` stays departed and is carried to the output. So a named-midpoint `+fg >-> h+` is the same `+A -> E | C+` as the one-line `+f >-> g >-> h+`.
+`+Fg+` remembers mainline `+D+` and departed `+C+`. In `+Fg >-> H+`, only mainline `+D+` passes to `+H+`, and `+C+` stays departed and is carried to the output. So a named-midpoint `+Fg >-> H+` is the same `+A -> E | C+` as the one-line `+F >-> G >-> H+`.
 
 `+>->+` is associative. Hoisting a sub-pipeline by name or regrouping does not change the result.
 
-The mainline/departed split is composition plumbing, not a marker on values (<<unmarked-sum>>). The plumbing unwinds at both ends of the pipeline. Viewing `+fg+` alone, its output is the folded sum `+D | C+`, and the external representation is as before. Even if the same type of case appears in both mainline and departed, the plumbing remembers which rail, so they are not mistaken.
+The mainline/departed split is composition plumbing, not a marker on values (<<unmarked-sum>>). The plumbing unwinds at both ends of the pipeline. Viewing `+Fg+` alone, its output is the folded sum `+D | C+`, and the external representation is as before. Even if the same type of case appears in both mainline and departed, the plumbing remembers which rail, so they are not mistaken.
 
 When a downstream stage receives only some cases, or you want to branch per case, open branches with `+match+` instead of `+>->+`.
 
 [,text]
 ----
-match submitTravelRequest(request) with
+match SubmitTravelRequest(request) with
     | Submitted as s   -> ...
     | AwaitingPreApproval as p -> ...
 ----
@@ -3334,7 +3334,7 @@ A behavior with a single-case output (`+-> A+`) can be seen as having no passed-
 [#declared-composition-output]
 === Declaring and reconciling a composition's output
 
-A `+>->+` composition's output is inferred from its stages (<<composition-with-requirements>>). A spec DSL composition line writes no output (`+behavior placeOrder = validateOrder >-> ...+`), so the default is this inference.
+A `+>->+` composition's output is inferred from its stages (<<composition-with-requirements>>). A spec DSL composition line writes no output (`+behavior PlaceOrder = ValidateOrder >-> ...+`), so the default is this inference.
 
 An inferred output *changes silently on a distant change* when a stage is a behavior of another module. If an upstream stage adds a case, the composition output grows silently; if a downstream stage narrows its input, a previously processed case moves to departed (<<type-routing>>) and likewise increases the output. The composition's definition site has nothing to signal this.
 
@@ -3343,10 +3343,10 @@ So a composition *MAY optionally declare its output*. If written, it MUST *exact
 
 [,souther]
 ----
-behavior placeOrder = validateOrder >-> priceOrder >-> allocateStock -> PlacedOrder | OutOfStock
+behavior PlaceOrder = ValidateOrder >-> PriceOrder >-> AllocateStock -> PlacedOrder | OutOfStock
 ----
 
-`+-> PlacedOrder | OutOfStock+` is the composition's declaration, not the output of the last stage `+allocateStock+`. Because a stage is a behavior reference (name only), the trailing `+->+` reads unambiguously as the composition's. Writing this line makes an error appear here when an upstream stage adds a case, so it does not grow silently downstream.
+`+-> PlacedOrder | OutOfStock+` is the composition's declaration, not the output of the last stage `+AllocateStock+`. Because a stage is a behavior reference (name only), the trailing `+->+` reads unambiguously as the composition's. Writing this line makes an error appear here when an upstream stage adds a case, so it does not grow silently downstream.
 
 Input is not declared. A pipeline is point-free, and the input is decided by the first stage (<<sequential-composition>>). Only the output may be declared. A dependency (`+depends on+`) has the same distant-change risk, but a composition leaves it inferred (<<depends-on>>).
 
@@ -3382,7 +3382,7 @@ An `+example+` attaches compile-time-checked test rows to a behavior. It is eval
 
 [,souther]
 ----
-example submitTravelRequest
+example SubmitTravelRequest
     | "within the ceiling it submits"
         : (Drafting { applicant = EmployeeId("e-001"), estimatedCost = Amount(50000) })
         -> Submitted
@@ -3440,7 +3440,7 @@ A row may be written `+<?>+` where its expected result goes. What it says is tha
 
 [,souther]
 ----
-example submitTravelRequest
+example SubmitTravelRequest
     | "over the ceiling"
         : (Drafting { applicant = EmployeeId("e-001"), estimatedCost = Amount(100001) })
         -> <?>
@@ -3486,9 +3486,9 @@ A composition's row is written like any other. Its arguments are the first stage
 
 [,souther]
 ----
-behavior winOrder = settleQuote >-> makeOrder -> Order | BelowFloor
+behavior WinOrder = SettleQuote >-> MakeOrder -> Order | BelowFloor
 
-example winOrder
+example WinOrder
     | "meeting the floor wins the order"
         : (Negotiating { floor = Amount(100) }, Amount(200))
         -> Order
@@ -3505,7 +3505,7 @@ A row may also *name a value* (<<fn-declaration>>) rather than write the whole i
 ----
 let acmeLead = QualifiedLead { companyName = CompanyName("Acme"), budgetFixed = true, ... }
 
-example convert
+example Convert
     | "a fixed budget converts" : (acmeLead) -> Converted
     | "an unfixed budget does not convert" : (QualifiedLead { ...acmeLead, budgetFixed = false }) -> NotConverted
 ----
@@ -3518,7 +3518,7 @@ A row may also *apply a helper* — the rule the row is about — wherever a fix
 ----
 let taxIncluded (amount: Amount) = Amount(amount.value * 110 / 100)
 
-example bill
+example Bill
     | "billAtTaxInclusivePrice" : (taxIncluded(Amount(100))) -> Bill { total = Amount(110) }
 ----
 
@@ -3560,20 +3560,20 @@ What that behavior is *implemented* by is not required to be anything. A stand-i
 
 To evaluate a behavior that `+depends on+` an injected dependency (<<depends-on>>), the example supplies a fake for it. Best is to need none: an outside-world value written as an *input* rather than an injected behavior keeps the behavior example-able with no fake (<<purity>>). When a dependency stays injected, a fake stands in, scoped to the example and never shipped (no run-time class is produced).
 
-A *value dependency* — one whose faked result is a constant — is given on the row with `+with+`. Its value is a fixture and is written like one: as a value of the type the dependency answers with (<<example-fixtures-are-buildable>>), so a `+now+` answering `+DateTime+` is stood in for by `+DateTime("…")+` and not by the string a boundary would carry one as (<<fixture-is-written-not-carried>>).
+A *value dependency* — one whose faked result is a constant — is given on the row with `+with+`. Its value is a fixture and is written like one: as a value of the type the dependency answers with (<<example-fixtures-are-buildable>>), so a `+Now+` answering `+DateTime+` is stood in for by `+DateTime("…")+` and not by the string a boundary would carry one as (<<fixture-is-written-not-carried>>).
 
 [,text]
 ----
-example preApprove
+example PreApprove
     | (AwaitingPreApproval { ... }, EmployeeId("boss-1"))
-        with now = DateTime("2026-07-20T09:00") -> PreApproved
+        with Now =DateTime("2026-07-20T09:00") -> PreApproved
 ----
 
 A *function dependency* — one whose result varies with its input — is given by a `+fake+` declaration: an input→output table matched by value equality, defaulting to a `+_+` row or, absent one, a miss error (<<e1909>>). A multi-input injected dependency (<<java-base-class>>) is faked the same way, with the row's inputs matched as a tuple.
 
 [,souther]
 ----
-fake findManager
+fake FindManager
     | (EmployeeId("e-1")) -> EmployeeId("boss-1")
     | _                   -> EmployeeId("unknown")
 ----
@@ -3584,7 +3584,7 @@ The stand-in is local to the module that writes it; the behavior it stands in fo
 
 [,souther]
 ----
-fake catalog.currentPrice
+fake catalog.CurrentPrice
     | (Sku("a-1")) -> Price(10.00m)
     | _            -> Price(0.00m)
 ----
@@ -3636,7 +3636,7 @@ They are read against each other all the same. Where a stand-in and a recorded r
 
 Each side is read the way it is read where it is used. What a fake answers for an input is what the fake itself would answer — the first row stating that input, and otherwise the `+_+` row (<<example-fakes>>) — so a table's default is what a recorded row is held against wherever no explicit row states its input; and a table with a row that will not build answers nothing at all, being one no fake can stand in with. A recorded row is read as the evaluator reads it: its arity, its inputs built against their parameter types, and its expectation held against the output's cases (<<e1904>>) and then built. A row that fails any of those states nothing here, because it states nothing there.
 
-A stand-in and an assertion are not the same kind of thing. A recorded row may name a case and say nothing under it (<<example-expected>>); a `+fake+` row and a `+with+` may not, because what they install is a value, and a case with fields is not one. So a `+with lookup = Missing+` where `+Missing+` has fields stands in for nothing (<<e1908>>) and there is nothing for a row to disagree with.
+A stand-in and an assertion are not the same kind of thing. A recorded row may name a case and say nothing under it (<<example-expected>>); a `+fake+` row and a `+with+` may not, because what they install is a value, and a case with fields is not one. So a `+with Lookup = Missing+` where `+Missing+` has fields stands in for nothing (<<e1908>>) and there is nothing for a row to disagree with.
 
 A `+with dep = value+` is read this way only where `+dep+` takes no input. A fake row states its own inputs, so a recorded input picks the row that answers it and nothing is evaluated in between. A `+with+` states none: it is bound to the run of the row it is written on, and what reaches the dependency there is whatever the parent behavior computes and passes. Held against every recorded row it would drop the parent row's own input, and two rows faking two answers for two different inputs — each right about its own — would read as contradicting each other. A dependency taking nothing has one input, `+()+`, so there the `+with+` and the row recorded for it are about the same call. A `+with+` takes precedence over a `+fake+` table while its own row runs, and that settles nothing here: the table remains a statement about the same behavior, written for every other row and every other run.
 
@@ -3644,9 +3644,9 @@ Neither side is ranked. A model being migrated onto may run against a stand-in w
 
 [,souther]
 ----
-behavior findMember : (id: MemberId) -> Found | Missing
+behavior FindMember : (id: MemberId) -> Found | Missing
 
-example findMember
+example FindMember
     | "a member that is registered" : (MemberId("m-1")) -> Found { id = MemberId("m-1") }
     | "a member that is not"        : (MemberId("m-9")) -> Missing { reason = "no such member" }
 ----
@@ -4506,10 +4506,10 @@ include::syntax/grammar.ebnf[tag=block-expression]
 
 [,souther]
 ----
-let preApprove (request, approverId) = {
+let PreApprove (request, approverId) = {
     guard approverId == request.applicant.managerId else NotAuthorized
 
-    PreApproved { ...request, preApprovedAt = now(), preApprover = approverId }
+    PreApproved { ...request, preApprovedAt = Now(), preApprover = approverId }
 }
 ----
 
@@ -5360,7 +5360,7 @@ When a behavior's output is an anonymous union (`+-> Member | NoSuchMember+`), a
 
 [,java]
 ----
-// when findMember is -> Member | NoSuchMember
+// when FindMember is -> Member | NoSuchMember
 sealed interface FindMemberResult permits Member, NoSuchMember {}
 // Member and NoSuchMember implement it; the injected behavior's abstract base FindMember implements Behavior<MemberId, FindMemberResult>
 ----
@@ -5389,7 +5389,7 @@ A case class receives the unions it belongs to when *its own* module is generate
 
 [,java]
 ----
-// when owed is -> Yen | NothingOwed, with Yen imported from `up`
+// when Owed is -> Yen | NothingOwed, with Yen imported from `up`
 sealed interface OwedResult permits NothingOwed, YenCase {}
 public record YenCase(up.Yen value) implements OwedResult {}
 ----
@@ -5514,8 +5514,8 @@ E1001 is retired. Construction is guarded by the declaration and not by visibili
 
 [,text]
 ----
-Behavior `changeEmail` constructs `Member` but does not declare `constructs Member`.
-Hint: Add `constructs Member` to `changeEmail`, or stop constructing Member here.
+Behavior `ChangeEmail` constructs `Member` but does not declare `constructs Member`.
+Hint: Add `constructs Member` to `ChangeEmail`, or stop constructing Member here.
 ----
 
 This check works only when `+constructs+` is *written* (<<constructs>>). If written, the declaration MUST exactly match the construction set, and constructing something omitted from the declaration is E1002. If omitted, it is inferred and this check does not run. The subjects are both what the behavior constructs directly and what a called helper `+let+` constructs transitively (<<blocks>>).
@@ -5525,7 +5525,7 @@ This check works only when `+constructs+` is *written* (<<constructs>>). If writ
 
 [,text]
 ----
-Behavior `checkCeiling` declares `constructs Amount` but never builds Amount; it passes an existing value through.
+Behavior `CheckCeiling` declares `constructs Amount` but never builds Amount; it passes an existing value through.
 Hint: Remove `Amount` from the `constructs` clause.
 ----
 
@@ -5536,7 +5536,7 @@ If `+constructs+` is written, it MUST NOT list something not constructed. Paired
 
 [,text]
 ----
-Behavior `find` names `Missing` in `constructs`, but a unit data is not part of a construction set.
+Behavior `Find` names `Missing` in `constructs`, but a unit data is not part of a construction set.
 Hint: Remove `Missing` from the `constructs` clause.
 ----
 
@@ -5727,7 +5727,7 @@ Reported at the construction (<<a-construction-is-written-where-one-may-be>>). A
 
 [,text]
 ----
-I cannot construct `submit` here.
+I cannot construct `Submit` here.
 ----
 
 Reported at the name (<<a-construction-names-a-data>>).
@@ -5791,7 +5791,7 @@ Reported at the name (<<a-name-is-in-scope>>), with the nearest name in scope su
 
 [,text]
 ----
-`submit` is a behavior, and cannot be held as a value here.
+`Submit` is a behavior, and cannot be held as a value here.
 ----
 
 Reported at the name (<<a-name-held-as-a-value-is-a-value>>). A behavior, a module qualifier and a type are names of other things; writing one where a value goes names the thing rather than a value of it.
@@ -6082,7 +6082,7 @@ Reported at the behavior's parameter (<<a-parameter-names-one-type>>). An anonym
 
 [,text]
 ----
-The output of `findMember` contains an optional (`Member?`).
+The output of `FindMember` contains an optional (`Member?`).
 ----
 
 Reported at the parameter, or at the behavior for its output (<<an-optional-does-not-stand-in-a-boundary>>). The message names the optional it found, which is the whole of the boundary when it is written as one and a part of it when a collection carries it — so what changes is the position that optional stands in, which is not always the behavior's own type. Absence at a boundary is part of the model's vocabulary: put it on the `+?+` field of the data that carries it, whose own decoder reads it, or name it as a case of a sum so the caller matches on a name rather than unwrapping. Where the whole output is the optional, that sum is written directly — `+-> Member | NotFound+`; a behavior's parameter takes a declared name instead (<<a-parameter-names-one-type>>).
@@ -6449,9 +6449,9 @@ Reported where `+exposing+` names a data's `+decoder+` or `+encoder+` (<<exposin
 
 [,text]
 ----
-`submit` is exposed, and its input `Draft` is not.
+`Submit` is exposed, and its input `Draft` is not.
 Hint: What a module exposes cannot depend on what it does not expose: a module that imports it has
-no name for `Draft` and cannot use its class. Add `Draft` to `exposing`, or take `submit` out of it.
+no name for `Draft` and cannot use its class. Add `Draft` to `exposing`, or take `Submit` out of it.
 ----
 
 Reported where an exposed behavior's input or output, or an exposed data's field, names a type this module keeps to itself (<<an-exposed-signature-names-only-exposed-types>>). A caller would be handed a value of a type it cannot name. An injection target says it differently, because there the caller is Java.
@@ -6477,7 +6477,7 @@ Reported at the member (<<a-union-member-is-nameable-in-an-arm>>). A union is re
 
 [,text]
 ----
-`let placeOrder` cannot implement the composition `behavior placeOrder`, which is already its own
+`let PlaceOrder` cannot implement the composition `behavior PlaceOrder`, which is already its own
 implementation.
 ----
 
@@ -6488,7 +6488,7 @@ Reported at the `+let+` (<<a-composition-has-no-let>>). A `+>->+` is the body: i
 
 [,text]
 ----
-`let submit` parameter `now` should be `clock`: what `depends on` names becomes the trailing
+`let Submit` parameter `Now` should be `Clock`: what `depends on` names becomes the trailing
 parameters, in declared order.
 ----
 
@@ -6567,7 +6567,7 @@ The fix is to declare the value in the module's own source. A value the model is
 
 [,text]
 ----
-`quote` is built here and rests on `price`, which declares what it depends on and has no
+`Quote` is built here and rests on `Price`, which declares what it depends on and has no
 `let`, so Souther is the one to implement it and nobody has.
 ----
 
@@ -6602,9 +6602,9 @@ before this stage.
 
 [,text]
 ----
-`let preApprove` calls `now`, which has no implementation, but `behavior preApprove`
-does not declare `depends on now`.
-Hint: Add `depends on now` to `behavior preApprove`.
+`let PreApprove` calls `Now`, which has no implementation, but `behavior PreApprove`
+does not declare `depends on Now`.
+Hint: Add `depends on Now` to `behavior PreApprove`.
 ----
 
 [#e1603]
@@ -6612,8 +6612,8 @@ Hint: Add `depends on now` to `behavior preApprove`.
 
 [,text]
 ----
-`behavior preApprove` declares `depends on numbering`, but `let preApprove` never calls it.
-Hint: Remove `numbering` from the `depends on` clause.
+`behavior PreApprove` declares `depends on Numbering`, but `let PreApprove` never calls it.
+Hint: Remove `Numbering` from the `depends on` clause.
 ----
 
 It requires declaration and implementation to match, and does not admit an over-declaration erring on the safe side (<<depends-on>>).
@@ -6623,7 +6623,7 @@ It requires declaration and implementation to match, and does not admit an over-
 
 [,text]
 ----
-behavior placeOrder declares its output as PlacedOrder | OutOfStock, but the pipeline
+behavior PlaceOrder declares its output as PlacedOrder | OutOfStock, but the pipeline
 produces PlacedOrder | OutOfStock | BeingReturned.
 Hint: Update the declared output, or handle the extra case before the output.
 ----
@@ -6635,8 +6635,8 @@ A composition with a written declaration requires exact agreement with the infer
 
 [,text]
 ----
-`exposing` lists the composition `placeOrder`, so its output must be declared there.
-Hint: Write `exposing ( placeOrder : PlacedOrder | OutOfStock )`.
+`exposing` lists the composition `PlaceOrder`, so its output must be declared there.
+Hint: Write `exposing ( PlaceOrder :PlacedOrder | OutOfStock )`.
 ----
 
 A `+>->+` composition named by an `+exposing+` clause requires an output signature (<<declared-composition-output>>). Its absence is this error. A composition its module publishes by writing no clause is not named by one, and keeps its inferred output. Writing a signature in `+exposing+` for a non-composition behavior is also E1605, since the type is fixed at the definition.
@@ -6660,27 +6660,27 @@ The move for a sum is to translate: match the imported result and return a case 
 
 [,souther]
 ----
-// allocate is imported and OutOfStock is its departure; CannotAllocate is this module's answer to it
-behavior allocateAndShip : (number: PartNumber) -> ShipmentOrder | CannotShip | CannotAllocate
-    depends on instructShipment
+// Allocate is imported and OutOfStock is its departure; CannotAllocate is this module's answer to it
+behavior AllocateAndShip : (number: PartNumber) -> ShipmentOrder | CannotShip | CannotAllocate
+    depends on InstructShipment
     constructs CannotAllocate
 
-let allocateAndShip (number, instructShipment) =
-    match allocate(number) with
-        | Allocated as allocation -> instructShipment(allocation)
+let AllocateAndShip (number, InstructShipment) =
+    match Allocate(number) with
+        | Allocated as allocation -> InstructShipment(allocation)
         | OutOfStock as shortfall -> CannotAllocate { number = shortfall.number }
 ----
 
-`+instructShipment+` is a behavior of this module and has a requirement of its own, so it is named in `+depends on+` and arrives bound (<<fn-rules>>): a composition builds its stages and their requirements accumulate into it, while a caller receives what it calls. An imported behavior is reached either way: it is called by name when its requirement set is empty, and named in `+depends on+` when the caller must supply what it requires.
+`+InstructShipment+` is a behavior of this module and has a requirement of its own, so it is named in `+depends on+` and arrives bound (<<fn-rules>>): a composition builds its stages and their requirements accumulate into it, while a caller receives what it calls. An imported behavior is reached either way: it is called by name when its requirement set is empty, and named in `+depends on+` when the caller must supply what it requires.
 
 [#e1607]
 === depends on does not name a dependency
 
 [,text]
 ----
-`behavior ship` declares `depends on allocate`, but `allocate` depends on nothing, so
+`behavior Ship` declares `depends on Allocate`, but `Allocate` depends on nothing, so
 there is nothing to inject.
-Hint: Remove `allocate` from `depends on` and call it directly; a behavior that depends
+Hint: Remove `Allocate` from `depends on` and call it directly; a behavior that depends
 on nothing can be called by its name.
 ----
 
@@ -6691,7 +6691,7 @@ on nothing can be called by its name.
 
 [,text]
 ----
-`behavior ship` leads back to itself: ship -> allocate -> ship.
+`behavior Ship` leads back to itself: Ship -> Allocate -> Ship.
 Hint: A behavior does not recurse, through calls, `depends on` or `>->` stages. Write the
 recursion as a helper `let`, where it is proven total.
 ----
@@ -6703,7 +6703,7 @@ The cycle is reported wherever it closes, and the edges may be calls, `+depends 
 
 [,text]
 ----
-Injected behavior `findMember` declares `constructs StoredData`, but StoredData is not exposed, so
+Injected behavior `FindMember` declares `constructs StoredData`, but StoredData is not exposed, so
 Java cannot build it.
 Hint: Expose StoredData.
 ----
@@ -6717,7 +6717,7 @@ Exposing it is the whole of the hint. Making it a unit was the other way out whi
 
 [,text]
 ----
-`convert` takes 2 inputs, so it cannot follow `>->` in `placeOrder`. Every stage after the first
+`Convert` takes 2 inputs, so it cannot follow `>->` in `PlaceOrder`. Every stage after the first
 takes one input: call it inline, or open the branches with `match`. Only the first stage may take
 several.
 ----
@@ -6872,7 +6872,7 @@ Reported at the helper (<<a-recursive-helper-declares-its-return-type>>).
 
 [,text]
 ----
-Recursive helper `let depth` is pure and cannot call the injected behavior `now` — put the effect in
+Recursive helper `let depth` is pure and cannot call the injected behavior `Now` — put the effect in
 the behavior that calls this helper.
 ----
 
@@ -6915,9 +6915,9 @@ Reported at the call (<<what-is-summed-is-a-number>>). The same shape as <<e1816
 
 [,text]
 ----
-`allocate` is a behavior, and it cannot be called from here.
+`Allocate` is a behavior, and it cannot be called from here.
 Hint: A helper `let` cannot call a behavior, and a `>->` composition is composed, not called. Call
-`allocate` from a behavior's own `let` and pass the result in.
+`Allocate` from a behavior's own `let` and pass the result in.
 ----
 
 Reported at the call (<<a-helper-does-not-call-a-behavior>>). A helper is expanded into whatever calls it and travels to an importing module as source, so what it may name is what travels with it; a `+>->+` composition is composed with a behavior rather than calling one. Not <<e1023>>, which is a name that resolves to nothing; this one resolves, to a behavior.
@@ -6927,7 +6927,7 @@ Reported at the call (<<a-helper-does-not-call-a-behavior>>). A helper is expand
 
 [,text]
 ----
-`noSuchThing` is not a behavior in this module, so this example has no target.
+`NoSuchThing` is not a behavior in this module, so this example has no target.
 ----
 
 Emitted when an `+example+` names a target that is not a behavior of the module (<<examples>>).
@@ -6949,7 +6949,7 @@ Emitted when an `+example+` names something this module declares that is not a b
 
 [,text]
 ----
-Input #1 of `submitTravelRequest` could not be built: value must be >= 0
+Input #1 of `SubmitTravelRequest` could not be built: value must be >= 0
 ----
 
 Emitted when a fixture of the row itself did not produce a value when it ran: a wrong arity, a value that breaks the type's invariant, an operation that answers no value for what it was given. What a row writes is compiled as this module's code, so a value that does not state a value of its position at all is refused where the same value written in a body is (<<e1812>>, <<e1317>>, <<fixture-is-written-not-carried>>, <<fixture-names-what-it-supplies>>) and never reaches here. The expected result is built before the behavior is applied, so a row whose expectation does not produce a value is reported here rather than as a mismatch (<<e1905>>) against a value nothing built. A fixture standing in for a dependency is that dependency's, and is <<e1908>>.
@@ -6959,7 +6959,7 @@ Emitted when a fixture of the row itself did not produce a value when it ran: a 
 
 [,text]
 ----
-`Drafting` is not one of the result cases of `submitTravelRequest`.
+`Drafting` is not one of the result cases of `SubmitTravelRequest`.
 Hint: Expected one of: Submitted, AwaitingPreApproval
 ----
 
@@ -7003,8 +7003,8 @@ Emitted when an attached `+examples for <module>+` file names a target module th
 
 [,text]
 ----
-`preApprove` depends on `now`, but no fake was supplied for it.
-Hint: Add `with now = ...` on the row, or a `fake now` table.
+`PreApprove` depends on `Now`, but no fake was supplied for it.
+Hint: Add `with Now = ...` on the row, or a `fake Now` table.
 ----
 
 Emitted when an example targets a behavior whose `+depends on+` dependency has neither a `+with+` on the row nor a `+fake+` declaration (<<example-fakes>>). A dependency that *is* faked but whose fake cannot be built — a `+with+` value, or a row of its `+fake+` table — is reported under the same code and says that instead, naming the dependency once: the fake is supplied, and what failed is the fixture.
@@ -7018,7 +7018,7 @@ The two are quoted where each is written. A `+with+` is written on a row, so the
 
 [,text]
 ----
-A fake had no output for an input: `findManager` has no output for EmployeeId("e-9")
+A fake had no output for an input: `FindManager` has no output for EmployeeId("e-9")
 ----
 
 Emitted when a `+fake+` table is asked for an input it does not list and has no `+_+` default row (<<example-fakes>>).
@@ -7062,7 +7062,7 @@ Emitted when a row's evaluation reaches an `+unreachable+` (<<unreachable>>). Th
 
 [,text]
 ----
-No example row expects `Waiting`, so the examples do not check whether `submit` returns it.
+No example row expects `Waiting`, so the examples do not check whether `Submit` returns it.
 Hint: Write a row whose expected value is a `Waiting`, or remove the case from the
 signature.
 ----
@@ -7074,7 +7074,7 @@ A warning, off unless the build asks for it (<<example-adequacy>>). Emitted at t
 
 [,text]
 ----
-No row passes `Overseas` to `submit` as input #1, so the examples never try that case.
+No row passes `Overseas` to `Submit` as input #1, so the examples never try that case.
 ----
 
 The same warning for an input position that is a sum. Covering every case an input can be is the mechanised half of asking whether the behavior is total (<<match>>).
@@ -7088,7 +7088,7 @@ Not warned about for a case the model's own rules refuse (<<a-case-the-rules-ref
 ----
 No row is at the ON point of the boundary the `guard` sets.
 Hint: A row at the last value inside the boundary is what catches the boundary being written one step too far out (for example, `x <= 100` written where `x <= 99` was meant).
-Hint: A row at submit/cost: = 100.
+Hint: A row at Submit/cost: = 100.
 ----
 
 A warning, and one that needs the arms measured where the line was drawn by a fork of the body (<<example-branch-coverage>>): meeting such a line takes reaching the comparison, not writing the value. A line an invariant drew is decided without that. The rule that drew it is named, because the same value can be a border of several and reaching it through one leaves the others unmet.
@@ -7107,7 +7107,7 @@ The fork is named by the construct it was written as — an `+if+`, a `+guard+`,
 No row is at an IN point away from the boundary the `guard` sets.
 Hint: A row well inside the boundary shows that the boundary, and not some other property of
 the value, is what decides the result.
-Hint: A row at submit/cost: in submit/cost < 100.
+Hint: A row at Submit/cost: in Submit/cost < 100.
 ----
 
 [[every-obligation-away-from-its-line-has-a-row]]A warning. The same assessment of the same line answers this and <<e1916>>; what differs is which of the four points it is about (<<a-border-has-four-point-roles>>). Which of them a build was held to was a word it wrote, and a caller selecting part of its own account is selecting a budget (<<what-a-build-refuses-over-is-the-account>>).
@@ -7119,7 +7119,7 @@ Told apart from <<e1916>> by a code of its own rather than by the role in the se
 
 [,text]
 ----
-No row goes through the `else` arm in `submit`.
+No row goes through the `else` arm in `Submit`.
 Hint: Either a row for this arm is missing, or no input reaches it. If no input reaches it,
 write `unreachable` there.
 ----
@@ -7135,7 +7135,7 @@ What the way through is called comes from the construct as well as from the way.
 
 [,text]
 ----
-This row and the `fake findMember` row state different answers for the same input.
+This row and the `fake FindMember` row state different answers for the same input.
 Hint: The row says Found { id = "m-1" }; the fake says Missing { why = "no such member" }.
 ----
 
@@ -7154,7 +7154,7 @@ A row whose arity is wrong, whose inputs or expectation will not build, or whose
 
 [,text]
 ----
-Could not compare this fake with the rows recorded for `find` — building the table spent
+Could not compare this fake with the rows recorded for `Find` — building the table spent
 its budget of 100000000 steps.
 ----
 
@@ -7219,7 +7219,7 @@ Emitted when the JVM stack runs out before the counted recursion-depth limit is 
 
 [,text]
 ----
-`over the ceiling` is the name of more than one row of `submit`, so it cannot be used to
+`over the ceiling` is the name of more than one row of `Submit`, so it cannot be used to
 refer to one of them from outside this file.
 ----
 
@@ -7234,7 +7234,7 @@ Rows written with no name are not compared with each other: a row without a name
 
 [,text]
 ----
-An earlier row of `fake findMember` has the same arguments, so that row is used and this
+An earlier row of `fake FindMember` has the same arguments, so that row is used and this
 one never is.
 ----
 
@@ -7249,7 +7249,7 @@ A `+_+` row and an explicit row do not shadow each other, whichever order they a
 
 [,text]
 ----
-The implementation of `findTodo` was built against a different revision of `todo`, in
+The implementation of `FindTodo` was built against a different revision of `todo`, in
 which `Title` is declared differently.
 ----
 
@@ -7264,8 +7264,8 @@ Two things are reported under this code, and they are not the same finding. Wher
 
 [,text]
 ----
-The values this row states break the `ensures` of `findTodo`:
-ensures not held on todo.findTodo: asked, answering Todo
+The values this row states break the `ensures` of `FindTodo`:
+ensures not held on todo.FindTodo: asked, answering Todo
 ----
 
 Emitted at an `+example+` row whose input and stated answer do not keep an `+ensures+` of the behavior it is written for (<<a-row-keeps-what-the-behavior-states>>). The stated answer is the value the row wrote, or the case its arm names where it wrote no value. What decides it is the declaration's own check, applied to the values the row wrote (<<example-ensures>>), so what the message carries is what that check said — the clause that was not kept, the case that clause's rule was written for, and the case the answer turned out to be. An arm may name a case that has cases of its own, and an answer is one of those, so the two are said apart; where they are the same case it is said once.
@@ -7279,8 +7279,8 @@ Said before anything applies the behavior, so a row waiting for an implementatio
 
 [,text]
 ----
-The result this fake row gives breaks the `ensures` of `lookup`: ensures not held on
-order.lookup: asked, answering Found
+The result this fake row gives breaks the `ensures` of `Lookup`: ensures not held on
+order.Lookup: asked, answering Found
 ----
 
 Emitted at a row of a `+fake+` table whose input and output do not keep an `+ensures+` of the behavior the table stands in for (<<a-fake-row-keeps-what-the-dependency-states>>). The same rule as <<e1928>> at the other place a model writes both sides of a relation down, and told apart from it because what an author does about the two is not the same: one is what a behavior owes, the other what stands in for it while some other behavior's row runs.
@@ -7296,9 +7296,9 @@ Neither is it compared with the rows recorded for the behavior (<<e1919>>). That
 
 [,text]
 ----
-For this row's input, the implementation supplied for `findTodo` returned a value that
-breaks the `ensures` of `findTodo`:
-ensures not held on todo.findTodo: asked, answering Todo
+For this row's input, the implementation supplied for `FindTodo` returned a value that
+breaks the `ensures` of `FindTodo`:
+ensures not held on todo.FindTodo: asked, answering Todo
 ----
 
 Emitted at an `+example+` row of an injected behavior, where an implementation supplied to the run answered the row's input with a value that does not keep an `+ensures+` of that behavior (<<an-implementation-keeps-what-the-behavior-states>>). The check that decides it is the emitted one, the same one a crossing into generated code invokes.
@@ -7314,7 +7314,7 @@ Said before the row's own comparison. What the answer disagrees with here is the
 
 [,text]
 ----
-No row of `ship` has a value at grade in the equivalence class `C`.
+No row of `Ship` has a value at grade in the equivalence class `C`.
 Hint: Write a row whose grade is a value the model puts in `C`.
 ----
 
@@ -7329,7 +7329,7 @@ Not raised for a class a measurement could not place a row in. A row whose value
 
 [,text]
 ----
-`quotes` is no behavior in scope, so there is nothing for this to stand in for.
+`Quotes` is no behavior in scope, so there is nothing for this to stand in for.
 ----
 
 Emitted where a `+fake+` or a `+with+` names something no behavior in scope answers to (<<example-fakes>>). The name is read as a behavior is read anywhere else, so a dependency another module declares is admitted, and a behavior of that spelling declared here is not mistaken for it (<<qualified-reference>>).
@@ -7343,8 +7343,8 @@ What the named behavior is implemented by is not asked. A stand-in is a statemen
 
 [,text]
 ----
-More than one `fake` block stands in for `findManager`, so none of them is used.
-Hint: write the rows of every `fake` block for `findManager` as one block
+More than one `fake` block stands in for `FindManager`, so none of them is used.
+Hint: write the rows of every `fake` block for `FindManager` as one block
 ----
 
 Emitted at every `+fake+` block naming a behavior another block of the module also names (<<example-fakes>>), each in the file its block is written in. Two targets name one behavior when resolution denotes one, however either is written.
@@ -7358,7 +7358,7 @@ Told apart from <<e1908>>, where a dependency has no stand-in at all. A row requ
 
 [,text]
 ----
-Row `over the ceiling` of `submit` has no expected result written yet.
+Row `over the ceiling` of `Submit` has no expected result written yet.
 Hint: Replace the row's `<?>` with what the system returns for those inputs.
 ----
 
@@ -7373,7 +7373,7 @@ Told apart from <<e1918>>, which is an arm no row goes through. A row does go th
 
 [,text]
 ----
-No row of `judgeHours` meets one of its decision rules. Its conditions are listed below.
+No row of `JudgeHours` meets one of its decision rules. Its conditions are listed below.
 ----
 
 A warning (<<what-a-build-refuses-over-is-the-account>>). The forks of a body state a decision, whatever each fork is decided by; its rules are the ways through it, each carrying the distinctions that way consulted and what each came out as, with a condition the way never reached left out rather than written as a don't-care. An attempted construction is one of them: whether its invariant held and which departure it took are distinctions a way consults, and a run is placed at the rule whose arm it went through even though this compiler does not read which values of the input each arm is reached by.
@@ -7393,7 +7393,7 @@ Told apart from <<e1918>>, which is an arm the author wrote that no row goes thr
 
 [,text]
 ----
-No row of `shippingFee` makes one of the combinations of decisions that decide its value.
+No row of `ShippingFee` makes one of the combinations of decisions that decide its value.
 The combination is listed below.
 ----
 
@@ -7430,7 +7430,7 @@ Told apart from <<e1931>>, which is a class of one position no row is in. A row 
 
 [,text]
 ----
-No example row of `f` distinguishes the boundary `-2 * x + y = 0` from the nearby boundary `-3 * x + y = 0`.
+No example row of `F` distinguishes the boundary `-2 * x + y = 0` from the nearby boundary `-3 * x + y = 0`.
   hint: Write a row with the input x = 1, y = 3. The two give different results there.
 ----
 
@@ -7459,7 +7459,7 @@ A warning (<<what-a-build-refuses-over-is-the-account>>). Said of a border every
 
 [,text]
 ----
-No row of `refund` would give a different result if the `case OutOfPocket` arm here were replaced by the `case Advance` arm.
+No row of `Refund` would give a different result if the `case OutOfPocket` arm here were replaced by the `case Advance` arm.
   hint: Write a row with the input (Item { amount = Amount(1), payer = OutOfPocket }). The two give different results there.
 ----
 
@@ -7467,7 +7467,7 @@ A warning (<<what-a-build-refuses-over-is-the-account>>). Said of a behavior wit
 
 [,text]
 ----
-No row of `total` would give a different result if this fold stopped after its first element.
+No row of `Total` would give a different result if this fold stopped after its first element.
   hint: Write a row with the input ([1, 1]). The two give different results there.
 ----
 
@@ -7490,7 +7490,7 @@ Told apart from <<e1918>>, which is an arm no row goes through, and from <<e1938
 
 [,text]
 ----
-The rows of `grade` do not pin down how much `w.first.rem.base` contributes to `w.first.rem.base + w.first.rem.extra`.
+The rows of `Grade` do not pin down how much `w.first.rem.base` contributes to `w.first.rem.base + w.first.rem.extra`.
 ----
 
 A warning (<<what-a-build-refuses-over-is-the-account>>). Said of a position of a value a computation derives from several positions and cuts at several places, as a table of thresholds cuts the value it is looked up by, where the rows on the borders of the computation do not fix the weight of the position (<<every-position-of-a-derived-value-has-its-weight-fixed>>). The sentence names the position and the widest weighing of the positions it is in.
@@ -8004,8 +8004,8 @@ An example transcribing the spec DSL (`+chapter10/types-and-states.dsl+` and oth
 ----
 module example.businesstrip exposing (
     TravelRequest,
-    submitTravelRequest,
-    preApprove
+    SubmitTravelRequest,
+    PreApprove
 )
 
 // --- value types (a simple value + a constraint comment in the spec DSL → invariant) ---
@@ -8087,54 +8087,54 @@ data NotAuthorized
 // --- behavior specifications (the spec DSL's behaviors line up as is) ---
 
 // depends: clock → no implementation. Injected from Java
-behavior now : () -> DateTime
+behavior Now : () -> DateTime
 
-// behavior decidePreApproval = EstimatedCost AND Applicant AND CostBearer -> PreApprovalReasons
-behavior decidePreApproval : (
+// behavior DecidePreApproval = EstimatedCost AND Applicant AND CostBearer -> PreApprovalReasons
+behavior DecidePreApproval : (
     estimatedCost: Amount,
     applicant:     Employee,
     costBearer:    CostBearer
 ) -> List<PreApprovalReason>
     constructs HighValueTravel, InsufficientAuthority
 
-// behavior submitTravelRequest = Drafting -> Submitted OR AwaitingPreApproval (both success → bare sum)
-behavior submitTravelRequest : (request: Drafting) -> Submitted | AwaitingPreApproval
+// behavior SubmitTravelRequest = Drafting -> Submitted OR AwaitingPreApproval (both success → bare sum)
+behavior SubmitTravelRequest : (request: Drafting) -> Submitted | AwaitingPreApproval
     constructs Submitted, AwaitingPreApproval
 
-// behavior preApprove = AwaitingPreApproval AND ApproverId -> PreApproved OR NotAuthorized (a failure is a case too)
+// behavior PreApprove = AwaitingPreApproval AND ApproverId -> PreApproved OR NotAuthorized (a failure is a case too)
 // depends: clock → write it in depends on
-behavior preApprove : (
+behavior PreApprove : (
     request:    AwaitingPreApproval,
     approverId: EmployeeId
 ) -> PreApproved | NotAuthorized
-    depends on now
+    depends on Now
     constructs PreApproved
 
 // --- implementations ---
 
-let decidePreApproval (estimatedCost, applicant, costBearer) = { ... }
+let DecidePreApproval (estimatedCost, applicant, costBearer) = { ... }
 
-let submitTravelRequest (request) = { ... }
+let SubmitTravelRequest (request) = { ... }
 
 // precondition: approverId equals the applicant's managerId
-// depends on now appears as the last argument
-let preApprove (request, approverId, now) = {
+// depends on Now appears as the last argument
+let PreApprove (request, approverId, Now) = {
     guard approverId == request.applicant.managerId
         else NotAuthorized
 
-    PreApproved { ...request, preApprovedAt = now(), preApprover = approverId }
+    PreApproved { ...request, preApprovedAt = Now(), preApprover = approverId }
 }
 ----
 
-The type of `+preApprove+`:
+The type of `+PreApprove+`:
 
 [,text]
 ----
-preApprove :
-    Behavior<{now}, (AwaitingPreApproval, EmployeeId), PreApproved | NotAuthorized>
+PreApprove :
+    Behavior<{Now}, (AwaitingPreApproval, EmployeeId), PreApproved | NotAuthorized>
 ----
 
-All three of `+Behavior+` come from the declaration: `+{now}+` is `+depends on+`, the input is the argument list, the output is the right of `+->+`. The `+let+` has 3 arguments because it is pre-injection; when `+PreApprove.bind(clock)+` fixes the last argument, it becomes the declared 2-argument type (<<depends-on>>).
+All three of `+Behavior+` come from the declaration: `+{Now}+` is `+depends on+`, the input is the argument list, the output is the right of `+->+`. The `+let+` has 3 arguments because it is pre-injection; when `+PreApprove.bind(clock)+` fixes the last argument, it becomes the declared 2-argument type (<<depends-on>>).
 
 `+...request+` copies the common items and `+submittedAt+` of `+AwaitingPreApproval+` by name, ignores `+preApprovalReasons+` (not in `+PreApproved+`), and adds `+preApprovedAt+` and `+preApprover+` to construct.
 

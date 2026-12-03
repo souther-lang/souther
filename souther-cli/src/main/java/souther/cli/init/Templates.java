@@ -24,7 +24,7 @@ final class Templates {
     record File(String path, String content) {}
 
     /** The behavior the {@code full} model declares, and the one its rows are written for. */
-    private static final String BEHAVIOR = "returnBook";
+    private static final String BEHAVIOR = "ReturnBook";
 
     /**
      * The source this project starts with: one file, holding the model and the rows that pin it down.
@@ -72,7 +72,7 @@ final class Templates {
                     module %s exposing
                         ( Title, LoanDays, Returned
                         , NoTitle, NotALoanPeriod, ReturnedBeforeItWentOut
-                        , returnBook
+                        , %s
                         )
 
                     data Title = String
@@ -108,7 +108,7 @@ final class Templates {
                         Returned { title = name, lentFor = lent }
                     }
 
-                    %s""".formatted(project.moduleName(), BEHAVIOR, BEHAVIOR, examples());
+                    %s""".formatted(project.moduleName(), BEHAVIOR, BEHAVIOR, BEHAVIOR, examples());
         };
     }
 
