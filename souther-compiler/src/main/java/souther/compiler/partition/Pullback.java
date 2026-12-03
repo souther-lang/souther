@@ -3689,9 +3689,9 @@ final class Pullback {
                 choices.add(value);
             }
             // A choice a name was given is the side as well: the name stands for it.
-            Denotation chosen = chosenAt(new Denotation(side, reads));
+            Inside.AChoice chosen = aChoiceAt(new Denotation(side, reads));
             if (chosen != null) {
-                choices.add(Core.withoutStanding(chosen.value()));
+                choices.add(Core.withoutStanding(chosen.node().value()));
             }
         }
         trial().answersFor(node -> choices.contains(Core.withoutStanding(node)));
@@ -4253,7 +4253,7 @@ final class Pullback {
      *                nothing followed back to the input
      */
     private WhichCase answered(Denotation value, WhyUnread.AtNoPosition.Place nowhere) {
-        Denotation chosen = chosenAt(value);
+        Inside.AChoice chosen = aChoiceAt(value);
         if (chosen != null) {
             WhyUnread past = splitInto(value.at(), readingsOf(value, readings(), false),
                     value);
@@ -4283,10 +4283,11 @@ final class Pullback {
     }
 
     /** {@code chosen}'s arms, each reached where a run takes it and answering what it does. */
-    private WhichCase answeredByItsArms(Denotation chosen, WhyUnread.AtNoPosition.Place nowhere) {
+    private WhichCase answeredByItsArms(Inside.AChoice chosen,
+                                       WhyUnread.AtNoPosition.Place nowhere) {
         InputReads where = chosen.at();
-        List<Derivation> taken = entering(chosen.value(), where);
-        List<Choice.Arm> choice = Choice.of(Core.withoutStanding(chosen.value())).arms();
+        List<Derivation> taken = entering(chosen.node().value(), where);
+        List<Choice.Arm> choice = chosen.node().choice().arms();
         List<WhichCase.Arm> arms = new ArrayList<>();
         for (int i = 0; i < choice.size(); i++) {
             InputReads inside = where.choosing(choice.get(i).decidedBy(), read.rules().symbols(),
@@ -4759,7 +4760,7 @@ final class Pullback {
      * @param arm    which of its arms writes the element
      * @param at     the reading the choice stands in
      */
-    private record Emitted(Core choice, int arm, InputReads at) {}
+    private record Emitted(Choice.Node choice, int arm, InputReads at) {}
 
     /** The element an arm of a choice writes, read where that arm is taken. */
     private ElementAt writtenUnder(Core element, Choice.Arm arm, InputReads at) {
@@ -7270,7 +7271,7 @@ final class Pullback {
                 // that is read as the choice reads it, beside what is stated of the element.
                 if (located.emitted() != null) {
                     answered = new Derivation.OfWhatWasKept(answered, List.of(
-                            entering(located.emitted().choice(), located.emitted().at())
+                            entering(located.emitted().choice().value(), located.emitted().at())
                                     .get(located.emitted().arm())));
                 }
             }
@@ -7714,9 +7715,9 @@ final class Pullback {
                 return null;
             }
             ElementBindings.PiecesOfEachElement assembled = written.assembled();
-            Core chosen = written.choice();
+            Choice.Node chosen = written.choice();
             int writing = written.arm();
-            Choice.Arm arm = Choice.of(chosen).arms().get(writing);
+            Choice.Arm arm = chosen.choice().arms().get(writing);
             Core element = ((Core.ListLit) Core.withoutStanding(arm.answers())).elements()
                     .getFirst();
             Denotation walked = container.at().standing(assembled.walked(),
@@ -10564,7 +10565,8 @@ final class Pullback {
      * @param choice    the closure's body, the choice
      * @param arm       which of its arms writes the element, as {@link Choice} numbers them
      */
-    record WrittenByOneArm(ElementBindings.PiecesOfEachElement assembled, Core choice, int arm) {}
+    record WrittenByOneArm(ElementBindings.PiecesOfEachElement assembled, Choice.Node choice,
+                           int arm) {}
 
     /**
      * {@link WrittenByOneArm} of {@code container}, its closures read through {@code blocks} — or
@@ -10579,11 +10581,11 @@ final class Pullback {
                 || assembled.piece() != PieceOfAnElement.WHAT_THE_CLOSURE_ANSWERS) {
             return null;
         }
-        Core chosen = Core.withoutStanding(assembled.step().body());
-        Choice choice = Choice.of(chosen);
-        if (choice == null || choice.kind() == Choice.Kind.THE_ARGUMENTS) {
+        Choice.Node chosen = Choice.node(Core.withoutStanding(assembled.step().body()));
+        if (chosen == null || chosen.choice().kind() == Choice.Kind.THE_ARGUMENTS) {
             return null;
         }
+        Choice choice = chosen.choice();
         int writing = -1;
         for (int i = 0; i < choice.arms().size(); i++) {
             if (!(Core.withoutStanding(choice.arms().get(i).answers())
@@ -11886,8 +11888,9 @@ final class Pullback {
                 case AffineForms.Outcome.Composed<Quantity, InputReads>(
                         LinearForm<Quantity> form) -> sofar.add(form);
                 case AffineForms.Outcome.StoppedAt<Quantity, InputReads> stopped -> {
-                    if (aWayInAt(stopped) instanceof Inside.AChoice(Denotation chosen)) {
-                        int arms = Choice.of(Core.withoutStanding(chosen.value())).arms().size();
+                    if (aWayInAt(stopped) instanceof Inside.AChoice choice) {
+                        Denotation chosen = choice.chosen();
+                        int arms = choice.node().choice().arms().size();
                         WhyUnread past = splitInto(element.at(), arms, chosen);
                         if (past != null) {
                             elementsMet.get().rewind(metBefore);
@@ -11898,7 +11901,7 @@ final class Pullback {
                         InputReads application = element.at();
                         // The arms are alternatives: each reads the element from where the ones
                         // before it stood, and none from what another arm met.
-                        Derivation byArm = byItsCases(chosen, at, Optional.empty(), arm -> {
+                        Derivation byArm = byItsCases(choice, at, Optional.empty(), arm -> {
                             elementsMet.get().rewind(beforeTheElement);
                             return sumOfKept(total, ways, decided, next,
                                     new Denotation(element.value(),
@@ -13733,10 +13736,9 @@ final class Pullback {
      * where {@code side} is no choice of the language's arms.
      */
     private InputReads takenAs(Denotation side, Denotation arm) {
-        Denotation chosen = chosenAt(side);
-        Choice choice = chosen == null ? null : Choice.of(Core.withoutStanding(chosen.value()));
-        return choice == null ? null
-                : side.at().taking(chosen.value(), arm, choice.arms().size());
+        Inside.AChoice chosen = aChoiceAt(side);
+        return chosen == null ? null : side.at().taking(chosen.node().value(), arm,
+                chosen.node().choice().arms().size());
     }
 
     /** {@code reading}, of the arms of choices {@code stated} is read through. */
@@ -13834,11 +13836,17 @@ final class Pullback {
     private sealed interface Inside {
 
         /**
-         * A value chosen by cases: {@code chosen} is the choice itself, where it is read, and not a
-         * name that stands for it. Made only by {@link Pullback#aChoiceAt}, so every reader can ask the
-         * choice its arms.
+         * A value chosen by cases: {@code node} is the choice itself, read {@code at}, and never a
+         * name that stands for it, since only a value that is a choice makes one
+         * ({@link Choice#node}).
          */
-        record AChoice(Denotation chosen) implements Inside {}
+        record AChoice(Choice.Node node, InputReads at) implements Inside {
+
+            /** The choice, where it is read. */
+            Denotation chosen() {
+                return new Denotation(node.value(), at);
+            }
+        }
 
         /**
          * A walk from {@code seed} over elements written out whose step is {@code step}, an
@@ -13891,8 +13899,9 @@ final class Pullback {
             // taken first: its condition then reads as the comparison it is on that way, which is
             // what the arms taken on the way can settle ({@link #armsLeftBy}). Read in the other
             // order, the condition is every case of the value it stops at, written out.
-            case Inside.AChoice(Denotation choiceAt)
-                    when Core.withoutStanding(choiceAt.value()) instanceof Core.If iff -> {
+            case Inside.AChoice(Choice.Node node, InputReads where)
+                    when Core.withoutStanding(node.value()) instanceof Core.If iff -> {
+                Denotation choiceAt = new Denotation(node.value(), where);
                 Inside first = whereTheConditionStops(iff, choiceAt.at());
                 if (first != null) {
                     yield goingIn(first, reads, at, fixed, again);
@@ -13918,14 +13927,15 @@ final class Pullback {
                                 reads.taking(choice, arm, 1), arm, choice, iff,
                                 choiceAt.at()))));
             }
-            case Inside.AChoice(Denotation chosen) -> {
-                int arms = Choice.of(Core.withoutStanding(chosen.value())).arms().size();
+            case Inside.AChoice aChoice -> {
+                Denotation chosen = aChoice.chosen();
+                int arms = aChoice.node().choice().arms().size();
                 WhyUnread past = splitInto(reads, arms, chosen);
                 if (past != null) {
                     yield partOf(at, new Derivation.Stopped(past, fixed));
                 }
                 Core choice = chosen.value();
-                yield new Derivation.AComparisonOfAChoice(byItsCases(chosen, at,
+                yield new Derivation.AComparisonOfAChoice(byItsCases(aChoice, at,
                         Optional.of(AffineReading.workingOfWhatDecides(
                                 Core.withoutStanding(chosen.value()), chosen.at(), read,
                                 answersOf(trial()))),
@@ -14174,7 +14184,7 @@ final class Pullback {
                 Inside found = aWayInAt(stopped);
                 boolean goneInto = switch (found) {
                     case null -> true;
-                    case Inside.AChoice(Denotation chosen) ->
+                    case Inside.AChoice(Choice.Node chosen, var _) ->
                             number.at().taken(chosen.value()) != null;
                     case Inside.AFiniteSelection(Core walk, var _, var _, var _, var _) ->
                             number.at().taken(walk) != null;
@@ -16278,7 +16288,7 @@ final class Pullback {
         Carrier counted = Carrier.ofValue(Core.withoutStanding(stated.left()).type(),
                 read.rules().declarations());
         if (counted == null || !counted.counts()
-                || (chosenAt(left) == null && chosenAt(right) == null)) {
+                || (aChoiceAt(left) == null && aChoiceAt(right) == null)) {
             return null;
         }
         // Each case of one side is compared with each of the other's, on every application this
@@ -16712,7 +16722,7 @@ final class Pullback {
         for (ASide side : List.of(left, right)) {
             if (side.whole() instanceof Denotation one
                     && aChoiceAt(one) instanceof Inside.AChoice chosen
-                    && Core.withoutStanding(chosen.chosen().value()) instanceof Core.If) {
+                    && Core.withoutStanding(chosen.node().value()) instanceof Core.If) {
                 return goingIn(chosen, one.at(), at, false,
                         taking -> comparedCase(left.in(taking.apply(left.at())),
                                 right.in(taking.apply(right.at())), states, at));
@@ -16855,14 +16865,14 @@ final class Pullback {
      *                    counts its arms here.
      */
     private long readingsOf(Denotation side, long most, boolean ifsGoneInto) {
-        Denotation chosen = chosenAt(side);
+        Inside.AChoice chosen = aChoiceAt(side);
         if (chosen == null) {
             return 1;
         }
-        if (ifsGoneInto && Core.withoutStanding(chosen.value()) instanceof Core.If) {
+        if (ifsGoneInto && Core.withoutStanding(chosen.node().value()) instanceof Core.If) {
             return 1;
         }
-        Choice choice = Choice.of(Core.withoutStanding(chosen.value()));
+        Choice choice = chosen.node().choice();
         long readings = 0;
         for (Choice.Arm arm : choice.arms()) {
             InputReads inside = chosen.at().choosing(arm.decidedBy(), read.rules().symbols(),
@@ -16891,29 +16901,21 @@ final class Pullback {
      * A reading going into the choice {@code side} stands for — or null where it stands for none.
      */
     private Inside.AChoice aChoiceAt(Denotation side) {
-        Denotation chosen = chosenAt(side);
-        return chosen == null ? null : new Inside.AChoice(chosen);
-    }
-
-    /**
-     * The value {@code side} stands for, where it is chosen by cases — or null where it is not.
-     */
-    private Denotation chosenAt(Denotation side) {
         Denotation stands = side.at().standing(side.value(), read.rules().symbols(),
                 read.rules().newtypes());
-        Choice choice = Choice.of(Core.withoutStanding(stands.value()));
-        if (choice == null) {
+        Choice.Node node = Choice.node(stands.value());
+        if (node == null) {
             return null;
         }
-        return switch (choice.kind()) {
-            case A_CONDITION, A_CASE -> stands;
+        Inside.AChoice chosen = new Inside.AChoice(node, stands.at());
+        return switch (node.choice().kind()) {
+            case A_CONDITION, A_CASE, AN_ATTEMPT -> chosen;
             // A case is about values the call was given, and one it was not given is no value to
             // compare.
-            case THE_ARGUMENTS -> choice.arms().stream().allMatch(arm -> arm.answers() != null
-                    && relationsDeciding(arm).stream().allMatch(
+            case THE_ARGUMENTS -> node.choice().arms().stream().allMatch(
+                    arm -> arm.answers() != null && relationsDeciding(arm).stream().allMatch(
                             each -> each.left() != null && each.right() != null))
-                    ? stands : null;
-            case AN_ATTEMPT -> stands;
+                    ? chosen : null;
         };
     }
 
@@ -17044,12 +17046,16 @@ final class Pullback {
     private Derivation byItsCases(Denotation side, Denotation at,
                                   Optional<UndividedByARelation.Working> decidedBy,
                                   Function<Denotation, Derivation> compared) {
-        Denotation chosen = chosenAt(side);
-        if (chosen == null) {
-            return null;
-        }
+        Inside.AChoice chosen = aChoiceAt(side);
+        return chosen == null ? null : byItsCases(chosen, at, decidedBy, compared);
+    }
+
+    /** The same, of the choice {@code chosen} found where a side stands. */
+    private Derivation byItsCases(Inside.AChoice chosen, Denotation at,
+                                  Optional<UndividedByARelation.Working> decidedBy,
+                                  Function<Denotation, Derivation> compared) {
         InputReads where = chosen.at();
-        Core node = Core.withoutStanding(chosen.value());
+        Core node = Core.withoutStanding(chosen.node().value());
         Derivation choice = switch (node) {
             case Core.If iff -> {
                 Derivation condition = observe(iff.cond(), AnswerAspect.TRUTH, where);
@@ -17060,7 +17066,7 @@ final class Pullback {
             case Core.IfConstructed attempt -> armsOf(decidedBy, attempt, where,
                     (body, inside) -> compared.apply(new Denotation(body, inside)));
             case Core e -> decidingTheArms(decidedBy,
-                    () -> ofAnOperationsCases(e, Choice.of(e), where, at, compared));
+                    () -> ofAnOperationsCases(e, chosen.node().choice(), where, at, compared));
         };
         return choice == null ? null : madeBy(node, choice);
     }

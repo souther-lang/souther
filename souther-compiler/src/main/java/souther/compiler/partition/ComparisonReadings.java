@@ -2550,7 +2550,7 @@ record ComparisonReadings(List<Reading> comparisons, List<ForkMet> forks,
         if (inside.size() != 1) {
             return List.of();
         }
-        return Core.withoutStanding(written.choice()) instanceof Core.IfConstructed attempt
+        return Core.withoutStanding(written.choice().value()) instanceof Core.IfConstructed attempt
                 ? numbering.said(onTheAttempt(attempt, written.arm(), in.read(),
                         inside.getFirst(), numbering))
                 : List.of();

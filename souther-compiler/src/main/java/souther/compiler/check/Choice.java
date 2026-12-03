@@ -217,6 +217,52 @@ public record Choice(Kind kind, List<Arm> arms) {
     }
 
     /**
+     * A value that is a choice, held with that choice.
+     *
+     * <p>For a reader that finds a choice in one place and reads its arms in another. Made only by
+     * {@link #node}, out of the value itself, so what a holder reads the arms of is the value it
+     * holds: a name standing for the choice, or any other value that is none, cannot be put in
+     * one.
+     */
+    public static final class Node {
+
+        private final Core value;
+        private final Choice choice;
+
+        private Node(Core value, Choice choice) {
+            this.value = value;
+            this.choice = choice;
+        }
+
+        /** The value, as it was handed. */
+        public Core value() {
+            return value;
+        }
+
+        /** The choice it is. */
+        public Choice choice() {
+            return choice;
+        }
+
+        /** The same value: the choice is read off it, and is the same with it. */
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Node that && value.equals(that.value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+    }
+
+    /** {@code value} with the choice it is, or null where it answers one value. */
+    public static Node node(Core value) {
+        Choice choice = of(Core.withoutStanding(value));
+        return choice == null ? null : new Node(value, choice);
+    }
+
+    /**
      * The choice {@code e} is, or null where {@code e} answers one value.
      *
      * <p>Read off the node and not off what stands in it. An arm that is itself a choice is a choice
