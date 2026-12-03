@@ -7,6 +7,7 @@ import souther.compiler.check.RuleReadings;
 import souther.compiler.command.Why;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.Placement;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.inputs.AnInputRead;
@@ -18,11 +19,15 @@ import souther.compiler.source.SourceId;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -80,10 +85,14 @@ class AFaultIsSaidWithWhereTheCompilerWasTest {
     }
 
     private static String said(RuntimeException fault, Key<?> asked) {
+        return Why.whole(thrown(fault, asked));
+    }
+
+    private static RuntimeException thrown(RuntimeException fault, Key<?> asked) {
         RuntimeException thrown = assertThrows(RuntimeException.class,
                 () -> COMPILED.db().ask(asked));
         assertSame(fault, thrown, "the fault is thrown on as itself");
-        return Why.whole(thrown);
+        return thrown;
     }
 
     /**
@@ -133,16 +142,58 @@ class AFaultIsSaidWithWhereTheCompilerWasTest {
                 + said);
     }
 
-    /** A place no text this compilation holds is in is said without lines, and the fault with it. */
-    @Test
-    void aPlaceInNoTextIsSaidWithoutLines() {
+    /**
+     * A fault in the body at {@code body}, asked of the store with {@code before} done first: what
+     * is said of it, and the kinds of what it carries beside it.
+     */
+    private static Map.Entry<String, List<String>> saidAt(Compilation model, SourcePos body,
+                                                          Runnable before) {
         IllegalStateException fault = new IllegalStateException("a fault");
-        Reading nowhere = new Reading(new SourcePos(0, 0), "nowhere", revision -> {
+        Reading reading = new Reading(body, body.toString(), revision -> {
+            before.run();
             throw fault;
         });
-        assertTrue(said(fault, new Asking("demo", null, "nowhere",
-                db -> db.readings().revision().settled(nowhere)))
-                .endsWith("a fault; in a body written in no file"));
+        RuntimeException thrown = assertThrows(RuntimeException.class, () -> model.db().ask(
+                new Asking("demo", null, body.toString(),
+                        db -> db.readings().revision().settled(reading))));
+        assertSame(fault, thrown, "the fault is thrown on as itself");
+        return Map.entry(Why.whole(thrown), Arrays.stream(thrown.getSuppressed())
+                .map(each -> each.getClass().getSimpleName()).toList());
+    }
+
+    /**
+     * A body whose place cannot be put in lines is said by its file, and the fault is the one
+     * thrown: where the text is not held, where the place is not in the text, and where the walk is
+     * told to stop while the text is read. What failed in the reading goes beside the fault.
+     */
+    @Test
+    void aPlaceNotPutInLinesIsSaidByItsFileAndTheFaultIsKept() {
+        Map.Entry<String, List<String>> unheld = saidAt(COMPILED,
+                Placement.aFileOfThisCompile(new SourceId("unheld.sou")).at(0, 0), () -> { });
+        assertTrue(unheld.getKey().endsWith("a fault; in a body written in unheld.sou"),
+                unheld.getKey());
+        assertEquals(List.of("WhereItFailed"), unheld.getValue(), "a text not held");
+
+        Map.Entry<String, List<String>> past = saidAt(COMPILED,
+                Placement.aFileOfThisCompile(new SourceId("demo.sou")).at(9999, 0), () -> { });
+        assertTrue(past.getKey().contains("a fault; in a body written in demo.sou"), past.getKey());
+        assertEquals(List.of("WhereItFailed", "NoSuchPlace"), past.getValue(),
+                "a place the text does not have");
+
+        // A store of its own, since it is told to stop, and told only once the work is failing:
+        // the text is one nobody asked for yet, so reading it is where the stop is met.
+        AtomicBoolean told = new AtomicBoolean();
+        Compilation unchecked = Compilation.ofDocuments(
+                Map.of("stop.sou", "module stop\n"), Set.of(), ModulePath.EMPTY);
+        unchecked.abandonWhen(new Abandonment(told::get));
+        Compilation stopping = ACompiledModel.compiles(unchecked);
+        Map.Entry<String, List<String>> stopped = saidAt(stopping,
+                Placement.aFileOfThisCompile(new SourceId("unasked.sou")).at(0, 0),
+                () -> told.set(true));
+        assertTrue(stopped.getKey().contains("a fault; in a body written in unasked.sou"),
+                stopped.getKey());
+        assertEquals(List.of("WhereItFailed", "Abandoned"), stopped.getValue(),
+                "a walk told to stop");
     }
 
     @Test

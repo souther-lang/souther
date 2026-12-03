@@ -753,8 +753,9 @@ public final class Db implements StoreWork {
      *
      * <p>The outermost question puts the place in lines: here the texts are the ones the walk
      * failed over, on its thread, and what reading them reads is filed under the question that
-     * failed, which keeps nothing. A reading that fails, or a walk told to stop meanwhile, leaves
-     * the place said without lines and the fault as it was.
+     * failed, which keeps nothing. A reading that fails, or a walk told to stop meanwhile, is not
+     * dropped and does not take the fault's place: it goes beside the fault, which is thrown from
+     * there as it was, its place said without lines.
      *
      * <p>Out of the walk that answers, which every question goes through: what only a failure needs
      * is kept from the size of what every answer runs.
@@ -773,7 +774,8 @@ public final class Db implements StoreWork {
             try {
                 where.putInLines(new TheTextsThisCompileHolds(this));
             } catch (RuntimeException | Abandoned notPut) {
-                // Said where it failed without the lines, rather than in place of the fault.
+                failed.addSuppressed(notPut);
+                throw failed;
             }
         }
         return failed;
