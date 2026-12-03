@@ -3,6 +3,7 @@ package souther.compiler.reading;
 import souther.compiler.check.AnalysisBody;
 import souther.compiler.check.ElementBindings;
 import souther.compiler.check.RuleReadingSource;
+import souther.compiler.diag.SourcePos;
 import souther.compiler.inputs.AnInputRead;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputReads;
@@ -65,6 +66,11 @@ public final class WhatABodyStates implements RevisionWork<MeaningsOfABody> {
                         input.declared(source), ElementBindings.of(analysis, source.newtypes()),
                         input.dependencies()),
                 source.symbols(), source.newtypes());
+    }
+
+    @Override
+    public SourcePos bodyRead() {
+        return analysis.writtenAt();
     }
 
     @Override

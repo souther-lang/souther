@@ -15,9 +15,11 @@ import souther.compiler.values.StringFacts;
 import souther.compiler.values.StringMachineAnswers;
 
 import java.util.ArrayDeque;
+import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.DiagnosticPlace;
 import souther.compiler.diag.Primary;
+import souther.compiler.diag.WhereItFailed;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -527,6 +529,8 @@ public final class Db implements StoreWork {
         told.started(key);
         try {
             answer = key.compute(this);
+        } catch (RuntimeException failed) {
+            throw thrownThrough(failed, key);
         } finally {
             told.finished(key);
             // In the order they were read, so a caller walking the graph for reports meets them in
@@ -740,5 +744,40 @@ public final class Db implements StoreWork {
         if (frame != null) {
             frame.add(filed);
         }
+    }
+
+    /**
+     * {@code failed}, said to have been thrown through {@code key}. A compile error is an answer
+     * about the source and says where itself; anything else is a fault, and the source or module
+     * {@code key} is about is where it failed, unless something nearer the fault said so first.
+     *
+     * <p>The outermost question puts the place in lines: here the texts are the ones the walk
+     * failed over, on its thread, and what reading them reads is filed under the question that
+     * failed, which keeps nothing. A reading that fails, or a walk told to stop meanwhile, is not
+     * dropped and does not take the fault's place: it goes beside the fault, which is thrown from
+     * there as it was, its place said without lines.
+     *
+     * <p>Out of the walk that answers, which every question goes through: what only a failure needs
+     * is kept from the size of what every answer runs.
+     */
+    private RuntimeException thrownThrough(RuntimeException failed, Key<?> key) {
+        if (failed instanceof CompileException) {
+            return failed;
+        }
+        WhereItFailed where = WhereItFailed.of(failed);
+        if (key.sourceId() instanceof SourceId source) {
+            where.inTheSource(source);
+        } else if (key.module() instanceof String module) {
+            where.inTheModule(module);
+        }
+        if (inProgress.size() == 1) {
+            try {
+                where.putInLines(new TheTextsThisCompileHolds(this));
+            } catch (RuntimeException | Abandoned notPut) {
+                failed.addSuppressed(notPut);
+                throw failed;
+            }
+        }
+        return failed;
     }
 }
