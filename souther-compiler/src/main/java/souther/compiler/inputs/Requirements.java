@@ -97,7 +97,7 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
      */
     public static Requirements of(TermPath path, List<NameReach.Crossing> crossings) {
         Together moved = new Together(path.requirements());
-        Merge.Conflict conflict = moved.crossing(crossings);
+        Merge.Conflict conflict = moved.cross(crossings);
         if (conflict != null) {
             throw new IllegalArgumentException("`" + path + "` requires `" + conflict.at()
                     + "` to be both " + conflict.one().spelled() + " and "
@@ -178,7 +178,7 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
         wider.refinements.put(at, cases);
         // Choosing the case may move a name stated above it, and the name moved may meet what is
         // already stated under the case.
-        Merge.Conflict conflict = wider.crossing(List.of());
+        Merge.Conflict conflict = wider.cross(List.of());
         if (conflict != null) {
             throw new IllegalArgumentException(
                     "`" + at + "` asked to be " + cases.spelled() + " moves a requirement to `"
@@ -259,12 +259,20 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
      * <p>What it holds after each is what the merges one at a time would have made by then, the
      * order of the positions and which crossings are still to cross included, so the first that
      * cannot hold with the ones before it is found at the same one and the same position. Held by
-     * one reader and dropped once it has read the value; after a conflict it is read no more.
+     * one reader and dropped once it has read the value.
+     *
+     * <p>A conflict ends it. Requirements that cannot hold together hold no more with anything put
+     * beside them, so every later {@link #add} answers the same conflict, and what the map was left
+     * at when it was found — part of one requirement met, or a name taken from above a case and not
+     * yet put under it — is no value, and is not handed out as one.
      */
     public static final class Together {
 
         private final Map<TermPath, CasesLeft> refinements;
         private List<NameReach.Crossing> crossings;
+
+        /** The first two found unable to hold together, after which nothing here is a value. */
+        private Merge.Conflict conflict;
 
         /** Nothing required yet. */
         public Together() {
@@ -276,20 +284,34 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
             this.crossings = from.crossings;
         }
 
-        /** {@code next} put together with what is here, or the position they disagree about. */
+        /** {@code next} put together with what is here, or the position they disagree about:
+         *  the first found, whatever is added after it. */
         public Merge.Conflict add(Requirements next) {
             for (Map.Entry<TermPath, CasesLeft> each : next.refinements.entrySet()) {
-                Merge.Conflict conflict = meetInto(refinements, each.getKey(), each.getValue());
                 if (conflict != null) {
-                    return conflict;
+                    break;
                 }
+                conflict = meetInto(refinements, each.getKey(), each.getValue());
             }
-            return crossing(next.crossings);
+            return cross(next.crossings);
         }
 
-        /** What is required, as a value. */
+        /** What is required, as a value of its own that nothing added later changes. Refused
+         *  after a conflict, where nothing is. */
         public Requirements requirements() {
+            if (conflict != null) {
+                throw new IllegalStateException("requirements that cannot hold together were read"
+                        + " for what they require: " + conflict);
+            }
             return new Requirements(refinements, crossings);
+        }
+
+        /** {@link #crossing}, unless a conflict has already ended this. */
+        private Merge.Conflict cross(List<NameReach.Crossing> more) {
+            if (conflict == null) {
+                conflict = crossing(more);
+            }
+            return conflict;
         }
 
         /**
