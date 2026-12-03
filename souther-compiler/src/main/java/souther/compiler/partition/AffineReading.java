@@ -542,6 +542,12 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
          * stop in it is none, or one the analysis says on each way. Not whether a run ends there.
          */
         Optional<Core> whereAPassedOverStopIsLeftUntold(Core value, InputReads at);
+
+        /** Told of the run on every walk: where a run stops is what this reading is for. */
+        @Override
+        default boolean isToldOfTheRun() {
+            return true;
+        }
     }
 
     /**

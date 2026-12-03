@@ -39,10 +39,6 @@ public sealed interface CallPassage {
         /** The behavior has no body in the model to ask, one injected from outside it included. */
         record NoBody() implements WhyOpen {}
 
-        /** Asking the body asks the behavior again, through the calls it makes: no answer is
-         *  made, and no expression is named. */
-        record OnACycle() implements WhyOpen {}
-
         /** The body is there, and what its inputs or its rules hold is not read. */
         record NotRead() implements WhyOpen {}
 
