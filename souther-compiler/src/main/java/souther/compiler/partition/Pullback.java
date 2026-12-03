@@ -14440,7 +14440,7 @@ final class Pullback {
      * between the values it was given ({@link Inside.ACallDefinedByCases}), or null.
      *
      * <p>Not one whose cases are such a choice: those are read as the choice it is
-     * ({@link #chosenAt}), and read here as well they would be read twice.
+     * ({@link #aChoiceAt}), and read here as well they would be read twice.
      */
     private Inside.ACallDefinedByCases definedByCases(Core e, InputReads at) {
         if (!(Core.withoutStanding(e) instanceof Core.PreservedCall call)
@@ -17385,7 +17385,7 @@ final class Pullback {
      * value is of, as far as they go.
      *
      * <p>Where a reading has no rule for a value, what stopped it is what stands there, however the
-     * value was spelled on the way to it. Beside {@link #chosenAt}, which stops at the first access:
+     * value was spelled on the way to it. Beside {@link #aChoiceAt}, which stops at the first access:
      * a comparison is split into the cases of what it compares, which through an access it cannot
      * yet be.
      */
