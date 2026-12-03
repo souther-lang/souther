@@ -748,15 +748,33 @@ public final class Db implements StoreWork {
 
     /**
      * {@code failed}, said to have been thrown through {@code key}. A compile error is an answer
-     * about the source and says where itself; anything else is a fault, and the question it was
-     * thrown through is where it failed.
+     * about the source and says where itself; anything else is a fault, and the source or module
+     * {@code key} is about is where it failed, unless something nearer the fault said so first.
+     *
+     * <p>The outermost question puts the place in lines: here the texts are the ones the walk
+     * failed over, on its thread, and what reading them reads is filed under the question that
+     * failed, which keeps nothing. A reading that fails, or a walk told to stop meanwhile, leaves
+     * the place said without lines and the fault as it was.
      *
      * <p>Out of the walk that answers, which every question goes through: what only a failure needs
      * is kept from the size of what every answer runs.
      */
     private RuntimeException thrownThrough(RuntimeException failed, Key<?> key) {
-        if (!(failed instanceof CompileException)) {
-            WhereItFailed.of(failed).workingOut(key.module(), new TheTextsThisCompileHolds(this));
+        if (failed instanceof CompileException) {
+            return failed;
+        }
+        WhereItFailed where = WhereItFailed.of(failed);
+        if (key.sourceId() instanceof SourceId source) {
+            where.inTheSource(source);
+        } else if (key.module() instanceof String module) {
+            where.inTheModule(module);
+        }
+        if (inProgress.size() == 1) {
+            try {
+                where.putInLines(new TheTextsThisCompileHolds(this));
+            } catch (RuntimeException | Abandoned notPut) {
+                // Said where it failed without the lines, rather than in place of the fault.
+            }
         }
         return failed;
     }

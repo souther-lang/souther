@@ -2,40 +2,71 @@ package souther.compiler.query;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
+import souther.compiler.check.AnalysisBody;
+import souther.compiler.check.RuleReadings;
 import souther.compiler.command.Why;
+import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.diag.msg.ModuleMessage;
+import souther.compiler.inputs.AnInputRead;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.reading.WhatABodyStates;
 import souther.compiler.revision.RevisionKnowledge;
 import souther.compiler.revision.RevisionWork;
+import souther.compiler.source.SourceId;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A fault thrown while the compiler works out a question is said with where it was: the body it
- * was reading, where the work that failed reads one, and the module the question is about where it
- * does not.
+ * A fault thrown while the compiler works out a question is thrown on as itself, said with the
+ * innermost place that knows where it was: the body a piece of work was reading, or the source or
+ * module a question was about. A compile error is left as it is.
  */
 class AFaultIsSaidWithWhereTheCompilerWasTest {
 
     private static final String SOURCE = """
-            module demo exposing ( twice )
+            module demo exposing ( f )
 
-            behavior twice : (n: Int) -> Int
-            let twice (n) = n * 2
+            behavior f : (x: Int) -> Int
+            let f (x) = if x > 1 then 2 else 1
             """;
 
-    /** Work that fails, reading the body written at {@code body} or none. */
-    private record Failing(SourcePos body) implements RevisionWork<String> {
+    private static final Compilation COMPILED = ACompiledModel.compiles(
+            Compilation.ofDocuments(Map.of("demo.sou", SOURCE), Set.of(), ModulePath.EMPTY)
+                    .writtenOn(TestDay.DATE));
+
+    /** A question about {@code module} or {@code source}, answered by {@code work}. */
+    private record Asking(String module, SourceId source, String tag,
+                          Function<Db, String> work) implements Key<String> {
+
+        @Override
+        public SourceId sourceId() {
+            return source;
+        }
+
+        @Override
+        public Answer<String> compute(Db db) {
+            return Answer.of(work.apply(db));
+        }
+    }
+
+    /** Work reading the body at {@code body}, which does {@code then}. */
+    private record Reading(SourcePos body, String tag, Function<RevisionKnowledge, String> then)
+            implements RevisionWork<String> {
 
         @Override
         public String workedOut(RevisionKnowledge revision) {
-            throw new IllegalStateException("a fault");
+            return then.apply(revision);
         }
 
         @Override
@@ -44,41 +75,85 @@ class AFaultIsSaidWithWhereTheCompilerWasTest {
         }
     }
 
-    /** A question about the module {@code demo} that does the work. */
-    private record Asking(Failing work) implements Key<String> {
+    private static AnalysisBody analysis() {
+        return COMPILED.db().ask(new Bodies.Checked("demo")).value().analysisBodies().get("f");
+    }
 
-        @Override
-        public String module() {
-            return "demo";
-        }
+    private static String said(RuntimeException fault, Key<?> asked) {
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> COMPILED.db().ask(asked));
+        assertSame(fault, thrown, "the fault is thrown on as itself");
+        return Why.whole(thrown);
+    }
 
-        @Override
-        public Answer<String> compute(Db db) {
-            return Answer.of(db.readings().revision().settled(work));
-        }
+    /**
+     * The body place comes from the analysis that read it: a fault in borrowing what the input
+     * reads, inside the reading of the body's conditions, is said at that body.
+     */
+    @Test
+    void aFaultReadingABodyIsSaidAtTheBodyItsAnalysisRead() {
+        IllegalStateException fault = new IllegalStateException("a fault");
+        AnalysisBody analysis = analysis();
+        RevisionKnowledge failingOnTheInput = new RevisionKnowledge() {
+            @Override
+            public <A> A settled(RevisionWork<A> work) {
+                if (work instanceof AnInputRead) {
+                    throw fault;
+                }
+                return RevisionKnowledge.done(work, this);
+            }
+        };
+        String said = said(fault, new Asking("demo", null, "body", db -> {
+            WhatABodyStates.of(analysis, db.ask(new Adequacy.Inputs("demo")).value().get("f"),
+                    RuleReadings.of(COMPILED, "demo"), failingOnTheInput);
+            return "";
+        }));
+        assertTrue(said.contains("a fault; in the body written at demo.sou:4:"), said);
+    }
+
+    /** The innermost place is kept, whichever kind each place is. */
+    @Test
+    void theInnermostPlaceIsTheOneSaid() {
+        IllegalStateException fault = new IllegalStateException("a fault");
+        SourcePos module = COMPILED.db().ask(new Front.Exposed("demo")).value().pos();
+        Key<String> aSource = new Asking(null, new SourceId("demo.sou"), "inner", db -> {
+            throw fault;
+        });
+        assertTrue(said(fault, new Asking("demo", null, "outer", db -> db.ask(aSource).value()))
+                .endsWith("; in source demo.sou"), "a source inside a module");
+
+        IllegalStateException another = new IllegalStateException("a fault");
+        Reading inner = new Reading(analysis().writtenAt(), "inner", revision -> {
+            throw another;
+        });
+        Reading outer = new Reading(module, "outer", revision -> revision.settled(inner));
+        String said = said(another, new Asking("demo", null, "works",
+                db -> db.readings().revision().settled(outer)));
+        assertTrue(said.contains("in the body written at demo.sou:4:"), "a body inside a body: "
+                + said);
+    }
+
+    /** A place no text this compilation holds is in is said without lines, and the fault with it. */
+    @Test
+    void aPlaceInNoTextIsSaidWithoutLines() {
+        IllegalStateException fault = new IllegalStateException("a fault");
+        Reading nowhere = new Reading(new SourcePos(0, 0), "nowhere", revision -> {
+            throw fault;
+        });
+        assertTrue(said(fault, new Asking("demo", null, "nowhere",
+                db -> db.readings().revision().settled(nowhere)))
+                .endsWith("a fault; in a body written in no file"));
     }
 
     @Test
-    void aFaultReadingABodyIsSaidAtTheBody() {
-        Db db = compiled().db();
-        SourcePos body = db.ask(new Front.Exposed("demo")).value().fns().getFirst().pos();
-        String said = Why.whole(assertThrows(IllegalStateException.class,
-                () -> db.ask(new Asking(new Failing(body)))));
-        assertTrue(said.contains("a fault") && said.contains("in the body written at demo.sou:4:"),
-                said);
-    }
-
-    @Test
-    void aFaultReadingNoBodyIsSaidInTheModule() {
-        Db db = compiled().db();
-        String said = Why.whole(assertThrows(IllegalStateException.class,
-                () -> db.ask(new Asking(new Failing(null)))));
-        assertTrue(said.contains("a fault") && said.contains("in module demo"), said);
-    }
-
-    private static Compilation compiled() {
-        return ACompiledModel.compiles(
-                Compilation.ofDocuments(Map.of("demo.sou", SOURCE), Set.of(), ModulePath.EMPTY)
-                        .writtenOn(TestDay.DATE));
+    void aCompileErrorIsLeftAsItIs() {
+        CompileException refused = CompileException.of(
+                Diagnostic.say(new ModuleMessage.DuplicateModule("demo")).nowhere().build());
+        RuntimeException thrown = assertThrows(RuntimeException.class, () -> COMPILED.db().ask(
+                new Asking("demo", null, "refused", db -> {
+                    throw refused;
+                })));
+        assertSame(refused, thrown);
+        assertArrayEquals(new Throwable[0], thrown.getSuppressed(), "nothing beside it");
     }
 }
