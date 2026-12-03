@@ -8276,9 +8276,9 @@ final class Pullback {
             for (LawNumber<DeclaredArgument> number : form.coefs().keySet()) {
                 if (number instanceof LawNumber.SizeOf<DeclaredArgument>(
                         LawSubject.Argument<DeclaredArgument>(DeclaredArgument at))
-                        && chosenAt(new Denotation(applied.argument(at), reads)) != null) {
-                    return goingIn(new Inside.AChoice(new Denotation(applied.argument(at), reads)),
-                            reads, new Denotation(e, reads), fixed(e, reads),
+                        && aChoiceAt(new Denotation(applied.argument(at), reads))
+                                instanceof Inside.AChoice chosen) {
+                    return goingIn(chosen, reads, new Denotation(e, reads), fixed(e, reads),
                             taking -> new ALawRead(this, taking.apply(reads)).compared(compared));
                 }
             }
@@ -13833,7 +13833,11 @@ final class Pullback {
     /** A value the arithmetic of a number stopped at, that a reading can go into. */
     private sealed interface Inside {
 
-        /** A value chosen by cases, standing as {@code chosen}. */
+        /**
+         * A value chosen by cases: {@code chosen} is the choice itself, where it is read, and not a
+         * name that stands for it. Made only by {@link Pullback#aChoiceAt}, so every reader can ask the
+         * choice its arms.
+         */
         record AChoice(Denotation chosen) implements Inside {}
 
         /**
@@ -13887,9 +13891,8 @@ final class Pullback {
             // taken first: its condition then reads as the comparison it is on that way, which is
             // what the arms taken on the way can settle ({@link #armsLeftBy}). Read in the other
             // order, the condition is every case of the value it stops at, written out.
-            case Inside.AChoice(Denotation chosen)
-                    when chosenAt(chosen) instanceof Denotation choiceAt
-                    && Core.withoutStanding(choiceAt.value()) instanceof Core.If iff -> {
+            case Inside.AChoice(Denotation choiceAt)
+                    when Core.withoutStanding(choiceAt.value()) instanceof Core.If iff -> {
                 Inside first = whereTheConditionStops(iff, choiceAt.at());
                 if (first != null) {
                     yield goingIn(first, reads, at, fixed, again);
@@ -13922,16 +13925,13 @@ final class Pullback {
                     yield partOf(at, new Derivation.Stopped(past, fixed));
                 }
                 Core choice = chosen.value();
-                // The node whose arms the cases are read off, where they are read.
-                Denotation fork = chosenAt(chosen);
                 yield new Derivation.AComparisonOfAChoice(byItsCases(chosen, at,
                         Optional.of(AffineReading.workingOfWhatDecides(
                                 Core.withoutStanding(chosen.value()), chosen.at(), read,
                                 answersOf(trial()))),
                         arm -> readOnAnArm(again.apply(on -> on.taking(choice, arm, arms)),
-                                reads.taking(choice, arm, arms), arm, choice,
-                                fork == null ? null : fork.value(),
-                                fork == null ? null : fork.at())));
+                                reads.taking(choice, arm, arms), arm, choice, choice,
+                                chosen.at())));
             }
             // The walk ends with the value of the last application whose condition holds, or with
             // the seed where none does. Read from the seed out: what the walk ends with after an
@@ -14281,9 +14281,9 @@ final class Pullback {
      * once for every way down to it.
      */
     private Inside aWayIntoAfresh(Denotation value, Gone gone) {
-        Denotation chosen = chosenAt(value);
+        Inside.AChoice chosen = aChoiceAt(value);
         if (chosen != null) {
-            return new Inside.AChoice(chosen);
+            return chosen;
         }
         Inside.AFiniteSelection selected = intoAFiniteSelection(value);
         if (selected != null) {
@@ -16711,9 +16711,9 @@ final class Pullback {
         // takes, each counted where it is read.
         for (ASide side : List.of(left, right)) {
             if (side.whole() instanceof Denotation one
-                    && chosenAt(one) instanceof Denotation chosen
-                    && Core.withoutStanding(chosen.value()) instanceof Core.If) {
-                return goingIn(new Inside.AChoice(one), one.at(), at, false,
+                    && aChoiceAt(one) instanceof Inside.AChoice chosen
+                    && Core.withoutStanding(chosen.chosen().value()) instanceof Core.If) {
+                return goingIn(chosen, one.at(), at, false,
                         taking -> comparedCase(left.in(taking.apply(left.at())),
                                 right.in(taking.apply(right.at())), states, at));
             }
@@ -16885,6 +16885,14 @@ final class Pullback {
             }
         }
         return readings;
+    }
+
+    /**
+     * A reading going into the choice {@code side} stands for — or null where it stands for none.
+     */
+    private Inside.AChoice aChoiceAt(Denotation side) {
+        Denotation chosen = chosenAt(side);
+        return chosen == null ? null : new Inside.AChoice(chosen);
     }
 
     /**
