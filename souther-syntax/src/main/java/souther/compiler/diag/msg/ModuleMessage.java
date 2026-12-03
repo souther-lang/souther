@@ -25,6 +25,12 @@ public sealed interface ModuleMessage extends Message {
 
     record RenameTheMemberOrTheTypeItCollidesWith(String member) implements ModuleMessage, Supporting {}
 
+    @Code(DiagnosticCode.E2105)
+    record TwoClassesDifferOnlyInCase(String declared, String jvmClass, String otherClass) implements ModuleMessage, Reported {}
+
+    @Code(DiagnosticCode.E1503)
+    record TwoModulesDifferOnlyInCase(String module, String other) implements ModuleMessage, Reported {}
+
     @Code(DiagnosticCode.E1610)
     record ExposingIsTypeGranular(String write, String notThis) implements ModuleMessage, Reported {}
 

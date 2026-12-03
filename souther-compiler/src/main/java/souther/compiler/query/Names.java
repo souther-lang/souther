@@ -699,6 +699,10 @@ public final class Names {
             case Scoping.Refusal.ALetAndADataShareASpelling(Ast.FnDef fn) ->
                     Report.raised(Diagnostic.at(fn.pos())
                             .say(new DataMessage.ALetAndADataShareOneSpelling(fn.name())).build());
+            case Scoping.Refusal.ABehaviorAndADataShareASpelling(Ast.BehaviorDef behavior) ->
+                    Report.raised(Diagnostic.at(behavior.pos())
+                            .say(new DataMessage.ABehaviorAndADataShareOneSpelling(behavior.name()))
+                            .build());
         };
     }
 

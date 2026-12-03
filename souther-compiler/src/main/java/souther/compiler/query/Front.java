@@ -24,6 +24,7 @@ import souther.compiler.check.Exposing;
 import souther.compiler.check.BehaviorImplementation;
 import souther.compiler.check.Scoping;
 import souther.compiler.frontend.CstFrontend;
+import souther.compiler.jvm.CaseIgnoringFileSystem;
 import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.meta.ModulePath;
@@ -1092,11 +1093,37 @@ public final class Front {
                 return Answer.absent();
             }
             Ast.Module m = parsed.value().module();
-            if (id.equals(layout.idOfModule().get(m.name()))) {
-                return Answer.of(m.name());
+            if (!id.equals(layout.idOfModule().get(m.name()))) {
+                return Answer.absent(Report.raised(Diagnostic.say(
+                                new ModuleMessage.DuplicateModule(m.name()))
+                        .at(m.pos()).build()));
             }
-            return Answer.absent(Report.raised(Diagnostic.say(new ModuleMessage.DuplicateModule(m.name()))
-                            .at(m.pos()).build()));
+            String earlier = anEarlierModuleDifferingOnlyInCase(layout, m.name());
+            if (earlier != null) {
+                return Answer.absent(Report.raised(Diagnostic.say(
+                                new ModuleMessage.TwoModulesDifferOnlyInCase(m.name(), earlier))
+                        .at(m.pos()).build()));
+            }
+            return Answer.of(m.name());
+        }
+
+        /**
+         * A module declared before {@code module} whose name differs from it only in case, or null
+         * where there is none. A module's classes are written to a directory of its name, and a file
+         * system that ignores case takes the two directories as one ({@link CaseIgnoringFileSystem}),
+         * so the later of the two is the one refused, as a second declaration of one name is.
+         */
+        private static String anEarlierModuleDifferingOnlyInCase(Layout.Of layout, String module) {
+            String key = CaseIgnoringFileSystem.keyOf(module);
+            for (String declared : layout.idOfModule().keySet()) {
+                if (declared.equals(module)) {
+                    return null;
+                }
+                if (CaseIgnoringFileSystem.keyOf(declared).equals(key)) {
+                    return declared;
+                }
+            }
+            return null;
         }
     }
 

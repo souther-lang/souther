@@ -2,17 +2,25 @@ package souther.compiler;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.diag.Located;
+import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
+import souther.compiler.source.SourceId;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
- * A module whose classes the JVM cannot hold — two of its identities spelled as one class — is
- * refused by the check of the module, and not only where the classes are made. So what is asked
+ * A module whose classes the JVM cannot hold — two of its identities spelled as one class, or as two
+ * names a file system that ignores case keeps as one file — is refused by the check of the module,
+ * and not only where the classes are made. So what is asked
  * is the check's own answer, with nothing measured and no class made: one refusal, said once, and
  * a module that is neither observable nor shippable.
  */
@@ -82,6 +90,189 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
                     constructs Quote
                 let makeQuote (n) = Quote { subtotal = n }
                 """);
+    }
+
+    @Test
+    void aBehaviorNamedAsADataIsOneSpelling() {
+        checkedAndRefusedWith(List.of("E1012"), """
+                module probe
+
+                data Quote = { subtotal: Int }
+
+                behavior Quote : (n: Int) -> Quote
+                    constructs Quote
+                let Quote (n) = Quote { subtotal = n }
+                """);
+    }
+
+    @Test
+    void anInjectedBehaviorNamedAsADataIsOneSpelling() {
+        checkedAndRefusedWith(List.of("E1012"), """
+                module probe
+
+                data Quote = { subtotal: Int }
+
+                behavior Quote : (n: Int) -> Quote
+                """);
+    }
+
+    /** Said once, as the one spelling it is, and still nothing is emitted from it. */
+    @Test
+    void aBehaviorNamedAsADataIsNotShipped() {
+        Compilation compilation = Compilation.ofSource("""
+                module probe
+
+                data Quote = { subtotal: Int }
+
+                behavior Quote : (n: Int) -> Quote
+                    constructs Quote
+                let Quote (n) = Quote { subtotal = n }
+                """, "Main");
+        assertFalse(compilation.db().ask(new Bodies.Checked("probe")).present(), "nothing to ship");
+        ACompiledModel.refusedWith(List.of("E1012"), compilation);
+    }
+
+    @Test
+    void twoDataWhoseNamesDifferOnlyInCaseAreSaidOnce() {
+        checkedAndRefusedWith(List.of("E2105"), """
+                module probe
+
+                data Admit = { greets: Bool }
+                data admit = { greets: Bool }
+                """);
+    }
+
+    @Test
+    void aBehaviorAndADataWhoseClassesDifferOnlyInCaseAreSaidOnce() {
+        checkedAndRefusedWith(List.of("E2105"), """
+                module probe
+
+                data admit = { greets: Bool }
+
+                behavior Admit : (n: Int) -> admit
+                    constructs admit
+                let Admit (n) = admit { greets = n > 0 }
+                """);
+    }
+
+    @Test
+    void twoBehaviorsWhoseClassesDifferOnlyInCaseAreSaidOnce() {
+        checkedAndRefusedWith(List.of("E2105"), """
+                module probe
+
+                data N = Int
+
+                behavior aDmit : (n: N) -> Bool
+                let aDmit (n) = n.value > 0
+                behavior adMit : (n: N) -> Bool
+                let adMit (n) = n.value > 1
+                """);
+    }
+
+    @Test
+    void aResultUnionAndADataWhoseClassesDifferOnlyInCaseAreSaidOnce() {
+        checkedAndRefusedWith(List.of("E2105"), """
+                module probe
+
+                data Req = { n: Int }
+                data Ok = { v: Int }
+                data NotFound
+                data Billresult = { x: Int }
+
+                behavior Bill : (r: Req) -> Ok | NotFound
+                    constructs Ok
+                let Bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
+                """);
+    }
+
+    @Test
+    void aResultUnionAndABehaviorWhoseClassesDifferOnlyInCaseAreSaidOnce() {
+        checkedAndRefusedWith(List.of("E2105"), """
+                module probe
+
+                data Req = { n: Int }
+                data Ok = { v: Int }
+                data NotFound
+
+                behavior Bill : (r: Req) -> Ok | NotFound
+                    constructs Ok
+                let Bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
+                behavior Billresult : (r: Req) -> Ok
+                    constructs Ok
+                let Billresult (r) = Ok { v = r.n }
+                """);
+    }
+
+    @Test
+    void aBridgeCaseAndADataWhoseClassesDifferOnlyInCaseAreSaidOnce() {
+        checkedAndRefusedWith(List.of("E2105"), """
+                module probe
+
+                data NotFound
+                data Intcase = { x: Int }
+
+                behavior Count : (n: Int) -> Int | NotFound
+                let Count (n) = if n > 0 then n else NotFound
+                """);
+    }
+
+    @Test
+    void aBridgeCaseAndABehaviorWhoseClassesDifferOnlyInCaseAreSaidOnce() {
+        checkedAndRefusedWith(List.of("E2105"), """
+                module probe
+
+                data NotFound
+
+                behavior Count : (n: Int) -> Int | NotFound
+                let Count (n) = if n > 0 then n else NotFound
+                behavior Intcase : (n: Int) -> Bool
+                let Intcase (n) = n > 0
+                """);
+    }
+
+    @Test
+    void twoBridgeCasesWhoseClassesDifferOnlyInCaseAreSaidOnce() {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("lib.sou", """
+                module lib exposing ( INT )
+
+                data INT = Int
+                """);
+        sources.put("probe.sou", """
+                module probe
+
+                import lib ( INT )
+
+                data NotFound
+
+                behavior Count : (n: Int) -> Int | NotFound
+                let Count (n) = if n > 0 then n else NotFound
+                behavior Wrap : (n: Int) -> INT | NotFound
+                let Wrap (n) = if n > 0 then INT(n) else NotFound
+                """);
+        ACompiledModel.refusedWith(List.of("E2105"),
+                Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
+                        .writtenOn(TestDay.DATE));
+    }
+
+    @Test
+    void twoModulesWhoseNamesDifferOnlyInCaseAreSaidAtTheSecond() {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("a.sou", """
+                module shop
+
+                data Cart = { n: Int }
+                """);
+        sources.put("b.sou", """
+                module Shop
+
+                data Till = { n: Int }
+                """);
+        Compilation compilation = Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
+                .writtenOn(TestDay.DATE);
+        ACompiledModel.refusedWith(List.of("E1503"), compilation);
+        assertEquals(1, Located.diagnosticsOf(compilation.diagnostics())
+                .get(new SourceId("b.sou")).size(), "the later of the two is the one refused");
     }
 
     @Test
