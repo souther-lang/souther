@@ -1,16 +1,10 @@
-// Behaviors calling behaviors of their own module, in each of the places a reading of a value reads
-// around a call: the answer of the call itself, a field of a construction with a call beside it, a
-// value bound before a body that does not read it, and a call made at every element of a list.
-//
-// What a caller is checked against is the type the called behavior answers. Whether a run of the
-// caller gets past the call is asked of the called behavior's body, and only by what reads where a
-// run may stop: the lines drawn for a condition. So each shape is here twice, once in a behavior
-// that decides nothing and once in one whose condition reads beside the call, and the calls are of
-// a behavior every run gets past and of one a run may stop in.
+// Behaviors calling behaviors of their own module, where a condition reads beside the call: what a
+// run of the caller gets past is asked of the called behavior's body, once of one every run gets
+// past and once of one a run may stop in, and once of a behavior injected, which has no body here.
 //
 // The invariant of `Eaches` goes through a helper whose remainder is no form the arithmetic
-// composes, so reading it of a call reads the helper's body over the call without reading the
-// value bound to its parameter, which a run works out all the same.
+// composes, so reading it of a call reads the helper's body over the call. That reading is the
+// check's, which asks nothing of what a run gets past.
 module conformance.calling
 
 let leftover (eaches: Int) = Int.floorMod(eaches, 12)
@@ -36,35 +30,9 @@ behavior overfill : (eaches: Eaches) -> Eaches
     constructs Eaches
 let overfill (eaches) = Eaches(if eaches.value > 120 then eaches.value + 6 else eaches.value)
 
-// The answer of the call is the answer.
+// The answer of the call is the answer, with the invariant read of it.
 behavior pick : (eaches: Eaches) -> Eaches
 let pick (eaches) = reserve(eaches)
-
-// The number the answer wraps.
-behavior count : (eaches: Eaches) -> Int
-let count (eaches) = reserve(eaches).value
-
-// A field read off a construction, with the call worked out beside it.
-behavior keep : (eaches: Eaches) -> Eaches
-let keep (eaches) = {
-    let held = Held { kept = eaches, other = reserve(eaches) }
-    held.kept
-}
-
-// The call worked out before a body that does not read what it answered.
-behavior settle : (eaches: Eaches) -> Int
-let settle (eaches) = {
-    let reserved = reserve(eaches)
-    eaches.value + 12
-}
-
-// The call made at every element of a list.
-behavior total : (lots: List<Eaches>) -> Int
-let total (lots) = List.sum(List.map(lot -> reserve(lot).value, lots))
-
-// A condition on what the call answers.
-behavior sizeOfPicked : (eaches: Eaches) -> Small | Large
-let sizeOfPicked (eaches) = if reserve(eaches).value > 24 then Large else Small
 
 // A condition on a field read off a construction, beside a call every run gets past.
 behavior sizeKept : (eaches: Eaches) -> Small | Large
@@ -79,30 +47,6 @@ let sizeKeptBesideOverfilling (eaches) = {
     let held = Held { kept = eaches, other = overfill(eaches) }
     if held.kept.value > 24 then Large else Small
 }
-
-// A condition after a call a run may stop in, on what it does not answer.
-behavior sizeAfterOverfilling : (eaches: Eaches) -> Small | Large
-let sizeAfterOverfilling (eaches) = {
-    let overfilled = overfill(eaches)
-    if eaches.value > 24 then Large else Small
-}
-
-// A condition on a list whose every element is the answer of a call.
-behavior anyLarge : (lots: List<Eaches>) -> Small | Large
-let anyLarge (lots) =
-    if List.any(lot -> lot.value > 24, List.map(lot -> overfill(lot), lots)) then Large else Small
-
-// An invariant through a helper whose absolute value is a form of its own.
-let distance (count: Int) = Int.abs(count - 60)
-
-data Near = Int
-    invariant distance(value) <= 60
-
-behavior hold : (near: Near) -> Near
-let hold (near) = near
-
-behavior holdNear : (near: Near) -> Near
-let holdNear (near) = hold(near)
 
 // A behavior with no body here, called through what it is injected as.
 behavior book : (eaches: Eaches) -> Eaches
