@@ -1,5 +1,6 @@
 package souther.compiler.query;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -15,9 +16,11 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What the check of a module reads, short of the check of another module, reads no check.
+ * What the check of a module reads, short of the check of another module, reads no check, and
+ * neither does what the inputs of its behaviors are worked out of.
  *
  * <p>A check is what everything after it reads: the observable bodies, the rows, whether a run
  * gets past a call. So a check that reads any of those is waiting on something that is waiting on
@@ -62,14 +65,22 @@ class ACheckReadsAnotherCheckOnlyByAskingItTest {
                         """)));
     }
 
+    /**
+     * The inputs a behavior's rows are read over are worked out of the checked body before any
+     * row, so what they read is held to the same: a check reached through anything but a check is
+     * the inputs waiting on what is worked out over them. Measured at the reading's level, which
+     * works the inputs out and draws no line.
+     */
     @ParameterizedTest(name = "{0}")
     @MethodSource("models")
-    void nothingACheckReadsReadsACheck(String shape, List<String> sources) {
-        Db db = ACompiledModel.checks(Compilation.ofSources(sources, ModulePath.EMPTY)).db();
+    void nothingACheckOrTheInputsReadReadsACheck(String shape, List<String> sources) {
+        Compilation model = Compilation.ofSources(sources, ModulePath.EMPTY);
+        model.measure(new Adequacy.Asked(Adequacy.Level.OFF, false));
+        Db db = ACompiledModel.compiles(model).db();
         Map<Key<?>, Key<?>> readBy = new HashMap<>();
         Deque<Key<?>> left = new ArrayDeque<>();
         for (Key<?> key : db.everyAnswer().keySet()) {
-            if (key instanceof Bodies.Checked) {
+            if (key instanceof Bodies.Checked || key instanceof Adequacy.InputsOf) {
                 readBy.put(key, key);
                 left.push(key);
             }
@@ -86,6 +97,43 @@ class ACheckReadsAnotherCheckOnlyByAskingItTest {
             }
         }
         assertEquals(List.of(), wrong, shape);
+        assertTrue(readBy.keySet().stream().anyMatch(Adequacy.InputsOf.class::isInstance),
+                "the inputs were worked out, so they were asked");
+    }
+
+    /**
+     * Behaviors that reach each other through calls are refused, and measured all the same ask
+     * nothing of each other's bodies: a refused module has no body to observe, so whether a run
+     * gets past a call of one is answered before the other is asked, and the cycle the calls
+     * make is never one of questions. Which is why a question of that is never on a cycle.
+     */
+    @Test
+    void behaviorsThatReachEachOtherAreRefusedAndTheirMeasureAsksNoCycle() {
+        Compilation model = Compilation.ofSource("""
+                module loop
+
+                data A = { x: Int }
+
+                data Held = { kept: A, other: A }
+
+                data Small
+
+                data Large
+
+                behavior there : (a: A) -> A
+                let there (a) = back(a)
+
+                behavior back : (a: A) -> A
+                let back (a) = there(a)
+
+                behavior size : (a: A) -> Small | Large
+                let size (a) = {
+                    let held = Held { kept = a, other = there(a) }
+                    if held.kept.x > 0 then Large else Small
+                }
+                """, "Main");
+        model.measure(Adequacy.Asked.fullReport());
+        ACompiledModel.refusedWith(List.of("E1608"), model);
     }
 
     /** What {@code key} was reached through, back to the check it was read for. */
