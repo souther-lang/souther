@@ -7612,8 +7612,6 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                 case CallPassage.Open(var why) -> switch (why) {
                     case CallPassage.WhyOpen.NoBody _ ->
                             new ReportMessage.TheCalledBehaviorHasNoBody(called);
-                    case CallPassage.WhyOpen.OnACycle _ ->
-                            new ReportMessage.TheCalledBehaviorReachesItself(called);
                     case CallPassage.WhyOpen.NotRead _ ->
                             new ReportMessage.TheCalledBehaviorIsNotRead(called);
                     case CallPassage.WhyOpen.MayStopAt(var next) ->
@@ -11737,7 +11735,6 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             case CallPassage.Open(var why) -> {
                 switch (why) {
                     case CallPassage.WhyOpen.NoBody _ -> into.put("reason", "no_body");
-                    case CallPassage.WhyOpen.OnACycle _ -> into.put("reason", "reaches_itself");
                     case CallPassage.WhyOpen.NotRead _ -> into.put("reason", "not_read");
                     case CallPassage.WhyOpen.MayStopAt(var place) -> {
                         into.put("reason", "may_stop");

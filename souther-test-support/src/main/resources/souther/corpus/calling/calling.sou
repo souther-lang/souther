@@ -1,0 +1,56 @@
+// Behaviors calling behaviors of their own module, where a condition reads beside the call: what a
+// run of the caller gets past is asked of the called behavior's body, once of one every run gets
+// past and once of one a run may stop in, and once of a behavior injected, which has no body here.
+//
+// The invariant of `Eaches` goes through a helper whose remainder is no form the arithmetic
+// composes, so reading it of a call reads the helper's body over the call. That reading is the
+// check's, which asks nothing of what a run gets past.
+module conformance.calling
+
+let leftover (eaches: Int) = Int.floorMod(eaches, 12)
+
+data Eaches = Int
+    invariant leftover(value) == 0
+
+data Held =
+    { kept: Eaches
+    , other: Eaches
+    }
+
+data Small
+
+data Large
+
+// Every run gets past it.
+behavior reserve : (eaches: Eaches) -> Eaches
+let reserve (eaches) = eaches
+
+// A run stops in it past ten dozen, where the half dozen it adds leaves no whole dozen.
+behavior overfill : (eaches: Eaches) -> Eaches
+    constructs Eaches
+let overfill (eaches) = Eaches(if eaches.value > 120 then eaches.value + 6 else eaches.value)
+
+// The answer of the call is the answer, with the invariant read of it.
+behavior pick : (eaches: Eaches) -> Eaches
+let pick (eaches) = reserve(eaches)
+
+// A condition on a field read off a construction, beside a call every run gets past.
+behavior sizeKept : (eaches: Eaches) -> Small | Large
+let sizeKept (eaches) = {
+    let held = Held { kept = eaches, other = reserve(eaches) }
+    if held.kept.value > 24 then Large else Small
+}
+
+// The same beside a call a run may stop in.
+behavior sizeKeptBesideOverfilling : (eaches: Eaches) -> Small | Large
+let sizeKeptBesideOverfilling (eaches) = {
+    let held = Held { kept = eaches, other = overfill(eaches) }
+    if held.kept.value > 24 then Large else Small
+}
+
+// A behavior with no body here, called through what it is injected as.
+behavior book : (eaches: Eaches) -> Eaches
+
+behavior place : (eaches: Eaches) -> Small | Large
+    depends on book
+let place (eaches, book) = if book(eaches).value > 24 then Large else Small

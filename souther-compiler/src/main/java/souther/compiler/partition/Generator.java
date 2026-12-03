@@ -2579,7 +2579,7 @@ public final class Generator {
                     // behavior whose positions nothing divides has no class to look in.
                     List<Purpose> purposes = List.of(new Purpose.ForAReplacement(asked));
                     List<FixtureTemplate> composedFirst = looking.tookFromComposing(() -> composed(
-                            axes, composes(axes.axes()), HeldTogether.Asked.NOTHING, check,
+                            axes, composes(axes), HeldTogether.Asked.NOTHING, check,
                             Map.of(), witnessedBy(looking, purposes, answers), looking.scope()));
                     GeneratedRow seen = composedFirst == null ? null
                             : new GeneratedRow(purposes, composedFirst, answers);
@@ -2702,7 +2702,7 @@ public final class Generator {
                 }
             }
             List<GeneratedRow> rows = new ArrayList<>();
-            looking.tookFromComposing(() -> composed(axes, composes(axes.axes()),
+            looking.tookFromComposing(() -> composed(axes, composes(axes),
                     HeldTogether.Asked.NOTHING, check, kept,
                     atMost(MOST_REPAIRS, () -> looking.composingStopped(
                                     List.of(WorkFigure.CANDIDATES_A_REPAIR_BUILDS
@@ -4870,7 +4870,7 @@ public final class Generator {
         // say; how many of them may be built is this class's own budget.
         Building building = new Building(axes, pins, purposes, label, check, MOST_REPAIRS,
                 references, answers, held, accepts, rechoosing, scope, answersNothing);
-        WhatEachClassRequires requires = new WhatEachClassRequires(axes.axes(), scope);
+        WhatEachClassRequires requires = new WhatEachClassRequires(axes, scope);
         Traversal stated = nearestFirst(requires, reading, origins, admits, building);
         if (stated == Traversal.SATISFIED) {
             return new Searched(building.found, building.foundAt, building.foundAgainst, null,
@@ -5531,21 +5531,21 @@ public final class Generator {
                 return List.of();
             }
             List<Axis> axes = requires.axes;
-            Requirements leaving = axes.get(axis).requiring(axes.get(axis).classes().get(from));
-            Requirements entering = axes.get(axis).requiring(axes.get(axis).classes().get(to));
+            Requirements leaving = requires.requiring(axis, from);
+            Requirements entering = requires.requiring(axis, to);
             List<int[]> changed = new ArrayList<>();
             // Out from under the case left first, so that what is put under the one entered is
             // asked beside the row as it now is.
             for (int j = axis + 1; j < where.length; j++) {
                 if (movable[j] && where[j] != NOT_HERE
-                        && !axes.get(j).requirements().compatibleWith(entering)) {
+                        && !requires.requirements(j).compatibleWith(entering)) {
                     changed.add(new int[] {j, where[j]});
                     remove(j, where[j]);
                     where[j] = NOT_HERE;
                 }
             }
             for (int j = axis + 1; j < where.length; j++) {
-                Requirements own = axes.get(j).requirements();
+                Requirements own = requires.requirements(j);
                 if (!movable[j] || where[j] != NOT_HERE || own.compatibleWith(leaving)
                         || !own.compatibleWith(entering)) {
                     continue;
@@ -5635,17 +5635,18 @@ public final class Generator {
     }
 
     /**
-     * What each class of each position requires of the row, read once for a walk.
+     * What each class of each position requires of the row, and what else a walk over the classes
+     * asks of them.
      *
      * <p>A walk moves the same few positions through the same classes over and over. What a class
-     * requires does not change with where the rest of the row stands, and reading it is most of
-     * what a move costs.
+     * requires does not change with where the rest of the row stands, so it is read once, by the
+     * axes it is read off ({@link MeasuredInput.MeasuredAxes#requiring}).
      */
     private static final class WhatEachClassRequires {
 
-        private final List<Axis> axes;
+        private final MeasuredInput.MeasuredAxes measured;
 
-        private final List<List<Map<TermPath, CasesLeft>>> read = new ArrayList<>();
+        private final List<Axis> axes;
 
         /** What the pair space says of two classes beside their requirements. */
         private final ClassCoexistence coexistence;
@@ -5653,17 +5654,15 @@ public final class Generator {
         /** Which positions a walk over these classes may move. */
         private final MoveScope scope;
 
-        WhatEachClassRequires(List<Axis> axes) {
+        WhatEachClassRequires(MeasuredInput.MeasuredAxes axes) {
             this(axes, MoveScope.EVERYTHING);
         }
 
-        WhatEachClassRequires(List<Axis> axes, MoveScope scope) {
-            this.axes = axes;
+        WhatEachClassRequires(MeasuredInput.MeasuredAxes axes, MoveScope scope) {
+            this.measured = axes;
+            this.axes = axes.axes();
             this.scope = scope;
-            for (Axis axis : axes) {
-                read.add(new ArrayList<>(Collections.nCopies(axis.classes().size(), null)));
-            }
-            this.coexistence = ClassCoexistence.among(axes);
+            this.coexistence = ClassCoexistence.among(this.axes);
         }
 
         /** Whether a walk may move the position {@code axis}. */
@@ -5671,14 +5670,19 @@ public final class Generator {
             return scope.moves(axes.get(axis));
         }
 
+        /** What the position {@code axis} requires of a row for it to exist there. */
+        Requirements requirements(int axis) {
+            return measured.requirements(axis);
+        }
+
         /** What standing {@code axis} at its class {@code cls} requires. */
+        Requirements requiring(int axis, int cls) {
+            return measured.requiring(axis, cls);
+        }
+
+        /** The positions of the same, each with the cases it leaves there. */
         Map<TermPath, CasesLeft> of(int axis, int cls) {
-            Map<TermPath, CasesLeft> known = read.get(axis).get(cls);
-            if (known == null) {
-                known = axes.get(axis).requiring(axes.get(axis).classes().get(cls)).refinements();
-                read.get(axis).set(cls, known);
-            }
-            return known;
+            return requiring(axis, cls).refinements();
         }
 
         /**
@@ -5977,7 +5981,7 @@ public final class Generator {
             observed.add(value);
         }
         Map<AxisId, Classification> where = InputClassifications.of(observed, axes);
-        int[] out = composes(axes.axes());
+        int[] out = composes(axes);
         for (int i = 0; i < axes.size(); i++) {
             Classification here = where.get(axes.get(i).id());
             if (here == null) {
@@ -6020,7 +6024,7 @@ public final class Generator {
                         out.size()));
             }
         }
-        out.add(new ResolvedOrigin(new ResolvedOrigin.Origin.Composition(), composes(axes.axes()),
+        out.add(new ResolvedOrigin(new ResolvedOrigin.Origin.Composition(), composes(axes),
                 out.size()));
         return List.copyOf(out);
     }
@@ -6036,7 +6040,7 @@ public final class Generator {
     }
 
     /** Where every position stands when a row is composed from the classes alone. */
-    private static int[] composes(List<Axis> axes) {
+    private static int[] composes(MeasuredInput.MeasuredAxes axes) {
         return standing(new WhatEachClassRequires(axes), null, new int[0]);
     }
 
@@ -12441,7 +12445,7 @@ public final class Generator {
             this.axes = axes;
             this.held = held;
             this.scope = MoveScope.leavingStanding(trial.parametersTheBodyDoesNotRead());
-            this.requires = new WhatEachClassRequires(axes.axes(), scope);
+            this.requires = new WhatEachClassRequires(axes, scope);
             this.selection = selection;
             this.check = check;
             this.trial = trial;
@@ -13508,7 +13512,7 @@ public final class Generator {
         // the paths and off the classes together, because both state one: a position under a
         // refinement requires it by being there at all, and a class of the position above states
         // the same requirement by being the class it is.
-        Requirements required = Requirements.NONE;
+        Requirements.Together requiredSoFar = new Requirements.Together();
         for (int i = 0; i < axes.size(); i++) {
             // A position this row stands at no class of. What it would have required is not
             // something the row has to meet, and there is nothing to compose for it.
@@ -13517,23 +13521,21 @@ public final class Generator {
             }
             TermPath path = axes.get(i).path();
             String at = label(axes.get(i), where[i]);
-            Requirements.Merge both =
-                    required.merge(axes.get(i).requiring(axes.get(i).classes().get(where[i])));
+            Requirements.Merge.Conflict against = requiredSoFar.add(
+                    axes.requiring(i, where[i]));
             // A row that would have to be two things at one position. Which is not a combination
             // the model has at all — said here, and said as that: reported as a value nothing
             // composed, an author would go looking for a row that cannot exist.
-            if (!(both instanceof Requirements.Merge.Merged merged)) {
+            if (against != null) {
                 // Which position, and which two it would have to be. The reason is the category a
                 // reader acts on and this is the sentence that says which case of it this was —
                 // without it an author is told a row is impossible and left to work out why.
-                Requirements.Merge.Conflict against = (Requirements.Merge.Conflict) both;
                 return RowComposed.Failed.ofTheRow(new Attempt(null,
                         UnresolvedCombination.Reason.ONE_POSITION_CANNOT_BE_BOTH,
                         at, Optional.of(new SearchMessage.WouldHaveToBeBoth(
                                 String.valueOf(against.at()), against.one().spelled(),
                                 against.other().spelled()))));
             }
-            required = merged.requirements();
             PartitionClass cls = axes.get(i).classes().get(where[i]);
             switch (cls.representatives()) {
                 // A class that narrows the position states the narrowing and nothing else. What
@@ -13608,12 +13610,12 @@ public final class Generator {
         // The cases the comparisons take the row through, beside the ones its classes do. Then
         // what stands inside a value composed whole is that value's, and not something the rest of
         // the parameter is planned against: the plan does not look under a location it is handed.
-        if (!(required.merge(holding.required())
-                instanceof Requirements.Merge.Merged(Requirements withTheWay))) {
+        if (requiredSoFar.add(holding.required()) != null) {
             return RowComposed.Failed.ofTheRow(new Attempt(null,
                     UnresolvedCombination.Reason.ONE_POSITION_CANNOT_BE_BOTH,
                     null, Optional.of(new SearchMessage.TheWayTakesACaseItsClassesDoNot())));
         }
+        Requirements withTheWay = requiredSoFar.requirements();
         // And what the way asks the elements of its containers to be, which the elements are
         // written as. Where that is two things at one position inside an element, beside each
         // other or beside the classes, the elements are written alike and no row is — which is
@@ -13630,7 +13632,7 @@ public final class Generator {
                         Optional.of(ElementWrites.writtenAlike(conflict.at()))));
             }
         }
-        required = strictlyUnder(withTheWay, composedWhole, false);
+        Requirements required = strictlyUnder(withTheWay, composedWhole, false);
         // And the locations only a comparison asked about, which no class wrote. Not one the row
         // is narrowed at: what has to hold of it is then one thing said two ways — the case it is,
         // and the place it stands at — and the case says how it is built while the place is what
@@ -14094,21 +14096,20 @@ public final class Generator {
         for (int p = 0; p < subject.parameters().size(); p++) {
             String head = subject.parameters().get(p);
             Map<TermPath, List<FixtureTemplate>> here = new LinkedHashMap<>();
-            Requirements required = Requirements.NONE;
+            Requirements.Together requiredSoFar = new Requirements.Together();
             for (Map.Entry<TermPath, FixtureTemplate> each : fixed.entrySet()) {
                 if (!each.getKey().head().equals(head)) {
                     continue;
                 }
                 here.put(each.getKey(), List.of(each.getValue()));
-                if (!(required.merge(each.getKey().requirements())
-                        instanceof Requirements.Merge.Merged merged)) {
+                if (requiredSoFar.add(each.getKey().requirements()) != null) {
                     return Optional.empty();
                 }
-                required = merged.requirements();
             }
             if (here.isEmpty()) {
                 continue;
             }
+            Requirements required = requiredSoFar.requirements();
             FixtureTemplate[] taken = {null};
             Outcome tried = valueAt(subject, p, here, Map.of(), settledIn(here), required,
                     new Handed(ContentsAsked.NONE, ValuesHandedOn.NONE), check, new FoundOut(),
@@ -15504,7 +15505,7 @@ public final class Generator {
         // What the row is about, settled before anything is chosen beside it. A class never
         // contradicts its own position: what a path requires is required at the positions above it,
         // and what a class selects is selected at the position itself.
-        Requirements required = Requirements.NONE;
+        Requirements.Together atTheAnchors = new Requirements.Together();
         for (int at : anchors) {
             if (from == null || from[at] == NOT_HERE) {
                 continue;
@@ -15513,12 +15514,11 @@ public final class Generator {
                 return null;
             }
             where[at] = from[at];
-            if (!(required.merge(axes.get(at).requiring(axes.get(at).classes().get(from[at])))
-                    instanceof Requirements.Merge.Merged merged)) {
+            if (atTheAnchors.add(requires.requiring(at, from[at])) != null) {
                 return null;
             }
-            required = merged.requirements();
         }
+        Requirements required = atTheAnchors.requirements();
         for (int i = 0; i < axes.size(); i++) {
             if (where[i] != NOT_HERE || anchored(anchors, i)) {
                 continue;
@@ -15527,7 +15527,7 @@ public final class Generator {
             Requirements soFar = required;
             // What the position itself requires, before any class of it is chosen. A position the
             // row cannot be at takes no class, whichever class would otherwise have stood here.
-            if (!soFar.compatibleWith(axis.requirements())) {
+            if (!soFar.compatibleWith(requires.requirements(i))) {
                 continue;
             }
             int here = i;
@@ -15536,15 +15536,15 @@ public final class Generator {
             // takes none.
             int kept = from != null && i < from.length && from[i] != NOT_HERE
                     && admits.at(here, from[i])
-                    && soFar.compatibleWith(axis.requiring(axis.classes().get(from[i])))
+                    && soFar.compatibleWith(requires.requiring(here, from[i]))
                     && !leavesNoRoomBeside(requires, where, here, from[i])
                     ? from[i]
                     : standingAt(axis, c -> admits.at(here, c) && soFar.compatibleWith(
-                            axis.requiring(axis.classes().get(c)))
+                            requires.requiring(here, c))
                             && !leavesNoRoomBeside(requires, where, here, c));
             where[i] = kept;
             if (kept != NOT_HERE
-                    && soFar.merge(axis.requiring(axis.classes().get(kept)))
+                    && soFar.merge(requires.requiring(here, kept))
                             instanceof Requirements.Merge.Merged merged) {
                 required = merged.requirements();
             }

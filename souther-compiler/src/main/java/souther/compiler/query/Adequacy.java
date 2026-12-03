@@ -5372,8 +5372,13 @@ public final class Adequacy {
      * <p>Asked of the body over the behavior's own inputs, once, and of nothing a caller hands it,
      * so it is the behavior's and not the call's. Asked whether or not the build measures the
      * behavior, since a caller that is measured reads it: no line of the body is drawn for it. No
-     * where there is no body here to ask. A behavior that reaches itself is refused as that, and is
-     * told of nothing.
+     * where there is no body here to ask.
+     *
+     * <p>Never on a cycle. A behavior that reaches itself through calls is refused (E1608), and a
+     * refused module has no observable body, so this is answered before anything it calls is
+     * asked. What is asked while it is worked out is the called behaviors and the stages after the
+     * check, and never the check of a body: a cycle through here is this compiler asking a check
+     * for the analysis that reads it, and it fails as one.
      *
      * <p>Where the runs are not shown to get past, what that rests on is said with it: the
      * expression in the body where the proof gave out ({@link GuardThresholds#whereARowsRunMayEnd}),
@@ -5406,11 +5411,6 @@ public final class Adequacy {
             return Answer.of(stop.<CallPassage>map(at -> new CallPassage.Open(
                     new CallPassage.WhyOpen.MayStopAt(StopOrigin.of(at, answers))))
                     .orElse(CallPassage.PAST));
-        }
-
-        @Override
-        public Answer<CallPassage> onCycle(List<Key<?>> cycle) {
-            return Answer.of(new CallPassage.Open(new CallPassage.WhyOpen.OnACycle()));
         }
     }
 
