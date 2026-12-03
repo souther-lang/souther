@@ -2397,6 +2397,13 @@ public sealed interface ElementValue {
                     }
                 }
 
+                /** Told of the run only where the operations are asked for: the value of an element
+                 *  alone is read without them. */
+                @Override
+                public boolean isToldOfTheRun() {
+                    return operations != null;
+                }
+
                 /** An operation the walk could not read has no form to keep: what it works out is
                  *  told by nobody here, so the operations kept are not every one. */
                 @Override

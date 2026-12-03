@@ -261,6 +261,21 @@ public final class AffineForms {
         }
 
         /**
+         * Whether this reading is told what a run works out as well as what the value is: the
+         * value bound before a body that did not read it ({@link #bound}), the parts of a
+         * construction worked out beside the field read off it ({@link #unobserved}). A reading
+         * that is not reads the value alone.
+         *
+         * <p>The walk asks where such a part may end a run only of a reading that is told. Where a
+         * run of a row gets past a call is the called behavior's analysis ({@link ARowsRun}), and
+         * a reading of the value alone, the one a type is checked with among them, is not to wait
+         * on that analysis for an answer it does nothing with.
+         */
+        default boolean isToldOfTheRun() {
+            return false;
+        }
+
+        /**
          * That the walk read {@code construct}, a newtype's construction, as {@code value}, the
          * form of the number it wraps. Making it checks the clauses of the type, which stops a run
          * where the number is not one they leave.
@@ -580,6 +595,11 @@ public final class AffineForms {
         @Override
         public void bound(Core.LetIn binding, E at) {
             of.bound(binding, at);
+        }
+
+        @Override
+        public boolean isToldOfTheRun() {
+            return of.isToldOfTheRun();
         }
 
         @Override
@@ -1216,6 +1236,11 @@ public final class AffineForms {
         @Override
         void bound(Core.LetIn binding, E at);
 
+        /** Whether the hooks are told anything at all ({@link Reading#isToldOfTheRun}): a reading
+         *  that answers them all may still ask only for the value on some walks. */
+        @Override
+        boolean isToldOfTheRun();
+
         /** A node read without telling of every operation it works out
          *  ({@link Reading#unobserved}). */
         @Override
@@ -1721,7 +1746,8 @@ public final class AffineForms {
                     }
                     // Read off the construction that gave the value, whose other parts are worked
                     // out all the same: untold where one of them can end a run.
-                    if (!ValueStanding.theConstructionAndItsRestEndNone(fa, at, reading,
+                    if (reading.isToldOfTheRun()
+                            && !ValueStanding.theConstructionAndItsRestEndNone(fa, at, reading,
                             following, reading::makingEndsNoRunOver,
                             reading.declarations().answers())) {
                         reading.unobserved(e, at);
@@ -1762,6 +1788,7 @@ public final class AffineForms {
                 // not taken — is read nowhere else. Where the body composed nothing the walk
                 // stopped in it, and what it stopped at is whoever reads that one's to answer for.
                 if (body != null && (bound == null || following.timesRead(bound) == readBefore)
+                        && reading.isToldOfTheRun()
                         && !ARowsRun.getsPastBeneath(li.value(),
                                 reading.declarations().answers())) {
                     reading.bound(li, at);
