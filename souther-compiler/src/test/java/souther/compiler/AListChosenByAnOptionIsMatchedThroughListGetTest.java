@@ -1,7 +1,6 @@
 package souther.compiler;
 
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.SourceRendering;
 import souther.compiler.query.Adequacy;
@@ -101,18 +100,19 @@ class AListChosenByAnOptionIsMatchedThroughListGetTest {
                 .toList();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {BOUND, FROM_A_HELPER, FROM_OPTION_MAP, NON_EMPTY_ARMS, IN_PLACE})
-    void itCompiles(String behavior) {
-        ACompiledModel.answered(source(behavior));
+    @Test
+    void aListWithAnElementOnEveryArmCompiles() {
+        ACompiledModel.answered(source(NON_EMPTY_ARMS));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {BOUND, FROM_A_HELPER, FROM_OPTION_MAP})
-    void aNameForTheListDrawsTheLinesTheListWrittenInPlaceDraws(String behavior) {
+    /** Each model is held to compile by {@link ACompiledModel#measured}, the one in place too. */
+    @Test
+    void aNameForTheListDrawsTheLinesTheListWrittenInPlaceDraws() {
         List<String> inPlace = linesDrawn(IN_PLACE);
 
         assertFalse(inPlace.isEmpty(), "the list written in place draws a line");
-        assertEquals(inPlace, linesDrawn(behavior));
+        for (String named : List.of(BOUND, FROM_A_HELPER, FROM_OPTION_MAP)) {
+            assertEquals(inPlace, linesDrawn(named), named);
+        }
     }
 }
