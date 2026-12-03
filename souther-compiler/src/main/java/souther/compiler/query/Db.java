@@ -15,9 +15,11 @@ import souther.compiler.values.StringFacts;
 import souther.compiler.values.StringMachineAnswers;
 
 import java.util.ArrayDeque;
+import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.DiagnosticPlace;
 import souther.compiler.diag.Primary;
+import souther.compiler.diag.WhereItFailed;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -527,6 +529,8 @@ public final class Db implements StoreWork {
         told.started(key);
         try {
             answer = key.compute(this);
+        } catch (RuntimeException failed) {
+            throw thrownThrough(failed, key);
         } finally {
             told.finished(key);
             // In the order they were read, so a caller walking the graph for reports meets them in
@@ -740,5 +744,20 @@ public final class Db implements StoreWork {
         if (frame != null) {
             frame.add(filed);
         }
+    }
+
+    /**
+     * {@code failed}, said to have been thrown through {@code key}. A compile error is an answer
+     * about the source and says where itself; anything else is a fault, and the question it was
+     * thrown through is where it failed.
+     *
+     * <p>Out of the walk that answers, which every question goes through: what only a failure needs
+     * is kept from the size of what every answer runs.
+     */
+    private RuntimeException thrownThrough(RuntimeException failed, Key<?> key) {
+        if (!(failed instanceof CompileException)) {
+            WhereItFailed.of(failed).workingOut(key.module(), new TheTextsThisCompileHolds(this));
+        }
+        return failed;
     }
 }
