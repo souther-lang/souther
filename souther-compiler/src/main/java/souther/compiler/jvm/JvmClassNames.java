@@ -77,7 +77,8 @@ public final class JvmClassNames {
                 }
                 throw CompileException.of(Diagnostic.at(bd.pos())
                         .say(new BehaviorMessage.ABehaviorCapitalizesOntoAData(bd.name(), data.name()))
-                        .hint(new BehaviorMessage.ABehaviorIsWrittenAsItsClassIsCalled(data.name()))
+                        .hint(new BehaviorMessage.NameTheDataForWhatTheBehaviorAnswers(bd.name(),
+                                data.name()))
                         .build());
             }
             BehaviorClass prev = behaviorClasses.putIfAbsent(fileOf(cls),
