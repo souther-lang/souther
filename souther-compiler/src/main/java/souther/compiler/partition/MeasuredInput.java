@@ -13,6 +13,7 @@ import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.InputReading;
 import souther.compiler.inputs.NameReach;
 import souther.compiler.inputs.Quantities;
+import souther.compiler.inputs.Requirements;
 import souther.compiler.inputs.RuleRoots;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.Proposition;
@@ -669,9 +670,44 @@ public final class MeasuredInput {
         private final MeasuredInput subject;
         private final List<Axis> axes;
 
+        /** What a row requires for each axis's position to exist, and for it to stand at each of
+         *  the axis's classes: the first of each row is the position's, then one per class.
+         *  Filled as it is first asked. A search asks it of the same few classes for every row it
+         *  writes, and the answer is read off the axis alone. Two threads asking at once each
+         *  build the same value, and a value whose fields are all final is seen whole by whichever
+         *  reads it. */
+        private final Requirements[][] required;
+
         private MeasuredAxes(MeasuredInput subject, List<Axis> axes) {
             this.subject = subject;
             this.axes = List.copyOf(axes);
+            this.required = new Requirements[this.axes.size()][];
+            for (int at = 0; at < required.length; at++) {
+                required[at] = new Requirements[1 + this.axes.get(at).classes().size()];
+            }
+        }
+
+        /** What a row has to be for the {@code axis}th position to exist in it
+         *  ({@link Axis#requirements}). */
+        public Requirements requirements(int axis) {
+            Requirements known = required[axis][0];
+            if (known == null) {
+                known = axes.get(axis).requirements();
+                required[axis][0] = known;
+            }
+            return known;
+        }
+
+        /** What a row standing the {@code axis}th position at its class {@code cls} requires
+         *  ({@link Axis#requiring}). */
+        public Requirements requiring(int axis, int cls) {
+            Requirements known = required[axis][1 + cls];
+            if (known == null) {
+                Axis at = axes.get(axis);
+                known = at.requiring(at.classes().get(cls));
+                required[axis][1 + cls] = known;
+            }
+            return known;
         }
 
         /** The measurement these were measured at, and the walk a row of it is written by. */
