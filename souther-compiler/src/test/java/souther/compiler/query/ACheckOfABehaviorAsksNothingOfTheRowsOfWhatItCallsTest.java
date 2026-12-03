@@ -82,7 +82,18 @@ class ACheckOfABehaviorAsksNothingOfTheRowsOfWhatItCallsTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("models")
     void theModelCompilesAndItsChecksAskNoRowsOfACall(String shape, String model) {
-        Compilation compiled = ACompiledModel.answered(model);
+        checksAskNoRows(shape, ACompiledModel.answered(model));
+    }
+
+    /** The same where the rows are asked for, which is where whether a run gets past the call
+     *  is worked out and where a check waiting on it would be waiting on itself. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("models")
+    void theModelMeasuredInFullAndItsChecksAskNoRowsOfACall(String shape, String model) {
+        checksAskNoRows(shape, ACompiledModel.measured(model, Adequacy.Asked.fullReport()));
+    }
+
+    private static void checksAskNoRows(String shape, Compilation compiled) {
         Db db = compiled.db();
         assertEquals(List.of(), rowsAskedBy(db, new Bodies.CheckedBehavior("example.inventory",
                 "pick")), "the check of pick, " + shape);
