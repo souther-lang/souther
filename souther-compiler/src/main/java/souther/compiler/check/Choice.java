@@ -5,6 +5,7 @@ import souther.compiler.semantics.DefinitionCase;
 import souther.compiler.core.Core;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.Rel;
+import souther.compiler.identity.DecidedByTheRest;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -227,6 +228,7 @@ public record Choice(Kind kind, List<Arm> arms) {
     public static final class Node {
 
         private final Core value;
+        @DecidedByTheRest
         private final Choice choice;
 
         private Node(Core value, Choice choice) {
