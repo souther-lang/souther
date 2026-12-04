@@ -471,9 +471,9 @@ public final class JapiCommand {
                             names.add(listed.getFileName().toString());
                         });
                         for (String fileName : names) {
-                            String simple = topLevelName(fileName);
-                            if (simple != null
-                                    && isPublic(entry.disk().read(entry.below(packageDirectory + "/" + fileName)))) {
+                            String simple = typeName(fileName);
+                            if (simple != null && isPublishedTopLevel(
+                                    entry.disk().read(entry.below(packageDirectory + "/" + fileName)))) {
                                 classes.add(packageName + "." + simple);
                             }
                         }
@@ -491,11 +491,12 @@ public final class JapiCommand {
                             }
                         }
                         for (JarEntry e : underPackage) {
-                            String simple = topLevelName(e.getName().substring(prefix.length()));
+                            String simple = typeName(e.getName().substring(prefix.length()));
                             if (simple == null || simple.contains("/")) {
                                 continue;
                             }
-                            if (isPublic(jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES))) {
+                            if (isPublishedTopLevel(
+                                    jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES))) {
                                 classes.add(packageName + "." + simple);
                             }
                         }
@@ -688,8 +689,32 @@ public final class JapiCommand {
         return simple.equals("package-info") || simple.equals("module-info") ? null : simple;
     }
 
-    private static boolean isPublic(byte[] bytes) {
-        return ClassFile.of().parse(bytes).flags().flags().contains(AccessFlag.PUBLIC);
+    /** The simple name of the type a class file declares, or null for a descriptor. */
+    private static String typeName(String fileName) {
+        if (!fileName.endsWith(".class")) {
+            return null;
+        }
+        String simple = fileName.substring(0, fileName.length() - ".class".length());
+        return simple.equals("package-info") || simple.equals("module-info") ? null : simple;
+    }
+
+    /**
+     * Whether the class in {@code bytes} is a public class of its package and no member of
+     * another, nor one declared in a method.
+     *
+     * <p>Asked of the class file, which says of itself what it is a member of. Its name does not:
+     * a compiler for another language names a class of a package with a {@code $} as freely as
+     * javac names a member with one, and a class generated for a Souther module is such a class.
+     */
+    private static boolean isPublishedTopLevel(byte[] bytes) {
+        ClassModel cm = ClassFile.of().parse(bytes);
+        if (!cm.flags().flags().contains(AccessFlag.PUBLIC)
+                || cm.findAttribute(Attributes.enclosingMethod()).isPresent()) {
+            return false;
+        }
+        return cm.findAttribute(Attributes.innerClasses()).stream()
+                .flatMap(said -> said.classes().stream())
+                .noneMatch(said -> said.innerClass().equals(cm.thisClass()));
     }
 
     /**
@@ -754,6 +779,26 @@ public final class JapiCommand {
             body.append("\n");
             doc.ofMethod(shown, m.methodTypeSymbol()).ifPresent(d -> body.append(indent(d)).append("\n"));
             body.append("  ").append(methodLine(m, constructorName, doc)).append("\n");
+        }
+        // The types that are members of this one, each under the name it is asked for by: a member
+        // type is a class file of its own, and nothing but this list says it is there.
+        if (member == null) {
+            cm.findAttribute(Attributes.innerClasses()).stream()
+                    .flatMap(said -> said.classes().stream())
+                    .filter(said -> said.outerClass().filter(cm.thisClass()::equals).isPresent()
+                            && said.innerName().isPresent() && visible(said.flags()))
+                    .forEach(said -> {
+                        Set<AccessFlag> flags = said.flags();
+                        boolean iface = flags.contains(AccessFlag.INTERFACE);
+                        body.append("\n  ").append(iface
+                                        ? memberFlags(flags).replace("abstract ", "")
+                                        : memberFlags(flags))
+                                .append(iface ? "interface " : flags.contains(AccessFlag.ENUM)
+                                        ? "enum " : "class ")
+                                .append(said.innerName().get().stringValue()).append(";  // ")
+                                .append(said.innerClass().asInternalName().replace('/', '.'))
+                                .append("\n");
+                    });
         }
         if (member != null && body.isEmpty()) {
             err.println("`" + binaryName + "` has no public member `" + member + "`");
