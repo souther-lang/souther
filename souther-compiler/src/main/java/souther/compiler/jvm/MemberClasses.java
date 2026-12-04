@@ -16,7 +16,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.SortedMap;
+import java.util.SequencedMap;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -68,7 +68,7 @@ public final class MemberClasses {
         }
         // By the name, so two generations that wrote the same class say the same members in the
         // same order.
-        SortedMap<String, Optional<InnerClassInfo>> asked = new TreeMap<>();
+        SequencedMap<String, Optional<InnerClassInfo>> asked = new TreeMap<>();
         while (!named.isEmpty()) {
             String each = named.remove();
             if (each.startsWith("[")) {

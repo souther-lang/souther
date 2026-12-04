@@ -235,9 +235,9 @@ public final class Emissions {
                     // emission did not make. It is no member: every member class the module has is
                     // one it offers, and each of those was held above to a class emitted.
                     return member != null ? Optional.of(member)
-                            : emitted.contains(each) || each.packageName().equals(module)
+                            : (emitted.contains(each) || each.packageName().equals(module)
                                     || Descriptors.OF_A_LIBRARY_NOT_HELD.contains(each)
-                                    || builtAgainstModules.contains(each.packageName())
+                                    || builtAgainstModules.contains(each.packageName()))
                                     ? Optional.empty()
                             : MemberClasses.ofThisCompilers(asked);
                 });

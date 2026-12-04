@@ -680,13 +680,15 @@ public final class JapiCommand {
         return packageName.isEmpty() ? simple : packageName + "." + simple;
     }
 
-    /** The simple name of a top-level class file, or null for a nested type or a descriptor. */
+    /**
+     * The simple name a class file offers as a spelling to suggest, or null where it offers none:
+     * a descriptor, or a name holding a {@code $}. That is a guess from the name and reads no
+     * class file, which is what a pool of suggestions over a whole class path can afford; what a
+     * package lists is decided by {@link #isPublishedTopLevel}.
+     */
     private static String topLevelName(String fileName) {
-        if (!fileName.endsWith(".class") || fileName.contains("$")) {
-            return null;
-        }
-        String simple = fileName.substring(0, fileName.length() - ".class".length());
-        return simple.equals("package-info") || simple.equals("module-info") ? null : simple;
+        String simple = typeName(fileName);
+        return (simple == null || simple.contains("$")) ? null : simple;
     }
 
     /** The simple name of the type a class file declares, or null for a descriptor. */
@@ -695,7 +697,7 @@ public final class JapiCommand {
             return null;
         }
         String simple = fileName.substring(0, fileName.length() - ".class".length());
-        return simple.equals("package-info") || simple.equals("module-info") ? null : simple;
+        return (simple.equals("package-info") || simple.equals("module-info")) ? null : simple;
     }
 
     /**
