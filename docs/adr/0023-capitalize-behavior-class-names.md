@@ -1,6 +1,8 @@
 # ADR-0023: Capitalize generated behavior class names; collisions with data are errors
 
-Status: Accepted
+Status: Superseded by ADR-0131. The class name still takes the behavior's name with its first
+letter capitalized; that it shares a namespace with the module's data, and so collides with one, is
+what ADR-0131 ends.
 
 ## Context
 
