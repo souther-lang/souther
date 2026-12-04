@@ -13,6 +13,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,11 +34,12 @@ import java.util.function.Function;
  * those, and a bridge case — the class a member of a union another module declared reaches the
  * union through — with any of them or with another bridge case.
  *
- * <p>Two names that differ only in case collide too, two data among them: a class is a file
- * wherever classes are written out, and a file system that ignores case keeps the two as one
- * ({@link CaseIgnoringFileSystem}). So every name here is held by the key that file system compares
- * by, and a pair found under one key is told apart by whether the two names are equal: an equal pair
- * is the collision the ABI's spelling makes, and an unequal one is the file system's.
+ * <p>Two names that differ only in case collide too, two data among them, and so do two modules of
+ * one compilation: a class is a file and a package a directory wherever classes are written out, and
+ * what a module compiles to is not to depend on whether that disk tells case apart
+ * ({@link NameIgnoringCase}). So every name here is held by that rule's key, and a pair found under
+ * one key is told apart by whether the two names are equal: an equal pair is the collision the ABI's
+ * spelling makes, and an unequal one is the rule's.
  */
 public final class JvmClassNames {
 
@@ -77,8 +79,6 @@ public final class JvmClassNames {
                 }
                 throw CompileException.of(Diagnostic.at(bd.pos())
                         .say(new BehaviorMessage.ABehaviorCapitalizesOntoAData(bd.name(), data.name()))
-                        .hint(new BehaviorMessage.NameTheDataForWhatTheBehaviorAnswers(bd.name(),
-                                data.name()))
                         .build());
             }
             BehaviorClass prev = behaviorClasses.putIfAbsent(fileOf(cls),
@@ -235,6 +235,40 @@ public final class JvmClassNames {
         return bridged;
     }
 
+    /**
+     * For each of {@code modules} whose name differs only in case from one before it, that earlier
+     * module. A module's classes are written to a directory of its name, so the later of such a pair
+     * is the one that cannot be held beside the other, as the later of two classes is.
+     *
+     * @param modules the modules of one compilation, in the order it holds them
+     */
+    public static Map<String, String> modulesApartOnlyInCase(Iterable<String> modules) {
+        Map<String, String> first = new HashMap<>();
+        Map<String, String> later = new LinkedHashMap<>();
+        for (String module : modules) {
+            String earlier = first.putIfAbsent(NameIgnoringCase.keyOf(module), module);
+            if (earlier != null) {
+                later.put(module, earlier);
+            }
+        }
+        return later;
+    }
+
+    /**
+     * Refuses {@code module} where {@code earlier}, a module of the same compilation, has a name
+     * differing from its own only in case.
+     *
+     * @param earlier that module, or null where there is none
+     * @throws CompileException at the module's declaration, naming both
+     */
+    public static void rejectAModuleApartOnlyInCase(Hir.Module module, String earlier) {
+        if (earlier != null) {
+            throw CompileException.of(Diagnostic.at(module.pos())
+                    .say(new ModuleMessage.TwoModulesDifferOnlyInCase(module.name(), earlier))
+                    .build());
+        }
+    }
+
     /** The class a data of the module is emitted as. */
     private static JvmClassName classOf(Hir.Def data) {
         return SoutherJvmAbi.nameOf(new GeneratedClass.Value(data.declares()));
@@ -242,7 +276,7 @@ public final class JvmClassNames {
 
     /** The key the class file of {@code cls} is compared by where case is ignored. */
     private static String fileOf(JvmClassName cls) {
-        return CaseIgnoringFileSystem.keyOf(cls.binaryName());
+        return NameIgnoringCase.keyOf(cls.binaryName());
     }
 
     /** {@code declared} emits {@code cls}, the module already emits {@code other}, and the two names

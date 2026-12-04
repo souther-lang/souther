@@ -28,7 +28,7 @@ public sealed interface ModuleMessage extends Message {
     @Code(DiagnosticCode.E2105)
     record TwoClassesDifferOnlyInCase(String declared, String jvmClass, String otherClass) implements ModuleMessage, Reported {}
 
-    @Code(DiagnosticCode.E1503)
+    @Code(DiagnosticCode.E2105)
     record TwoModulesDifferOnlyInCase(String module, String other) implements ModuleMessage, Reported {}
 
     @Code(DiagnosticCode.E1610)

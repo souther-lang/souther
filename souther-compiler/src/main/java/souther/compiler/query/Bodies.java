@@ -3576,6 +3576,20 @@ public final class Bodies {
     }
 
     /**
+     * The modules of this compilation that cannot be held beside one declared before them, each with
+     * that earlier module: the two names differ only in case. Read off the layout once, and asked by
+     * each module's check for the one name that is its own.
+     */
+    public record ModulesApartOnlyInCase() implements Key<Map<String, String>> {
+        @Override
+        public Answer<Map<String, String>> compute(Db db) {
+            Front.Layout.Of layout = db.ask(new Front.Layout()).value();
+            return Answer.of(layout == null ? Map.of() : Ordered.map(
+                    JvmClassNames.modulesApartOnlyInCase(layout.idOfModule().keySet())));
+        }
+    }
+
+    /**
      * What a module's own check found: its declarations, its helpers, its {@code exposing} line, its
      * compositions — everything that is not one behavior's body.
      *
@@ -3675,6 +3689,8 @@ public final class Bodies {
             // neither a measure nor the backend.
             boolean namesKept = true;
             try {
+                JvmClassNames.rejectAModuleApartOnlyInCase(lowering.value().settled(),
+                        db.ask(new ModulesApartOnlyInCase()).value().get(name));
                 JvmClassNames.rejectCollisions(lowering.value().settled(),
                         behavior -> signatures.present() && signatures.value().get(behavior) != null
                                 ? signatures.value().get(behavior).outputType() : null,

@@ -11,8 +11,6 @@ public sealed interface BehaviorMessage extends Message {
     @Code(DiagnosticCode.E2105)
     record ABehaviorCapitalizesOntoAData(String behavior, String jvmClass) implements BehaviorMessage, Reported {}
 
-    record NameTheDataForWhatTheBehaviorAnswers(String behavior, String data) implements BehaviorMessage, Supporting {}
-
     @Code(DiagnosticCode.E1818)
     record ABehaviorCannotBeCalledFromHere(String behavior) implements BehaviorMessage, Reported {}
 

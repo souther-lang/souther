@@ -2,6 +2,7 @@ package souther.compiler;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Located;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
@@ -268,11 +269,23 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
 
                 data Till = { n: Int }
                 """);
+        sources.put("c.sou", """
+                module counter
+
+                import Shop
+
+                data Drawer = { till: Shop.Till }
+                """);
         Compilation compilation = Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
                 .writtenOn(TestDay.DATE);
-        ACompiledModel.refusedWith(List.of("E1503"), compilation);
-        assertEquals(1, Located.diagnosticsOf(compilation.diagnostics())
-                .get(new SourceId("b.sou")).size(), "the later of the two is the one refused");
+        ACompiledModel.refusedWith(List.of("E2105"), compilation);
+        Map<SourceId, List<Diagnostic>> said = Located.diagnosticsOf(compilation.diagnostics());
+        assertEquals(1, said.get(new SourceId("b.sou")).size(),
+                "the later of the two is the one refused");
+        assertEquals(List.of(), said.getOrDefault(new SourceId("a.sou"), List.of()));
+        assertEquals(List.of(), said.getOrDefault(new SourceId("c.sou"), List.of()),
+                "the module is declared all the same: what imports it reads it, and only where it"
+                        + " would be written out is it refused");
     }
 
     @Test

@@ -210,7 +210,7 @@ Two hold of the names inside it:
 
 Three things hold of a module before anything in it is read:
 
-* [[a-module-is-declared-in-one-place]]a module is declared once. Two files declaring one name, or a file declaring a module that is also on the path, leave two answers to what that name means. Two modules of one compilation whose names differ only in case are declared twice as well: each module's classes are written to a directory of its name, and a file system that ignores case takes the two directories as one (<<no-two-declarations-become-one-class>>);
+* [[a-module-is-declared-in-one-place]]a module is declared once. Two files declaring one name, or a file declaring a module that is also on the path, leave two answers to what that name means;
 * [[a-core-name-is-not-taken]]a module MUST NOT take a name the core has — the reserved `+souther+` namespace, or a standard-library qualifier such as `+List+` (<<reserved-namespace>>). A data MUST NOT take a qualifier's name either: the qualifier is the only spelling that reaches the library, so a declaration of that name hides it;
 * [[every-module-reached-is-on-the-path]]every module a compile reaches — imported, named in a qualified reference, or needed by one that is — MUST be among the modules being compiled or on the path.
 
@@ -5214,7 +5214,7 @@ A declaration is emitted as classes and methods, and a class file has structural
 
 Two more come from names rather than sizes:
 
-* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A behavior capitalizes into a class name (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), and a member joining a union from outside becomes a bridge case (<<bridge-case>>) — three ways to arrive at a name, and a model may already have declared it. Two class names that differ only in case are one class here as well: a class is a file wherever classes are written out, and a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, so a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here, and no file system's own table is asked;
+* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A behavior capitalizes into a class name (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), and a member joining a union from outside becomes a bridge case (<<bridge-case>>) — three ways to arrive at a name, and a model may already have declared it. Two class names that differ only in case are refused as one class as well, and so are two modules of one compilation whose names differ only in case, at the later of the two: a class is a file and a module's package a directory wherever classes are written out, a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, and what a module compiles to is not to depend on the disk it is written to. So a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here. The rule is the language's own and the table of no file system: it says which names a module may hold together on any machine, and not that two names it keeps apart are two files on every disk;
 * [[a-field-does-not-collide-with-an-object-method]]a field MUST NOT be named after a no-argument method of `+Object+`, whose accessor the generated class already has (<<jvm-product>>).
 
 The first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met.
@@ -5327,7 +5327,7 @@ var handle = Handle.bind(new JdbcFindMember(dataSource));   // Handle is the int
 
 An injected behavior (a `+behavior+` with no `+let+`) is instead an abstract class the Java implementation extends (<<java-base-class>>), not an interface.
 
-[[a-behavior-and-what-it-answers-are-named-apart]]A behavior is named for what it does and written in lower case, as a value is: a call of it, `+quote(cart)+`, then reads apart from a data applied to a value, `+Amount(5)+`. Its class is that name capitalized, so `+behavior quote+` is the class `+Quote+`, and beside a `+data Quote+` in the same module that is two declarations becoming one class (<<no-two-declarations-become-one-class>>). The data a behavior answers is named for the result it comes to rather than for the behavior — `+behavior admit+` answers `+Admitted+`, `+behavior quote+` answers `+Quoted+` or `+PricedCart+` — and the two names do not meet. A behavior written with a capital first letter is accepted, and is its own class name; beside a data of that name it is one spelling where a value is written, refused at the behavior (<<a-spelling-answers-one-thing-where-a-value-is-written>>).
+The generated names are derived from the behavior name (first letter capitalized). Because a data name already starts with a capital, a behavior `+quote+` becomes a type `+Quote+`, colliding with a `+data Quote+` in the same module. This is a compile error; rename one to distinguish them.
 
 [#jvm-construction-privacy]
 === Preventing exposure of construction authority
@@ -6318,7 +6318,7 @@ Reported where a module or a data takes a name the core holds (<<a-core-name-is-
 Module `example.employee` is compiled here and is also on the path.
 ----
 
-Reported when two sources declare one module, or a compiled source declares one that is also on the path (<<a-module-is-declared-in-one-place>>). Which of the two an importer would read is not decided by the text, so neither is chosen. Two sources declaring modules whose names differ only in case are reported the same way, at the later of the two.
+Reported when two sources declare one module, or a compiled source declares one that is also on the path (<<a-module-is-declared-in-one-place>>). Which of the two an importer would read is not decided by the text, so neither is chosen.
 
 [#e1504]
 === A module a compile reaches is not there
@@ -7869,7 +7869,7 @@ behaviors `bill` and `Bill` both capitalize to the same JVM class `Bill` (spec j
 one so their class names differ.
 ----
 
-Reported at the second of the two (<<no-two-declarations-become-one-class>>). A declaration reaches a class name three ways — a behavior capitalizes (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), a foreign union member becomes a bridge case (<<bridge-case>>) — and a model may already have declared something of that name. Names are not reserved ahead of time: one nothing collides with stays available. Two class names that differ only in case are reported here too, naming both classes. A behavior beside a data of its capitalized name is told to name the data for the result the behavior comes to (<<a-behavior-and-what-it-answers-are-named-apart>>).
+Reported at the second of the two (<<no-two-declarations-become-one-class>>). A declaration reaches a class name three ways — a behavior capitalizes (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), a foreign union member becomes a bridge case (<<bridge-case>>) — and a model may already have declared something of that name. Names are not reserved ahead of time: one nothing collides with stays available. Two class names that differ only in case are reported here too, naming both classes, and two modules of one compilation whose names differ only in case at the later module, naming both.
 
 [#e2106]
 === A field is named after a method of `Object`
