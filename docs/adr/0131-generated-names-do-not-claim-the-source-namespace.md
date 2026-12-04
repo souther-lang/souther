@@ -58,8 +58,9 @@ A name a backend or a binding generates keeps to five conditions.
 | Completeness | A binding generates everything its contract offers for a published declaration, or refuses and says why. It does not succeed with a part left out. |
 | Stability | Adding, removing or reordering a declaration does not change the generated name of another. |
 
-Completeness and stability follow from the first three; they are written down because they are
-what a test can hold a generator to.
+Stability follows from identity. Completeness does not follow from the others: a generator that
+writes half of what is published can name that half well. It is an obligation of its own on the
+generator. Both are written down because they are what a test can hold a generator to.
 
 Non-interference is about names a generator invents. It does not promise that every source name
 can be written in every target: a target's own identifier rules, and the rule that two names
@@ -160,8 +161,10 @@ simple name it writes in code does not. The Go, Rust and PHP bindings' public na
 change. Each boundary's version moves with its own change and no other: the JVM boundary version
 and the bindings' published surfaces move, the C ABI and the JSON representation do not.
 
-`JvmClassNames` shrinks to two questions: whether two behaviors capitalize to one name, and whether
-two generated names differ only in case.
+`JvmClassNames` shrinks to two questions, asked of every generated thing whatever its kind: whether
+two of them with different identities come to one generated name, and whether two generated names
+are one under the portability rule. Two behaviors that capitalize to one name are an instance of
+the first, and a kind of generated thing added later is asked both without the check changing.
 
 A generator is held to the conditions by tests that add declarations spelled like generated names
 (`AdmitResult`, `IntCase`, `BindAdmit`, `NewOrder`, `Behaviors`) to a model and require the
