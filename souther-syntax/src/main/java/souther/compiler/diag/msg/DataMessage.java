@@ -264,6 +264,9 @@ public sealed interface DataMessage extends Message {
     @Code(DiagnosticCode.E1012)
     record ALetAndADataShareOneSpelling(String name) implements DataMessage, Reported {}
 
+    @Code(DiagnosticCode.E1012)
+    record ABehaviorAndADataShareOneSpelling(String name) implements DataMessage, Reported {}
+
     @Code(DiagnosticCode.E2106)
     record AFieldTakesAMethodOfObject(String data, String field) implements DataMessage, Reported {}
 

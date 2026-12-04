@@ -1,8 +1,11 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -86,5 +89,51 @@ class CompileBehaviorNameCollisionTest {
         assertTrue(Compiler.compile(src).containsKey("demo.MakeQuote"),
                 "the behavior class is MakeQuote, distinct from data Quote");
         assertTrue(Compiler.compile(src).containsKey("demo.Quote"), "the data class is still Quote");
+    }
+
+    /** Behaviors written with a capital first letter, as their classes are called, one of them
+     *  injected and standing in through a fake while the other's rows run. */
+    private static final String WRITTEN_AS_THEIR_CLASSES = """
+            module demo
+
+            data MemberId = String
+            data Member = { id: MemberId }
+            data NoSuchMember
+            data Entered = { id: MemberId }
+            data Refused
+
+            behavior FindMember : (id: MemberId) -> Member | NoSuchMember
+
+            behavior Enter : (id: MemberId) -> Entered | Refused
+                depends on FindMember
+                constructs Entered
+
+            let Enter (id, FindMember) = match FindMember(id) with
+                | Member       -> Entered { id = id }
+                | NoSuchMember -> Refused
+
+            fake FindMember
+                | (MemberId("m-1")) -> Member { id = MemberId("m-1") }
+                | (MemberId("m-2")) -> NoSuchMember
+
+            example Enter
+                | (MemberId("m-1")) -> Entered { id = MemberId("m-1") }
+                | (MemberId("m-2")) -> %s
+            """;
+
+    @Test
+    void behaviorsWrittenWithACapitalAreTheirClassesAndTheirRowsRun() {
+        Map<String, ClassFileImage> classes =
+                Compiler.compile(WRITTEN_AS_THEIR_CLASSES.formatted("Refused"));
+        assertTrue(classes.containsKey("demo.Enter"), classes.keySet().toString());
+        assertTrue(classes.containsKey("demo.FindMember"), classes.keySet().toString());
+        assertTrue(classes.containsKey("demo.EnterResult"), classes.keySet().toString());
+    }
+
+    /** And the rows above are run rather than read past: one that answers otherwise is refused. */
+    @Test
+    void aRowABehaviorWrittenWithACapitalDoesNotAnswerIsRefused() {
+        assertThrows(CompileException.class, () -> Compiler.compile(
+                WRITTEN_AS_THEIR_CLASSES.formatted("Entered { id = MemberId(\"m-2\") }")));
     }
 }

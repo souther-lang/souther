@@ -60,6 +60,9 @@ final class ScopeRefusals {
                 case Scoping.Refusal.ALetAndADataShareASpelling(Ast.FnDef fn) ->
                         declarations.add(new Readback.DeclarationRejection
                                 .ALetAndADataShareASpelling(fn.name()));
+                case Scoping.Refusal.ABehaviorAndADataShareASpelling(Ast.BehaviorDef behavior) ->
+                        declarations.add(new Readback.DeclarationRejection
+                                .ABehaviorAndADataShareASpelling(behavior.name()));
                 case Scoping.Refusal.NoSuchModule(Ast.Import imp) ->
                         lines.add(new Readback.Exposure.NoSuchModule(imp.module()));
                 case Scoping.Refusal.NotExposed(Ast.Import imp, String name) ->

@@ -544,6 +544,9 @@ public final class Scoping {
 
         /** A {@code let} and a data are written under one spelling. */
         record ALetAndADataShareASpelling(Ast.FnDef fn) implements Refusal {}
+
+        /** A behavior and a data are written under one spelling. */
+        record ABehaviorAndADataShareASpelling(Ast.BehaviorDef behavior) implements Refusal {}
     }
 
     /**
@@ -677,7 +680,8 @@ public final class Scoping {
      * would have to be restated for each new way in.
      *
      * <p>A behavior and a {@code let} of one name are not two: they are the declaration and the
-     * implementation of one thing (ADR-0072).
+     * implementation of one thing (ADR-0072). So a data of that name is refused at the behavior,
+     * which is the declaration, and not again at the {@code let} implementing it.
      */
     private static List<Refusal> oneSpellingTwice(Subject subject, Map<String, Ast.Def> declared) {
         Ast.Module m = subject.module();
@@ -688,6 +692,11 @@ public final class Scoping {
             // to shadow. Refused where it is declared, as a reserved module name is.
             if (Reserved.isQualifier(def.name())) {
                 refused.add(new Refusal.TakesTheLibraryQualifier(def));
+            }
+        }
+        for (Ast.BehaviorDef behavior : m.behaviors()) {
+            if (declared.containsKey(behavior.name())) {
+                refused.add(new Refusal.ABehaviorAndADataShareASpelling(behavior));
             }
         }
         Set<String> implementing = behaviorNames(m);
