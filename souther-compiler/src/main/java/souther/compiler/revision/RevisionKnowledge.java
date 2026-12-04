@@ -1,5 +1,9 @@
 package souther.compiler.revision;
 
+import souther.compiler.diag.CompileException;
+import souther.compiler.diag.SourcePos;
+import souther.compiler.diag.WhereItFailed;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
@@ -41,9 +45,23 @@ public interface RevisionKnowledge {
                 throw new IllegalStateException("work comes to an answer, empty or not: " + work);
             }
             return answer;
+        } catch (RuntimeException failed) {
+            throw thrownReading(failed, work);
         } finally {
             RevisionWorkDone.leaving(revision, work);
         }
+    }
+
+    /**
+     * {@code failed}, said to have been thrown in the body {@code work} reads, where it reads one
+     * and the failure is a fault rather than a compile error. Out of {@link #done}, which every
+     * piece of work goes through.
+     */
+    private static RuntimeException thrownReading(RuntimeException failed, RevisionWork<?> work) {
+        if (!(failed instanceof CompileException) && work.bodyRead() instanceof SourcePos body) {
+            WhereItFailed.of(failed).inTheBodyAt(body);
+        }
+        return failed;
     }
 
     /**
