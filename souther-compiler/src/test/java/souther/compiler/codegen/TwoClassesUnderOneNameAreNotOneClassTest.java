@@ -13,6 +13,7 @@ import souther.compiler.types.TypeSymbols;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -55,7 +56,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
         assertTrue(refused.getMessage().contains("behavior=Quote")
                         && refused.getMessage().contains("behavior=quote"),
                 "and the two identities that wanted it: " + refused.getMessage());
-        assertEquals(java.util.Set.of(BEHAVIOR_CLASS), out.seal().keySet(),
+        assertEquals(Set.of(BEHAVIOR_CLASS), out.seal().keySet(),
                 "the class already written stays the one that is written");
         assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_BEHAVIOR, "first")),
                 out.seal().get(BEHAVIOR_CLASS),
@@ -69,7 +70,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
         Emissions out = new Emissions("demo", new ProbeImage.Uninstrumented());
         out.put(QUOTE_DATA, EmittedBytes.of(QUOTE_DATA));
         out.put(QUOTE_BEHAVIOR, EmittedBytes.of(QUOTE_BEHAVIOR));
-        assertEquals(java.util.Set.of(Emitted.value("demo", "Quote"), BEHAVIOR_CLASS),
+        assertEquals(Set.of(Emitted.value("demo", "Quote"), BEHAVIOR_CLASS),
                 out.seal().keySet());
     }
 
@@ -129,7 +130,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
         IllegalStateException refused = assertThrows(IllegalStateException.class,
                 () -> out.rewrite(QUOTE_DATA, _ -> EmittedBytes.of(QUOTE_DATA)));
         assertTrue(refused.getMessage().contains("demo.Quote"), refused.getMessage());
-        assertEquals(java.util.Set.of(), out.seal().keySet());
+        assertEquals(Set.of(), out.seal().keySet());
     }
 
     /** And through the door a whole set of classes arrives by, which is how the classes compiled for
@@ -164,7 +165,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
         out.putAll(Map.of(encoder, EmittedBytes.of(encoder)));
         out.put(decoder, EmittedBytes.of(decoder));
         out.put(price, EmittedBytes.of(price));
-        assertEquals(java.util.Set.of(Emitted.value("demo", "Quote"),
+        assertEquals(Set.of(Emitted.value("demo", "Quote"),
                         Emitted.encoder("demo", "Quote"),
                         Emitted.decoder("demo", "Quote", DecoderKind.JSON),
                         Emitted.behaviorInterface("demo", "price")),
