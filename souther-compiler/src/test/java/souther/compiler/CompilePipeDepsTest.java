@@ -55,7 +55,7 @@ class CompilePipeDepsTest {
                         return (Mid) ((Ok) d.decode("%s", Path.ROOT)).value();
                     }
                 }
-                """.formatted(cls, Emitted.behaviorInterface("demo", param), inType, midValue);
+                """.formatted(cls, Emitted.behaviorInJava("demo", param), inType, midValue);
     }
 
     @Test
@@ -66,9 +66,9 @@ class CompilePipeDepsTest {
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Class<?> fetch = loader.loadClass("demo.Fetch");
-        Class<?> tag = loader.loadClass("demo.Tag");
-        Class<?> handleClass = loader.loadClass("demo.Handle");
+        Class<?> fetch = Emitted.behaviorInterface(loader, "demo", "fetch");
+        Class<?> tag = Emitted.behaviorInterface(loader, "demo", "tag");
+        Class<?> handleClass = Emitted.behaviorInterface(loader, "demo", "handle");
         var bind = handleClass.getMethod("bind", fetch, tag); // union of requirements, first-seen order
 
         Object handle = bind.invoke(null,
@@ -104,9 +104,9 @@ class CompilePipeDepsTest {
         classes.put("demo.TagImpl", compileSubclass(classes, "demo.TagImpl", impl("TagImpl", "tag", "Mid", "T")));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> outerClass = loader.loadClass("demo.Outer");
+        Class<?> outerClass = Emitted.behaviorInterface(loader, "demo", "outer");
         // outer requires what handle requires, transitively — not nothing
-        var bind = outerClass.getMethod("bind", loader.loadClass("demo.Fetch"), loader.loadClass("demo.Tag"));
+        var bind = outerClass.getMethod("bind", Emitted.behaviorInterface(loader, "demo", "fetch"), Emitted.behaviorInterface(loader, "demo", "tag"));
 
         Object outer = bind.invoke(null,
                 loader.loadClass("demo.FetchImpl").getConstructor().newInstance(),

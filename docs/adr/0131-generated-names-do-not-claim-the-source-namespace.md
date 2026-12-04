@@ -3,8 +3,8 @@
 Status: Accepted. Supersedes ADR-0023: a behavior's class still takes the behavior's name with its
 first letter capitalized, and it no longer shares a namespace with the module's data. Keeps
 ADR-0057, ADR-0059, ADR-0081 and ADR-0115 as they stand; where one of them spells a generated
-name, this ADR says where that name goes. The JVM layout is decided here and is implemented after
-this record; until it is, the compiler still refuses what ADR-0023 refuses.
+name, this ADR says where that name goes. The JVM layout is implemented; the bindings and the
+typed WIT interface are as the decision leaves them until each is taken up.
 
 ## Context
 

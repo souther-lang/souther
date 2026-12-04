@@ -39,7 +39,7 @@ class CompileImportedBehaviorUseTest {
 
     private static final String ALLOCATE_IMPL = """
             package probe.inventory;
-            public final class AllocateImpl extends Allocate {
+            public final class AllocateImpl extends $Behavior.Allocate {
                 public Allocated apply(Sku sku, Quantity quantity) {
                     return Allocated(sku, quantity);
                 }
@@ -85,8 +85,8 @@ class CompileImportedBehaviorUseTest {
                 compileSubclass(classes, "probe.inventory.AllocateImpl", ALLOCATE_IMPL));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Class<?> base = loader.loadClass("probe.inventory.Allocate");
-        Object pipeline = loader.loadClass("probe.shipping.AllocateAndShip").getMethod("bind", base)
+        Class<?> base = Emitted.behaviorInterface(loader, "probe.inventory", "allocate");
+        Object pipeline = Emitted.behaviorInterface(loader, "probe.shipping", "allocateAndShip").getMethod("bind", base)
                 .invoke(null, loader.loadClass("probe.inventory.AllocateImpl").getConstructor().newInstance());
         Object sku = Codecs.decoded(loader, "probe.inventory.Sku", "S-1");
         Object quantity = Codecs.decoded(loader, "probe.inventory.Quantity", 3L);
@@ -123,8 +123,8 @@ class CompileImportedBehaviorUseTest {
                 compileSubclass(classes, "probe.inventory.AllocateImpl", ALLOCATE_IMPL));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Class<?> base = loader.loadClass("probe.inventory.Allocate");
-        Object ship = loader.loadClass("probe.shipping.Ship").getMethod("bind", base)
+        Class<?> base = Emitted.behaviorInterface(loader, "probe.inventory", "allocate");
+        Object ship = Emitted.behaviorInterface(loader, "probe.shipping", "ship").getMethod("bind", base)
                 .invoke(null, loader.loadClass("probe.inventory.AllocateImpl").getConstructor().newInstance());
         Object sku = Codecs.decoded(loader, "probe.inventory.Sku", "S-2");
         Object quantity = Codecs.decoded(loader, "probe.inventory.Quantity", 7L);
@@ -216,11 +216,11 @@ class CompileImportedBehaviorUseTest {
         for (String consumer : List.of(asAStage, asADependency)) {
             Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(inventory, consumer));
             String pkg = consumer == asAStage ? "probe.ship2" : "probe.ship3";
-            String result = consumer == asAStage ? "AllocateAndShipResult" : "ShipResult";
+            String result = Emitted.result(pkg, consumer == asAStage ? "allocateAndShip" : "ship");
             BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
             assertEquals(List.of(loader.loadClass(pkg + ".Shipped"),
-                            loader.loadClass(pkg + ".ShortageCase")),
-                    Arrays.asList(loader.loadClass(pkg + "." + result).getPermittedSubclasses()),
+                            loader.loadClass(Emitted.bridgeCase(pkg, "probe.inv2", "Shortage"))),
+                    Arrays.asList(loader.loadClass(result).getPermittedSubclasses()),
                     "the imported case is bridged, this module's own case is itself");
         }
     }

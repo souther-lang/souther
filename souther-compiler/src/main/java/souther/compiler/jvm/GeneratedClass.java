@@ -17,8 +17,8 @@ import souther.compiler.types.TypeSymbol;
  *
  * <p>A codec and a compile-time evaluator are derived from another generated class rather than from a
  * name, so they hold that class: the encoder of a behavior's result union is
- * {@code Encoder(BehaviorResult(m, foo))}, and a caller never has to know that the union is called
- * {@code FooResult} in order to ask for the encoder beside it.
+ * {@code Encoder(BehaviorResult(m, foo))}, and a caller never has to know what the union is
+ * called in order to ask for the encoder beside it.
  */
 public sealed interface GeneratedClass {
 
@@ -36,6 +36,17 @@ public sealed interface GeneratedClass {
             if (type == null) {
                 throw new IllegalArgumentException("a value class stands for a declared type");
             }
+        }
+    }
+
+    /**
+     * The class a module's behaviors are member types of. It holds nothing: it is the place in the
+     * module's package a behavior's class is named from, so that the class takes no name a
+     * declaration of the module could have.
+     */
+    record Behaviors(String module) implements GeneratedClass {
+        public Behaviors {
+            Require.module(module);
         }
     }
 

@@ -31,7 +31,7 @@ class CompileContainerApplyTest {
                 let use (xs, n, take) = take(xs, n)
                 """;
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Class<?> take = loader.loadClass("demo.Take");
+        Class<?> take = Emitted.behaviorInterface(loader, "demo", "take");
         // the typed apply carries java.util.List, not Object
         assertNotNull(take.getMethod("apply", List.class, Long.class),
                 "a List param types as java.util.List in the multi-input apply");
@@ -54,7 +54,7 @@ class CompileContainerApplyTest {
                 let use (xs, sum) = sum(xs)
                 """;
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Class<?> sum = loader.loadClass("demo.Sum");
+        Class<?> sum = Emitted.behaviorInterface(loader, "demo", "sum");
         // a single-input injected base still implements Behavior<In, Out>; the In must be List<A>, not dropped
         Type iface = null;
         for (Type t : sum.getGenericInterfaces()) {

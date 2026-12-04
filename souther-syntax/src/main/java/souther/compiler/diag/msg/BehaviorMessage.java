@@ -8,9 +8,6 @@ public sealed interface BehaviorMessage extends Message {
     @Code(DiagnosticCode.E2105)
     record TwoBehaviorsCapitalizeToOneClass(String one, String other, String jvmClass) implements BehaviorMessage, Reported {}
 
-    @Code(DiagnosticCode.E2105)
-    record ABehaviorCapitalizesOntoAData(String behavior, String jvmClass) implements BehaviorMessage, Reported {}
-
     @Code(DiagnosticCode.E1818)
     record ABehaviorCannotBeCalledFromHere(String behavior) implements BehaviorMessage, Reported {}
 
@@ -87,14 +84,6 @@ public sealed interface BehaviorMessage extends Message {
 
     @Code(DiagnosticCode.E1608)
     record APipelineComposesWithItself(String pipeline) implements BehaviorMessage, Reported {}
-
-    @Code(DiagnosticCode.E2105)
-    record AUnionOutputsInterfaceCollidesWithABehavior(String behavior, String jvmClass, String other) implements BehaviorMessage, Reported {}
-
-    @Code(DiagnosticCode.E2105)
-    record AUnionOutputsInterfaceCollidesWithAData(String behavior, String jvmClass) implements BehaviorMessage, Reported {}
-
-    record AUnionOutputReachesJavaThroughThatName(String jvmClass) implements BehaviorMessage, Supporting {}
 
     @Code(DiagnosticCode.E1021)
     record ASumContainsItself(String sum, String through) implements BehaviorMessage, Reported {}

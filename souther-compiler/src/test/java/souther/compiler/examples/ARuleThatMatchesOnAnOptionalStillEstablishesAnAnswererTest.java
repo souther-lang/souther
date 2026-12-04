@@ -58,7 +58,7 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
 
     private static final String ANSWERS = """
             package probe.opt;
-            public final class PickImpl extends Pick {
+            public final class PickImpl extends $Behavior.Pick {
                 @Override public Page apply(Query query) {
                     return new Page(java.util.List.of(new Tag("dragons")));
                 }
@@ -68,7 +68,7 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
     /** An answer that carries the tag it was asked for: both oracles admit it. */
     private static final String DROPS_THE_TAG = """
             package probe.opt;
-            public final class PickImpl extends Pick {
+            public final class PickImpl extends $Behavior.Pick {
                 @Override public Page apply(Query query) {
                     return new Page(java.util.List.of());
                 }

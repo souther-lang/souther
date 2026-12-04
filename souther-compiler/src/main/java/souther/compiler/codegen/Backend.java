@@ -372,8 +372,8 @@ public final class Backend {
         // That no two classes this module is generated as are one is settled by the check, before a
         // module reaches here (JvmClassNames); a second writing of one name is the emissions' own
         // refusal.
-        // A behavior whose output is an anonymous union gets a generated sealed interface
-        // <behavior名>Result that its cases implement (spec §jvm-anonymous-union). Register those case->interface links
+        // A behavior whose output is an anonymous union gets a generated sealed interface, the
+        // Result of its class, that its cases implement (spec §jvm-anonymous-union). Register those case->interface links
         // in caseToSums before the data classes are generated, so each case class picks the interface
         // up in withInterfaceSymbols. The interface classes themselves are emitted below.
         Map<GeneratedClass.BehaviorResult, Boundary.Alternatives> behaviorResults =
@@ -636,6 +636,7 @@ public final class Backend {
                     + " site(s) that nothing emitted: " + missed
                     + "; a body was walked without counting what it holds");
         }
+        out.nested();
         out.linked(linkage.recordsProvided(), linkage.recordsRead());
         return out;
     }
@@ -962,8 +963,8 @@ public final class Backend {
      * exactly these and nothing else, from any package.
      *
      * <p>When both the input and output map to a concrete reference type, the base carries a generic {@code
-     * Behavior<In, Out>} signature (spec §jvm-anonymous-union, §jvm-behavior) — {@code Out} is the {@code
-     * <名>Result} interface for an anonymous union output — so a Java author writes the real return type
+     * Behavior<In, Out>} signature (spec §jvm-anonymous-union, §jvm-behavior) — {@code Out} is the behavior's
+     * {@code Result} interface for an anonymous union output — so a Java author writes the real return type
      * rather than {@code Object}. If either side is a list/option/map (no single reference class), the
      * signature is omitted and the raw interface stands.
      */
@@ -1107,7 +1108,7 @@ public final class Backend {
 
     /**
      * The public interface a Java caller declares for a fn/pipe behavior (spec §jvm-anonymous-union). It hides the
-     * generated {@code <名>Result} union: the caller writes the behavior name and switches over the
+     * generated {@code Result} union: the caller writes the behavior name and switches over the
      * cases. A single-input behavior's interface {@code extends Behavior<In, Out>} — so it composes
      * with {@code >->} and its {@code apply} return type is typed by inheritance; a multi-input one is
      * a standalone functional interface declaring a typed, multi-argument {@code apply}. Both carry the
@@ -1523,6 +1524,13 @@ public final class Backend {
      * works out for it, and its classes call another module's behavior without checking what comes
      * back.
      *
+     * <p>Version 41 changes the rule a generated class is named by. A behavior's class is a member
+     * of the class its module's behaviors are held in, the union it answers with a member of that
+     * class, and a bridge case is named after the kind, the declaring module and the name of the
+     * member it carries; none of them is a name a declaration of the module can have. A class
+     * emitted under version 40 for a behavior, its union or a bridge case is called something this
+     * compiler does not link against.
+     *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a
      * behavior's class and methods, how one is held and built, a type's layout and codecs. It does
@@ -1533,7 +1541,7 @@ public final class Backend {
      * {@code [#a-published-module-agrees-with-what-it-copied]}). An edit to a declaration moves
      * that and not this; an edit to a rule moves this.
      */
-    public static final int BOUNDARY_VERSION = 40;
+    public static final int BOUNDARY_VERSION = 41;
 
     /** Emits the class a module's own declarations are published on, carrying {@code declarations}.
      * What it says is the caller's; that it is built like every other generated class — the same Java

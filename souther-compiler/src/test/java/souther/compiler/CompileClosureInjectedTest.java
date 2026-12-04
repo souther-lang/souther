@@ -44,7 +44,7 @@ class CompileClosureInjectedTest {
             import net.unit8.raoh.Result;
             import net.unit8.raoh.decode.Decoder;
             import java.util.Map;
-            public final class DepImpl extends Dep {
+            public final class DepImpl extends $Behavior.Dep {
                 public Out apply(In in) {
                     Decoder d = Out.decoder();
                     Result r = d.decode(Map.of("v", "got:" + in.name()), Path.ROOT);
@@ -59,9 +59,9 @@ class CompileClosureInjectedTest {
         classes.put("demo.DepImpl", compileSubclass(classes, "demo.DepImpl", IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> dep = loader.loadClass("demo.Dep");
+        Class<?> dep = Emitted.behaviorInterface(loader, "demo", "dep");
         Object impl = loader.loadClass("demo.DepImpl").getConstructor().newInstance();
-        Object check = loader.loadClass("demo.Check").getMethod("bind", dep).invoke(null, impl);
+        Object check = Emitted.behaviorInterface(loader, "demo", "check").getMethod("bind", dep).invoke(null, impl);
 
         Object in = Codecs.decoded(loader, "demo.In", Map.of("name", "kawa", "flag", true));
         Object r = Codecs.apply(check, in);

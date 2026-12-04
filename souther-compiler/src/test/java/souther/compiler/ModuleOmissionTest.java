@@ -44,7 +44,7 @@ class ModuleOmissionTest {
     @Test
     void compileNamesTheGeneratedClassesAfterTheDefault() {
         Map<String, ClassFileImage> classes = Compiler.compile(HEADERLESS, "hello");
-        assertTrue(classes.containsKey("hello.Greet"), classes.keySet().toString());
+        assertTrue(classes.containsKey(Emitted.behaviorInterface("hello", "greet")), classes.keySet().toString());
     }
 
     @Test

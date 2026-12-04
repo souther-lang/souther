@@ -65,8 +65,8 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
     private static final String IMPL = """
             package example.app;
             import example.ids.TodoId;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     // Another module's newtype arrives and is passed on: its constructor is not
                     // this package's to call, which is the position a real implementation is in.
                     return id.value() == 1L
@@ -279,7 +279,7 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
                 """;
         String replacing = """
                 package example.own;
-                public final class FindTodoImpl implements FindTodo {
+                public final class FindTodoImpl implements $Behavior.FindTodo {
                     public NotFound apply(TodoId id) { return null; }
                 }
                 """;

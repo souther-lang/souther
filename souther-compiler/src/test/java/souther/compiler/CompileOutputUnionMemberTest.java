@@ -40,7 +40,7 @@ class CompileOutputUnionMemberTest {
                 Arrays.asList(union.getPermittedSubclasses()),
                 "the primitive joins the union as a wrapper, the local case as itself");
 
-        Object answered = Codecs.apply(loader.loadClass("m.Half").getMethod("of").invoke(null), 7L);
+        Object answered = Codecs.apply(Emitted.behaviorInterface(loader, "m", "half").getMethod("of").invoke(null), 7L);
         assertEquals(Emitted.bridgeCase("m", TypeSymbol.primitive("Int")), answered.getClass().getName());
         assertEquals(3L, answered.getClass().getMethod("value").invoke(answered));
     }
@@ -164,10 +164,10 @@ class CompileOutputUnionMemberTest {
                 """));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
         Object yen = Codecs.decoded(loader, "money.Yen", 500L);
-        Object bill = loader.loadClass("down.Bill").getMethod("of").invoke(null);
+        Object bill = Emitted.behaviorInterface(loader, "down", "bill").getMethod("of").invoke(null);
 
         Object answered = Codecs.apply(bill, yen);
-        assertEquals(Emitted.bridgeCase("down", TypeSymbols.declared(new TypeKey("up", "Yen"))), answered.getClass().getName(),
+        assertEquals(Emitted.bridgeCase("down", TypeSymbols.declared(new TypeKey("money", "Yen"))), answered.getClass().getName(),
                 "the answer is a member of this behavior's union, not of the one it called");
         Object held = answered.getClass().getMethod("value").invoke(answered);
         assertEquals("money.Yen", held.getClass().getName(),
@@ -264,7 +264,7 @@ class CompileOutputUnionMemberTest {
             assertThrows(NoSuchMethodException.class, () -> bridge.getMethod(factory),
                     "a bridge case is a JVM form, not a type with an external representation");
         }
-        Object answered = Codecs.apply(loader.loadClass("down.Owed").getMethod("of").invoke(null),
+        Object answered = Codecs.apply(Emitted.behaviorInterface(loader, "down", "owed").getMethod("of").invoke(null),
                 Codecs.decoded(loader, "up.Yen", 500L));
         Object held = answered.getClass().getMethod("value").invoke(answered);
         assertEquals(500L, Codecs.encode(loader, "up.Yen", held),
@@ -292,12 +292,11 @@ class CompileOutputUnionMemberTest {
                 package consumer;
                 import up.Yen;
                 import down.NothingOwed;
-                import down.Owed;
-                import down.OwedResult;
-                import down.YenCase;
+                import down.$Behavior.Owed;
+                import down.$Case$Declared$up$Yen;
                 public final class HalfOwed extends Owed {
-                    @Override public OwedResult apply(Yen a) {
-                        return a.value() > 0 ? new YenCase(Yen(a.value() / 2)) : NothingOwed();
+                    @Override public Owed.Result apply(Yen a) {
+                        return a.value() > 0 ? new $Case$Declared$up$Yen(Yen(a.value() / 2)) : NothingOwed();
                     }
                 }
                 """);
@@ -311,74 +310,4 @@ class CompileOutputUnionMemberTest {
         assertEquals(250L, held.getClass().getMethod("value").invoke(held));
     }
 
-    /**
-     * A bridge case takes a class name in this module, so it is subject to the rule every other name
-     * this module emits is subject to. `+YenCase+` is a name a model may well have declared, and so
-     * are `+IntCase+` and `+DateCase+`, so the collision is reported rather than the names reserved.
-     */
-    @Test
-    void aBridgeCaseCollidingWithALocalDataTypeIsRejected() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of("""
-                        module up exposing ( Yen )
-                        data Yen = Int
-                        """, """
-                        module down exposing ( YenCase, NothingOwed, owed )
-                        import up ( Yen )
-                        data YenCase = String
-                        data NothingOwed
-                        behavior owed : (a: Yen) -> Yen | NothingOwed
-                        let owed (a) = if a.value > 0 then a else NothingOwed
-                        """)));
-        assertTrue(e.getMessage().contains("`YenCase`"), e.getMessage());
-    }
-
-    @Test
-    void aPrimitiveBridgeCaseCollidingWithALocalDataTypeIsRejected() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module m exposing ( IntCase, NoAnswer, half )
-                data IntCase = String
-                data NoAnswer
-                behavior half : (n: Int) -> Int | NoAnswer
-                let half (n) = if n >= 0 then Rational.toInt(DOWN, n / 2) else NoAnswer
-                """));
-        assertTrue(e.getMessage().contains("`IntCase`"), e.getMessage());
-    }
-
-    /** A behavior capitalizes into a class name too (spec §jvm-behavior), and it is the same table. */
-    @Test
-    void aBridgeCaseCollidingWithABehaviorsClassIsRejected() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module m exposing ( NoAnswer, half, intCase )
-                data NoAnswer
-                behavior intCase : (n: Int) -> Int
-                let intCase (n) = n
-                behavior half : (n: Int) -> Int | NoAnswer
-                let half (n) = if n >= 0 then Rational.toInt(DOWN, n / 2) else NoAnswer
-                """));
-        assertTrue(e.getMessage().contains("`IntCase`"), e.getMessage());
-    }
-
-    /**
-     * Two types of one spelling from two modules. The member-name rule refuses them within a union;
-     * here they are members of two different unions of this module, and both want one bridge case.
-     */
-    @Test
-    void twoMembersOfOneSpellingInDifferentUnionsAreRejected() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of("""
-                        module a exposing ( Yen )
-                        data Yen = Int
-                        """, """
-                        module b exposing ( Yen )
-                        data Yen = String
-                        """, """
-                        module down exposing ( NoneA, NoneB, first, second )
-                        data NoneA
-                        data NoneB
-                        behavior first : (n: Int) -> a.Yen | NoneA
-                        behavior second : (n: Int) -> b.Yen | NoneB
-                        """)));
-        assertTrue(e.getMessage().contains("`YenCase`"), e.getMessage());
-    }
 }

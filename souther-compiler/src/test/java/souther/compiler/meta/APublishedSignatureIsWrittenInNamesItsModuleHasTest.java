@@ -1,6 +1,7 @@
 package souther.compiler.meta;
 
 import souther.compiler.Compiler;
+import souther.compiler.Emitted;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeReachName;
@@ -55,7 +56,7 @@ class APublishedSignatureIsWrittenInNamesItsModuleHasTest {
                         behavior place : (p: Priced) -> Done constructs Done
                         let place (p) = Done { total = p.total }
                         behavior checkout = quote >-> place
-                        """, "shop.bare.Checkout"),
+                        """, Emitted.behaviorInterface("shop.bare", "checkout")),
                 "imported bare, so bare");
 
         assertEquals("behavior checkout : (in0: P.Cart) -> Done",
@@ -66,7 +67,7 @@ class APublishedSignatureIsWrittenInNamesItsModuleHasTest {
                         behavior place : (p: Priced) -> Done constructs Done
                         let place (p) = Done { total = p.total }
                         behavior checkout = quote >-> place
-                        """, "shop.aliased.Checkout"),
+                        """, Emitted.behaviorInterface("shop.aliased", "checkout")),
                 "reached under the alias this module gave the module that declares it");
 
         assertEquals("behavior checkout : (in0: shop.pricing.Cart) -> Done",
@@ -77,7 +78,7 @@ class APublishedSignatureIsWrittenInNamesItsModuleHasTest {
                         behavior place : (p: Priced) -> Done constructs Done
                         let place (p) = Done { total = p.total }
                         behavior checkout = quote >-> place
-                        """, "shop.qualified.Checkout"),
+                        """, Emitted.behaviorInterface("shop.qualified", "checkout")),
                 "no bare name and no alias for it here, so the module that declares it names it");
     }
 
@@ -106,7 +107,7 @@ class APublishedSignatureIsWrittenInNamesItsModuleHasTest {
                 behavior run = checkout >-> summed
                 """), ModulePath.of(classes));
 
-        assertTrue(downstream.containsKey("app.Run"),
+        assertTrue(downstream.containsKey(Emitted.behaviorInterface("app", "run")),
                 "app typed against what shop.bare published; got " + downstream.keySet());
     }
 

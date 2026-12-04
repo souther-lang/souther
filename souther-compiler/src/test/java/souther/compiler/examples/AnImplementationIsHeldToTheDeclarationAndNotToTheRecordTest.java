@@ -65,8 +65,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
     /** Answers both rows the way the model records them. */
     private static final String ANSWERS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -82,8 +82,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
      */
     private static final String ANOTHER_TITLE = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("read the SQL"), false)
                             : new NotFound(id);
@@ -94,8 +94,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
     /** Answers the stored row with a todo carrying an id nobody asked for. */
     private static final String ANOTHER_ID = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(7L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -112,9 +112,9 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
      */
     private static final String ONCE_THEN_NOT = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
                 private int asked = 0;
-                public FindTodoResult apply(TodoId id) {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     long answer = asked++ == 0 ? id.value() : 7L;
                     return new Todo(new TodoId(answer), new Title("write the SQL"), false);
                 }
@@ -124,8 +124,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
     /** Applying it is the failure. Bound where nothing may apply it, it says so by never running. */
     private static final String REFUSES = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     throw new IllegalStateException("this implementation must not be applied");
                 }
             }

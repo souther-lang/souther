@@ -14,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Spec §jvm-anonymous-union: a behavior whose output is an anonymous union (`-> A | B`) gets a generated
- * sealed interface {@code <behavior名>Result} whose {@code permits} are the union cases, and every
- * case data implements it.
+ * sealed interface, the member type {@code Result} of the behavior's class, whose {@code permits}
+ * are the union cases, and every case data implements it.
  */
 class CompileBehaviorResultTest {
 
@@ -54,7 +54,7 @@ class CompileBehaviorResultTest {
     @Test
     void implementedBehaviorDeclaresItsGenericInputAndOutcomeTypes() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODULE), getClass().getClassLoader());
-        assertBehaviorSignature(loader.loadClass("demo.Classify"), "demo.Draft", Emitted.result("demo", "classify"));
+        assertBehaviorSignature(Emitted.behaviorInterface(loader, "demo", "classify"), "demo.Draft", Emitted.result("demo", "classify"));
     }
 
     private static final String INJECTED = """
@@ -70,11 +70,11 @@ class CompileBehaviorResultTest {
 
     /** Spec §jvm-anonymous-union, §java-base-class: the abstract base a Java implementation
      *  extends declares the result interface as its {@code Behavior} return type, so the author
-     *  writes {@code findMemberResult apply(Id)}. */
+     *  writes {@code FindMember.Result apply(Id)}. */
     @Test
     void injectedBaseDeclaresTheResultInterfaceAsItsGenericReturnType() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(INJECTED), getClass().getClassLoader());
-        assertBehaviorSignature(loader.loadClass("demo.FindMember"), "demo.Id", Emitted.result("demo", "findMember"));
+        assertBehaviorSignature(Emitted.behaviorInterface(loader, "demo", "findMember"), "demo.Id", Emitted.result("demo", "findMember"));
     }
 
     private static void assertBehaviorSignature(Class<?> behavior, String inputName, String outputName) {

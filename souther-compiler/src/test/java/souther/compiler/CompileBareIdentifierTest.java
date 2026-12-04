@@ -25,7 +25,7 @@ class CompileBareIdentifierTest {
                 behavior f : (立替: Int) -> R constructs R
                 let f (立替) = R { v = 立替 }
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"), "立替 here is the parameter, not a construction");
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")), "立替 here is the parameter, not a construction");
     }
 
     @Test
@@ -40,7 +40,7 @@ class CompileBareIdentifierTest {
                     R { v = 立替 }
                 }
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"));
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")));
     }
 
     /**
@@ -92,6 +92,6 @@ class CompileBareIdentifierTest {
                 behavior f : (x: Int) -> 立替
                 let f (x) = 立替
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"));
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")));
     }
 }

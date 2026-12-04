@@ -54,8 +54,8 @@ class TheLoopOverBoundRowsBelongsToWhoeverOwnsTheWorldTest {
     /** Answers out of the world, which here is a property the caller sets between evaluations. */
     private static final String IMPL = """
             package example.stored;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     boolean stored = "yes".equals(System.getProperty("%s"));
                     return stored && id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)

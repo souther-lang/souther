@@ -26,10 +26,12 @@ import souther.compiler.types.TypeKey;
  * Adding a kind of emitted class and forgetting to say what it is called is the shape that cannot
  * happen here.
  *
- * <p>The mapping is not injective and is not meant to be. A data {@code Quote} and a behavior
- * {@code quote} are two identities that land on {@code m.Quote}; that they collide is a fact about
- * this ABI and is refused where a module is emitted (see {@code Backend} and its emission registry),
- * not hidden here.
+ * <p>A name this ABI makes up is one no declaration can have: every such name holds a {@code $},
+ * which a Souther name never does, so what a module declares and what is generated beside it are
+ * never one class. The mapping is still not injective, and is not meant to be: behaviors
+ * {@code bill} and {@code Bill} both capitalize to {@code m.$Behavior$Bill}. That they collide is a
+ * fact about this ABI and is refused where a module is checked ({@link JvmClassNames}), not hidden
+ * here.
  */
 public final class SoutherJvmAbi {
 
@@ -179,10 +181,12 @@ public final class SoutherJvmAbi {
             // where the library declares it. Every other value class is its type's own address,
             // the module being the package.
             case GeneratedClass.Value v -> valueClassName(v.type());
-            case GeneratedClass.BehaviorInterface b -> b.module() + "." + capitalized(b.behavior());
-            case GeneratedClass.BehaviorImpl b -> b.module() + "." + capitalized(b.behavior()) + "$Impl";
-            case GeneratedClass.BehaviorResult b -> b.module() + "." + capitalized(b.behavior()) + "Result";
-            case GeneratedClass.BridgeCase c -> c.emittingModule() + "." + c.member().name() + "Case";
+            case GeneratedClass.Behaviors b -> b.module() + ".$Behavior";
+            case GeneratedClass.BehaviorInterface b -> behaviorClassName(b.module(), b.behavior());
+            case GeneratedClass.BehaviorImpl b -> behaviorClassName(b.module(), b.behavior()) + "$Impl";
+            case GeneratedClass.BehaviorResult b ->
+                    behaviorClassName(b.module(), b.behavior()) + "$Result";
+            case GeneratedClass.BridgeCase c -> c.emittingModule() + ".$Case$" + memberOf(c.member());
             case GeneratedClass.Encoder e -> nameOf(e.of()).binaryName() + "$Enc";
             case GeneratedClass.Decoder d -> nameOf(d.of()).binaryName() + switch (d.kind()) {
                 case VALUE -> "$Dec";
@@ -197,6 +201,57 @@ public final class SoutherJvmAbi {
             case GeneratedClass.Values v -> v.module() + ".$Values";
             case GeneratedClass.Lambda l -> l.module() + ".$Fn" + l.id();
         });
+    }
+
+    /**
+     * A generated class as a member type of another: the class it is a member of and the name it
+     * has there, which is what Java code writes after that class's name.
+     */
+    public record Member(JvmClassName of, String name) {}
+
+    /**
+     * What {@code generated} is a member type of and under what name, or null where it is a class
+     * of its package and no other's member. A behavior's class is a member of the module's
+     * {@link GeneratedClass.Behaviors}, and the union it answers with a member of that class.
+     *
+     * <p>Only what Java code is to name is a member. Every other class beside a behavior's carries
+     * that class's name before its own and is a class of the package all the same.
+     */
+    public static Member memberOf(GeneratedClass generated) {
+        return switch (generated) {
+            case GeneratedClass.BehaviorInterface b -> new Member(
+                    nameOf(new GeneratedClass.Behaviors(b.module())), capitalized(b.behavior()));
+            case GeneratedClass.BehaviorResult b -> new Member(
+                    nameOf(new GeneratedClass.BehaviorInterface(b.module(), b.behavior())),
+                    "Result");
+            default -> null;
+        };
+    }
+
+    /**
+     * What the class a behavior is declared as is called: a member of the module's
+     * {@link GeneratedClass.Behaviors}, under the behavior's name capitalized. So it is a name of
+     * the module's package no declaration of the module can have, whatever the module declares, and
+     * Java code writes it {@code Admit} once {@code m.$Behavior.Admit} is imported.
+     */
+    private static String behaviorClassName(String module, String behavior) {
+        return module + ".$Behavior$" + capitalized(behavior);
+    }
+
+    /**
+     * A union's member as a bridge case is named after it: what kind of type it is, the module that
+     * declares it where one does, and its name. The whole identity, so two members are two names
+     * and one member is one name, with nothing counted and nothing hashed. A module's dots are
+     * written {@code $}, which no part of a module's name and no type's name holds, so the last
+     * part is the type and the ones before it the module.
+     */
+    private static String memberOf(TypeSymbol member) {
+        return switch (member) {
+            case TypeSymbol.Primitive p -> "Primitive$" + p.name();
+            case TypeSymbol.LanguageCase c -> "Language$" + c.name();
+            case TypeSymbol.AtModule at -> "Declared$" + at.key().module().replace('.', '$')
+                    + "$" + at.key().name();
+        };
     }
 
     /**
@@ -225,9 +280,9 @@ public final class SoutherJvmAbi {
      *
      * <p>The naming rule for a value class run backwards, and the only rule here that can be: a value
      * class is its type, so the two directions are one rule. Every other kind either adds something
-     * to a name or shares one with a kind that does — {@code demo.Quote} is a data {@code Quote} and
-     * it is also the interface of a behavior {@code quote} — so a name alone does not say which, and
-     * asking is the only way.
+     * to a name or stands for more than one declaration — {@code demo.$Behavior$Quote} is the
+     * interface of a behavior {@code quote} and of a behavior {@code Quote} — so a name alone does
+     * not say which, and asking is the only way.
      *
      * <p>Which is why it answers a {@link TypeKey} and not a {@link TypeSymbol}. An address is what a
      * class file carries and a query is asked with; it becomes an identity where a declaration world

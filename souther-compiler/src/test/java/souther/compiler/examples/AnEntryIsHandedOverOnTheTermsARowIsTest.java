@@ -64,8 +64,8 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
 
     private static final String ANSWERS = """
             package example.moved;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -76,8 +76,8 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
     /** An implementation that also carries an unrelated `apply` of the same arity. */
     private static final String OVERLOADED = """
             package example.moved;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -98,8 +98,8 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
     /** An implementation that writes down which thread applied it. */
     private static final String RECORDS_ITS_THREAD = """
             package example.moved;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     System.setProperty("%s", Thread.currentThread().getName());
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)

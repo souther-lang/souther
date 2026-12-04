@@ -54,7 +54,7 @@ class AnInputThatCouldNotBeReadIsNotMeasuredAsAnEmptyOneTest {
     private static Compilation measured() {
         Compilation compilation = Compilation.ofSource(UNRESOLVED, "Main");
         compilation.measure(Adequacy.Asked.fullReport());
-        return ACompiledModel.refusedWith(List.of("E1504", "E2105"), compilation);
+        return ACompiledModel.refusedWith(List.of("E1504"), compilation);
     }
 
     /** The signature is in hand, which is the weakest of the three and the one that survives. */

@@ -83,8 +83,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** Answers both rows the way the model says it owes. */
     private static final String ANSWERS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -96,8 +96,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
      *  wrong way round does. */
     private static final String MISMAPS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("read the SQL"), false)
                             : new NotFound(id);
@@ -123,8 +123,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** Answers the stored row with a todo carrying an id nobody asked for. */
     private static final String ANSWERS_ABOUT_ANOTHER = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(7L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -303,7 +303,7 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
                 """;
         String breaks = """
                 package example.count;
-                public final class CountForImpl extends CountFor {
+                public final class CountForImpl extends $Behavior.CountFor {
                     public Long apply(TodoId id) { return -1L; }
                 }
                 """;
@@ -321,8 +321,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** An implementation that stops with a throw rather than answering. */
     private static final String THROWS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     throw new IllegalStateException("the query would not run");
                 }
             }
@@ -358,8 +358,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** An implementation whose own dependency is not what it was built against. */
     private static final String DEPENDS_ON_A_METHOD_THAT_IS_NOT_THERE = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     throw new NoSuchMethodError("a driver the query calls");
                 }
             }

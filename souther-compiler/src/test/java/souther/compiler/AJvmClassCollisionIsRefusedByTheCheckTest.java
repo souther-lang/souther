@@ -24,27 +24,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * and not only where the classes are made. So what is asked
  * is the check's own answer, with nothing measured and no class made: one refusal, said once, and
  * a module that is neither observable nor shippable.
+ *
+ * <p>What is generated for a behavior is no name a declaration has, so a declaration spelled as
+ * one of those names, in any case, is told nothing of the kind.
  */
 class AJvmClassCollisionIsRefusedByTheCheckTest {
 
-    private static final String A_BEHAVIOR_ON_A_DATA = """
+    private static final String TWO_DATA_APART_ONLY_IN_CASE = """
             module probe
 
-            data Quote = { subtotal: Int }
-
-            behavior quote : (n: Int) -> Quote
-                constructs Quote
-            let quote (n) = Quote { subtotal = n }
+            data Admit = { greets: Bool }
+            data admit = { greets: Bool }
             """;
 
     /** {@code source} held to be refused with {@code codes} by the check of the module. */
     private static void checkedAndRefusedWith(List<String> codes, String source) {
         ACompiledModel.refusedWith(codes, Compilation.ofSource(source, "Main"));
-    }
-
-    @Test
-    void aBehaviorCapitalizedOntoADataIsSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), A_BEHAVIOR_ON_A_DATA);
     }
 
     @Test
@@ -65,32 +60,95 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
     }
 
     @Test
-    void aResultUnionCapitalizedOntoADataIsSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), """
-                module probe
-
-                data Req = { n: Int }
-                data Ok = { v: Int }
-                data NotFound
-                data BillResult = { x: Int }
-
-                behavior bill : (r: Req) -> Ok | NotFound
-                    constructs Ok
-                let bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
-                """);
-    }
-
-    @Test
-    void namesThatDoNotCollideAreToldNothingOfTheKind() {
+    void aBehaviorAndADataOfItsNameCapitalizedAreToldNothingOfTheKind() {
         checkedAndRefusedWith(List.of(), """
                 module probe
 
                 data Quote = { subtotal: Int }
 
-                behavior makeQuote : (n: Int) -> Quote
+                behavior quote : (n: Int) -> Quote
                     constructs Quote
-                let makeQuote (n) = Quote { subtotal = n }
+                let quote (n) = Quote { subtotal = n }
                 """);
+    }
+
+    @Test
+    void aDataSpelledAsAResultUnionIsToldNothingOfTheKind() {
+        for (String data : List.of("BillResult", "Billresult", "Bill", "bill_")) {
+            checkedAndRefusedWith(List.of(), """
+                    module probe
+
+                    data Req = { n: Int }
+                    data Ok = { v: Int }
+                    data NotFound
+                    data %s = { x: Int }
+
+                    behavior bill : (r: Req) -> Ok | NotFound
+                        constructs Ok
+                    let bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
+                    """.formatted(data));
+        }
+    }
+
+    @Test
+    void aBehaviorSpelledAsAResultUnionIsToldNothingOfTheKind() {
+        checkedAndRefusedWith(List.of(), """
+                module probe
+
+                data Req = { n: Int }
+                data Ok = { v: Int }
+                data NotFound
+
+                behavior bill : (r: Req) -> Ok | NotFound
+                    constructs Ok
+                let bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
+                behavior billResult : (r: Req) -> Ok
+                    constructs Ok
+                let billResult (r) = Ok { v = r.n }
+                """);
+    }
+
+    @Test
+    void aDeclarationSpelledAsABridgeCaseIsToldNothingOfTheKind() {
+        for (String beside : List.of("data IntCase = { x: Int }", "data Intcase = { x: Int }",
+                "behavior intCase : (n: Int) -> Bool\nlet intCase (n) = n > 0")) {
+            checkedAndRefusedWith(List.of(), """
+                    module probe
+
+                    data NotFound
+
+                    behavior count : (n: Int) -> Int | NotFound
+                    let count (n) = if n > 0 then n else NotFound
+                    %s
+                    """.formatted(beside));
+        }
+    }
+
+    /** Two members of one spelling from two places are two cases, each named after the whole of
+     *  what it is. */
+    @Test
+    void twoMembersOfOneSpellingAreBridgedAsTwoCases() {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("lib.sou", """
+                module lib exposing ( INT )
+
+                data INT = Int
+                """);
+        sources.put("probe.sou", """
+                module probe
+
+                import lib ( INT )
+
+                data NotFound
+
+                behavior count : (n: Int) -> Int | NotFound
+                let count (n) = if n > 0 then n else NotFound
+                behavior wrap : (n: Int) -> INT | NotFound
+                let wrap (n) = if n > 0 then INT(n) else NotFound
+                """);
+        ACompiledModel.refusedWith(List.of(),
+                Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
+                        .writtenOn(TestDay.DATE));
     }
 
     @Test
@@ -135,25 +193,7 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
 
     @Test
     void twoDataWhoseNamesDifferOnlyInCaseAreSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), """
-                module probe
-
-                data Admit = { greets: Bool }
-                data admit = { greets: Bool }
-                """);
-    }
-
-    @Test
-    void aBehaviorAndADataWhoseClassesDifferOnlyInCaseAreSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), """
-                module probe
-
-                data admit = { greets: Bool }
-
-                behavior Admit : (n: Int) -> admit
-                    constructs admit
-                let Admit (n) = admit { greets = n > 0 }
-                """);
+        checkedAndRefusedWith(List.of("E2105"), TWO_DATA_APART_ONLY_IN_CASE);
     }
 
     @Test
@@ -168,92 +208,6 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
                 behavior adMit : (n: N) -> Bool
                 let adMit (n) = n.value > 1
                 """);
-    }
-
-    @Test
-    void aResultUnionAndADataWhoseClassesDifferOnlyInCaseAreSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), """
-                module probe
-
-                data Req = { n: Int }
-                data Ok = { v: Int }
-                data NotFound
-                data Billresult = { x: Int }
-
-                behavior Bill : (r: Req) -> Ok | NotFound
-                    constructs Ok
-                let Bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
-                """);
-    }
-
-    @Test
-    void aResultUnionAndABehaviorWhoseClassesDifferOnlyInCaseAreSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), """
-                module probe
-
-                data Req = { n: Int }
-                data Ok = { v: Int }
-                data NotFound
-
-                behavior Bill : (r: Req) -> Ok | NotFound
-                    constructs Ok
-                let Bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
-                behavior Billresult : (r: Req) -> Ok
-                    constructs Ok
-                let Billresult (r) = Ok { v = r.n }
-                """);
-    }
-
-    @Test
-    void aBridgeCaseAndADataWhoseClassesDifferOnlyInCaseAreSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), """
-                module probe
-
-                data NotFound
-                data Intcase = { x: Int }
-
-                behavior Count : (n: Int) -> Int | NotFound
-                let Count (n) = if n > 0 then n else NotFound
-                """);
-    }
-
-    @Test
-    void aBridgeCaseAndABehaviorWhoseClassesDifferOnlyInCaseAreSaidOnce() {
-        checkedAndRefusedWith(List.of("E2105"), """
-                module probe
-
-                data NotFound
-
-                behavior Count : (n: Int) -> Int | NotFound
-                let Count (n) = if n > 0 then n else NotFound
-                behavior Intcase : (n: Int) -> Bool
-                let Intcase (n) = n > 0
-                """);
-    }
-
-    @Test
-    void twoBridgeCasesWhoseClassesDifferOnlyInCaseAreSaidOnce() {
-        Map<String, String> sources = new LinkedHashMap<>();
-        sources.put("lib.sou", """
-                module lib exposing ( INT )
-
-                data INT = Int
-                """);
-        sources.put("probe.sou", """
-                module probe
-
-                import lib ( INT )
-
-                data NotFound
-
-                behavior Count : (n: Int) -> Int | NotFound
-                let Count (n) = if n > 0 then n else NotFound
-                behavior Wrap : (n: Int) -> INT | NotFound
-                let Wrap (n) = if n > 0 then INT(n) else NotFound
-                """);
-        ACompiledModel.refusedWith(List.of("E2105"),
-                Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
-                        .writtenOn(TestDay.DATE));
     }
 
     @Test
@@ -290,7 +244,7 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
 
     @Test
     void aModuleTheCheckRefusesIsNeitherObservableNorShippable() {
-        Compilation compilation = Compilation.ofSource(A_BEHAVIOR_ON_A_DATA, "Main");
+        Compilation compilation = Compilation.ofSource(TWO_DATA_APART_ONLY_IN_CASE, "Main");
         assertFalse(compilation.db().ask(new Bodies.Observable("probe")).present(),
                 "no program to run rows against");
         assertFalse(compilation.db().ask(new Bodies.Checked("probe")).present(), "and none to ship");
@@ -300,7 +254,7 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
     /** A measure asks the check as it asks everything it rests on, and is told the same. */
     @Test
     void aMeasureIsToldWhatTheCheckSays() {
-        Compilation compilation = Compilation.ofSource(A_BEHAVIOR_ON_A_DATA, "Main");
+        Compilation compilation = Compilation.ofSource(TWO_DATA_APART_ONLY_IN_CASE, "Main");
         compilation.measure(Adequacy.Asked.fullReport());
         compilation.db().ask(new Adequacy.Coverage("probe"));
         ACompiledModel.refusedWith(List.of("E2105"), compilation);

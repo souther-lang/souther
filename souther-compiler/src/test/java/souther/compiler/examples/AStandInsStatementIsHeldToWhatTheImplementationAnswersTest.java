@@ -60,8 +60,8 @@ class AStandInsStatementIsHeldToWhatTheImplementationAnswersTest {
     /** Stores exactly the one todo the model's own row is written about. */
     private static final String IMPL = """
             package example.faked;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);

@@ -64,7 +64,7 @@ class CompileInjectedMultiArgTest {
         String src = HEAD + "let use (a, b, send) = send(a, b)\n";
         Map<String, ClassFileImage> classes = Compiler.compile(src);
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> send = loader.loadClass("demo.Send");
+        Class<?> send = Emitted.behaviorInterface(loader, "demo", "send");
         assertTrue(Modifier.isAbstract(send.getModifiers()), "the injected base is abstract");
         assertFalse(Behavior.class.isAssignableFrom(send),
                 "a multi-input injected behavior does not implement the unary Behavior contract");
@@ -75,7 +75,7 @@ class CompileInjectedMultiArgTest {
 
     @Test
     void aTwoArgInjectedBaseWithAUnionOutputGetsItsResultInterface() throws Exception {
-        // the base's apply returns `<名>Result`, so that interface has to be generated here — a
+        // the base's apply returns the behavior's result union, so that interface has to be generated here — a
         // multi-input injected behavior used to be skipped, leaving the base pointing at a class
         // that never existed (issue #96)
         String src = """
@@ -90,7 +90,7 @@ class CompileInjectedMultiArgTest {
         assertTrue(classes.containsKey(Emitted.result("demo", "send")),
                 "the union output's sealed interface is generated: " + classes.keySet());
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> send = loader.loadClass("demo.Send");
+        Class<?> send = Emitted.behaviorInterface(loader, "demo", "send");
         assertEquals(loader.loadClass(Emitted.result("demo", "send")),
                 send.getMethod("apply", loader.loadClass("demo.A"), loader.loadClass("demo.B"))
                         .getReturnType());
@@ -134,7 +134,7 @@ class CompileInjectedMultiArgTest {
         classes.put("demo.SendImpl", Subclasses.compile(classes, "demo.SendImpl", IMPL_SRC));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Object pipe = loader.loadClass("demo.Pipe").getMethod("bind", loader.loadClass("demo.Send"))
+        Object pipe = Emitted.behaviorInterface(loader, "demo", "pipe").getMethod("bind", Emitted.behaviorInterface(loader, "demo", "send"))
                 .invoke(null, loader.loadClass("demo.SendImpl").getConstructor().newInstance());
         Object a = Codecs.decoded(loader, "demo.A", Map.of("x", 2L));
         Object b = Codecs.decoded(loader, "demo.B", Map.of("y", 40L));
@@ -157,7 +157,7 @@ class CompileInjectedMultiArgTest {
                 """;
         Map<String, ClassFileImage> classes = Compiler.compile(src);
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> now = loader.loadClass("demo.Now");
+        Class<?> now = Emitted.behaviorInterface(loader, "demo", "now");
         assertTrue(Modifier.isAbstract(now.getModifiers()), "the injected base is abstract");
         assertFalse(Behavior.class.isAssignableFrom(now),
                 "a producer has no input to receive, so it is not the unary Behavior");
@@ -181,14 +181,14 @@ class CompileInjectedMultiArgTest {
                 """;
         String impl = """
                 package demo;
-                public final class NowImpl extends Now {
+                public final class NowImpl extends $Behavior.Now {
                     public R apply() { return R(41); }
                 }
                 """;
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(src));
         classes.put("demo.NowImpl", Subclasses.compile(classes, "demo.NowImpl", impl));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Object pipe = loader.loadClass("demo.Pipe").getMethod("bind", loader.loadClass("demo.Now"))
+        Object pipe = Emitted.behaviorInterface(loader, "demo", "pipe").getMethod("bind", Emitted.behaviorInterface(loader, "demo", "now"))
                 .invoke(null, loader.loadClass("demo.NowImpl").getConstructor().newInstance());
         Object r = pipe.getClass().getMethod("apply").invoke(pipe);
 
@@ -215,7 +215,7 @@ class CompileInjectedMultiArgTest {
                 """;
         String impl = """
                 package demo;
-                public final class NowImpl extends Now {
+                public final class NowImpl extends $Behavior.Now {
                     public R apply() { return R(40); }
                 }
                 """;
@@ -223,7 +223,7 @@ class CompileInjectedMultiArgTest {
         classes.put("demo.NowImpl", Subclasses.compile(classes, "demo.NowImpl", impl));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Object use = loader.loadClass("demo.Use").getMethod("bind", loader.loadClass("demo.Now"))
+        Object use = Emitted.behaviorInterface(loader, "demo", "use").getMethod("bind", Emitted.behaviorInterface(loader, "demo", "now"))
                 .invoke(null, loader.loadClass("demo.NowImpl").getConstructor().newInstance());
         Object r = Codecs.apply(use, Codecs.decoded(loader, "demo.R", Map.of("z", 2L)));
 
@@ -243,7 +243,7 @@ class CompileInjectedMultiArgTest {
                 let use (a, one) = one(a)
                 """;
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Class<?> one = loader.loadClass("demo.One");
+        Class<?> one = Emitted.behaviorInterface(loader, "demo", "one");
         assertTrue(Behavior.class.isAssignableFrom(one), "a single-input injected base stays a Behavior");
     }
 
@@ -277,7 +277,7 @@ class CompileInjectedMultiArgTest {
                 """;
         String impl = """
                 package demo;
-                public final class SendImpl extends Send {
+                public final class SendImpl extends $Behavior.Send {
                     public R apply(A a, B b) { return R(a.x() + b.y()); }
                 }
                 """;
@@ -285,7 +285,7 @@ class CompileInjectedMultiArgTest {
         classes.put("demo.SendImpl", Subclasses.compile(classes, "demo.SendImpl", impl));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Object pipe = loader.loadClass("demo.Pipe").getMethod("bind", loader.loadClass("demo.Send"))
+        Object pipe = Emitted.behaviorInterface(loader, "demo", "pipe").getMethod("bind", Emitted.behaviorInterface(loader, "demo", "send"))
                 .invoke(null, loader.loadClass("demo.SendImpl").getConstructor().newInstance());
         Object s = Codecs.decoded(loader, "demo.S", Map.of("w", 20L));
         Object r = Codecs.apply(pipe, s);   // send(A{20}, B{20}) = 40, stage2 +1 = 41
@@ -295,7 +295,7 @@ class CompileInjectedMultiArgTest {
 
     private static final String IMPL_SRC = """
             package demo;
-            public final class SendImpl extends Send {
+            public final class SendImpl extends $Behavior.Send {
                 public R apply(A a, B b) {
                     return R(a.x() + b.y());   // inherited protected factory for `constructs R`
                 }
@@ -309,10 +309,10 @@ class CompileInjectedMultiArgTest {
         classes.put("demo.SendImpl", Subclasses.compile(classes, "demo.SendImpl", IMPL_SRC));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Class<?> send = loader.loadClass("demo.Send");
+        Class<?> send = Emitted.behaviorInterface(loader, "demo", "send");
         Class<?> a = loader.loadClass("demo.A");
         Class<?> b = loader.loadClass("demo.B");
-        Object useSvc = loader.loadClass("demo.Use").getMethod("bind", send)
+        Object useSvc = Emitted.behaviorInterface(loader, "demo", "use").getMethod("bind", send)
                 .invoke(null, loader.loadClass("demo.SendImpl").getConstructor().newInstance());
 
         Object aVal = Codecs.decoded(loader, "demo.A", Map.of("x", 2L));
@@ -345,7 +345,7 @@ class CompileInjectedMultiArgTest {
                 """;
         String impl = """
                 package demo;
-                public final class ScaleImpl extends Scale {
+                public final class ScaleImpl extends $Behavior.Scale {
                     public R apply(Long n, A a) {
                         return R(n * a.x());
                     }
@@ -355,8 +355,8 @@ class CompileInjectedMultiArgTest {
         classes.put("demo.ScaleImpl", Subclasses.compile(classes, "demo.ScaleImpl", impl));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Class<?> scale = loader.loadClass("demo.Scale");
-        Object useSvc = loader.loadClass("demo.Use").getMethod("bind", scale)
+        Class<?> scale = Emitted.behaviorInterface(loader, "demo", "scale");
+        Object useSvc = Emitted.behaviorInterface(loader, "demo", "use").getMethod("bind", scale)
                 .invoke(null, loader.loadClass("demo.ScaleImpl").getConstructor().newInstance());
         Object aVal = Codecs.decoded(loader, "demo.A", Map.of("x", 14L));
         Object r = useSvc.getClass().getMethod("apply", Long.class, loader.loadClass("demo.A"))

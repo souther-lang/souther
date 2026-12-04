@@ -2,33 +2,44 @@ package souther.compiler;
 
 import souther.compiler.diag.CompileException;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.types.TypeSymbol;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.TreeMap;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A behavior's generated class capitalizes its first letter (spec §jvm-behavior). Data names are already
- * capitalized, so {@code behavior quote} producing {@code data Quote} would generate two classes
- * named {@code Quote}. The compiler rejects the collision rather than let one class silently
- * overwrite the other.
+ * A behavior's generated class capitalizes its first letter (spec §jvm-behavior) and is a member of
+ * a class no declaration can be named as, so what a module declares and what is generated for its
+ * behaviors are never one class: {@code behavior quote} answering {@code data Quote} is a module
+ * like any other, and so is a data named as anything a behavior is generated into. What is still
+ * one class is two behaviors whose names differ in the case of their first letter alone.
  */
 class CompileBehaviorNameCollisionTest {
 
+    private static final String A_BEHAVIOR_AND_A_DATA_OF_ITS_NAME = """
+            module demo
+            data Price = Decimal
+            data Quote = { subtotal: Decimal }
+            behavior quote : (p: Price) -> Quote constructs Quote
+            let quote (p) = Quote { subtotal = p.value }
+
+            example quote
+                | (Price(3.5m)) -> Quote { subtotal = 3.5m }
+            """;
+
     @Test
-    void aBehaviorWhoseClassCollidesWithADataIsRejected() {
-        String src = """
-                module demo
-                data Price = Decimal
-                data Quote = { subtotal: Decimal }
-                behavior quote : (p: Price) -> Quote constructs Quote
-                let quote (p) = Quote { subtotal = p.value }
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(e.getMessage().contains("Quote"), e.getMessage());
+    void aBehaviorAndADataOfItsNameCapitalizedAreTwoClasses() {
+        Map<String, ClassFileImage> classes = Compiler.compile(A_BEHAVIOR_AND_A_DATA_OF_ITS_NAME);
+        assertTrue(classes.containsKey(Emitted.value("demo", "Quote")), classes.keySet().toString());
+        assertTrue(classes.containsKey(Emitted.behaviorInterface("demo", "quote")),
+                classes.keySet().toString());
+        assertTrue(classes.containsKey(Emitted.impl("demo", "quote")), classes.keySet().toString());
     }
 
     @Test
@@ -45,50 +56,53 @@ class CompileBehaviorNameCollisionTest {
         assertThrows(CompileException.class, () -> Compiler.compile(src));
     }
 
-    @Test
-    void aResultUnionWhoseClassCollidesWithADataIsRejected() {
-        String src = """
+    /** A module with a union output and a member the module does not declare, so that a result
+     *  union and a bridge case are generated for it, and {@code more} declared beside them. */
+    private static String billing(String more) {
+        return """
                 module demo
                 data Req = { n: Int }
                 data Ok = { v: Int }
                 data NotFound
-                data BillResult = { x: Int }
-                behavior bill : (r: Req) -> Ok | NotFound constructs Ok
-                let bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(e.getMessage().contains("BillResult"), e.getMessage());
+                behavior bill : (r: Req) -> Ok | NotFound | Int constructs Ok
+                let bill (r) = if r.n > 1 then Ok { v = r.n } else if r.n > 0 then r.n else NotFound
+                %s
+                """.formatted(more);
+    }
+
+    /**
+     * Declaring something spelled as a generated class used to be spelled changes nothing: every
+     * class the module was generated as before is generated still, byte for byte, and what was
+     * added is beside them.
+     */
+    @Test
+    void aDeclarationSpelledLikeAGeneratedNameLeavesEveryOtherClassAsItWas() {
+        Map<String, ClassFileImage> alone = Compiler.compile(billing(""));
+        for (String more : new String[] {
+                "data BillResult = { x: Int }",
+                "data IntCase = { x: Int }",
+                "data Bill = { x: Int }",
+                "behavior billResult : (r: Req) -> Ok constructs Ok\nlet billResult (r) = Ok { v = r.n }",
+                "behavior intCase : (r: Req) -> Ok constructs Ok\nlet intCase (r) = Ok { v = r.n }"}) {
+            Map<String, ClassFileImage> beside = new TreeMap<>(Compiler.compile(billing(more)));
+            assertTrue(beside.keySet().containsAll(alone.keySet()), more);
+            for (String cls : alone.keySet()) {
+                // The class the module's own declarations are published on, and the class its
+                // behaviors are members of, say what the module declares, which is what changed.
+                if (cls.equals(Emitted.declarations("demo")) || cls.equals("demo.$Behavior")) {
+                    continue;
+                }
+                assertEquals(alone.get(cls), beside.get(cls), cls + " beside " + more);
+            }
+        }
     }
 
     @Test
-    void aResultUnionWhoseClassCollidesWithABehaviorIsRejected() {
-        String src = """
-                module demo
-                data Req = { n: Int }
-                data Ok = { v: Int }
-                data NotFound
-                behavior bill : (r: Req) -> Ok | NotFound constructs Ok
-                let bill (r) = if r.n > 0 then Ok { v = r.n } else NotFound
-                behavior billResult : (r: Req) -> Ok constructs Ok
-                let billResult (r) = Ok { v = r.n }
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertTrue(e.getMessage().contains("BillResult"), e.getMessage());
-    }
-
-    @Test
-    void distinctBehaviorAndDataNamesCompile() {
-        // The idiomatic split: a verb behavior and its noun output that do not share a base name.
-        String src = """
-                module demo
-                data Price = Decimal
-                data Quote = { subtotal: Decimal }
-                behavior makeQuote : (p: Price) -> Quote constructs Quote
-                let makeQuote (p) = Quote { subtotal = p.value }
-                """;
-        assertTrue(Compiler.compile(src).containsKey("demo.MakeQuote"),
-                "the behavior class is MakeQuote, distinct from data Quote");
-        assertTrue(Compiler.compile(src).containsKey("demo.Quote"), "the data class is still Quote");
+    void aBridgeCaseIsNamedAfterItsMemberWhateverTheModuleDeclares() {
+        Map<String, ClassFileImage> classes = Compiler.compile(billing("data IntCase = { x: Int }"));
+        assertTrue(classes.containsKey(Emitted.bridgeCase("demo", TypeSymbol.primitive("Int"))),
+                classes.keySet().toString());
+        assertTrue(classes.containsKey(Emitted.result("demo", "bill")), classes.keySet().toString());
     }
 
     /** Behaviors written with a capital first letter, as their classes are called, one of them
@@ -125,9 +139,11 @@ class CompileBehaviorNameCollisionTest {
     void behaviorsWrittenWithACapitalAreTheirClassesAndTheirRowsRun() {
         Map<String, ClassFileImage> classes =
                 Compiler.compile(WRITTEN_AS_THEIR_CLASSES.formatted("Refused"));
-        assertTrue(classes.containsKey("demo.Enter"), classes.keySet().toString());
-        assertTrue(classes.containsKey("demo.FindMember"), classes.keySet().toString());
-        assertTrue(classes.containsKey("demo.EnterResult"), classes.keySet().toString());
+        assertTrue(classes.containsKey(Emitted.behaviorInterface("demo", "Enter")),
+                classes.keySet().toString());
+        assertTrue(classes.containsKey(Emitted.behaviorInterface("demo", "FindMember")),
+                classes.keySet().toString());
+        assertTrue(classes.containsKey(Emitted.result("demo", "Enter")), classes.keySet().toString());
     }
 
     /** And the rows above are run rather than read past: one that answers otherwise is refused. */

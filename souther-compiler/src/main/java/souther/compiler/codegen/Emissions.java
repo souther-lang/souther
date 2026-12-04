@@ -11,11 +11,18 @@ import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.jvm.SoutherJvmAbi;
 
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.attribute.InnerClassInfo;
+import java.lang.classfile.attribute.InnerClassesAttribute;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -145,6 +152,64 @@ public final class Emissions {
     void putAll(Map<GeneratedClass, byte[]> classes) {
         stillOpen("emitting classes");
         classes.forEach(this::put);
+    }
+
+    /**
+     * Says of every class emitted as a member type ({@link SoutherJvmAbi#memberOf}) that it is one,
+     * and emits the class the module's behaviors are members of where it has any. Asked once every
+     * class is emitted.
+     *
+     * <p>That one class is a member of another is said on both, as the JVM and a Java compiler read
+     * it: the member says what it is a member of and under what name, and that class lists it. A
+     * class whose own outer class is a member says that of the outer class too. A member whose
+     * outer class this module did not emit, the union of a behavior nothing here declares a class
+     * for, is left the class of its package it is by its name.
+     */
+    void nested() {
+        stillOpen("saying which classes are members of which");
+        Map<JvmClassName, InnerClassInfo> asMember = new LinkedHashMap<>();
+        Map<JvmClassName, List<JvmClassName>> membersOf = new LinkedHashMap<>();
+        Map<JvmClassName, JvmClassName> outerOf = new HashMap<>();
+        JvmClassName behaviors = SoutherJvmAbi.nameOf(new GeneratedClass.Behaviors(module));
+        byName.forEach((name, emission) -> {
+            SoutherJvmAbi.Member member = SoutherJvmAbi.memberOf(emission.generated());
+            if (member != null && (member.of().equals(behaviors) || byName.containsKey(member.of()))) {
+                int flags = ClassFile.of().parse(emission.bytes()).flags().flagsMask();
+                asMember.put(name, InnerClassInfo.of(name.classDesc(),
+                        Optional.of(member.of().classDesc()), Optional.of(member.name()),
+                        (flags & ~ClassFile.ACC_SUPER) | ClassFile.ACC_STATIC));
+                membersOf.computeIfAbsent(member.of(), k -> new ArrayList<>()).add(name);
+                outerOf.put(name, member.of());
+            }
+        });
+        if (asMember.isEmpty()) {
+            return;
+        }
+        for (JvmClassName name : List.copyOf(byName.keySet())) {
+            List<InnerClassInfo> said = new ArrayList<>();
+            for (JvmClassName each = name; asMember.containsKey(each); each = outerOf.get(each)) {
+                said.add(asMember.get(each));
+            }
+            for (JvmClassName member : membersOf.getOrDefault(name, List.of())) {
+                said.add(asMember.get(member));
+            }
+            if (!said.isEmpty()) {
+                Emission held = byName.get(name);
+                byName.put(name, new Emission(held.generated(), saying(held.bytes(), said)));
+            }
+        }
+        List<InnerClassInfo> members = membersOf.getOrDefault(behaviors, List.of()).stream()
+                .map(asMember::get).toList();
+        put(new GeneratedClass.Behaviors(module), Descriptors.build(behaviors.classDesc(), cb -> cb
+                .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
+                .with(InnerClassesAttribute.of(members))));
+    }
+
+    /** The class in {@code bytes}, saying {@code members} of the classes it names. */
+    private static byte[] saying(byte[] bytes, List<InnerClassInfo> members) {
+        ClassFile file = ClassFile.of();
+        return file.transformClass(file.parse(bytes),
+                ClassTransform.endHandler(cb -> cb.with(InnerClassesAttribute.of(members))));
     }
 
     /**
