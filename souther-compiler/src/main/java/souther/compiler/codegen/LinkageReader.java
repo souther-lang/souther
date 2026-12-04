@@ -10,6 +10,8 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -142,6 +144,15 @@ public final class LinkageReader implements DeclarationReads {
     /** What was recorded, as an artifact records it. */
     SortedMap<LinkageTarget, LinkageRecord> recordsRead() {
         return records(read);
+    }
+
+    /** What the module being emitted offers another module of each of its declarations. */
+    Collection<LinkageProjection> provided() {
+        if (own == null) {
+            throw new IllegalStateException("what " + module + " provides was not handed to its own"
+                    + " emission");
+        }
+        return List.copyOf(own.values());
     }
 
     /** What the module being emitted provides, as an artifact records it. */

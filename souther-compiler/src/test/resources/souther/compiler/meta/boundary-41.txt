@@ -51,6 +51,7 @@ providedLinkages shared.money.charge
   exposed = true
   takes = (shared.money.Amount)
   answers = shared.money.Receipt
+  declared as = PUBLIC STATIC INTERFACE ABSTRACT Charge of Lshared/money/$Behavior;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
   built with = () through Lshared/money/$Behavior$Charge$Impl;()V
@@ -60,6 +61,7 @@ providedLinkages shared.money.halve
   exposed = true
   takes = (Int)
   answers = Int
+  declared as = PUBLIC STATIC INTERFACE ABSTRACT Halve of Lshared/money/$Behavior;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
   built with = () through Lshared/money/$Behavior$Halve$Impl;()V
@@ -69,6 +71,8 @@ providedLinkages shared.money.price
   exposed = false
   takes = (shared.money.Amount)
   answers = Int | shared.money.Unpriced
+  declared as = PUBLIC STATIC ABSTRACT Price of Lshared/money/$Behavior;
+  answers as = PUBLIC STATIC INTERFACE ABSTRACT Result of Lshared/money/$Behavior$Price;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
   answers Int through = Lshared/money/$Case$Primitive$Int;.value()J
@@ -77,6 +81,7 @@ providedLinkages shared.money.quote
   exposed = true
   takes = (shared.money.Amount)
   answers = shared.money.Receipt
+  declared as = PUBLIC STATIC ABSTRACT Quote of Lshared/money/$Behavior;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
   checked where called by = invokestatic Lshared/money/$Behavior$Quote$Ensures;.check(Ljava/lang/Object;Ljava/lang/Object;)V
@@ -85,6 +90,7 @@ providedLinkages shared.money.settle
   exposed = true
   takes = (shared.money.Amount)
   answers = shared.money.Receipt
+  declared as = PUBLIC STATIC INTERFACE ABSTRACT Settle of Lshared/money/$Behavior;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
   built with = (shared.money.quote) through Lshared/money/$Behavior$Settle$Impl;(Lsouther/runtime/Behavior;)V
@@ -94,6 +100,7 @@ providedLinkages shared.rates.half
   exposed = true
   takes = (Int)
   answers = Int
+  declared as = PUBLIC STATIC INTERFACE ABSTRACT Half of Lshared/rates/$Behavior;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
   built with = () through Lshared/rates/$Behavior$Half$Impl;()V
@@ -106,6 +113,7 @@ requiredLinkages shared.rates.half
   exposed = true
   takes = (Int)
   answers = Int
+  declared as = PUBLIC STATIC INTERFACE ABSTRACT Half of Lshared/rates/$Behavior;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
   built with = () through Lshared/rates/$Behavior$Half$Impl;()V

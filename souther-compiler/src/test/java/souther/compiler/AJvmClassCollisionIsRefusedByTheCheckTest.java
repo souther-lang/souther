@@ -191,6 +191,51 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
         ACompiledModel.refusedWith(List.of("E1012"), compilation);
     }
 
+    /** What is generated from each of two behaviors of one class is one class too, and the model
+     *  is told of the behaviors, once. */
+    @Test
+    void twoBehaviorsOfOneClassThatAnswerUnionsAreSaidOnceAsTheBehaviors() {
+        checkedAndRefusedWith(List.of("E2105", "E1006", "E1006"), """
+                module probe
+
+                data N = Int
+                data Refused
+
+                behavior run : (n: N) -> N | Refused | Int
+                    constructs N
+                let run (n) = if n.value > 1 then n else if n.value > 0 then 1 else Refused
+                behavior Run : (n: N) -> N | Refused | Int
+                    constructs N
+                let Run (n) = if n.value > 1 then n else if n.value > 0 then 1 else Refused
+                """);
+    }
+
+    /** A declaration written twice is one class named twice, which is no two classes under one
+     *  name: it is refused as the second declaration of its name and as nothing else. */
+    @Test
+    void aDataDeclaredTwiceIsRefusedAsDeclaredTwice() {
+        checkedAndRefusedWith(List.of("E1011"), """
+                module probe
+
+                data Admit = { greets: Bool }
+                data Admit = { greets: Bool }
+                """);
+    }
+
+    @Test
+    void aBehaviorDeclaredTwiceIsRefusedAsDeclaredTwice() {
+        checkedAndRefusedWith(List.of("E1011"), """
+                module probe
+
+                data N = Int
+
+                behavior run : (n: N) -> N | Int
+                let run (n) = if n.value > 1 then n else 1
+                behavior run : (n: N) -> N | Int
+                let run (n) = if n.value > 1 then n else 1
+                """);
+    }
+
     @Test
     void twoDataWhoseNamesDifferOnlyInCaseAreSaidOnce() {
         checkedAndRefusedWith(List.of("E2105"), TWO_DATA_APART_ONLY_IN_CASE);

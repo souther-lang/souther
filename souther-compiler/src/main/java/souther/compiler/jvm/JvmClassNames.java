@@ -64,7 +64,9 @@ public final class JvmClassNames {
         Map<String, Named> held = new HashMap<>();
         for (Named each : named(module, outputOf, kinds, sums)) {
             Named before = held.putIfAbsent(NameIgnoringCase.keyOf(each.cls().binaryName()), each);
-            if (before == null) {
+            // One thing named twice is one class. A declaration written twice is that, and is
+            // refused as the second declaration of its name where declarations are read.
+            if (before == null || before.generated().equals(each.generated())) {
                 continue;
             }
             if (!before.cls().equals(each.cls())) {
@@ -81,12 +83,12 @@ public final class JvmClassNames {
                                 each.declared(),
                                 SoutherJvmAbi.memberOf(each.generated()).name())).build());
             }
-            // Two behaviors of one class are refused above, and what is generated from each of them
-            // would be one class too; nothing else the ABI names is another's name.
-            if (!(each.generated() instanceof GeneratedClass.BehaviorResult)) {
-                throw new IllegalStateException("the ABI names " + before.generated() + " and "
-                        + each.generated() + " alike, as " + each.cls());
-            }
+            // Two behaviors of one class are the one pair of declarations that are one class, and
+            // they are met above before anything generated from either is: every declaration is
+            // walked before what is derived from one. Any other two things under one name are the
+            // ABI naming them alike, which no model is the cause of.
+            throw new IllegalStateException("the ABI names " + before.generated() + " and "
+                    + each.generated() + " alike, as " + each.cls());
         }
     }
 

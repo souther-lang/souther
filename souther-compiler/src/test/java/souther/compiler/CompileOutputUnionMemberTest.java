@@ -310,4 +310,51 @@ class CompileOutputUnionMemberTest {
         assertEquals(250L, held.getClass().getMethod("value").invoke(held));
     }
 
+    /**
+     * Two types of one spelling from two modules, each a member of a union of this module. Each
+     * reaches its union through a bridge case of its own, named after the module that declared it:
+     * a case is of the union its member answers and of no other, and holds the value of its own
+     * type.
+     */
+    @Test
+    void twoMembersOfOneSpellingFromTwoModulesAreBridgedEachToItsOwnUnion() throws Exception {
+        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of("""
+                module a exposing ( Yen )
+                data Yen = Int
+                """, """
+                module b exposing ( Yen )
+                data Yen = String
+                """, """
+                module down exposing ( NoneA, NoneB, first, second )
+                data NoneA
+                data NoneB
+                behavior first : (y: a.Yen) -> a.Yen | NoneA
+                let first (y) = if y.value > 0 then y else NoneA
+                behavior second : (y: b.Yen) -> b.Yen | NoneB
+                let second (y) = if String.length(y.value) > 0 then y else NoneB
+                """));
+        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
+        Object ofA = Codecs.decoded(loader, "a.Yen", 500L);
+        Object ofB = Codecs.decoded(loader, "b.Yen", "five hundred");
+        Object first = Emitted.behaviorInterface(loader, "down", "first").getMethod("of").invoke(null);
+        Object second = Emitted.behaviorInterface(loader, "down", "second").getMethod("of").invoke(null);
+
+        Object fromFirst = Codecs.apply(first, ofA);
+        Object fromSecond = Codecs.apply(second, ofB);
+
+        assertEquals(Emitted.bridgeCase("down", "a", "Yen"), fromFirst.getClass().getName());
+        assertEquals(Emitted.bridgeCase("down", "b", "Yen"), fromSecond.getClass().getName());
+        assertEquals(List.of(loader.loadClass(Emitted.result("down", "first"))),
+                Arrays.asList(fromFirst.getClass().getInterfaces()),
+                "the case of a.Yen is of the union `first` answers and of no other");
+        assertEquals(List.of(loader.loadClass(Emitted.result("down", "second"))),
+                Arrays.asList(fromSecond.getClass().getInterfaces()),
+                "and the case of b.Yen of the one `second` answers");
+        assertEquals(ofA, fromFirst.getClass().getMethod("value").invoke(fromFirst));
+        assertEquals(ofB, fromSecond.getClass().getMethod("value").invoke(fromSecond));
+        assertEquals("down.NoneA",
+                Codecs.apply(first, Codecs.decoded(loader, "a.Yen", 0L)).getClass().getName(),
+                "a member this module declared is the case itself");
+    }
+
 }

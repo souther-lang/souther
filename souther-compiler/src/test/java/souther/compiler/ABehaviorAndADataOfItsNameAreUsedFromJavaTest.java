@@ -68,6 +68,50 @@ class ABehaviorAndADataOfItsNameAreUsedFromJavaTest {
         assertEquals("refused", caller.getMethod("ask", long.class).invoke(null, 0L));
     }
 
+    /**
+     * A behavior called {@code result} answers a union that is the member {@code Result} of the
+     * class {@code Result}. Java source may not declare a member under the name of the class
+     * around it, and a class file may hold one; Java names it as it is written here, beside a data
+     * of the same name.
+     */
+    @Test
+    void theUnionOfABehaviorCalledResultIsNamedFromJava() throws Exception {
+        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile("""
+                module demo
+
+                data Result = { n: Int }
+                data Refused
+
+                behavior result : (n: Int) -> Result | Refused
+                    constructs Result
+                let result (n) = if n > 0 then Result { n = n } else Refused
+                """));
+        classes.put("caller.Caller", compiled(classes, "caller.Caller", """
+                package caller;
+
+                import demo.Refused;
+                import demo.Result;
+                import demo.$Behavior;
+
+                public final class Caller {
+                    public static String ask(long n) {
+                        $Behavior.Result.Result answer = $Behavior.Result.of().apply(n);
+                        return switch (answer) {
+                            case Result made -> "made " + Result.encoder().encode(made);
+                            case Refused refused -> "refused";
+                        };
+                    }
+                }
+                """));
+        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
+        Class<?> caller = loader.loadClass("caller.Caller");
+
+        assertEquals("made {n=5}", caller.getMethod("ask", long.class).invoke(null, 5L));
+        assertEquals("refused", caller.getMethod("ask", long.class).invoke(null, 0L));
+        assertEquals("demo.$Behavior.Result.Result",
+                loader.loadClass(Emitted.result("demo", "result")).getCanonicalName());
+    }
+
     /** What reflection says of the behavior's class is what Java source writes. */
     @Test
     void theBehaviorIsAMemberOfTheModulesBehaviorsUnderItsOwnName() throws Exception {

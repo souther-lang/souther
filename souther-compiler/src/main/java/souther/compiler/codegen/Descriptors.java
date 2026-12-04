@@ -10,6 +10,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -564,6 +565,17 @@ final class Descriptors {
     // Per-source (JSON / jOOQ) decode targets (spec §codec-generation). Every source's `field` answers a
     // `CombinePart`; the three differ only in the input type they read, which is erased.
     static final ClassDesc CD_JooqRecordDecoder = ClassDesc.of("net.unit8.raoh.jooq.JooqRecordDecoder");
+    /**
+     * The classes generated code names from a library this compiler is not built against, each a
+     * class of its package and a member of none.
+     *
+     * <p>A class of the runtime or of the platform is asked what it is, and these cannot be: a
+     * program reading database records brings the library, and a compiler run without it still
+     * writes the decoders that call it. So what each is, is said here beside its name.
+     */
+    static final Set<ClassDesc> OF_A_LIBRARY_NOT_HELD = Set.of(
+            CD_JooqDecoders, CD_JooqRecordDecoder,
+            ClassDesc.of("org.jooq.Record"));
     static final MethodTypeDesc MTD_fieldJooq =
             MethodTypeDesc.of(CD_CombinePart, CD_String, CD_RDecoder);
     static final MethodTypeDesc MTD_nullableFieldJooq =

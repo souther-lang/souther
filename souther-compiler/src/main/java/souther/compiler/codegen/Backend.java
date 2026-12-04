@@ -636,7 +636,7 @@ public final class Backend {
                     + " site(s) that nothing emitted: " + missed
                     + "; a body was walked without counting what it holds");
         }
-        out.nested();
+        out.nested(linkage.provided(), linkage.read().values());
         out.linked(linkage.recordsProvided(), linkage.recordsRead());
         return out;
     }
@@ -978,7 +978,9 @@ public final class Backend {
         // there is no input to hand it, so it declares `apply()` instead of taking a value it ignores.
         boolean single = paramTypes.size() == 1;
         return build(cdR, cb -> {
-            cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT | ClassFile.ACC_SUPER);
+            cb.withFlags(BehaviorAbi.classModifiers(
+                    LinkageProjection.Realization.SUPPLIED_BY_JAVA, pub(name) != 0)
+                    | ClassFile.ACC_SUPER);
             if (single) {
                 withBehaviorSignature(cb, paramTypes.get(0), retType, name);
                 cb.withInterfaceSymbols(CD_Behavior);
@@ -1141,7 +1143,9 @@ public final class Backend {
         ClassDesc cdImpl = cdBehaviorImpl(name);
         boolean single = paramTypes.size() == 1;
         return build(cdI, cb -> {
-            cb.withFlags(pub(name) | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
+            cb.withFlags(BehaviorAbi.classModifiers(dependsOn == null
+                    ? LinkageProjection.Realization.UNWRITTEN
+                    : LinkageProjection.Realization.IMPLEMENTED, pub(name) != 0));
             if (single) {
                 cb.withInterfaceSymbols(CD_Behavior);   // extends Behavior<In, Out> (raw if untyped)
                 withBehaviorSignature(cb, paramTypes.getFirst(), retType, name);
@@ -1231,7 +1235,7 @@ public final class Backend {
             caseCds.add(ctx.resultMemberClass(member));
         }
         return build(cdR, cb -> {
-            cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
+            cb.withFlags(BehaviorAbi.UNION_MODIFIERS);
             cb.with(PermittedSubclassesAttribute.ofSymbols(caseCds));
             codec.emitResultUnionEncoderFactory(cb, union, alternatives);
         });
@@ -1529,7 +1533,8 @@ public final class Backend {
      * class, and a bridge case is named after the kind, the declaring module and the name of the
      * member it carries; none of them is a name a declaration of the module can have. A class
      * emitted under version 40 for a behavior, its union or a bridge case is called something this
-     * compiler does not link against.
+     * compiler does not link against. What a behavior offers another module says what member class
+     * its own class and its union are, which a class naming either writes of it.
      *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a

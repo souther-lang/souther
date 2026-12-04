@@ -6,6 +6,9 @@ import souther.compiler.types.TypeSymbol;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -54,6 +57,38 @@ class CompileBehaviorNameCollisionTest {
                 let Run (n) = n
                 """;
         assertThrows(CompileException.class, () -> Compiler.compile(src));
+    }
+
+    /**
+     * The order a module declares things in is no part of what any of them is generated as: the
+     * same declarations in another order are the same classes under the same names, each a member
+     * of what it was a member of.
+     */
+    @Test
+    void theOrderOfDeclarationsNamesNoClassDifferently() throws Exception {
+        String[] declarations = {
+                "data Bill = { x: Int }",
+                "data Req = { n: Int }",
+                "data NotFound",
+                "behavior bill : (r: Req) -> Bill | NotFound | Int constructs Bill\n"
+                        + "let bill (r) = if r.n > 1 then Bill { x = r.n } else if r.n > 0 then r.n"
+                        + " else NotFound",
+                "behavior result : (r: Req) -> Bill | String constructs Bill\n"
+                        + "let result (r) = if r.n > 1 then Bill { x = r.n } else \"none\""};
+        Map<String, ClassFileImage> forward = Compiler.compile(
+                "module demo\n" + String.join("\n", declarations) + "\n");
+        List<String> reversed = new ArrayList<>(List.of(declarations));
+        Collections.reverse(reversed);
+        Map<String, ClassFileImage> backward = Compiler.compile(
+                "module demo\n" + String.join("\n", reversed) + "\n");
+
+        assertEquals(forward.keySet(), backward.keySet());
+        BytesClassLoader one = new BytesClassLoader(forward, getClass().getClassLoader());
+        BytesClassLoader other = new BytesClassLoader(backward, getClass().getClassLoader());
+        for (String cls : forward.keySet()) {
+            assertEquals(one.loadClass(cls).getCanonicalName(),
+                    other.loadClass(cls).getCanonicalName(), cls);
+        }
     }
 
     /** A module with a union output and a member the module does not declare, so that a result
