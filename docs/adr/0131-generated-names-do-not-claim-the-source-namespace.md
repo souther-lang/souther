@@ -102,10 +102,17 @@ Java gives a sub-package no access to its parent, so a behavior's implementation
 reach a data its module does not expose, and a union's unexposed case could not join a sealed
 interface in another package.
 
-In the Go binding a behavior is a package of its own, and the cgo boundary is one internal package
-that knows no behavior and no domain type. In the Rust binding a behavior is a module of its own,
-and in the PHP binding a namespace of its own. The C ABI and the JSON representation already keep
-to the conditions and do not change.
+In the Go binding a behavior is a package of its own, in the Rust binding a module of its own, and
+in the PHP binding a namespace of its own. The C ABI and the JSON representation already keep to
+the conditions and do not change.
+
+Giving each behavior and each type a Go package must not give each one a piece of the foreign
+function boundary. What is required of that boundary is four things, and where cgo is written is
+not one of them: no public package uses cgo; no type that comes of the C declarations is in a
+public signature; dividing the public packages further adds no code that crosses the boundary;
+and what crosses it depends on no public package. Whether cgo is in the internal package of each
+module or in one internal package of its own is the Go generator's to choose, by what keeps the
+generated code local and simple and quick to build.
 
 **In a binding, what is generated for a module is under two segments the source cannot write.**
 `behavior` and `data` are reserved words, so no module, type or behavior is called either, and a
