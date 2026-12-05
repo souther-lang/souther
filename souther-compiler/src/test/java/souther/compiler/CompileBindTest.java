@@ -5,11 +5,7 @@ import souther.runtime.Behavior;
 
 import org.junit.jupiter.api.Test;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.lang.reflect.Modifier;
-import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -60,7 +56,7 @@ class CompileBindTest {
     @Test
     void generatesAnAbstractBaseAndBindFactory() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.FindMemberImpl", compileSubclass(classes, "demo.FindMemberImpl", IMPL_SRC));
+        classes.put("demo.FindMemberImpl", Subclasses.compile(classes, "demo.FindMemberImpl", IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
@@ -81,29 +77,5 @@ class CompileBindTest {
 
         Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Resp", r);
         assertEquals("m-1", out.get("id"));
-    }
-
-    /** Compiles {@code source} against the generated classes and returns the class bytes. */
-    private static ClassFileImage compileSubclass(Map<String, ClassFileImage> generated,
-                                                  String className, String source)
-            throws Exception {
-        java.nio.file.Path classesDir = Files.createTempDirectory("souther-gen");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            java.nio.file.Path p = classesDir.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(p.getParent());
-            Files.write(p, e.getValue().bytes());
-        }
-        java.nio.file.Path srcFile = classesDir.resolve(className.replace('.', '/') + ".java");
-        Files.writeString(srcFile, source);
-        java.nio.file.Path outDir = Files.createTempDirectory("souther-impl");
-
-        String cp = classesDir + File.pathSeparator + System.getProperty("java.class.path");
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8", "-classpath", cp, "-d", outDir.toString(), srcFile.toString());
-        if (rc != 0) {
-            throw new IllegalStateException("javac failed for " + className + " (rc=" + rc + ")");
-        }
-        return ClassFileImage.of(
-                Files.readAllBytes(outDir.resolve(className.replace('.', '/') + ".class")));
     }
 }

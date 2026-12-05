@@ -1,6 +1,7 @@
 package souther.compiler.examples;
 
 import souther.compiler.ImplicitModuleName;
+import souther.compiler.Subclasses;
 import souther.compiler.WhereItSits;
 import org.junit.jupiter.api.Test;
 
@@ -10,9 +11,6 @@ import souther.compiler.observe.RowIdentity;
 
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -317,22 +315,9 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
 
     private static Object builtElsewhere(String only, String pkg, String impl, String named)
             throws Exception {
-        Path classes = Files.createTempDirectory("souther-sources");
         List<String> models = only == null ? List.of(SHARED, MODEL) : List.of(only);
-        for (var e : souther.compiler.Compiler.compileModules(models).entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve(pkg.replace('.', '/') + "/" + named + ".java");
-        Files.createDirectories(java.getParent());
-        Files.writeString(java, impl);
-        java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, err,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles: " + err);
+        Path classes = Subclasses.beside(souther.compiler.Compiler.compileModules(models),
+                pkg + "." + named, impl);
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
                 SoutherExamples.class.getClassLoader());
         return loader.loadClass(pkg + "." + named).getConstructor().newInstance();

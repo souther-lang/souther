@@ -2,17 +2,13 @@ package souther.compiler.examples;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.Subclasses;
 import souther.compiler.observe.Disposition;
 import souther.compiler.observe.FailurePhase;
 import souther.compiler.observe.RowOutcome;
 
-import javax.tools.ToolProvider;
-
-import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -203,20 +199,8 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
 
     /** {@code source} compiled, then {@code impl} compiled against it, in a loader of its own. */
     private static Object builtFrom(String source, String impl) throws Exception {
-        Path classes = Files.createTempDirectory("souther-terms");
-        for (var e : souther.compiler.Compiler.compileModules(List.of(source)).entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve("example/moved/FindTodoImpl.java");
-        Files.writeString(java, impl);
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, err,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles: " + err);
+        Path classes = Subclasses.beside(souther.compiler.Compiler.compileModules(List.of(source)),
+                "example.moved.FindTodoImpl", impl);
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
                 SoutherExamples.class.getClassLoader());
         return loader.loadClass("example.moved.FindTodoImpl").getConstructor().newInstance();

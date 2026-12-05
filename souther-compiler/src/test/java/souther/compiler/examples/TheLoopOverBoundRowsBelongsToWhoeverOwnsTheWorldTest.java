@@ -3,15 +3,12 @@ package souther.compiler.examples;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.Subclasses;
 import souther.compiler.observe.Disposition;
 import souther.compiler.observe.RowIdentity;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -138,19 +135,8 @@ class TheLoopOverBoundRowsBelongsToWhoeverOwnsTheWorldTest {
     }
 
     private static Class<?> compileIt() throws Exception {
-        Path classes = Files.createTempDirectory("souther-world");
-        for (var e : souther.compiler.Compiler.compileModules(List.of(MODEL)).entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve("example/stored/FindTodoImpl.java");
-        Files.writeString(java, IMPL);
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles against the module's classes");
+        Path classes = Subclasses.beside(souther.compiler.Compiler.compileModules(List.of(MODEL)),
+                "example.stored.FindTodoImpl", IMPL);
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
                 SoutherExamples.class.getClassLoader());
         return loader.loadClass("example.stored.FindTodoImpl");

@@ -20,6 +20,7 @@ import souther.compiler.observe.Stage;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.ExampleExecutions;
 import souther.compiler.ACompiledModel;
+import souther.compiler.Subclasses;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Output;
 import souther.compiler.query.Scopes;
@@ -27,12 +28,8 @@ import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Shapes;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -309,8 +306,7 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
                 """;
 
         BoundExamples examples = SoutherExamples.ofSource(model)
-                .bind(builtElsewhere(compiled(model), breaks, "example/count/CountForImpl.java",
-                        "example.count.CountForImpl"));
+                .bind(builtElsewhere(compiled(model), breaks, "example.count.CountForImpl"));
 
         RowEvaluation ran = examples.evaluate(examples.rows().get(0));
         assertEquals(FailurePhase.ENSURES, ran.outcome().failurePhase(),
@@ -494,26 +490,12 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
      */
     private static Object builtElsewhere(Map<String, ClassFileImage> generated, String source)
             throws Exception {
-        return builtElsewhere(generated, source, "example/todo/FindTodoImpl.java",
-                "example.todo.FindTodoImpl");
+        return builtElsewhere(generated, source, "example.todo.FindTodoImpl");
     }
 
     private static Object builtElsewhere(Map<String, ClassFileImage> generated, String source,
-                                         String written, String named) throws Exception {
-        Path classes = Files.createTempDirectory("souther-bound");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve(written);
-        Files.createDirectories(java.getParent());
-        Files.writeString(java, source);
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles against the module's classes");
+                                         String named) throws Exception {
+        Path classes = Subclasses.beside(generated, named, source);
 
         // Its own loader, and the module's classes in it: the base it extends is this loader's and
         // not the run's, which is the whole of what a supplied implementation is.

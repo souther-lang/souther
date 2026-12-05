@@ -4,11 +4,6 @@ import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -59,7 +54,7 @@ class ABehaviorAndADataOfItsNameAreUsedFromJavaTest {
     @Test
     void javaNamesTheDataTheBehaviorAndItsAnswerInOneFile() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("caller.Caller", compiled(classes, "caller.Caller", CALLER));
+        classes.put("caller.Caller", Subclasses.compile(classes,"caller.Caller", CALLER));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
         Class<?> caller = loader.loadClass("caller.Caller");
 
@@ -86,7 +81,7 @@ class ABehaviorAndADataOfItsNameAreUsedFromJavaTest {
                     constructs Result
                 let result (n) = if n > 0 then Result { n = n } else Refused
                 """));
-        classes.put("caller.Caller", compiled(classes, "caller.Caller", """
+        classes.put("caller.Caller", Subclasses.compile(classes,"caller.Caller", """
                 package caller;
 
                 import demo.Refused;
@@ -126,26 +121,5 @@ class ABehaviorAndADataOfItsNameAreUsedFromJavaTest {
         assertEquals("demo.$Behavior.Admit.Result", result.getCanonicalName());
         assertEquals(behavior, result.getDeclaringClass());
         assertEquals("demo.Admit", loader.loadClass(Emitted.value("demo", "Admit")).getCanonicalName());
-    }
-
-    /** {@code source}, the class {@code className}, compiled against {@code generated}. */
-    private static ClassFileImage compiled(Map<String, ClassFileImage> generated, String className,
-                                           String source) throws Exception {
-        Path classesDir = Files.createTempDirectory("souther-gen");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            Path p = classesDir.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(p.getParent());
-            Files.write(p, e.getValue().bytes());
-        }
-        Path srcFile = classesDir.resolve(className.replace('.', '/') + ".java");
-        Files.createDirectories(srcFile.getParent());
-        Files.writeString(srcFile, source);
-        Path outDir = Files.createTempDirectory("souther-caller");
-        String cp = classesDir + File.pathSeparator + System.getProperty("java.class.path");
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8", "-classpath", cp, "-d", outDir.toString(), srcFile.toString());
-        assertEquals(0, rc, "javac takes the caller as it is written");
-        return ClassFileImage.of(
-                Files.readAllBytes(outDir.resolve(className.replace('.', '/') + ".class")));
     }
 }

@@ -5,10 +5,6 @@ import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
-import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Arrays;
 import java.util.List;
@@ -82,7 +78,7 @@ class CompileImportedBehaviorUseTest {
                 """;
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compileModules(List.of(INVENTORY, shipping)));
         classes.put("probe.inventory.AllocateImpl",
-                compileSubclass(classes, "probe.inventory.AllocateImpl", ALLOCATE_IMPL));
+                Subclasses.compile(classes, "probe.inventory.AllocateImpl", ALLOCATE_IMPL));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
         Class<?> base = Emitted.behaviorInterface(loader, "probe.inventory", "allocate");
@@ -120,7 +116,7 @@ class CompileImportedBehaviorUseTest {
                 """;
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compileModules(List.of(INVENTORY, shipping)));
         classes.put("probe.inventory.AllocateImpl",
-                compileSubclass(classes, "probe.inventory.AllocateImpl", ALLOCATE_IMPL));
+                Subclasses.compile(classes, "probe.inventory.AllocateImpl", ALLOCATE_IMPL));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
         Class<?> base = Emitted.behaviorInterface(loader, "probe.inventory", "allocate");
@@ -223,28 +219,5 @@ class CompileImportedBehaviorUseTest {
                     Arrays.asList(loader.loadClass(result).getPermittedSubclasses()),
                     "the imported case is bridged, this module's own case is itself");
         }
-    }
-
-    /** Compiles {@code source} against the generated classes and returns the class bytes. */
-    private static ClassFileImage compileSubclass(Map<String, ClassFileImage> generated,
-                                                  String className, String source)
-            throws Exception {
-        java.nio.file.Path classesDir = Files.createTempDirectory("souther-gen");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            java.nio.file.Path p = classesDir.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(p.getParent());
-            Files.write(p, e.getValue().bytes());
-        }
-        java.nio.file.Path srcFile = classesDir.resolve(className.replace('.', '/') + ".java");
-        Files.writeString(srcFile, source);
-        java.nio.file.Path outDir = Files.createTempDirectory("souther-impl");
-        String cp = classesDir + File.pathSeparator + System.getProperty("java.class.path");
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8", "-classpath", cp, "-d", outDir.toString(), srcFile.toString());
-        if (rc != 0) {
-            throw new IllegalStateException("javac failed for " + className + " (rc=" + rc + ")");
-        }
-        return ClassFileImage.of(
-                Files.readAllBytes(outDir.resolve(className.replace('.', '/') + ".class")));
     }
 }
