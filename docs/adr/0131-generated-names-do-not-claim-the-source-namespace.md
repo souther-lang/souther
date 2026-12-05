@@ -104,10 +104,65 @@ interface in another package.
 
 In the Go binding a behavior is a package of its own, and the cgo boundary is one internal package
 that knows no behavior and no domain type. In the Rust binding a behavior is a module of its own,
-and in the PHP binding a namespace of its own. What a data's derived names become follows the same
-ownership rule and is designed per binding, because who may construct a value and which package
-may import which constrain it differently in each. The C ABI and the JSON representation already
-keep to the conditions and do not change.
+and in the PHP binding a namespace of its own. The C ABI and the JSON representation already keep
+to the conditions and do not change.
+
+**In a binding, what is generated for a module is under two segments the source cannot write.**
+`behavior` and `data` are reserved words, so no module, type or behavior is called either, and a
+package, module or namespace of that name beside a module's own types meets nothing the source
+declares. Under them each owner has a place of its own, and what is inside it is named for the
+part it plays, with a fixed word:
+
+| Owner | Place, in Go's spelling | What is in it |
+|---|---|---|
+| a behavior | `shop/behavior/admit` | `Call`, `Bound`, `Bind`, `Result`; for one a host implements `Behavior`, `Implementation`, `Implement`, `Examples` |
+| a declared type | `shop/data/declared/order` | `New`, `Decode`, `Decoder`, `Encode`; for a sum `Case`, `Which`, `From<Member>` |
+| a type no declaration names (a union, a function type) | `shop/data/shape` | the type, spelled from its whole structure |
+| the module's published values | `shop/data/values` | a reader for each |
+
+The kinds of owner are kept in places of their own, so that a data called `Values` and the place
+of the module's values are not one. Only what the contract offers for a declaration is written: a
+behavior that binds nothing has no `Bound`. Rust and PHP have the same places as modules and
+namespaces, and the same words in their own case.
+
+A type's own members are the ones the source names: a field's reader. What the generator adds for
+a type — constructing, decoding, encoding, telling a sum's case — is in the type's place and not
+among its members, so no field's name is one the generator already took. What a binding needs of
+a type for its own use is no public member either. Where a member the binding owns cannot be
+moved, it begins with `_`: a Souther name begins with a character Unicode gives `XID_Start`, and
+`_` is not one. A name that only ends in `__` is one the source can write and keeps nothing apart.
+
+**A place owns a name, and not always the type.** In a binding a behavior's `Result` is the name
+its output union has in the behavior's place; the type itself is the module's, one for each union
+however many behaviors answer it and wherever else it is taken, as two behaviors of one module
+answering `Owed | Settled` answer values of one type. Were each `Result` a type of its own, a value
+one behavior answered could not be handed to another, and a union that came to be taken as a
+parameter would change owner, against stability. On the JVM the union is a sealed
+interface of the behavior's, which its cases implement; a binding keeps the identity the model has.
+
+Go needs this said of every type. A package cannot import one that imports it, the cases of a sum
+are an interface its members implement by a method only their own package can write, and declared
+types may refer to each other in a cycle. So the types of a module are defined in one internal
+package of the binding, and every public name is an alias of one of them: `shop.Order`, a case
+type, a `Result`. A host cannot import the internal package, and reflection shows the internal
+name (`%T` prints it), which is the cost.
+
+**A type no declaration names is spelled from its structure, each part delimited.** Joining the
+parts' names (`AOrBOrC`, `FnAAndBToInt`) gives one name to two structures: `A | BOrC` and
+`AOrB | C`, `(AAndB) -> Int` and `(A, B) -> Int`. The spelling says each part's kind, module and
+name and where it ends, with no counter and no hash, as a bridge case's does. It is long, and a
+host seldom writes it: a behavior's output is its `Result`.
+
+A segment a target's own rules do not take as it is — a Go package called `main` or `internal`, a
+keyword of the target — is written by an escape that depends on that name alone, never on what
+else is declared. A module whose own segment is `behavior` or `data` in another case meets the
+generated one under the portability rule, and is refused where that binding is asked for.
+
+What a binding had to keep names apart goes with this: refusing a behavior whose generated type
+was another's name, and leaving a type out where it only added to what a host could do. What
+holds a binding to completeness stays, since it is no question of names: whether the host language
+can hold a value, whether a host can reach an operation, whether something generated is needed,
+and writing a type only where something written holds a value of it.
 
 The typed WIT interface is left as it is, refusing a function and a type that come to one name.
 WIT has no spelling a Souther name cannot produce. Three ways forward are on record and none is
