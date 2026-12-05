@@ -89,7 +89,7 @@ public final class BehaviorStandIns {
         ClassDesc answers = apply.getReturnType().describeConstable().orElseThrow();
         // The base is a member of the class its module's behaviors are held in, and what it
         // answers may be one too: each is asked of the class itself, which is loaded.
-        return ClassFileImage.of(MemberClasses.saidIn(ClassFile.of().build(standIn, cb -> {
+        return ClassFileImage.of(ClassFile.of().build(standIn, cb -> {
             cb.withSuperclass(extended);
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withField(ANSWERS, CD_FUNCTION, ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
@@ -123,8 +123,10 @@ public final class BehaviorStandIns {
                         }
                         code.areturn();
                     });
-        }), List.of(), named -> ClassDesc.ofInternalName(named).equals(standIn) ? Optional.empty()
-                : MemberClasses.asLoadedBy(base.getClassLoader(), named)));
+            cb.with(MemberClasses.said(List.of(), named ->
+                    ClassDesc.ofInternalName(named).equals(standIn) ? Optional.empty()
+                            : MemberClasses.asLoadedBy(base.getClassLoader(), named)));
+        }));
     }
 
     /**

@@ -33,6 +33,7 @@ import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.ValueName;
 
+import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
@@ -50,6 +51,7 @@ import java.util.Map;
 import java.util.SequencedMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.Set;
 
 import static souther.compiler.codegen.Descriptors.*;
@@ -626,6 +628,12 @@ final class CodegenContext {
     // ClassDesc.of re-validates the name on each call, so this keeps what it has already built. It
     // lives on the context, so it is per module generated and never outlives it.
     private final Map<GeneratedClass, ClassDesc> descs = new HashMap<>();
+
+    /** The class {@code cd} of this module, built as every generated class is and saying what each
+     * member class it names is. */
+    byte[] build(ClassDesc cd, Consumer<ClassBuilder> handler) {
+        return Descriptors.build(cd, linkage.memberClasses(cd), handler);
+    }
 
     /** The descriptor of a generated class. What it is called is {@link SoutherJvmAbi}'s to say; this
      * only remembers the answer. A class of another module's declaration named here is a class this

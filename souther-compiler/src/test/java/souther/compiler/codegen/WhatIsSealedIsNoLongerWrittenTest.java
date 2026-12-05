@@ -16,7 +16,6 @@ import org.junit.jupiter.api.TestFactory;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -81,8 +80,9 @@ class WhatIsSealedIsNoLongerWrittenTest {
         // What the manifest says about a behavior is part of what a reader holds, so recording one
         // after the classes were handed over would change an answer somebody already has.
         ways.put("leftOut", out -> out.leftOut("quote"));
-        // Which class is a member of which is written onto the classes themselves.
-        ways.put("nested", emissions -> emissions.nested(List.of(), List.of()));
+        // The class a module's behaviors are members of is one more class.
+        ways.put("nested", emissions -> emissions.nested(
+                new LinkageReader("demo", Map.of(), _ -> null, Map.of())));
         // What the classes offer and what they were built against is published with them, so it is
         // said before they are handed over or not at all.
         ways.put("linked", out -> out.linked(new TreeMap<>(), new TreeMap<>()));

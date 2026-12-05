@@ -2,6 +2,7 @@ package souther.compiler.codegen;
 
 import java.lang.classfile.Annotation;
 import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
@@ -54,12 +55,16 @@ final class Descriptors {
      * modules that own no Java of their own (issue #150). It is read by name, so neither this compiler nor
      * anything downstream needs the JSpecify jar.
      */
-    static byte[] build(ClassDesc cd, Consumer<ClassBuilder> handler) {
+    static byte[] build(ClassDesc cd, ClassElement memberClasses,
+                        Consumer<ClassBuilder> handler) {
         return CF.build(cd, cb -> {
             cb.withVersion(ClassFile.JAVA_25_VERSION, 0);
             cb.with(SourceFileAttribute.of(sourceFileName(cd)));
             cb.with(RuntimeVisibleAnnotationsAttribute.of(Annotation.of(CD_NullMarked)));
             handler.accept(cb);
+            // After everything the handler gave the class, so that it is written after it and
+            // reads a constant pool nothing is added to any more.
+            cb.with(memberClasses);
         });
     }
 

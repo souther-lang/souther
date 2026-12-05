@@ -33,6 +33,7 @@ import souther.compiler.coverage.WalkProbe;
 import souther.compiler.generated.ProbeImage;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
+import souther.compiler.jvm.MemberClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.ValueName;
 import java.lang.classfile.Annotation;
@@ -636,7 +637,7 @@ public final class Backend {
                     + " site(s) that nothing emitted: " + missed
                     + "; a body was walked without counting what it holds");
         }
-        out.nested(linkage.provided(), linkage.read().values());
+        out.nested(linkage);
         out.linked(linkage.recordsProvided(), linkage.recordsRead());
         return out;
     }
@@ -736,7 +737,7 @@ public final class Backend {
      */
     private byte[] generateMethods(Map<String, Hir.FnDef> methods) {
         ClassDesc cdFns = ctx.cd(new GeneratedClass.Helpers(pkg));
-        return build(cdFns, cb -> {
+        return ctx.build(cdFns, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);   // package-private, not exposed
             for (Hir.FnDef h : methods.values()) {
                 EmittedDefinition definition = emittedDefinition(checked.emittedDefinitions(),
@@ -801,7 +802,7 @@ public final class Backend {
         ClassDesc cdFns = ctx.cd(new GeneratedClass.Helpers(pkg));
         ClassDesc cdValues = ctx.cd(new GeneratedClass.Values(pkg));
         MethodTypeDesc desc = MethodTypeDesc.of(CD_Object);
-        return build(cdValues, cb -> {
+        return ctx.build(cdValues, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER
                     | ClassFile.ACC_SYNTHETIC);
             // An entry exists only for a value the module exposes, so each is public: it is what
@@ -977,7 +978,7 @@ public final class Backend {
         // behavior takes in generateBehaviorInterface. A `() -> R` produces rather than transforms:
         // there is no input to hand it, so it declares `apply()` instead of taking a value it ignores.
         boolean single = paramTypes.size() == 1;
-        return build(cdR, cb -> {
+        return ctx.build(cdR, cb -> {
             cb.withFlags(BehaviorAbi.classModifiers(
                     LinkageProjection.Realization.SUPPLIED_BY_JAVA, pub(name) != 0)
                     | ClassFile.ACC_SUPER);
@@ -1142,7 +1143,7 @@ public final class Backend {
         ClassDesc cdI = cdBehavior(name);
         ClassDesc cdImpl = cdBehaviorImpl(name);
         boolean single = paramTypes.size() == 1;
-        return build(cdI, cb -> {
+        return ctx.build(cdI, cb -> {
             cb.withFlags(BehaviorAbi.classModifiers(dependsOn == null
                     ? LinkageProjection.Realization.UNWRITTEN
                     : LinkageProjection.Realization.IMPLEMENTED, pub(name) != 0));
@@ -1234,7 +1235,7 @@ public final class Backend {
         for (TypeSymbol member : alternatives.atoms()) {
             caseCds.add(ctx.resultMemberClass(member));
         }
-        return build(cdR, cb -> {
+        return ctx.build(cdR, cb -> {
             cb.withFlags(BehaviorAbi.UNION_MODIFIERS);
             cb.with(PermittedSubclassesAttribute.ofSymbols(caseCds));
             codec.emitResultUnionEncoderFactory(cb, union, alternatives);
@@ -1552,8 +1553,12 @@ public final class Backend {
      * What it says is the caller's; that it is built like every other generated class — the same Java
      * floor, the same {@code SourceFile} — is this package's. */
     public static byte[] moduleClass(String moduleName, Annotation declarations) {
-        return Descriptors.build(SoutherJvmAbi.nameOf(
-                new GeneratedClass.ModuleDeclarations(moduleName)).classDesc(), cb -> cb
+        ClassDesc module = SoutherJvmAbi.nameOf(
+                new GeneratedClass.ModuleDeclarations(moduleName)).classDesc();
+        // It names itself and classes of the platform, and nothing of the module it stands for.
+        return Descriptors.build(module, MemberClasses.said(List.of(), named ->
+                ClassDesc.ofInternalName(named).equals(module) ? Optional.empty()
+                        : MemberClasses.ofThisCompilers(named)), cb -> cb
                 .withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SYNTHETIC)
                 .with(RuntimeInvisibleAnnotationsAttribute.of(declarations)));
     }
@@ -1614,7 +1619,7 @@ public final class Backend {
         String bodyMethod = where instanceof EnsuresEnforcement.AtTheCallee ? "apply$body" : "apply";
         int bodyFlags = where instanceof EnsuresEnforcement.AtTheCallee
                 ? ClassFile.ACC_PRIVATE : ClassFile.ACC_PUBLIC;
-        return build(cdB, cb -> {
+        return ctx.build(cdB, cb -> {
             cb.withFlags(pub(spec.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             // implements its public interface (which itself extends Behavior for a single-input one)
             cb.withInterfaceSymbols(cdBehavior(spec.name()));
@@ -1843,7 +1848,7 @@ public final class Backend {
         java.util.Arrays.fill(applyParams, CD_Object);
         MethodTypeDesc mtdApply = MethodTypeDesc.of(CD_Object, applyParams);
 
-        return build(cdP, cb -> {
+        return ctx.build(cdP, cb -> {
             cb.withFlags(pub(pipe.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             // implements its public interface (which itself extends Behavior for a single-input one)
             cb.withInterfaceSymbols(cdBehavior(pipe.name()));

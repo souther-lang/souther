@@ -9,27 +9,20 @@ import souther.compiler.jvm.JvmClassName;
 import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
-import souther.compiler.jvm.MemberClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 
 import java.lang.classfile.ClassFile;
-import java.lang.classfile.attribute.InnerClassInfo;
 import java.lang.constant.ClassDesc;
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
-import java.util.function.Function;
 
 /**
  * What a module emits: one class under one JVM name, held beside the Souther identity it was emitted
@@ -159,119 +152,45 @@ public final class Emissions {
     }
 
     /**
-     * Says of every class emitted as a member type ({@link SoutherJvmAbi#memberOf}) that it is one,
-     * and emits the class the module's behaviors are members of where it has any. Asked once every
+     * Emits the class the module's behaviors are members of where it has any, once every other
      * class is emitted.
      *
-     * <p>A class file names a class by its binary name, and whether that class is a member of
-     * another is not in the name: each file says it of every member it names and of every member it
-     * has, a member's own file among them, and of the class each of those is a member of in turn.
-     * So this is asked of every class emitted, about every class it names, whoever generated that
-     * one. What a class of this module is a member of is the ABI's to say and its modifiers are
-     * the ones it was emitted with; a class of another module is what the projection this module
-     * was built against says ({@code builtAgainst}); a class that is neither is asked of itself
-     * ({@link MemberClasses}). A member whose outer class this module did not emit, the union of a
-     * behavior nothing here declares a class for, is left the class of its package it is by its
-     * name.
+     * <p>Every class said what each member class it names is as it was built, from what the
+     * module offers of its own declarations ({@link LinkageReader#memberClasses}). So what is
+     * offered is held here to what was emitted: a class elsewhere writes the first of a class that
+     * is the second, and the two come from one rule.
      *
-     * @param offered      what this module offers another module of each of its declarations
-     * @param builtAgainst every declaration of another module these classes were built against
      * @throws IllegalStateException where what this module offers of a member class is not what
-     *         the class was emitted as, or a class names one that is neither of the program nor a
-     *         class this compiler has
+     *         the class was emitted as
      */
-    void nested(Collection<LinkageProjection> offered, Collection<LinkageProjection> builtAgainst) {
-        stillOpen("saying which classes are members of which");
-        Map<ClassDesc, InnerClassInfo> asMember = new HashMap<>();
-        Map<ClassDesc, List<String>> membersOf = new HashMap<>();
-        JvmClassName behaviors = SoutherJvmAbi.nameOf(new GeneratedClass.Behaviors(module));
-        byName.forEach((name, emission) -> {
-            SoutherJvmAbi.Member member = SoutherJvmAbi.memberOf(emission.generated());
-            if (member != null && (member.of().equals(behaviors) || byName.containsKey(member.of()))) {
-                int flags = ClassFile.of().parse(emission.bytes()).flags().flagsMask();
-                asMember.put(name.classDesc(), InnerClassInfo.of(name.classDesc(),
-                        Optional.of(member.of().classDesc()), Optional.of(member.name()),
-                        (flags & ~ClassFile.ACC_SUPER) | ClassFile.ACC_STATIC));
-                membersOf.computeIfAbsent(member.of().classDesc(), k -> new ArrayList<>())
-                        .add(namedAs(name.classDesc()));
-            }
-        });
-        if (membersOf.containsKey(behaviors.classDesc())) {
-            put(new GeneratedClass.Behaviors(module), Descriptors.build(behaviors.classDesc(),
-                    cb -> cb.withFlags(
-                            ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)));
+    void nested(LinkageReader linkage) {
+        stillOpen("emitting the class the module's behaviors are members of");
+        List<LinkageProjection.MemberClass> offered = linkage.provided().stream()
+                .flatMap(each -> LinkageReader.membersOf(each).stream()).toList();
+        if (offered.isEmpty()) {
+            return;
         }
-        // What this module tells another module of its member classes is what it emitted them as:
-        // the two come from one rule, and a class elsewhere writes the first of a class that is
-        // the second.
-        for (LinkageProjection each : offered) {
-            if (each instanceof LinkageProjection.Behavior behavior) {
-                asOffered(behavior.declaredAs(), asMember);
-                behavior.answersAs().ifPresent(union -> asOffered(union, asMember));
+        Map<String, Emission> emitted = new HashMap<>();
+        byName.forEach((name, emission) ->
+                emitted.put(name.classDesc().descriptorString(), emission));
+        for (LinkageProjection.MemberClass each : offered) {
+            Emission as = emitted.get(each.cls());
+            SoutherJvmAbi.Member member = as == null ? null : SoutherJvmAbi.memberOf(as.generated());
+            int flags = as == null ? 0 : ClassFile.of().parse(as.bytes()).flags().flagsMask();
+            if (member == null || !member.of().classDesc().descriptorString().equals(each.of())
+                    || !member.name().equals(each.name())
+                    || ((flags & ~ClassFile.ACC_SUPER) | ClassFile.ACC_STATIC) != each.modifiers()) {
+                throw new IllegalStateException(module + " tells other modules that " + each.cls()
+                        + " is " + each.written() + ", and emitted " + (member == null
+                        ? "no class that is a member under that name"
+                        : "it as " + member + " with the flags " + flags));
             }
         }
-        // A class of a module these were built against is a member where that module's projection
-        // says so, and is otherwise a class of its package.
-        Set<String> builtAgainstModules = new HashSet<>();
-        for (LinkageProjection each : builtAgainst) {
-            builtAgainstModules.add(each.target().module());
-            if (each instanceof LinkageProjection.Behavior behavior) {
-                asMember.putIfAbsent(ClassDesc.ofDescriptor(behavior.declaredAs().cls()),
-                        said(behavior.declaredAs()));
-                behavior.answersAs().ifPresent(union ->
-                        asMember.putIfAbsent(ClassDesc.ofDescriptor(union.cls()), said(union)));
-            }
-        }
-        Set<ClassDesc> emitted = new HashSet<>();
-        byName.keySet().forEach(name -> emitted.add(name.classDesc()));
-        // Asked once for each class the module's classes name between them: most of what one of
-        // them names, the others name too.
-        Map<String, Optional<InnerClassInfo>> answered = new HashMap<>();
-        Function<String, Optional<InnerClassInfo>> whatIs = named ->
-                answered.computeIfAbsent(named, asked -> {
-                    ClassDesc each = ClassDesc.ofInternalName(asked);
-                    InnerClassInfo member = asMember.get(each);
-                    // A class of this module nothing here emitted is an implementation this
-                    // emission did not make. It is no member: every member class the module has is
-                    // one it offers, and each of those was held above to a class emitted.
-                    return member != null ? Optional.of(member)
-                            : (emitted.contains(each) || each.packageName().equals(module)
-                                    || Descriptors.OF_A_LIBRARY_NOT_HELD.contains(each)
-                                    || builtAgainstModules.contains(each.packageName()))
-                                    ? Optional.empty()
-                            : MemberClasses.ofThisCompilers(asked);
-                });
-        for (JvmClassName name : List.copyOf(byName.keySet())) {
-            Emission held = byName.get(name);
-            byName.put(name, new Emission(held.generated(), MemberClasses.saidIn(held.bytes(),
-                    membersOf.getOrDefault(name.classDesc(), List.of()), whatIs)));
-        }
-    }
-
-    /** The name a class file names {@code cls} by. */
-    private static String namedAs(ClassDesc cls) {
-        String descriptor = cls.descriptorString();
-        return descriptor.substring(1, descriptor.length() - 1);
-    }
-
-    /** Holds what this module offers of a member class to the class emitted as it. */
-    private void asOffered(LinkageProjection.MemberClass offered,
-                           Map<ClassDesc, InnerClassInfo> asMember) {
-        InnerClassInfo emitted = asMember.get(ClassDesc.ofDescriptor(offered.cls()));
-        InnerClassInfo told = said(offered);
-        if (emitted == null || !emitted.outerClass().equals(told.outerClass())
-                || !emitted.innerName().equals(told.innerName())
-                || emitted.flagsMask() != told.flagsMask()) {
-            throw new IllegalStateException(module + " tells other modules that " + offered.cls()
-                    + " is " + told + ", and emitted " + (emitted == null
-                    ? "no class that is a member under that name" : "it as " + emitted));
-        }
-    }
-
-    private static InnerClassInfo said(LinkageProjection.MemberClass member) {
-        return InnerClassInfo.of(ClassDesc.ofDescriptor(member.cls()),
-                Optional.of(ClassDesc.ofDescriptor(member.of())), Optional.of(member.name()),
-                member.modifiers());
+        ClassDesc behaviors =
+                SoutherJvmAbi.nameOf(new GeneratedClass.Behaviors(module)).classDesc();
+        put(new GeneratedClass.Behaviors(module), Descriptors.build(behaviors,
+                linkage.memberClasses(behaviors), cb -> cb.withFlags(
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)));
     }
 
     /**

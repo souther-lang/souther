@@ -112,7 +112,7 @@ final class ValueClassGen {
         ClassDesc cdName = cd(data);
         SequencedMap<String, Type> fields = fieldTypes(data);
 
-        out.put(valueOf(data), build(cdName, cb -> {
+        out.put(valueOf(data), ctx.build(cdName, cb -> {
             cb.withFlags(pub(data.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withSuperclass(CD_Record);
             cb.with(recordComponents(fields));
@@ -181,7 +181,7 @@ final class ValueClassGen {
         ClassDesc cdName = cd(data);
         ClassDesc cdCtfe = cd(new GeneratedClass.Ctfe(valueOf(data)));
         List<ValueShape.Invariant> clauses = shapeOf(data).invariants();
-        out.put(new GeneratedClass.Ctfe(valueOf(data)), build(cdCtfe, cb -> {
+        out.put(new GeneratedClass.Ctfe(valueOf(data)), ctx.build(cdCtfe, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             emitClauseCheck(cb, "check", cdName, data, fields, clauses);
             for (int i = 0; i < clauses.size(); i++) {
@@ -230,7 +230,7 @@ final class ValueClassGen {
         Boundary.Alternatives alternatives =
                 Boundary.of(Type.ref(sum.declares()), ctx.kinds, ctx.sums);
         boolean enumeration = alternatives.representation() instanceof Boundary.Representation.Enumeration;
-        out.put(valueOf(sum), build(cdX, cb -> {
+        out.put(valueOf(sum), ctx.build(cdX, cb -> {
             cb.withFlags(pub(sum.name()) | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
             // A sum may itself be a case of another sum (spec §sum-data), and then it carries that sum's
             // interface as a product or unit case does. Only the direct link is recorded, which is
@@ -363,7 +363,7 @@ final class ValueClassGen {
         for (GeneratedClass.BehaviorResult union : unions) {
             ifaces.add(cd(union));
         }
-        return build(cdB, cb -> {
+        return ctx.build(cdB, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withSuperclass(CD_Record);
             cb.with(recordComponents(held));
@@ -384,7 +384,7 @@ final class ValueClassGen {
         ClassDesc cdU = cd(unit);
         ClassDesc cdDec = cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.VALUE));
         ClassDesc cdEnc = cd(new GeneratedClass.Encoder(valueOf(unit)));
-        out.put(valueOf(unit), build(cdU, cb -> {
+        out.put(valueOf(unit), ctx.build(cdU, cb -> {
             cb.withFlags(pub(unit.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             // a unit is a field-less data, so it is a record with no components: `case 承認済み()`
             // deconstructs it in a Java switch as its sibling product cases do (spec §jvm-product)

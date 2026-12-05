@@ -31,7 +31,6 @@ import static souther.compiler.codegen.Descriptors.MTD_declaredCase;
 import static souther.compiler.codegen.Descriptors.MTD_ensuresFailure;
 import static souther.compiler.codegen.Descriptors.MTD_equalsObject;
 import static souther.compiler.codegen.Descriptors.MTD_notHeld;
-import static souther.compiler.codegen.Descriptors.build;
 import static souther.compiler.codegen.JvmTypes.unbox;
 
 /**
@@ -90,7 +89,7 @@ final class EnsuresGen {
         byCase.set(contract.params().size(), CD_String);
         MethodTypeDesc checkCase = MethodTypeDesc.of(ConstantDescs.CD_void,
                 byCase.toArray(new ClassDesc[0]));
-        return build(cd, cb -> {
+        return ctx.build(cd, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withMethodBody("check", check, ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC,
                     code -> emitCheck(code, cd, contract));

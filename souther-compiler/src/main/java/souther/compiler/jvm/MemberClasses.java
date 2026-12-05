@@ -1,8 +1,12 @@
 package souther.compiler.jvm;
 
-import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassModel;
-import java.lang.classfile.ClassTransform;
+import java.lang.classfile.AttributeMapper;
+import java.lang.classfile.AttributedElement;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.BufWriter;
+import java.lang.classfile.ClassElement;
+import java.lang.classfile.ClassReader;
+import java.lang.classfile.CustomAttribute;
 import java.lang.classfile.attribute.InnerClassInfo;
 import java.lang.classfile.attribute.InnerClassesAttribute;
 import java.lang.classfile.constantpool.ClassEntry;
@@ -29,9 +33,9 @@ import java.util.function.Function;
  * own class among them where that is one, and of the class each of those is a member of in turn.
  * A reader holding the one file, a Java compiler or a tool, learns it from nowhere else.
  *
- * <p>So it is one step every class file this compiler writes goes through once what the file names
- * is settled ({@link #saidIn}), and not something the code writing a class remembers at each class
- * it mentions. What a named class is comes from whoever knows that class and never from how its
+ * <p>So it is one thing every class this compiler builds is handed ({@link #said}), which reads
+ * what the class names once that is settled, and not something the code writing a class remembers
+ * at each class it mentions. A class that names no member says so with nothing listed. What a named class is comes from whoever knows that class and never from how its
  * name is spelled: a generated name holds {@code $} whether or not the class is a member.
  */
 public final class MemberClasses {
@@ -49,54 +53,86 @@ public final class MemberClasses {
             new ConcurrentHashMap<>();
 
     /**
-     * The class file in {@code bytes}, saying of every member class it names or has what that
-     * class is, and unchanged where it names and has none.
+     * What the class being built says of every member class it names or has, to be handed to its
+     * builder after everything else the class holds.
      *
-     * @param has    the classes that are members of the class in {@code bytes}
+     * <p>Worked out as the class is written and not as it is built. Which classes a class names is
+     * settled only then: the frames a method is verified by are made while it is written, and name
+     * classes nothing in its code does. The attributes of a class are written after its methods,
+     * so by then its constant pool holds every class it names.
+     *
+     * @param has    the classes that are members of the class being built
      * @param whatIs what a class naming the given class says of it, or nothing where it is a class
      *               of its package
      */
-    public static byte[] saidIn(byte[] bytes, Collection<String> has,
-                                Function<String, Optional<InnerClassInfo>> whatIs) {
-        ClassFile file = ClassFile.of();
-        ClassModel model = file.parse(bytes);
-        Deque<String> named = new ArrayDeque<>(has);
-        for (PoolEntry entry : model.constantPool()) {
-            if (entry instanceof ClassEntry cls) {
-                named.add(cls.name().stringValue());
-            }
-        }
-        // By the name, so two generations that wrote the same class say the same members in the
-        // same order.
-        SequencedMap<String, Optional<InnerClassInfo>> asked = new TreeMap<>();
-        while (!named.isEmpty()) {
-            String each = named.remove();
-            if (each.startsWith("[")) {
-                // An array is named by its descriptor, and what it holds is the class in question.
-                ClassDesc held = ClassDesc.ofDescriptor(each);
-                while (held.isArray()) {
-                    held = held.componentType();
-                }
-                if (held.isPrimitive()) {
-                    continue;
-                }
-                each = held.descriptorString().substring(1, held.descriptorString().length() - 1);
-            }
-            if (asked.containsKey(each)) {
-                continue;
-            }
-            Optional<InnerClassInfo> member = whatIs.apply(each);
-            asked.put(each, member);
-            member.flatMap(InnerClassInfo::outerClass)
-                    .ifPresent(outer -> named.add(outer.name().stringValue()));
-        }
-        List<InnerClassInfo> said = asked.values().stream().flatMap(Optional::stream).toList();
-        if (said.isEmpty()) {
-            return bytes;
-        }
-        return file.transformClass(model, ClassTransform.endHandler(cb ->
-                cb.with(InnerClassesAttribute.of(said))));
+    public static ClassElement said(Collection<String> has,
+                                    Function<String, Optional<InnerClassInfo>> whatIs) {
+        return new Said(has, whatIs);
     }
+
+    private static final class Said extends CustomAttribute<Said> {
+        private final Collection<String> has;
+        private final Function<String, Optional<InnerClassInfo>> whatIs;
+
+        Said(Collection<String> has, Function<String, Optional<InnerClassInfo>> whatIs) {
+            super(WRITTEN_LAST);
+            this.has = List.copyOf(has);
+            this.whatIs = whatIs;
+        }
+    }
+
+    private static final AttributeMapper<Said> WRITTEN_LAST = new AttributeMapper<>() {
+        @Override
+        public String name() {
+            return Attributes.NAME_INNER_CLASSES;
+        }
+
+        @Override
+        public Said readAttribute(AttributedElement enclosing, ClassReader cf, int pos) {
+            throw new UnsupportedOperationException("read as the attribute it is written as");
+        }
+
+        @Override
+        public void writeAttribute(BufWriter buf, Said said) {
+            Deque<String> named = new ArrayDeque<>(said.has);
+            for (PoolEntry entry : buf.constantPool()) {
+                if (entry instanceof ClassEntry cls) {
+                    named.add(cls.name().stringValue());
+                }
+            }
+            // By the name, so two generations that wrote the same class say the same members in
+            // the same order. Only the members are kept: a constant pool names a class once, so
+            // a class is met again only as the class a member is a member of.
+            SequencedMap<String, InnerClassInfo> members = new TreeMap<>();
+            while (!named.isEmpty()) {
+                String each = named.remove();
+                if (each.startsWith("[")) {
+                    // An array is named by its descriptor, and what it holds is the class in
+                    // question.
+                    ClassDesc held = ClassDesc.ofDescriptor(each);
+                    while (held.isArray()) {
+                        held = held.componentType();
+                    }
+                    if (held.isPrimitive()) {
+                        continue;
+                    }
+                    each = held.descriptorString()
+                            .substring(1, held.descriptorString().length() - 1);
+                }
+                InnerClassInfo member = said.whatIs.apply(each).orElse(null);
+                if (member != null && members.putIfAbsent(each, member) == null) {
+                    member.outerClass().ifPresent(outer -> named.add(outer.name().stringValue()));
+                }
+            }
+            Attributes.innerClasses().writeAttribute(buf,
+                    InnerClassesAttribute.of(List.copyOf(members.values())));
+        }
+
+        @Override
+        public AttributeStability stability() {
+            return AttributeStability.CP_REFS;
+        }
+    };
 
     /**
      * What a class naming {@code named} says of it where it is a class this compiler is itself

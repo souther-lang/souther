@@ -5,6 +5,7 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
+import java.lang.classfile.attribute.InnerClassInfo;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.AccessFlag;
@@ -106,6 +107,12 @@ public sealed interface LinkageProjection {
      * @param modifiers the access flags a member class is declared with
      */
     record MemberClass(String cls, String of, String name, int modifiers) {
+
+        /** This, as a class file naming the class writes it. */
+        public InnerClassInfo written() {
+            return InnerClassInfo.of(ClassDesc.ofDescriptor(cls),
+                    Optional.of(ClassDesc.ofDescriptor(of)), Optional.of(name), modifiers);
+        }
 
         String shown() {
             return AccessFlag.maskToAccessFlags(modifiers, AccessFlag.Location.INNER_CLASS).stream()
