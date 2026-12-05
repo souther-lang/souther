@@ -65,7 +65,7 @@ class ABehaviorWithNoBoundaryIsMeasuredAsOneNobodyCouldMeasureTest {
     private static Compilation measured() {
         Compilation compilation = Compilation.ofSource(UNRESOLVED, "Main");
         compilation.measure(Adequacy.Asked.fullReport());
-        return ACompiledModel.refusedWith(List.of("E1504", "E2105"), compilation);
+        return ACompiledModel.refusedWith(List.of("E1504"), compilation);
     }
 
     private static JsonNode behaviorOf(AdequacyReport report, String name) {

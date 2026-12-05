@@ -95,14 +95,15 @@ class TheAbiIsSpelledInOnePlaceTest {
         Set<String> spellings = abiSpellings();
         // Every case is built out of a spelling the ABI gave, so this class holds no name of its own
         // for the scan above to catch, and the control cannot drift from what is looked for.
-        String suffixed = spellings.stream().filter(sp -> sp.contains("$")).findFirst().orElseThrow();
-        String worded = spellings.stream().filter(sp -> !sp.contains("$")).findFirst().orElseThrow();
-        assertTrue(offends(JOINT + "." + JOINT + worded, spellings), "a joint before a spelling");
+        assertTrue(spellings.stream().allMatch(sp -> sp.contains("$")),
+                "every spelling holds what no declaration's name does: " + spellings);
+        String suffixed = spellings.stream().findFirst().orElseThrow();
+        assertTrue(offends(JOINT + "." + JOINT + suffixed, spellings), "a joint before a spelling");
         assertTrue(offends("bench.runtime." + JOINT + suffixed, spellings), "and one in the middle");
         assertTrue(offends(JOINT + ".Foo" + suffixed, spellings),
                 "and a constant tail, where the joint is not against the spelling");
-        assertFalse(offends("a diagnostic mentioning " + worded + " and nothing joined", spellings),
-                "prose using the same word is not a joint");
+        assertFalse(offends("a diagnostic mentioning Result and nothing joined", spellings),
+                "prose using a word of a spelling is not a joint");
         assertFalse(offends("demo.Quote", spellings), "nor is a name with no spelling in it");
         // What this cannot see. A behavior's interface has no spelling of its own — it is the
         // behavior's name with its first letter capitalized — so a reader rebuilding one leaves a
@@ -167,7 +168,15 @@ class TheAbiIsSpelledInOnePlaceTest {
                 new GeneratedClass.BehaviorInterface("m", "x")));
         out.add(beyond(new GeneratedClass.BehaviorResult("m", "x"),
                 new GeneratedClass.BehaviorInterface("m", "x")));
-        out.add(beyond(new GeneratedClass.BridgeCase("m", TypeSymbols.declared(new TypeKey("n", "X"))), value));
+        // A behavior's class is named after the class its module's behaviors are members of, and a
+        // bridge case after the kind of its member, each with the behavior or the member after it.
+        out.add(afterTheModule(new GeneratedClass.Behaviors("m")));
+        out.add(upTo("$Case$", afterTheModule(
+                new GeneratedClass.BridgeCase("m", TypeSymbols.declared(new TypeKey("n", "X"))))));
+        out.add(between("$Case$", "n$X", afterTheModule(
+                new GeneratedClass.BridgeCase("m", TypeSymbols.declared(new TypeKey("n", "X"))))));
+        out.add(between("$Case$", "Int", afterTheModule(
+                new GeneratedClass.BridgeCase("m", TypeSymbol.primitive("Int")))));
         out.add(beyond(new GeneratedClass.Encoder(value), value));
         for (DecoderKind kind : DecoderKind.values()) {
             out.add(beyond(new GeneratedClass.Decoder(value, kind), value));
@@ -180,6 +189,20 @@ class TheAbiIsSpelledInOnePlaceTest {
         // A lambda is numbered, and the number is not part of the spelling.
         out.add(afterTheModule(new GeneratedClass.Lambda("m", 0)).replaceAll("\\d+$", ""));
         return out;
+    }
+
+    /** {@code name} as far as the end of {@code mark}, which it holds. */
+    private static String upTo(String mark, String name) {
+        int at = name.indexOf(mark);
+        assertTrue(at >= 0, name + " holds no " + mark);
+        return name.substring(0, at + mark.length());
+    }
+
+    /** What {@code name} holds after {@code mark} and before {@code end}, which it ends with. */
+    private static String between(String mark, String end, String name) {
+        int at = name.indexOf(mark);
+        assertTrue(at >= 0 && name.endsWith(end), name + " is not " + mark + " … " + end);
+        return name.substring(at + mark.length(), name.length() - end.length());
     }
 
     private static String beyond(GeneratedClass derived, GeneratedClass base) {

@@ -6,14 +6,18 @@ import souther.compiler.generated.ProbeImage;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.JvmClassName;
+import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.jvm.SoutherJvmAbi;
 
 import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -145,6 +149,48 @@ public final class Emissions {
     void putAll(Map<GeneratedClass, byte[]> classes) {
         stillOpen("emitting classes");
         classes.forEach(this::put);
+    }
+
+    /**
+     * Emits the class the module's behaviors are members of where it has any, once every other
+     * class is emitted.
+     *
+     * <p>Every class said what each member class it names is as it was built, from what the
+     * module offers of its own declarations ({@link LinkageReader#memberClasses}). So what is
+     * offered is held here to what was emitted: a class elsewhere writes the first of a class that
+     * is the second, and the two come from one rule.
+     *
+     * @throws IllegalStateException where what this module offers of a member class is not what
+     *         the class was emitted as
+     */
+    void nested(LinkageReader linkage) {
+        stillOpen("emitting the class the module's behaviors are members of");
+        List<LinkageProjection.MemberClass> offered = linkage.provided().stream()
+                .flatMap(each -> LinkageReader.membersOf(each).stream()).toList();
+        if (offered.isEmpty()) {
+            return;
+        }
+        Map<String, Emission> emitted = new HashMap<>();
+        byName.forEach((name, emission) ->
+                emitted.put(name.classDesc().descriptorString(), emission));
+        for (LinkageProjection.MemberClass each : offered) {
+            Emission as = emitted.get(each.cls());
+            SoutherJvmAbi.Member member = as == null ? null : SoutherJvmAbi.memberOf(as.generated());
+            int flags = as == null ? 0 : ClassFile.of().parse(as.bytes()).flags().flagsMask();
+            if (member == null || !member.of().classDesc().descriptorString().equals(each.of())
+                    || !member.name().equals(each.name())
+                    || ((flags & ~ClassFile.ACC_SUPER) | ClassFile.ACC_STATIC) != each.modifiers()) {
+                throw new IllegalStateException(module + " tells other modules that " + each.cls()
+                        + " is " + each.written() + ", and emitted " + (member == null
+                        ? "no class that is a member under that name"
+                        : "it as " + member + " with the flags " + flags));
+            }
+        }
+        ClassDesc behaviors =
+                SoutherJvmAbi.nameOf(new GeneratedClass.Behaviors(module)).classDesc();
+        put(new GeneratedClass.Behaviors(module), Descriptors.build(behaviors,
+                linkage.memberClasses(behaviors), cb -> cb.withFlags(
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)));
     }
 
     /**

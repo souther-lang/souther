@@ -5,15 +5,12 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.diag.CompileException;
 import souther.compiler.observe.FailurePhase;
 import souther.compiler.ACompiledModel;
+import souther.compiler.Subclasses;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.query.Output;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -65,8 +62,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
     /** Answers both rows the way the model records them. */
     private static final String ANSWERS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -82,8 +79,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
      */
     private static final String ANOTHER_TITLE = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("read the SQL"), false)
                             : new NotFound(id);
@@ -94,8 +91,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
     /** Answers the stored row with a todo carrying an id nobody asked for. */
     private static final String ANOTHER_ID = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(7L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -112,9 +109,9 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
      */
     private static final String ONCE_THEN_NOT = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
                 private int asked = 0;
-                public FindTodoResult apply(TodoId id) {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     long answer = asked++ == 0 ? id.value() : 7L;
                     return new Todo(new TodoId(answer), new Title("write the SQL"), false);
                 }
@@ -124,8 +121,8 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
     /** Applying it is the failure. Bound where nothing may apply it, it says so by never running. */
     private static final String REFUSES = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     throw new IllegalStateException("this implementation must not be applied");
                 }
             }
@@ -321,20 +318,7 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
 
     private static Object builtElsewhere(Map<String, ClassFileImage> generated, String source)
             throws Exception {
-        Path classes = Files.createTempDirectory("souther-contract");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve("example/todo/FindTodoImpl.java");
-        Files.createDirectories(java.getParent());
-        Files.writeString(java, source);
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles against the module's classes");
+        Path classes = Subclasses.beside(generated, "example.todo.FindTodoImpl", source);
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
                 ExampleVerifier.class.getClassLoader());
         return loader.loadClass("example.todo.FindTodoImpl").getConstructor().newInstance();

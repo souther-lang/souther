@@ -25,9 +25,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class CompileInjectedFactoryTest {
 
-    private Class<?> base(String moduleSrc, String baseClass) throws Exception {
+    /** The base class of the behavior {@code mk} that {@code moduleSrc} declares in {@code demo}. */
+    private Class<?> base(String moduleSrc) throws Exception {
         Map<String, ClassFileImage> classes = Compiler.compile(moduleSrc);
-        return new BytesClassLoader(classes, getClass().getClassLoader()).loadClass(baseClass);
+        return Emitted.behaviorInterface(
+                new BytesClassLoader(classes, getClass().getClassLoader()), "demo", "mk");
     }
 
     @Test
@@ -37,7 +39,7 @@ class CompileInjectedFactoryTest {
                 data Made = { n: Int, tag: String }
                 data In = { x: Int }
                 behavior mk : (i: In) -> Made constructs Made
-                """, "demo.Mk");
+                """);
         Class<?> made = mk.getClassLoader().loadClass("demo.Made");
         // Int -> long, String -> String, in field declaration order; returns the constructed type
         Method factory = mk.getDeclaredMethod("Made", long.class, String.class);
@@ -53,7 +55,7 @@ class CompileInjectedFactoryTest {
                     invariant String.length(value) > 0
                 data In = { x: Int }
                 behavior mk : (i: In) -> OrderId constructs OrderId
-                """, "demo.Mk");
+                """);
         Class<?> orderId = mk.getClassLoader().loadClass("demo.OrderId");
         Method factory = mk.getDeclaredMethod("OrderId", String.class);
         assertEquals(orderId, factory.getReturnType());
@@ -68,7 +70,7 @@ class CompileInjectedFactoryTest {
                 data Failed
                 data In = { x: Int }
                 behavior mk : (i: In) -> Done | Failed constructs Done
-                """, "demo.Mk");
+                """);
         Class<?> failed = mk.getClassLoader().loadClass("demo.Failed");
         Method unit = mk.getDeclaredMethod("Failed");
         assertEquals(failed, unit.getReturnType());
@@ -87,7 +89,7 @@ class CompileInjectedFactoryTest {
                 data Bag = { lines: List<Line> }
                 data In = { x: Int }
                 behavior mk : (i: In) -> Bag constructs Bag
-                """, "demo.Mk");
+                """);
         Method factory = mk.getDeclaredMethod("Bag", java.util.List.class);
         assertEquals("java.util.List<demo.Line>", factory.getGenericParameterTypes()[0].getTypeName());
     }
@@ -103,7 +105,7 @@ class CompileInjectedFactoryTest {
                 data In = { x: Int }
                 behavior mk : (i: In) -> OrderId constructs OrderId
                 """);
-        Set<String> invoked = invokedIn(classes.get("demo.Mk").bytes(), "OrderId");
+        Set<String> invoked = invokedIn(classes.get(Emitted.behaviorInterface("demo", "mk")).bytes(), "OrderId");
         assertTrue(invoked.contains("__construct"), "the factory runs the invariant through __construct");
         assertTrue(invoked.contains("orThrow"), "a violation aborts via orThrow");
     }
@@ -139,7 +141,7 @@ class CompileInjectedFactoryTest {
                 data Missing
                 data In = { x: Int }
                 behavior mk : (i: In) -> Member | Missing
-                """, "demo.Mk");
+                """);
         assertDoesNotThrow(() -> mk.getDeclaredMethod("Missing"),
                 "a unit case of the output has its factory");
         assertThrows(NoSuchMethodException.class, () -> mk.getDeclaredMethod("Member", long.class),

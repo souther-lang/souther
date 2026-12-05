@@ -2,6 +2,7 @@ package souther.compiler;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.types.Type;
 
 import java.util.Map;
 
@@ -126,7 +127,7 @@ class APrimitiveStandingAsAUnionIsHeldAsItsBoxTest {
                 let run (i) = i.n
                 """, 5L);
         // Two modules, two loaders: the classes differ, so the answers are compared as they read.
-        assertEquals("IntCase[value=5]", String.valueOf(direct));
+        assertEquals(held(Type.Prim.INT, 5), String.valueOf(direct));
         assertEquals(String.valueOf(direct), String.valueOf(bound));
     }
 
@@ -143,7 +144,7 @@ class APrimitiveStandingAsAUnionIsHeldAsItsBoxTest {
                 let double (n) = n * 2
                 behavior run = parse >-> double
                 """);
-        assertEquals("IntCase[value=10]", String.valueOf(Codecs.apply(behavior, 5L)));
+        assertEquals(held(Type.Prim.INT, 10), String.valueOf(Codecs.apply(behavior, 5L)));
         assertEquals("Missing[]", String.valueOf(Codecs.apply(behavior, -1L)));
     }
 
@@ -160,7 +161,7 @@ class APrimitiveStandingAsAUnionIsHeldAsItsBoxTest {
                 let shout (s) = s ++ "!"
                 behavior run = parse >-> shout
                 """);
-        assertEquals("StringCase[value=x!]", String.valueOf(Codecs.apply(behavior, 5L)));
+        assertEquals(held(Type.Prim.STRING, "x!"), String.valueOf(Codecs.apply(behavior, 5L)));
         assertEquals("Missing[]", String.valueOf(Codecs.apply(behavior, -1L)));
     }
 
@@ -178,6 +179,13 @@ class APrimitiveStandingAsAUnionIsHeldAsItsBoxTest {
                         | Missing -> Out { n = 0 }
                 }
                 """);
+    }
+
+    /** How the case of {@code demo} holding {@code value} of {@code primitive} reads: the class it
+     *  is, by its name in its package, and what it holds. */
+    private static String held(Type.Prim primitive, Object value) {
+        String cls = Emitted.bridgeCase("demo", primitive);
+        return cls.substring(cls.lastIndexOf('.') + 1) + "[value=" + value + "]";
     }
 
     private Object run(String model, long n) throws Exception {

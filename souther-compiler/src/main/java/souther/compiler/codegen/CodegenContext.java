@@ -33,6 +33,7 @@ import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.ValueName;
 
+import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
@@ -50,6 +51,7 @@ import java.util.Map;
 import java.util.SequencedMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.Set;
 
 import static souther.compiler.codegen.Descriptors.*;
@@ -627,6 +629,12 @@ final class CodegenContext {
     // lives on the context, so it is per module generated and never outlives it.
     private final Map<GeneratedClass, ClassDesc> descs = new HashMap<>();
 
+    /** The class {@code cd} of this module, built as every generated class is and saying what each
+     * member class it names is. */
+    byte[] build(ClassDesc cd, Consumer<ClassBuilder> handler) {
+        return Descriptors.build(cd, linkage.memberClasses(cd), handler);
+    }
+
     /** The descriptor of a generated class. What it is called is {@link SoutherJvmAbi}'s to say; this
      * only remembers the answer. A class of another module's declaration named here is a class this
      * module is built against, and is recorded as that declaration. */
@@ -777,7 +785,7 @@ final class CodegenContext {
 
     /**
      * The single reference class a behavior's input or output success type maps to, for a generic
-     * {@code Behavior<In, Out>} signature: the {@code <名>Result} interface for an anonymous union, the
+     * {@code Behavior<In, Out>} signature: the behavior's {@code Result} interface for an anonymous union, the
      * named data/sum for a single case, the boxed class for a primitive. Returns {@code null} for a
      * list/option/map, which has no single reference class to name here.
      */

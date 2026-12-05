@@ -3121,7 +3121,7 @@ generates, conceptually:
 
 [,java]
 ----
-public abstract class FindMember implements Behavior<MemberId, FindMemberResult> {
+public abstract static class FindMember implements Behavior<MemberId, FindMember.Result> {   // a member of $Behavior
     protected FindMember() {}
     protected final NoSuchMember      NoSuchMember()      { ... }   // only declared unit cases
     protected final CorruptStoredData CorruptStoredData() { ... }
@@ -5214,7 +5214,7 @@ A declaration is emitted as classes and methods, and a class file has structural
 
 Two more come from names rather than sizes:
 
-* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A behavior capitalizes into a class name (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), and a member joining a union from outside becomes a bridge case (<<bridge-case>>) — three ways to arrive at a name, and a model may already have declared it. Two class names that differ only in case are refused as one class as well, and so are two modules of one compilation whose names differ only in case, at the later of the two: a class is a file and a module's package a directory wherever classes are written out, a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, and what a module compiles to is not to depend on the disk it is written to. So a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here. The rule is the language's own and the table of no file system: it says which names a module may hold together on any machine, and not that two names it keeps apart are two files on every disk;
+* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A name the compiler makes up is no declaration's (<<a-generated-name-is-no-declarations-name>>), so the one pair that comes to one class is two behaviors whose names differ in the case of their first letter alone, both capitalizing into one class name (<<jvm-behavior>>). Two class names that differ only in case are refused as one class as well, and so are two modules of one compilation whose names differ only in case, at the later of the two: a class is a file and a module's package a directory wherever classes are written out, a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, and what a module compiles to is not to depend on the disk it is written to. So a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here. The rule is the language's own and the table of no file system: it says which names a module may hold together on any machine, and not that two names it keeps apart are two files on every disk;
 * [[a-field-does-not-collide-with-an-object-method]]a field MUST NOT be named after a no-argument method of `+Object+`, whose accessor the generated class already has (<<jvm-product>>).
 
 The first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met.
@@ -5318,16 +5318,18 @@ The concrete implementation is generated directly as bytecode by the ClassFile b
 [#jvm-behavior]
 === behavior
 
-A fn- or `+>->+`-implemented behavior is generated as a public interface named after the behavior (first letter capitalized), with the implementation in a `+<BehaviorName>$Impl+` class. Capitalizing is Unicode 18.0.0's simple uppercase mapping of the name's first character, one character to one, and a character with no mapping stays as it is: `+ßumme+` stays `+ßumme+` and `+引き当てる+` stays `+引き当てる+`. The version is the language's and not the platform's, because the class name is what another module links against. Java declares the behavior by the interface name and never names the implementation. A single-input behavior's interface extends `+Behavior<In, Out>+` (so it composes with `+>->+` and its `+apply+` is typed by inheritance); an interface for any other input count is standalone and declares the typed `+apply+` directly — `+apply(A, B, …)+` for several inputs, `+apply()+` for none. The interface carries a static factory: `+of()+` for a behavior with an empty requirement set, or `+bind(...)+` taking one implementation per requirement.
+A fn- or `+>->+`-implemented behavior is generated as a public interface named after the behavior (first letter capitalized), a member type of the class `+$Behavior+` that is generated in the module's package to hold the module's behaviors and nothing else. So a behavior `+handle+` of a module `+demo+` is `+demo.$Behavior.Handle+` to Java, which imports it and writes `+Handle+`; its binary name is `+demo.$Behavior$Handle+`, and the implementation is the class `+demo.$Behavior$Handle$Impl+`. Capitalizing is Unicode 18.0.0's simple uppercase mapping of the name's first character, one character to one, and a character with no mapping stays as it is: `+ßumme+` stays `+ßumme+` and `+引き当てる+` stays `+引き当てる+`. The version is the language's and not the platform's, because the class name is what another module links against. Java declares the behavior by the interface name and never names the implementation. A single-input behavior's interface extends `+Behavior<In, Out>+` (so it composes with `+>->+` and its `+apply+` is typed by inheritance); an interface for any other input count is standalone and declares the typed `+apply+` directly — `+apply(A, B, …)+` for several inputs, `+apply()+` for none. The interface carries a static factory: `+of()+` for a behavior with an empty requirement set, or `+bind(...)+` taking one implementation per requirement.
 
 [,text]
 ----
-var handle = Handle.bind(new JdbcFindMember(dataSource));   // Handle is the interface; bind builds Handle$Impl
+import demo.$Behavior.Handle;
+
+var handle = Handle.bind(new JdbcFindMember(dataSource));   // Handle is the interface; bind builds its implementation
 ----
 
 An injected behavior (a `+behavior+` with no `+let+`) is instead an abstract class the Java implementation extends (<<java-base-class>>), not an interface.
 
-The generated names are derived from the behavior name (first letter capitalized). Because a data name already starts with a capital, a behavior `+quote+` becomes a type `+Quote+`, colliding with a `+data Quote+` in the same module. This is a compile error; rename one to distinguish them.
+[[a-generated-name-is-no-declarations-name]]A name the compiler makes up holds a `+$+`, which no name in a source does (<<identifier>>), so what is generated for a behavior takes no name a declaration of the module could have. A behavior `+quote+` is `+demo.$Behavior.Quote+` and a `+data Quote+` beside it is `+demo.Quote+`: two classes of one package, and a module declaring both compiles. The module stays one package, so what is generated for a behavior reaches a data the module does not expose as the module itself does. Which names a model may use does not depend on what is generated from it, and adding a declaration renames nothing generated for another. What is still one class is two behaviors whose names differ in the case of their first letter alone, `+bill+` and `+Bill+`, since both capitalize to `+Bill+`; that is a compile error (<<no-two-declarations-become-one-class>>).
 
 [#jvm-construction-privacy]
 === Preventing exposure of construction authority
@@ -5356,20 +5358,20 @@ A failure of the virtual machine itself is not renamed to this. Running out of m
 [#jvm-anonymous-union]
 === A behavior output's anonymous union
 
-When a behavior's output is an anonymous union (`+-> Member | NoSuchMember+`), a sealed interface representing that union is generated. Its name is the behavior's class name (first letter capitalized; <<jvm-behavior>>) plus `+Result+`, i.e. `+<BehaviorName>Result+`; `+permits+` lists the union's leaf cases, and each case data implements it. An anonymous union has no common supertype (<<asymmetric-interop>>), so this lets Java receive it as a single return type and exhaustively check with `+switch+`.
+When a behavior's output is an anonymous union (`+-> Member | NoSuchMember+`), a sealed interface representing that union is generated. It is the member type `+Result+` of the behavior's class (<<jvm-behavior>>), `+<BehaviorName>.Result+` to Java and `+$Behavior$<BehaviorName>$Result+` as a binary name; `+permits+` lists the union's leaf cases, and each case data implements it. An anonymous union has no common supertype (<<asymmetric-interop>>), so this lets Java receive it as a single return type and exhaustively check with `+switch+`.
 
 [,java]
 ----
-// when findMember is -> Member | NoSuchMember
-sealed interface FindMemberResult permits Member, NoSuchMember {}
-// Member and NoSuchMember implement it; the injected behavior's abstract base FindMember implements Behavior<MemberId, FindMemberResult>
+// when findMember is -> Member | NoSuchMember; inside the generated FindMember
+sealed interface Result permits Member, NoSuchMember {}
+// Member and NoSuchMember implement it; the injected behavior's abstract base FindMember implements Behavior<MemberId, FindMember.Result>
 ----
 
 There are two cases where it is not generated. If the output is a named sum data, that is itself a sealed interface (<<jvm-sum>>) and is the return type. If the output is a single case, that case type is the return type.
 
-One data type may appear in the output of multiple behaviors, so it may implement several `+<BehaviorName>Result+` at once. The output of a `+>->+` composition behavior (the folded sum of mainline and departed; <<type-routing>>) is also an anonymous union, generated by the same rule from the composition name.
+One data type may appear in the output of multiple behaviors, so it may implement several `+<BehaviorName>.Result+` at once. The output of a `+>->+` composition behavior (the folded sum of mainline and departed; <<type-routing>>) is also an anonymous union, generated by the same rule from the composition name.
 
-`+<BehaviorName>Result+` takes a class name in this module, so it is subject to the rule every other name this module emits is subject to (<<bridge-case>>): a `+data BillResult+` beside a `+behavior bill+` whose output is a union is a compile error, and so is a `+behavior billResult+` beside it. Two result unions cannot collide with each other, their behaviors having already been refused for capitalizing into one class (<<jvm-behavior>>).
+The union is named inside its behavior's class, so it takes no name of the module's (<<a-generated-name-is-no-declarations-name>>): a `+data BillResult+` or a `+behavior billResult+` beside a `+behavior bill+` whose output is a union is a module like any other, and so is a behavior named `+result+`, whose own union is `+Result.Result+`.
 
 [#union-encoder]
 The generated type carries an `+encoder()+` (<<jvm-codec>>) that dispatches its members by the discriminator `+"type"+`, like a sum over the same leaves (<<sum-discrimination>>). It has to: a member's own encoder writes no discriminator — only the union it sits in knows which member it is — so a behavior answering `+-> Member | NoSuchMember+` would otherwise put out a form nothing could tell apart. What each member writes is what <<sum-discrimination>> says a case of that shape writes. A member that is a product lays its fields flatly beside `+"type"+`; a unit writes `+"type"+` alone; a member whose own representation is not an object — a primitive, a newtype — goes under `+"value"+` beside it. A union every one of whose members is a unit data is an enumeration and travels as the member's name, a bare string, exactly as the named sum over those leaves does. A member reaching the union through a bridge case is read out of it first, so the bridge case appears in no external representation and still carries no codec of its own. A member declaring a field named `+"type"+` is refused, as a sum's case is (<<discriminator-field>>).
@@ -5390,11 +5392,11 @@ A case class receives the unions it belongs to when *its own* module is generate
 [,java]
 ----
 // when owed is -> Yen | NothingOwed, with Yen imported from `up`
-sealed interface OwedResult permits NothingOwed, YenCase {}
-public record YenCase(up.Yen value) implements OwedResult {}
+sealed interface Result permits NothingOwed, $Case$Declared$up$Yen {}   // inside the generated Owed
+public record $Case$Declared$up$Yen(up.Yen value) implements Owed.Result {}
 ----
 
-The bridge case is named `+<MemberName>Case+`, and there is one per member per module: it implements every `+<BehaviorName>Result+` of this module the member belongs to. That is the rule a local case class already follows — what differs between the two is not what membership means but which module owns a class it can be put on.
+The bridge case is a class of this module's package named after the whole of what its member is: `+$Case$Primitive$<Name>+` for a primitive, `+$Case$Language$<Name>+` for a case the language itself gives, and `+$Case$Declared$<module>$<Name>+` for a type a module declares, that module's dots written `+$+`. So `+Int+` is `+$Case$Primitive$Int+` and `+inventory.stock.NotFound+` is `+$Case$Declared$inventory$stock$NotFound+`; no part of a module's name and no type's name holds a `+$+`, so the last part is the type and the ones before it its module. Nothing is counted and nothing is hashed: the name is decided by the member alone, the same in every compile. There is one per member per module: it implements every `+<BehaviorName>.Result+` of this module the member belongs to. That is the rule a local case class already follows — what differs between the two is not what membership means but which module owns a class it can be put on.
 
 |===
 | Member | Where its result-union membership sits
@@ -5403,7 +5405,7 @@ The bridge case is named `+<MemberName>Case+`, and there is one per member per m
 | a primitive, or an imported data | a bridge case this module emits
 |===
 
-A bridge case takes a class name in this module, so it is subject to the rule every other name this module emits is subject to: no two of them may be one class. `+YenCase+` is a name a model may well have declared, and so are `+IntCase+` and `+DateCase+`, so the collision is reported where it happens rather than the names reserved — a name nothing collides with stays available. Three ways to collide: with a data this module declares, with the class a behavior capitalizes into (<<jvm-behavior>>), and with another bridge case, which is two types of one spelling from two modules, members of two different unions of this module. Within one union the member-name rule (<<union-member>>) has already refused them.
+A bridge case's name is no declaration's (<<a-generated-name-is-no-declarations-name>>), and two members are two names: a `+Yen+` imported from `+up+` and one imported from `+other+` are two cases, members of two different unions of this module, and a `+data YenCase+` or a `+data IntCase+` beside them is a data like any other. Within one union the member-name rule (<<union-member>>) has already refused two members of one spelling.
 
 A bridge case has no codec. Belonging to a union does not change a member's own external representation, so a consumer that has switched to a bridge case takes the value out and uses the codec the member itself carries (<<jvm-codec>>). A consumer that wants the answer as the union writes it asks the union instead (<<union-encoder>>), which is where the discriminator no member writes on itself comes from.
 
@@ -5419,7 +5421,7 @@ The bridge case is a JVM form. It is not a Souther type, it is not written in a 
 
 The two forms meet at exactly two places. A behavior's return puts the Souther value it answers with into its declared union's JVM form; a call takes it back out before the result is used. Both walk the union's members, which are known where they are emitted, so neither asks a value whether it happens to be wrapped — and because everything between the two is a Souther value, nothing is ever put into a bridge case twice. Reading a value out and putting it back gives the value that was there.
 
-The model author does not write this type name in Souther source; they only write `+-> Member | NoSuchMember+`. A Java consumer declares the behavior by its interface name (<<jvm-behavior>>) and calls `+apply+`, whose return type is `+<BehaviorName>Result+` by inheritance, then matches the cases with `+switch+` — so the consumer never writes the `+Result+` name either. It surfaces explicitly only in an injected behavior's Java implementation, which writes it as the `+apply+` return type (<<java-example>>).
+The model author does not write this type name in Souther source; they only write `+-> Member | NoSuchMember+`. A Java consumer declares the behavior by its interface name (<<jvm-behavior>>) and calls `+apply+`, whose return type is `+<BehaviorName>.Result+` by inheritance, then matches the cases with `+switch+` — so the consumer never writes the `+Result+` name either. It surfaces explicitly only in an injected behavior's Java implementation, which writes it as the `+apply+` return type (<<java-example>>).
 
 [#compiler-pipeline]
 == Compiler structure
@@ -7869,7 +7871,7 @@ behaviors `bill` and `Bill` both capitalize to the same JVM class `Bill` (spec j
 one so their class names differ.
 ----
 
-Reported at the second of the two (<<no-two-declarations-become-one-class>>). A declaration reaches a class name three ways — a behavior capitalizes (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), a foreign union member becomes a bridge case (<<bridge-case>>) — and a model may already have declared something of that name. Names are not reserved ahead of time: one nothing collides with stays available. Two class names that differ only in case are reported here too, naming both classes, and two modules of one compilation whose names differ only in case at the later module, naming both.
+Reported at the second of the two (<<no-two-declarations-become-one-class>>). What is generated for a behavior takes no name a declaration has (<<a-generated-name-is-no-declarations-name>>), so the two are always two behaviors: nothing else the compiler names can be another's name. Two class names that differ only in case are reported here too, naming both classes, and two modules of one compilation whose names differ only in case at the later module, naming both.
 
 [#e2106]
 === A field is named after a method of `Object`
@@ -8143,6 +8145,8 @@ All three of `+Behavior+` come from the declaration: `+{now}+` is `+depends on+`
 
 [,java]
 ----
+import demo.$Behavior.FindMember;
+
 // extends the abstract base FindMember generated for a behavior with no implementation (not implements).
 public final class JdbcFindMember extends FindMember {
     private final DataSource dataSource;
@@ -8152,7 +8156,7 @@ public final class JdbcFindMember extends FindMember {
     }
 
     @Override
-    public FindMemberResult apply(MemberId id) {   // the generated sealed union: Member | NoSuchMember | CorruptStoredData
+    public FindMember.Result apply(MemberId id) {   // the generated sealed union: Member | NoSuchMember | CorruptStoredData
         try (var connection = dataSource.getConnection();
              var statement = connection.prepareStatement(
                  "select id, email, display_name from member where id = ?")) {

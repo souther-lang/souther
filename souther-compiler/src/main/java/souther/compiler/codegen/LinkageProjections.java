@@ -194,7 +194,15 @@ public final class LinkageProjections {
                         : Optional.empty();
         return new LinkageProjection.Behavior(behavior, realization, settled.exposes(name), takes,
                 answers, BehaviorAbi.heldAs(behavior, takes).descriptorString(), apply,
-                construction, answeredThrough(settled, answers, foreign), checkedWhereCalled);
+                construction, answeredThrough(settled, answers, foreign), checkedWhereCalled,
+                BehaviorAbi.memberClass(
+                        new GeneratedClass.BehaviorInterface(settled.module(), name),
+                        BehaviorAbi.classModifiers(realization, settled.exposes(name))),
+                answers instanceof Type.Union
+                        ? Optional.of(BehaviorAbi.memberClass(
+                                new GeneratedClass.BehaviorResult(settled.module(), name),
+                                BehaviorAbi.UNION_MODIFIERS))
+                        : Optional.empty());
     }
 
     /**

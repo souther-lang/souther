@@ -7,11 +7,13 @@ import souther.compiler.generated.ProbeImage;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.DecoderKind;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -29,9 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * on — and the identities are kept under the key so the report says what collided rather than only
  * that something did.
  *
- * <p>No source reaches either of these today; both pairs are refused where they are declared. This is
- * the backstop under those rules, and it is what a naming scheme changed later runs into instead of
- * the silence.
+ * <p>No source reaches this today; the pair is refused where it is declared. This is the backstop
+ * under that rule, and it is what a naming scheme changed later runs into instead of the silence.
  */
 class TwoClassesUnderOneNameAreNotOneClassTest {
 
@@ -39,55 +40,70 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
             new GeneratedClass.Value(TypeSymbols.declared(new TypeKey("demo", "Quote")));
     private static final GeneratedClass.BehaviorInterface QUOTE_BEHAVIOR =
             new GeneratedClass.BehaviorInterface("demo", "quote");
+    private static final GeneratedClass.BehaviorInterface CAPITAL_BEHAVIOR =
+            new GeneratedClass.BehaviorInterface("demo", "Quote");
+    /** The one class both behaviors are, as the ABI spells it. */
+    private static final String BEHAVIOR_CLASS = SoutherJvmAbi.nameOf(QUOTE_BEHAVIOR).binaryName();
 
     @Test
-    void aDataAndABehaviorThatCapitalizesOntoItAreOneClass() {
+    void twoBehaviorsThatCapitalizeToOneNameAreOneClass() {
         Emissions out = new Emissions("demo", new ProbeImage.Uninstrumented());
-        out.put(QUOTE_DATA, EmittedBytes.of(QUOTE_DATA, "first"));
+        out.put(QUOTE_BEHAVIOR, EmittedBytes.of(QUOTE_BEHAVIOR, "first"));
         IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> out.put(QUOTE_BEHAVIOR, EmittedBytes.of(QUOTE_BEHAVIOR, "second")));
-        assertTrue(refused.getMessage().contains("demo.Quote"),
+                () -> out.put(CAPITAL_BEHAVIOR, EmittedBytes.of(CAPITAL_BEHAVIOR, "second")));
+        assertTrue(refused.getMessage().contains(BEHAVIOR_CLASS),
                 "the refusal names the class both wanted: " + refused.getMessage());
-        assertTrue(refused.getMessage().contains("Quote") && refused.getMessage().contains("quote"),
+        assertTrue(refused.getMessage().contains("behavior=Quote")
+                        && refused.getMessage().contains("behavior=quote"),
                 "and the two identities that wanted it: " + refused.getMessage());
-        assertEquals(java.util.Set.of(Emitted.value("demo", "Quote")), out.seal().keySet(),
+        assertEquals(Set.of(BEHAVIOR_CLASS), out.seal().keySet(),
                 "the class already written stays the one that is written");
-        assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_DATA, "first")),
-                out.seal().get(Emitted.value("demo", "Quote")),
+        assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_BEHAVIOR, "first")),
+                out.seal().get(BEHAVIOR_CLASS),
                 "and it is not replaced on the way out");
     }
 
-    /** Two members of one spelling from two modules, bridged into one module. Different identities —
-     *  and this ABI has one name for them. */
+    /** A data and a behavior of its name capitalized are two classes: what is generated for a
+     *  behavior is no name a declaration has. */
     @Test
-    void twoMembersBridgedUnderOneNameAreOneClass() {
+    void aDataAndABehaviorOfItsNameAreTwoClasses() {
+        Emissions out = new Emissions("demo", new ProbeImage.Uninstrumented());
+        out.put(QUOTE_DATA, EmittedBytes.of(QUOTE_DATA));
+        out.put(QUOTE_BEHAVIOR, EmittedBytes.of(QUOTE_BEHAVIOR));
+        assertEquals(Set.of(Emitted.value("demo", "Quote"), BEHAVIOR_CLASS),
+                out.seal().keySet());
+    }
+
+    /** And so are two members of one spelling from two modules, bridged into one module. */
+    @Test
+    void twoMembersOfOneSpellingAreBridgedAsTwoClasses() {
         Emissions out = new Emissions("demo", new ProbeImage.Uninstrumented());
         GeneratedClass.BridgeCase fromA =
                 new GeneratedClass.BridgeCase("demo", TypeSymbols.declared(new TypeKey("a", "Foo")));
+        GeneratedClass.BridgeCase fromB =
+                new GeneratedClass.BridgeCase("demo", TypeSymbols.declared(new TypeKey("b", "Foo")));
         out.put(fromA, EmittedBytes.of(fromA));
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> out.put(new GeneratedClass.BridgeCase("demo",
-                        TypeSymbols.declared(new TypeKey("b", "Foo"))), EmittedBytes.of(fromA)));
-        assertTrue(refused.getMessage().contains("a.Foo") && refused.getMessage().contains("b.Foo"),
-                "the refusal names both members: " + refused.getMessage());
+        out.put(fromB, EmittedBytes.of(fromB));
+        assertEquals(2, out.seal().size());
     }
 
     /**
      * And the same pair through the other door. Writing a declaration onto a class asks for it by
      * identity, and finding something under that name is not finding that identity — the two spell
-     * the same. Without this the behavior's declaration would go onto the data's class and the
-     * registry would then say the class had been emitted for the behavior.
+     * the same. Without this one behavior's declaration would go onto the other's class and the
+     * registry would then say the class had been emitted for it.
      */
     @Test
     void oneIdentityCannotRewriteAnotherThatHasTheSameName() {
         Emissions out = new Emissions("demo", new ProbeImage.Uninstrumented());
-        out.put(QUOTE_DATA, EmittedBytes.of(QUOTE_DATA, "first"));
+        out.put(QUOTE_BEHAVIOR, EmittedBytes.of(QUOTE_BEHAVIOR, "first"));
         IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> out.rewrite(QUOTE_BEHAVIOR, _ -> EmittedBytes.of(QUOTE_BEHAVIOR)));
-        assertTrue(refused.getMessage().contains("Quote") && refused.getMessage().contains("quote"),
+                () -> out.rewrite(CAPITAL_BEHAVIOR, _ -> EmittedBytes.of(CAPITAL_BEHAVIOR)));
+        assertTrue(refused.getMessage().contains("behavior=Quote")
+                        && refused.getMessage().contains("behavior=quote"),
                 "the refusal names what was emitted and what asked: " + refused.getMessage());
-        assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_DATA, "first")),
-                out.seal().get(Emitted.value("demo", "Quote")),
+        assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_BEHAVIOR, "first")),
+                out.seal().get(BEHAVIOR_CLASS),
                 "and the class is not rewritten");
     }
 
@@ -114,7 +130,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
         IllegalStateException refused = assertThrows(IllegalStateException.class,
                 () -> out.rewrite(QUOTE_DATA, _ -> EmittedBytes.of(QUOTE_DATA)));
         assertTrue(refused.getMessage().contains("demo.Quote"), refused.getMessage());
-        assertEquals(java.util.Set.of(), out.seal().keySet());
+        assertEquals(Set.of(), out.seal().keySet());
     }
 
     /** And through the door a whole set of classes arrives by, which is how the classes compiled for
@@ -149,7 +165,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
         out.putAll(Map.of(encoder, EmittedBytes.of(encoder)));
         out.put(decoder, EmittedBytes.of(decoder));
         out.put(price, EmittedBytes.of(price));
-        assertEquals(java.util.Set.of(Emitted.value("demo", "Quote"),
+        assertEquals(Set.of(Emitted.value("demo", "Quote"),
                         Emitted.encoder("demo", "Quote"),
                         Emitted.decoder("demo", "Quote", DecoderKind.JSON),
                         Emitted.behaviorInterface("demo", "price")),

@@ -20,33 +20,36 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Whether the classes a module is generated as keep to one class each: no two identities of the
- * module that the ABI spells as one JVM class.
+ * Whether the classes a module is generated as keep to one class each.
  *
  * <p>Asked of the declarations and the signatures, before anything is written, so that a module
  * the JVM cannot hold is refused where the check says what is wrong with it and not only where the
- * classes are made. What collides is decided on the name {@link SoutherJvmAbi#nameOf} gives each
- * generated class, and what the report names is the Souther declarations that landed on it; the
- * mapping from an identity to a name is the ABI's and is not worked out again here.
+ * classes are made. Two questions, asked of every class Java code names whatever it is generated
+ * for: whether two of them that stand for different things come to one name, and whether two names
+ * are one where case is not told apart. The name of each is the one {@link SoutherJvmAbi#nameOf}
+ * gives it; the mapping from an identity to a name is the ABI's and is not worked out again here.
  *
- * <p>Four ways to collide: a behavior's class with a data this module declares, with the class
- * another behavior capitalizes into (spec §jvm-behavior), a behavior's result union with either of
- * those, and a bridge case — the class a member of a union another module declared reaches the
- * union through — with any of them or with another bridge case.
+ * <p>A name the ABI makes up is one no declaration has, so the first question finds only what the
+ * ABI's own spelling brings together: two behaviors whose names differ in their first letter's case
+ * alone are one class (spec §jvm-behavior).
  *
- * <p>Two names that differ only in case collide too, two data among them, and so do two modules of
- * one compilation: a class is a file and a package a directory wherever classes are written out, and
- * what a module compiles to is not to depend on whether that disk tells case apart
- * ({@link NameIgnoringCase}). So every name here is held by that rule's key, and a pair found under
- * one key is told apart by whether the two names are equal: an equal pair is the collision the ABI's
- * spelling makes, and an unequal one is the rule's.
+ * <p>The second is the language's portability rule: a class is a file and a package a directory
+ * wherever classes are written out, and what a module compiles to is not to depend on whether that
+ * disk tells case apart ({@link NameIgnoringCase}). Two modules of one compilation are held to it
+ * as two classes are.
  */
 public final class JvmClassNames {
 
     private JvmClassNames() {}
 
-    /** A behavior of the module and the class it is emitted as. */
-    private record BehaviorClass(String behavior, JvmClassName cls) {}
+    /**
+     * A class the module is generated as.
+     *
+     * @param declared the declaration it is generated for, as a report names it
+     * @param pos      where that declaration is
+     */
+    private record Named(GeneratedClass generated, JvmClassName cls, String declared,
+                         SourcePos pos) {}
 
     /**
      * Refuses {@code module} where two of the classes it is generated as are one.
@@ -54,149 +57,74 @@ public final class JvmClassNames {
      * @param outputOf what the behavior of that name answers with, or null where it has no
      *                 signature
      * @throws CompileException naming the first pair that collide, in the order the module
-     *                          declares them
+     *                          declares them, at the later of the two
      */
     public static void rejectCollisions(Hir.Module module, Function<String, Type> outputOf,
                                         DeclarationKinds kinds, SumCases sums) {
-        Map<String, Hir.Def> localTypes = new LinkedHashMap<>();
-        for (Hir.Def d : module.defs()) {
-            Hir.Def same = localTypes.putIfAbsent(fileOf(classOf(d)), d);
-            if (same != null) {
-                throw differOnlyInCase(d.pos(), d.name(), classOf(d), classOf(same));
+        Map<String, Named> held = new HashMap<>();
+        for (Named each : named(module, outputOf, kinds, sums)) {
+            Named before = held.putIfAbsent(NameIgnoringCase.keyOf(each.cls().binaryName()), each);
+            // One thing named twice is one class. A declaration written twice is that, and is
+            // refused as the second declaration of its name where declarations are read.
+            if (before == null || before.generated().equals(each.generated())) {
+                continue;
             }
-        }
-        Map<String, BehaviorClass> behaviorClasses = new LinkedHashMap<>();
-        for (Hir.BehaviorDef bd : module.behaviors()) {
-            JvmClassName cls = SoutherJvmAbi.nameOf(
-                    new GeneratedClass.BehaviorInterface(module.name(), bd.name()));
-            Hir.Def data = localTypes.get(fileOf(cls));
-            // A behavior written as a data is named is one spelling in the source, which the scope
-            // refuses where the behavior is declared and which keeps the module from being emitted.
-            // Saying it again as two classes would be the same fact told twice.
-            if (data != null && !data.name().equals(bd.name())) {
-                if (!classOf(data).equals(cls)) {
-                    throw differOnlyInCase(bd.pos(), bd.name(), cls, classOf(data));
-                }
-                throw CompileException.of(Diagnostic.at(bd.pos())
-                        .say(new BehaviorMessage.ABehaviorCapitalizesOntoAData(bd.name(), data.name()))
+            if (!before.cls().equals(each.cls())) {
+                throw CompileException.of(Diagnostic.at(each.pos())
+                        .say(new ModuleMessage.TwoClassesDifferOnlyInCase(each.declared(),
+                                each.cls().classDesc().displayName(),
+                                before.cls().classDesc().displayName()))
                         .build());
             }
-            BehaviorClass prev = behaviorClasses.putIfAbsent(fileOf(cls),
-                    new BehaviorClass(bd.name(), cls));
-            if (prev != null) {
-                if (!prev.cls().equals(cls)) {
-                    throw differOnlyInCase(bd.pos(), bd.name(), cls, prev.cls());
-                }
-                throw CompileException.of(Diagnostic.at(bd.pos()).say(
-                        new BehaviorMessage.TwoBehaviorsCapitalizeToOneClass(prev.behavior(), bd.name(),
-                                cls.classDesc().displayName())).build());
+            if (each.generated() instanceof GeneratedClass.BehaviorInterface
+                    && before.generated() instanceof GeneratedClass.BehaviorInterface) {
+                throw CompileException.of(Diagnostic.at(each.pos()).say(
+                        new BehaviorMessage.TwoBehaviorsCapitalizeToOneClass(before.declared(),
+                                each.declared(),
+                                SoutherJvmAbi.memberOf(each.generated()).name())).build());
             }
+            // Two behaviors of one class are the one pair of declarations that are one class, and
+            // they are met above before anything generated from either is: every declaration is
+            // walked before what is derived from one. Any other two things under one name are the
+            // ABI naming them alike, which no model is the cause of.
+            throw new IllegalStateException("the ABI names " + before.generated() + " and "
+                    + each.generated() + " alike, as " + each.cls());
         }
-        Map<GeneratedClass.BehaviorResult, Type> results = new LinkedHashMap<>();
+    }
+
+    /**
+     * Every class of {@code module} Java code names, in the order the module declares what each is
+     * generated for: its data, its behaviors, the union each behavior answers with, and each
+     * member a union is reached through a bridge case for.
+     */
+    private static List<Named> named(Hir.Module module, Function<String, Type> outputOf,
+                                     DeclarationKinds kinds, SumCases sums) {
+        List<Named> all = new ArrayList<>();
+        for (Hir.Def d : module.defs()) {
+            all.add(named(new GeneratedClass.Value(d.declares()), d.name(), d.pos()));
+        }
+        for (Hir.BehaviorDef bd : module.behaviors()) {
+            all.add(named(new GeneratedClass.BehaviorInterface(module.name(), bd.name()),
+                    bd.name(), bd.pos()));
+        }
+        Map<TypeSymbol, Hir.BehaviorDef> bridged = new LinkedHashMap<>();
         for (Hir.BehaviorDef bd : module.behaviors()) {
             Type output = outputOf.apply(bd.name());
             if (output instanceof Type.Union) {
-                results.put(new GeneratedClass.BehaviorResult(module.name(), bd.name()), output);
+                all.add(named(new GeneratedClass.BehaviorResult(module.name(), bd.name()),
+                        bd.name(), bd.pos()));
+                for (TypeSymbol member : bridgedMembers(module.name(), output, kinds, sums)) {
+                    bridged.putIfAbsent(member, bd);
+                }
             }
         }
-        rejectResultUnionCollisions(module, results.keySet(), localTypes, behaviorClasses);
-        rejectBridgeCaseCollisions(module, results, kinds, sums, localTypes, behaviorClasses);
+        bridged.forEach((member, bd) -> all.add(named(
+                new GeneratedClass.BridgeCase(module.name(), member), bd.name(), bd.pos())));
+        return all;
     }
 
-    /**
-     * A behavior with a union output is generated as a sealed interface named after it, so that
-     * name is subject to the rule every other name this module emits is subject to. Two result
-     * unions cannot collide with each other, their behaviors having already been refused for
-     * capitalizing into one class.
-     */
-    private static void rejectResultUnionCollisions(
-            Hir.Module module, Iterable<GeneratedClass.BehaviorResult> unions,
-            Map<String, Hir.Def> localTypes, Map<String, BehaviorClass> behaviorClasses) {
-        for (GeneratedClass.BehaviorResult union : unions) {
-            JvmClassName cls = SoutherJvmAbi.nameOf(union);
-            String resultName = cls.classDesc().displayName();
-            Hir.BehaviorDef owner = behaviorNamed(module, union.behavior());
-            Hir.Def data = localTypes.get(fileOf(cls));
-            if (data != null) {
-                if (!classOf(data).equals(cls)) {
-                    throw differOnlyInCase(owner.pos(), owner.name(), cls, classOf(data));
-                }
-                throw CompileException.of(Diagnostic.at(owner.pos())
-                        .hint(new BehaviorMessage.AUnionOutputReachesJavaThroughThatName(resultName))
-                        .say(new BehaviorMessage.AUnionOutputsInterfaceCollidesWithAData(
-                                owner.name(), resultName)).build());
-            }
-            BehaviorClass behavior = behaviorClasses.get(fileOf(cls));
-            if (behavior != null) {
-                if (!behavior.cls().equals(cls)) {
-                    throw differOnlyInCase(owner.pos(), owner.name(), cls, behavior.cls());
-                }
-                throw CompileException.of(Diagnostic.at(owner.pos())
-                        .hint(new BehaviorMessage.AUnionOutputReachesJavaThroughThatName(resultName))
-                        .say(new BehaviorMessage.AUnionOutputsInterfaceCollidesWithABehavior(
-                                owner.name(), resultName, behavior.behavior())).build());
-            }
-        }
-    }
-
-    /**
-     * A member of a union that this module did not declare — a primitive, or a type another module
-     * emitted — reaches the union through a bridge case this module emits (ADR-0057), a class
-     * named after the member. Three ways to collide: with a data this module declares, with the
-     * class a behavior capitalizes into, and with another bridge case, which is two members of one
-     * spelling from two modules reaching here as members of two different unions of this module.
-     */
-    private static void rejectBridgeCaseCollisions(
-            Hir.Module module, Map<GeneratedClass.BehaviorResult, Type> results,
-            DeclarationKinds kinds, SumCases sums, Map<String, Hir.Def> localTypes,
-            Map<String, BehaviorClass> behaviorClasses) {
-        Map<TypeSymbol, List<GeneratedClass.BehaviorResult>> bridgeCases = new LinkedHashMap<>();
-        results.forEach((union, output) -> {
-            for (TypeSymbol member : bridgedMembers(module.name(), output, kinds, sums)) {
-                bridgeCases.computeIfAbsent(member, k -> new ArrayList<>()).add(union);
-            }
-        });
-        Map<String, TypeSymbol> byBridgeName = new LinkedHashMap<>();
-        for (Map.Entry<TypeSymbol, List<GeneratedClass.BehaviorResult>> e : bridgeCases.entrySet()) {
-            TypeSymbol member = e.getKey();
-            JvmClassName cls = SoutherJvmAbi.nameOf(
-                    new GeneratedClass.BridgeCase(module.name(), member));
-            String bridge = cls.classDesc().displayName();
-            Hir.BehaviorDef owner = behaviorNamed(module, e.getValue().get(0).behavior());
-            SourcePos pos = owner.pos();
-            TypeSymbol sameName = byBridgeName.putIfAbsent(fileOf(cls), member);
-            if (sameName != null) {
-                JvmClassName other = SoutherJvmAbi.nameOf(
-                        new GeneratedClass.BridgeCase(module.name(), sameName));
-                if (!other.equals(cls)) {
-                    throw differOnlyInCase(pos, owner.name(), cls, other);
-                }
-                // Each written as the identity it is: a module's with its module, and a primitive
-                // as itself, which is what tells the two members apart.
-                throw CompileException.of(Diagnostic.say(
-                        new ModuleMessage.TwoMembersJoinThroughOneCaseClass(
-                                String.valueOf(sameName), String.valueOf(member), bridge))
-                        .at(pos)
-                        .hint(new ModuleMessage.AMemberGoesByItsOwnNameWithCaseAfterIt()).build());
-            }
-            Hir.Def aData = localTypes.get(fileOf(cls));
-            BehaviorClass aBehavior = behaviorClasses.get(fileOf(cls));
-            if (aData != null || aBehavior != null) {
-                JvmClassName otherClass = aData != null ? classOf(aData) : aBehavior.cls();
-                if (!otherClass.equals(cls)) {
-                    throw differOnlyInCase(pos, owner.name(), cls, otherClass);
-                }
-                String other = aData != null ? aData.name() : aBehavior.behavior();
-                throw CompileException.of(Diagnostic.at(pos)
-                        .say(aData != null
-                                ? new ModuleMessage.AMemberReachesTheUnionThroughAData(
-                                        owner.name(), member.name(), bridge, other)
-                                : new ModuleMessage.AMemberReachesTheUnionThroughABehavior(
-                                        owner.name(), member.name(), bridge, other))
-                        .hint(new ModuleMessage.RenameTheMemberOrTheTypeItCollidesWith(bridge))
-                        .build());
-            }
-        }
+    private static Named named(GeneratedClass generated, String declared, SourcePos pos) {
+        return new Named(generated, SoutherJvmAbi.nameOf(generated), declared, pos);
     }
 
     /**
@@ -267,36 +195,5 @@ public final class JvmClassNames {
                     .say(new ModuleMessage.TwoModulesDifferOnlyInCase(module.name(), earlier))
                     .build());
         }
-    }
-
-    /** The class a data of the module is emitted as. */
-    private static JvmClassName classOf(Hir.Def data) {
-        return SoutherJvmAbi.nameOf(new GeneratedClass.Value(data.declares()));
-    }
-
-    /** The key the class file of {@code cls} is compared by where case is ignored. */
-    private static String fileOf(JvmClassName cls) {
-        return NameIgnoringCase.keyOf(cls.binaryName());
-    }
-
-    /** {@code declared} emits {@code cls}, the module already emits {@code other}, and the two names
-     *  differ only in case. */
-    private static CompileException differOnlyInCase(SourcePos pos, String declared,
-                                                     JvmClassName cls, JvmClassName other) {
-        return CompileException.of(Diagnostic.at(pos)
-                .say(new ModuleMessage.TwoClassesDifferOnlyInCase(declared,
-                        cls.classDesc().displayName(), other.classDesc().displayName()))
-                .build());
-    }
-
-    /** The behavior of this module written under {@code name}. Every result union and every bridge
-     *  case reaching here was built from one of these, so there is always one. */
-    private static Hir.BehaviorDef behaviorNamed(Hir.Module module, String name) {
-        for (Hir.BehaviorDef bd : module.behaviors()) {
-            if (bd.name().equals(name)) {
-                return bd;
-            }
-        }
-        throw new IllegalStateException("no behavior named " + name + " in " + module.name());
     }
 }

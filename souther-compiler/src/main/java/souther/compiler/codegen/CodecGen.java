@@ -103,7 +103,7 @@ final class CodecGen {
         bareTemporals.clear();
         temporalTexts.clear();
         try {
-            return build(cdDec, cb -> {
+            return ctx.build(cdDec, cb -> {
                 body.accept(cb);
                 if (usesTextLeaf) {
                     emitTextHelper(cb);
@@ -390,7 +390,7 @@ final class CodecGen {
     byte[] generateSumEncoder(Hir.SumData sum, Boundary.Alternatives alternatives) {
         Boundary.Representation.Discriminated form = discriminated(alternatives);
         ClassDesc cdEnc = cd(new GeneratedClass.Encoder(valueOf(sum)));
-        return build(cdEnc, cb -> {
+        return ctx.build(cdEnc, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withInterfaceSymbols(CD_REncoder);
             emitDefaultCtor(cb);
@@ -568,7 +568,7 @@ final class CodecGen {
     /** Encodes an enumeration to its case's name — the same string its decoder reads. */
     byte[] generateEnumSumEncoder(Hir.SumData sum) {
         ClassDesc cdEnc = cd(new GeneratedClass.Encoder(valueOf(sum)));
-        return build(cdEnc, cb -> {
+        return ctx.build(cdEnc, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withInterfaceSymbols(CD_REncoder);
             emitDefaultCtor(cb);
@@ -583,7 +583,7 @@ final class CodecGen {
 
     /** Decodes a unit: ignore the input (a unit carries no data) and build the singleton value. */
     byte[] generateUnitDecoder(ClassDesc cdU, ClassDesc cdDec) {
-        return build(cdDec, cb -> {
+        return ctx.build(cdDec, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withInterfaceSymbols(CD_RDecoder);
             emitDefaultCtor(cb);
@@ -599,7 +599,7 @@ final class CodecGen {
     /** Encodes a unit to an empty Map, the form spec §encoder-derivation gives a unit on its own; a
      *  sum encoder puts the discriminator tag in it, and an enumeration writes the case's name instead. */
     byte[] generateUnitEncoder(ClassDesc cdEnc) {
-        return build(cdEnc, cb -> {
+        return ctx.build(cdEnc, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withInterfaceSymbols(CD_REncoder);
             emitDefaultCtor(cb);
@@ -2033,7 +2033,7 @@ final class CodecGen {
 
     byte[] generateEncoderClass(ClassDesc cdName, Hir.Data data, Hir.EncoderDef enc) {
         ClassDesc cdEnc = cd(new GeneratedClass.Encoder(valueOf(data)));
-        return build(cdEnc, cb -> {
+        return ctx.build(cdEnc, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withInterfaceSymbols(CD_REncoder);
             emitDefaultCtor(cb);
@@ -2317,7 +2317,7 @@ final class CodecGen {
         boolean enumeration =
                 alternatives.representation() instanceof Boundary.Representation.Enumeration;
         Boundary.Representation.Discriminated form = enumeration ? null : discriminated(alternatives);
-        return build(cdEnc, cb -> {
+        return ctx.build(cdEnc, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withInterfaceSymbols(CD_REncoder);
             emitDefaultCtor(cb);

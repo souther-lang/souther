@@ -1,6 +1,7 @@
 package souther.compiler.query;
 
 import souther.compiler.Compiler;
+import souther.compiler.Emitted;
 import souther.compiler.core.EnsuresEnforcement;
 import souther.compiler.diag.CompileException;
 import souther.compiler.jvm.ClassFileImage;
@@ -59,6 +60,9 @@ class AnAnswerJavaSuppliesIsCheckedWhereverItEntersTheProgramTest {
             let inc (n) = n + 1
             """;
 
+    /** The class holding what {@code up.fetch} ensures, as a class file names it. */
+    private static final String FETCH_CHECK = Emitted.ensures("up", "fetch").replace('.', '/');
+
     /** How many times {@code classBytes} calls {@code owner}'s {@code check}, over every method it
      *  has. The owner is counted, so a call to some other behavior's check is not read as this one. */
     private static int checksOf(ClassFileImage image, String owner) {
@@ -78,7 +82,7 @@ class AnAnswerJavaSuppliesIsCheckedWhereverItEntersTheProgramTest {
     void theDeclaringModuleCarriesTheCheck() {
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(DECLARING, CALLING));
 
-        assertTrue(classes.containsKey("up.Fetch$Ensures"),
+        assertTrue(classes.containsKey(Emitted.ensures("up", "fetch")),
                 "the clause is `up`'s, so the class holding it is: " + classes.keySet());
     }
 
@@ -86,7 +90,7 @@ class AnAnswerJavaSuppliesIsCheckedWhereverItEntersTheProgramTest {
     void aCallerInAnotherModuleChecksAnAnswerJavaSupplies() {
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(DECLARING, CALLING));
 
-        assertEquals(1, checksOf(classes.get("down.Use$Impl"), "up/Fetch$Ensures"));
+        assertEquals(1, checksOf(classes.get(Emitted.impl("down", "use")), FETCH_CHECK));
     }
 
     /** And a composition here whose stages are that behavior checks it after each stage, as the
@@ -99,7 +103,7 @@ class AnAnswerJavaSuppliesIsCheckedWhereverItEntersTheProgramTest {
                 behavior twice = fetch >-> fetch
                 """));
 
-        assertEquals(2, checksOf(classes.get("down.Twice$Impl"), "up/Fetch$Ensures"));
+        assertEquals(2, checksOf(classes.get(Emitted.impl("down", "twice")), FETCH_CHECK));
     }
 
     /** And one compiled against the declaring module's published classes. */
@@ -108,7 +112,7 @@ class AnAnswerJavaSuppliesIsCheckedWhereverItEntersTheProgramTest {
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(CALLING),
                 ModulePath.of(Compiler.compile(DECLARING)));
 
-        assertEquals(1, checksOf(classes.get("down.Use$Impl"), "up/Fetch$Ensures"));
+        assertEquals(1, checksOf(classes.get(Emitted.impl("down", "use")), FETCH_CHECK));
     }
 
     /**
@@ -133,7 +137,7 @@ class AnAnswerJavaSuppliesIsCheckedWhereverItEntersTheProgramTest {
                 CALLING.replace("    depends on fetch\nlet use (a, fetch) = fetch(a)",
                         "let use (a) = fetch(a)")));
 
-        assertEquals(0, checksOf(classes.get("down.Use$Impl"), "up/Fetch$Ensures"));
+        assertEquals(0, checksOf(classes.get(Emitted.impl("down", "use")), FETCH_CHECK));
     }
 
     /**

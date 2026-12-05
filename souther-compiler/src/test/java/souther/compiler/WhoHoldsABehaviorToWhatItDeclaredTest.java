@@ -103,11 +103,11 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
     void aBodiedBehaviorChecksItselfOnceWhereItAnswers() {
         Map<String, ClassFileImage> classes = Compiler.compile(BODIED);
 
-        assertEquals(1, checksIn(classes.get("demo.Twice$Impl").bytes(), "apply",
-                "demo/Twice$Ensures"),
+        assertEquals(1, checksIn(classes.get(Emitted.impl("demo", "twice")).bytes(), "apply",
+                ensuresOf("twice")),
                 "its own `apply` is the door every application goes through");
-        assertEquals(0, checksIn(classes.get("demo.Twice$Impl").bytes(), "apply$body",
-                "demo/Twice$Ensures"),
+        assertEquals(0, checksIn(classes.get(Emitted.impl("demo", "twice")).bytes(), "apply$body",
+                ensuresOf("twice")),
                 "and the body is what is being held, not where the holding is written");
     }
 
@@ -116,7 +116,7 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
     void acallerOfABodiedBehaviorEmitsNoCheck() {
         Map<String, ClassFileImage> classes = Compiler.compile(BODIED);
 
-        assertEquals(0, checksOf(classes.get("demo.TwiceOver$Impl").bytes(), "demo/Twice$Ensures"),
+        assertEquals(0, checksOf(classes.get(Emitted.impl("demo", "twiceOver")).bytes(), ensuresOf("twice")),
                 "`twice` is checked by `twice`, in none of this class's methods");
     }
 
@@ -124,7 +124,7 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
     void anInjectedBehaviorIsCheckedAtTheCrossingByWhoeverCallsIt() {
         Map<String, ClassFileImage> classes = Compiler.compile(INJECTED);
 
-        assertEquals(1, checksOf(classes.get("demo.Use$Impl").bytes(), "demo/Fetch$Ensures"),
+        assertEquals(1, checksOf(classes.get(Emitted.impl("demo", "use")).bytes(), ensuresOf("fetch")),
                 "the answer enters the domain here, so this is where it is held");
     }
 
@@ -134,9 +134,9 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
      */
     @Test
     void theRuleHasOneHome() {
-        assertTrue(Compiler.compile(INJECTED).containsKey("demo.Fetch$Ensures"),
+        assertTrue(Compiler.compile(INJECTED).containsKey(Emitted.ensures("demo", "fetch")),
                 "the module declaring the clause carries it");
-        assertFalse(Compiler.compile(INJECTED).containsKey("demo.Use$Ensures"),
+        assertFalse(Compiler.compile(INJECTED).containsKey(Emitted.ensures("demo", "use")),
                 "the module calling it declares no clause of its own");
     }
 
@@ -152,7 +152,12 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
                 let echo (a) = a
                 """);
 
-        assertFalse(classes.containsKey("demo.Echo$Ensures"));
-        assertEquals(0, checksOf(classes.get("demo.Echo$Impl").bytes(), "demo/Echo$Ensures"));
+        assertFalse(classes.containsKey(Emitted.ensures("demo", "echo")));
+        assertEquals(0, checksOf(classes.get(Emitted.impl("demo", "echo")).bytes(), ensuresOf("echo")));
+    }
+
+    /** The class holding what {@code behavior} of {@code demo} ensures, as a class file names it. */
+    private static String ensuresOf(String behavior) {
+        return Emitted.ensures("demo", behavior).replace('.', '/');
     }
 }

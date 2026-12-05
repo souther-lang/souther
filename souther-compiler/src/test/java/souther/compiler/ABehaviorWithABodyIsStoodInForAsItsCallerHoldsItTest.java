@@ -85,8 +85,8 @@ class ABehaviorWithABodyIsStoodInForAsItsCallerHoldsItTest {
                 """);
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        for (String dependency : List.of("Stamp", "Convert", "Blend")) {
-            Class<?> held = loader.loadClass("probe.layered." + dependency);
+        for (String dependency : List.of("stamp", "convert", "blend")) {
+            Class<?> held = Emitted.behaviorInterface(loader, "probe.layered", dependency);
             assertFalse(Modifier.isPublic(held.getModifiers()), held + " is not exposed");
             assertEquals(true, held.isInterface(), held + " is the interface of what Souther implements");
         }

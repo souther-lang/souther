@@ -1,6 +1,7 @@
 package souther.compiler.meta;
 
 import souther.compiler.Compiler;
+import souther.compiler.Emitted;
 import souther.compiler.jvm.ClassFileImage;
 import souther.test.RepositoryJavaSources;
 
@@ -87,7 +88,7 @@ class MetadataOfThisCompilersNameIsHeldToItsShapeTest {
                 module shared.money exposing ( double )
                 behavior double : (n: Int) -> Int
                 let double (n) = n + n
-                """, "shared.money.Double", had -> {
+                """, Emitted.behaviorInterface("shared.money", "double"), had -> {
             List<Annotation> out = new ArrayList<>();
             for (Annotation a : had) {
                 List<AnnotationElement> members = new ArrayList<>();
@@ -102,7 +103,7 @@ class MetadataOfThisCompilersNameIsHeldToItsShapeTest {
         });
 
         assertInstanceOf(PublishedClasses.Carried.UnreadableMetadata.class,
-                classes.of("shared.money.Double"));
+                classes.of(Emitted.behaviorInterface("shared.money", "double")));
     }
 
     /** The same member, written as something else. */

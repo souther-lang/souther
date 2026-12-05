@@ -2,16 +2,13 @@ package souther.compiler.examples;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.Subclasses;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.observe.ObservedValue;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,8 +57,8 @@ class AStandInsStatementIsHeldToWhatTheImplementationAnswersTest {
     /** Stores exactly the one todo the model's own row is written about. */
     private static final String IMPL = """
             package example.faked;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -226,19 +223,8 @@ class AStandInsStatementIsHeldToWhatTheImplementationAnswersTest {
     }
 
     private static Class<?> compileIt(String model, String pkg, String impl) throws Exception {
-        Path classes = Files.createTempDirectory("souther-faked");
-        for (var e : souther.compiler.Compiler.compileModules(List.of(model)).entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve(pkg.replace('.', '/') + "/FindTodoImpl.java");
-        Files.writeString(java, impl);
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles against the module's classes");
+        Path classes = Subclasses.beside(souther.compiler.Compiler.compileModules(List.of(model)),
+                pkg + ".FindTodoImpl", impl);
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
                 SoutherExamples.class.getClassLoader());
         return loader.loadClass(pkg + ".FindTodoImpl");

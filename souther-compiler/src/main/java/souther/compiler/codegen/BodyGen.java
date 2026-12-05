@@ -344,7 +344,7 @@ final class BodyGen {
             // The lambda is a class of its own, so it keeps the behaviors it calls in fields of its
             // own — at its own positions, which are not the enclosing class's.
             InjectionSlots carried = InjectionSlots.of(injectedNames, ctx);
-            return build(cd, cb -> {
+            return ctx.build(cd, cb -> {
                 cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
                 cb.withInterfaceSymbols(CD_Fn);
                 for (int i = 0; i < captures.size(); i++) {

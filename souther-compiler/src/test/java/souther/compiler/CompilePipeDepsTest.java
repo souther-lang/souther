@@ -4,10 +4,6 @@ import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
-import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -55,20 +51,20 @@ class CompilePipeDepsTest {
                         return (Mid) ((Ok) d.decode("%s", Path.ROOT)).value();
                     }
                 }
-                """.formatted(cls, Emitted.behaviorInterface("demo", param), inType, midValue);
+                """.formatted(cls, Emitted.behaviorInJava("demo", param), inType, midValue);
     }
 
     @Test
     void pipelineCollectsEveryStagesRequirements() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.FetchImpl", compileSubclass(classes, "demo.FetchImpl", impl("FetchImpl", "fetch", "In", "m")));
-        classes.put("demo.TagImpl", compileSubclass(classes, "demo.TagImpl", impl("TagImpl", "tag", "Mid", "T")));
+        classes.put("demo.FetchImpl", Subclasses.compile(classes, "demo.FetchImpl", impl("FetchImpl", "fetch", "In", "m")));
+        classes.put("demo.TagImpl", Subclasses.compile(classes, "demo.TagImpl", impl("TagImpl", "tag", "Mid", "T")));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
 
-        Class<?> fetch = loader.loadClass("demo.Fetch");
-        Class<?> tag = loader.loadClass("demo.Tag");
-        Class<?> handleClass = loader.loadClass("demo.Handle");
+        Class<?> fetch = Emitted.behaviorInterface(loader, "demo", "fetch");
+        Class<?> tag = Emitted.behaviorInterface(loader, "demo", "tag");
+        Class<?> handleClass = Emitted.behaviorInterface(loader, "demo", "handle");
         var bind = handleClass.getMethod("bind", fetch, tag); // union of requirements, first-seen order
 
         Object handle = bind.invoke(null,
@@ -100,13 +96,13 @@ class CompilePipeDepsTest {
                 behavior outer = handle >-> relabel
                 """;
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(src));
-        classes.put("demo.FetchImpl", compileSubclass(classes, "demo.FetchImpl", impl("FetchImpl", "fetch", "In", "m")));
-        classes.put("demo.TagImpl", compileSubclass(classes, "demo.TagImpl", impl("TagImpl", "tag", "Mid", "T")));
+        classes.put("demo.FetchImpl", Subclasses.compile(classes, "demo.FetchImpl", impl("FetchImpl", "fetch", "In", "m")));
+        classes.put("demo.TagImpl", Subclasses.compile(classes, "demo.TagImpl", impl("TagImpl", "tag", "Mid", "T")));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> outerClass = loader.loadClass("demo.Outer");
+        Class<?> outerClass = Emitted.behaviorInterface(loader, "demo", "outer");
         // outer requires what handle requires, transitively — not nothing
-        var bind = outerClass.getMethod("bind", loader.loadClass("demo.Fetch"), loader.loadClass("demo.Tag"));
+        var bind = outerClass.getMethod("bind", Emitted.behaviorInterface(loader, "demo", "fetch"), Emitted.behaviorInterface(loader, "demo", "tag"));
 
         Object outer = bind.invoke(null,
                 loader.loadClass("demo.FetchImpl").getConstructor().newInstance(),
@@ -117,27 +113,5 @@ class CompilePipeDepsTest {
         Map<?, ?> o = (Map<?, ?>) Codecs.encode(loader, "demo.Out", out);
         assertEquals("T", o.get("a"), "relabel swaps the fields handle produced");
         assertEquals("m", o.get("b"));
-    }
-
-    private static ClassFileImage compileSubclass(Map<String, ClassFileImage> generated,
-                                                  String className, String source)
-            throws Exception {
-        java.nio.file.Path classesDir = Files.createTempDirectory("souther-gen");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            java.nio.file.Path p = classesDir.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(p.getParent());
-            Files.write(p, e.getValue().bytes());
-        }
-        java.nio.file.Path srcFile = classesDir.resolve(className.replace('.', '/') + ".java");
-        Files.writeString(srcFile, source);
-        java.nio.file.Path outDir = Files.createTempDirectory("souther-impl");
-        String cp = classesDir + File.pathSeparator + System.getProperty("java.class.path");
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8", "-classpath", cp, "-d", outDir.toString(), srcFile.toString());
-        if (rc != 0) {
-            throw new IllegalStateException("javac failed for " + className + " (rc=" + rc + ")");
-        }
-        return ClassFileImage.of(
-                Files.readAllBytes(outDir.resolve(className.replace('.', '/') + ".class")));
     }
 }

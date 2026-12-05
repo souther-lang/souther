@@ -35,37 +35,46 @@ class SoutherJvmAbiTest {
         // A declared type is its own name, in the module that declares it.
         rows.add(new Object[] {order, "shop.Order"});
 
-        // A behavior's first letter is capitalized; the behavior's own name is not.
+        // A module's behaviors are members of one class of its package, which no declaration can
+        // be named as.
+        rows.add(new Object[] {new GeneratedClass.Behaviors("shop"), "shop.$Behavior"});
+
+        // A behavior's first letter is capitalized; the behavior's own name is not. What is
+        // generated for a behavior has the behavior's class before its own name.
         rows.add(new Object[] {new GeneratedClass.BehaviorInterface("shop", "findOrder"),
-                "shop.FindOrder"});
+                "shop.$Behavior$FindOrder"});
         rows.add(new Object[] {new GeneratedClass.BehaviorImpl("shop", "findOrder"),
-                "shop.FindOrder$Impl"});
+                "shop.$Behavior$FindOrder$Impl"});
         rows.add(new Object[] {new GeneratedClass.BehaviorResult("shop", "findOrder"),
-                "shop.FindOrderResult"});
+                "shop.$Behavior$FindOrder$Result"});
 
         // A name with no upper-case form is emitted as it was written.
         rows.add(new Object[] {new GeneratedClass.BehaviorImpl("在庫", "引き当てる"),
-                "在庫.引き当てる$Impl"});
+                "在庫.$Behavior$引き当てる$Impl"});
 
         // The upper-case form is Unicode 18.0.0's simple mapping and not the running JDK's.
         // U+0277 has had no upper case until 18.0.0 gave it U+A7DD, which no JDK of an earlier
         // Unicode knows.
         rows.add(new Object[] {new GeneratedClass.BehaviorInterface("shop", "ɷrder"),
-                "shop.꟝rder"});
+                "shop.$Behavior$꟝rder"});
         // The whole first character, past the basic plane too: U+10428 maps to U+10400, which
         // neither half of its pair does on its own.
         rows.add(new Object[] {new GeneratedClass.BehaviorInterface("shop",
                 new String(Character.toChars(0x10428)) + "rder"),
-                "shop." + new String(Character.toChars(0x10400)) + "rder"});
+                "shop.$Behavior$" + new String(Character.toChars(0x10400)) + "rder"});
         // And one letter, never the several a full mapping gives: ß has no simple upper case.
         rows.add(new Object[] {new GeneratedClass.BehaviorInterface("shop", "ße"),
-                "shop.ße"});
+                "shop.$Behavior$ße"});
 
-        // A bridge case belongs to the module that emits it, not to the member's own module.
+        // A bridge case belongs to the module that emits it, not to the member's own module, and
+        // is named after the whole of what its member is: the kind of type, the module that
+        // declares it where one does, and its name.
         rows.add(new Object[] {new GeneratedClass.BridgeCase("ship", TypeSymbols.declared(new TypeKey("inv", "Shortage"))),
-                "ship.ShortageCase"});
+                "ship.$Case$Declared$inv$Shortage"});
+        rows.add(new Object[] {new GeneratedClass.BridgeCase("ship", TypeSymbols.declared(new TypeKey("a.b", "Shortage"))),
+                "ship.$Case$Declared$a$b$Shortage"});
         rows.add(new Object[] {new GeneratedClass.BridgeCase("m", TypeSymbol.primitive("Int")),
-                "m.IntCase"});
+                "m.$Case$Primitive$Int"});
 
         // A codec sits beside what it encodes, whatever that is — a declared type or a union the
         // compiler generated.
@@ -74,13 +83,16 @@ class SoutherJvmAbiTest {
         rows.add(new Object[] {new GeneratedClass.Decoder(order, DecoderKind.JSON), "shop.Order$DecJson"});
         rows.add(new Object[] {new GeneratedClass.Decoder(order, DecoderKind.RECORD), "shop.Order$DecRecord"});
         rows.add(new Object[] {new GeneratedClass.Encoder(
-                new GeneratedClass.BehaviorResult("shop", "findOrder")), "shop.FindOrderResult$Enc"});
+                new GeneratedClass.BehaviorResult("shop", "findOrder")),
+                "shop.$Behavior$FindOrder$Result$Enc"});
 
         rows.add(new Object[] {new GeneratedClass.Ctfe(order), "shop.Order$Ctfe"});
         rows.add(new Object[] {new GeneratedClass.BehaviorStandIn(
-                new GeneratedClass.BehaviorInterface("shop", "findOrder")), "shop.FindOrder$Fake"});
+                new GeneratedClass.BehaviorInterface("shop", "findOrder")),
+                "shop.$Behavior$FindOrder$Fake"});
         rows.add(new Object[] {new GeneratedClass.Ensures(
-                new GeneratedClass.BehaviorInterface("shop", "findOrder")), "shop.FindOrder$Ensures"});
+                new GeneratedClass.BehaviorInterface("shop", "findOrder")),
+                "shop.$Behavior$FindOrder$Ensures"});
 
         // What belongs to a module rather than to anything in it.
         rows.add(new Object[] {new GeneratedClass.ModuleDeclarations("shop"), "shop.$Module"});
@@ -122,9 +134,9 @@ class SoutherJvmAbiTest {
     @Test
     void andAClassOfThatNameIsWrittenWhereTheAbiSaysItIs() {
         assertEquals("shop/Order.class", JvmClassName.classFile("shop.Order"));
-        assertEquals("shop/FindOrder$Impl.class",
+        assertEquals("shop/$Behavior$FindOrder$Impl.class",
                 SoutherJvmAbi.nameOf(new GeneratedClass.BehaviorImpl("shop", "findOrder")).classFile());
-        assertEquals("在庫/引き当てる$Impl.class",
+        assertEquals("在庫/$Behavior$引き当てる$Impl.class",
                 SoutherJvmAbi.nameOf(new GeneratedClass.BehaviorImpl("在庫", "引き当てる")).classFile());
         assertEquals("Loose.class", JvmClassName.classFile("Loose"));
     }

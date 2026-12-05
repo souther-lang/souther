@@ -33,6 +33,7 @@ import souther.compiler.coverage.WalkProbe;
 import souther.compiler.generated.ProbeImage;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
+import souther.compiler.jvm.MemberClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.ValueName;
 import java.lang.classfile.Annotation;
@@ -372,8 +373,8 @@ public final class Backend {
         // That no two classes this module is generated as are one is settled by the check, before a
         // module reaches here (JvmClassNames); a second writing of one name is the emissions' own
         // refusal.
-        // A behavior whose output is an anonymous union gets a generated sealed interface
-        // <behavior名>Result that its cases implement (spec §jvm-anonymous-union). Register those case->interface links
+        // A behavior whose output is an anonymous union gets a generated sealed interface, the
+        // Result of its class, that its cases implement (spec §jvm-anonymous-union). Register those case->interface links
         // in caseToSums before the data classes are generated, so each case class picks the interface
         // up in withInterfaceSymbols. The interface classes themselves are emitted below.
         Map<GeneratedClass.BehaviorResult, Boundary.Alternatives> behaviorResults =
@@ -636,6 +637,7 @@ public final class Backend {
                     + " site(s) that nothing emitted: " + missed
                     + "; a body was walked without counting what it holds");
         }
+        out.nested(linkage);
         out.linked(linkage.recordsProvided(), linkage.recordsRead());
         return out;
     }
@@ -735,7 +737,7 @@ public final class Backend {
      */
     private byte[] generateMethods(Map<String, Hir.FnDef> methods) {
         ClassDesc cdFns = ctx.cd(new GeneratedClass.Helpers(pkg));
-        return build(cdFns, cb -> {
+        return ctx.build(cdFns, cb -> {
             cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);   // package-private, not exposed
             for (Hir.FnDef h : methods.values()) {
                 EmittedDefinition definition = emittedDefinition(checked.emittedDefinitions(),
@@ -800,7 +802,7 @@ public final class Backend {
         ClassDesc cdFns = ctx.cd(new GeneratedClass.Helpers(pkg));
         ClassDesc cdValues = ctx.cd(new GeneratedClass.Values(pkg));
         MethodTypeDesc desc = MethodTypeDesc.of(CD_Object);
-        return build(cdValues, cb -> {
+        return ctx.build(cdValues, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER
                     | ClassFile.ACC_SYNTHETIC);
             // An entry exists only for a value the module exposes, so each is public: it is what
@@ -962,8 +964,8 @@ public final class Backend {
      * exactly these and nothing else, from any package.
      *
      * <p>When both the input and output map to a concrete reference type, the base carries a generic {@code
-     * Behavior<In, Out>} signature (spec §jvm-anonymous-union, §jvm-behavior) — {@code Out} is the {@code
-     * <名>Result} interface for an anonymous union output — so a Java author writes the real return type
+     * Behavior<In, Out>} signature (spec §jvm-anonymous-union, §jvm-behavior) — {@code Out} is the behavior's
+     * {@code Result} interface for an anonymous union output — so a Java author writes the real return type
      * rather than {@code Object}. If either side is a list/option/map (no single reference class), the
      * signature is omitted and the raw interface stands.
      */
@@ -976,8 +978,10 @@ public final class Backend {
         // behavior takes in generateBehaviorInterface. A `() -> R` produces rather than transforms:
         // there is no input to hand it, so it declares `apply()` instead of taking a value it ignores.
         boolean single = paramTypes.size() == 1;
-        return build(cdR, cb -> {
-            cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT | ClassFile.ACC_SUPER);
+        return ctx.build(cdR, cb -> {
+            cb.withFlags(BehaviorAbi.classModifiers(
+                    LinkageProjection.Realization.SUPPLIED_BY_JAVA, pub(name) != 0)
+                    | ClassFile.ACC_SUPER);
             if (single) {
                 withBehaviorSignature(cb, paramTypes.get(0), retType, name);
                 cb.withInterfaceSymbols(CD_Behavior);
@@ -1107,7 +1111,7 @@ public final class Backend {
 
     /**
      * The public interface a Java caller declares for a fn/pipe behavior (spec §jvm-anonymous-union). It hides the
-     * generated {@code <名>Result} union: the caller writes the behavior name and switches over the
+     * generated {@code Result} union: the caller writes the behavior name and switches over the
      * cases. A single-input behavior's interface {@code extends Behavior<In, Out>} — so it composes
      * with {@code >->} and its {@code apply} return type is typed by inheritance; a multi-input one is
      * a standalone functional interface declaring a typed, multi-argument {@code apply}. Both carry the
@@ -1139,8 +1143,10 @@ public final class Backend {
         ClassDesc cdI = cdBehavior(name);
         ClassDesc cdImpl = cdBehaviorImpl(name);
         boolean single = paramTypes.size() == 1;
-        return build(cdI, cb -> {
-            cb.withFlags(pub(name) | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
+        return ctx.build(cdI, cb -> {
+            cb.withFlags(BehaviorAbi.classModifiers(dependsOn == null
+                    ? LinkageProjection.Realization.UNWRITTEN
+                    : LinkageProjection.Realization.IMPLEMENTED, pub(name) != 0));
             if (single) {
                 cb.withInterfaceSymbols(CD_Behavior);   // extends Behavior<In, Out> (raw if untyped)
                 withBehaviorSignature(cb, paramTypes.getFirst(), retType, name);
@@ -1229,8 +1235,8 @@ public final class Backend {
         for (TypeSymbol member : alternatives.atoms()) {
             caseCds.add(ctx.resultMemberClass(member));
         }
-        return build(cdR, cb -> {
-            cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
+        return ctx.build(cdR, cb -> {
+            cb.withFlags(BehaviorAbi.UNION_MODIFIERS);
             cb.with(PermittedSubclassesAttribute.ofSymbols(caseCds));
             codec.emitResultUnionEncoderFactory(cb, union, alternatives);
         });
@@ -1523,6 +1529,14 @@ public final class Backend {
      * works out for it, and its classes call another module's behavior without checking what comes
      * back.
      *
+     * <p>Version 41 changes the rule a generated class is named by. A behavior's class is a member
+     * of the class its module's behaviors are held in, the union it answers with a member of that
+     * class, and a bridge case is named after the kind, the declaring module and the name of the
+     * member it carries; none of them is a name a declaration of the module can have. A class
+     * emitted under version 40 for a behavior, its union or a bridge case is called something this
+     * compiler does not link against. What a behavior offers another module says what member class
+     * its own class and its union are, which a class naming either writes of it.
+     *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a
      * behavior's class and methods, how one is held and built, a type's layout and codecs. It does
@@ -1533,14 +1547,18 @@ public final class Backend {
      * {@code [#a-published-module-agrees-with-what-it-copied]}). An edit to a declaration moves
      * that and not this; an edit to a rule moves this.
      */
-    public static final int BOUNDARY_VERSION = 40;
+    public static final int BOUNDARY_VERSION = 41;
 
     /** Emits the class a module's own declarations are published on, carrying {@code declarations}.
      * What it says is the caller's; that it is built like every other generated class — the same Java
      * floor, the same {@code SourceFile} — is this package's. */
     public static byte[] moduleClass(String moduleName, Annotation declarations) {
-        return Descriptors.build(SoutherJvmAbi.nameOf(
-                new GeneratedClass.ModuleDeclarations(moduleName)).classDesc(), cb -> cb
+        ClassDesc module = SoutherJvmAbi.nameOf(
+                new GeneratedClass.ModuleDeclarations(moduleName)).classDesc();
+        // It names itself and classes of the platform, and nothing of the module it stands for.
+        return Descriptors.build(module, MemberClasses.said(List.of(), named ->
+                ClassDesc.ofInternalName(named).equals(module) ? Optional.empty()
+                        : MemberClasses.ofThisCompilers(named)), cb -> cb
                 .withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SYNTHETIC)
                 .with(RuntimeInvisibleAnnotationsAttribute.of(declarations)));
     }
@@ -1601,7 +1619,7 @@ public final class Backend {
         String bodyMethod = where instanceof EnsuresEnforcement.AtTheCallee ? "apply$body" : "apply";
         int bodyFlags = where instanceof EnsuresEnforcement.AtTheCallee
                 ? ClassFile.ACC_PRIVATE : ClassFile.ACC_PUBLIC;
-        return build(cdB, cb -> {
+        return ctx.build(cdB, cb -> {
             cb.withFlags(pub(spec.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             // implements its public interface (which itself extends Behavior for a single-input one)
             cb.withInterfaceSymbols(cdBehavior(spec.name()));
@@ -1830,7 +1848,7 @@ public final class Backend {
         java.util.Arrays.fill(applyParams, CD_Object);
         MethodTypeDesc mtdApply = MethodTypeDesc.of(CD_Object, applyParams);
 
-        return build(cdP, cb -> {
+        return ctx.build(cdP, cb -> {
             cb.withFlags(pub(pipe.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             // implements its public interface (which itself extends Behavior for a single-input one)
             cb.withInterfaceSymbols(cdBehavior(pipe.name()));

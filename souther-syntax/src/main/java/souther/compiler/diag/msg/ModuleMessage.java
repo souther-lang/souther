@@ -13,19 +13,6 @@ public sealed interface ModuleMessage extends Message {
     record EveryCaseDeclaresItsOwn(String field) implements ModuleMessage, Supporting {}
 
     @Code(DiagnosticCode.E2105)
-    record TwoMembersJoinThroughOneCaseClass(String one, String other, String caseClass) implements ModuleMessage, Reported {}
-
-    record AMemberGoesByItsOwnNameWithCaseAfterIt() implements ModuleMessage, Supporting {}
-
-    @Code(DiagnosticCode.E2105)
-    record AMemberReachesTheUnionThroughABehavior(String behavior, String member, String through, String caseClass) implements ModuleMessage, Reported {}
-
-    @Code(DiagnosticCode.E2105)
-    record AMemberReachesTheUnionThroughAData(String data, String member, String through, String caseClass) implements ModuleMessage, Reported {}
-
-    record RenameTheMemberOrTheTypeItCollidesWith(String member) implements ModuleMessage, Supporting {}
-
-    @Code(DiagnosticCode.E2105)
     record TwoClassesDifferOnlyInCase(String declared, String jvmClass, String otherClass) implements ModuleMessage, Reported {}
 
     @Code(DiagnosticCode.E2105)

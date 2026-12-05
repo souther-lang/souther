@@ -6,14 +6,24 @@ import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
+import souther.compiler.jvm.MemberClasses;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
+import java.lang.classfile.ClassElement;
+import java.lang.classfile.attribute.InnerClassInfo;
+import java.lang.constant.ClassDesc;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * Where one module's emission reads what the declarations it links against offer on the JVM, and
@@ -44,6 +54,13 @@ public final class LinkageReader implements DeclarationReads {
     /** What another module's declaration offers, or null where nothing here provides it. */
     private final Function<LinkageTarget, LinkageProjection> elsewhere;
     private final SortedMap<LinkageTarget, LinkageProjection> read = new TreeMap<>();
+    /** Every member class this module offers or read of another, under the name a class file
+     *  names it by. */
+    private final Map<String, LinkageProjection.MemberClass> members = new HashMap<>();
+    /** The members each class of this module has, each under the name a class file names it by. */
+    private final Map<String, List<String>> has = new HashMap<>();
+    /** What a class of this emission says of each class it has been asked about. */
+    private final Map<String, Optional<InnerClassInfo>> said = new HashMap<>();
 
     /**
      * A reader for working out what {@code module} provides, which reads other modules' declarations
@@ -68,6 +85,62 @@ public final class LinkageReader implements DeclarationReads {
         this.own = own == null ? null : Map.copyOf(own);
         this.elsewhere = elsewhere;
         this.read.putAll(alreadyRead);
+        alreadyRead.values().forEach(each -> membersOf(each).forEach(this::member));
+        if (own != null) {
+            for (LinkageProjection each : own.values()) {
+                for (LinkageProjection.MemberClass member : membersOf(each)) {
+                    member(member);
+                    has.computeIfAbsent(internalName(member.of()), k -> new ArrayList<>())
+                            .add(internalName(member.cls()));
+                }
+            }
+        }
+    }
+
+    /** The member classes {@code projection} says its declaration is written as. */
+    static List<LinkageProjection.MemberClass> membersOf(LinkageProjection projection) {
+        return projection instanceof LinkageProjection.Behavior behavior
+                ? Stream.concat(Stream.of(behavior.declaredAs()), behavior.answersAs().stream())
+                        .toList()
+                : List.of();
+    }
+
+    private void member(LinkageProjection.MemberClass member) {
+        members.put(internalName(member.cls()), member);
+    }
+
+    /** The name a class file names the class of {@code descriptor} by. */
+    private static String internalName(String descriptor) {
+        return descriptor.substring(1, descriptor.length() - 1);
+    }
+
+    /**
+     * What the class {@code cls} of this module says of the member classes it names and has, for
+     * the builder of that class.
+     *
+     * <p>Whoever knows a class says what it is, and never how its name is spelled. A member class
+     * of this module or of one it was built against is what the projection of its declaration
+     * says. Every other class of those modules is a class of its package: a behavior's class and
+     * the union it answers are the member classes a module has, and a projection of a behavior
+     * cannot be made without saying both. A class of a library this compiler runs without is what
+     * is written beside its name, and any other is asked of itself.
+     */
+    ClassElement memberClasses(ClassDesc cls) {
+        return MemberClasses.said(
+                has.getOrDefault(internalName(cls.descriptorString()), List.of()),
+                named -> said.computeIfAbsent(named, this::whatIs));
+    }
+
+    private Optional<InnerClassInfo> whatIs(String named) {
+        LinkageProjection.MemberClass member = members.get(named);
+        if (member != null) {
+            return Optional.of(member.written());
+        }
+        ClassDesc cls = ClassDesc.ofInternalName(named);
+        boolean ofAModuleRead = cls.packageName().equals(module)
+                || read.keySet().stream().anyMatch(each -> each.module().equals(cls.packageName()));
+        return (ofAModuleRead || Descriptors.OF_A_LIBRARY_NOT_HELD.contains(cls))
+                ? Optional.empty() : MemberClasses.ofThisCompilers(named);
     }
 
     /** What {@code behavior} offers, recorded where it is another module's. */
@@ -121,7 +194,7 @@ public final class LinkageReader implements DeclarationReads {
             case GeneratedClass.Ctfe c -> named(c.of());
             case GeneratedClass.Ensures e -> named(e.of());
             case GeneratedClass.BehaviorStandIn f -> named(f.of());
-            case GeneratedClass.BridgeCase _, GeneratedClass.Values _,
+            case GeneratedClass.BridgeCase _, GeneratedClass.Values _, GeneratedClass.Behaviors _,
                  GeneratedClass.ModuleDeclarations _, GeneratedClass.Helpers _,
                  GeneratedClass.Lambda _ -> { }
         }
@@ -142,6 +215,15 @@ public final class LinkageReader implements DeclarationReads {
     /** What was recorded, as an artifact records it. */
     SortedMap<LinkageTarget, LinkageRecord> recordsRead() {
         return records(read);
+    }
+
+    /** What the module being emitted offers another module of each of its declarations. */
+    Collection<LinkageProjection> provided() {
+        if (own == null) {
+            throw new IllegalStateException("what " + module + " provides was not handed to its own"
+                    + " emission");
+        }
+        return List.copyOf(own.values());
     }
 
     /** What the module being emitted provides, as an artifact records it. */
@@ -186,6 +268,7 @@ public final class LinkageReader implements DeclarationReads {
                     + " " + target.shown() + ", which nothing in this compilation provides");
         }
         read.put(target, found);
+        membersOf(found).forEach(this::member);
         return found;
     }
 }

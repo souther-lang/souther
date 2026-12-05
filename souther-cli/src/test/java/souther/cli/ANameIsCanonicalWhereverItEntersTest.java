@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ast.Ast;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.SoutherJvmAbi;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -89,8 +91,9 @@ class ANameIsCanonicalWhereverItEntersTest {
     @Test
     void theGeneratedClassesAreNamedByTheCanonicalModule() {
         Map<String, ClassFileImage> classes = Compiler.compile(HEADERLESS, NFD);
-        assertTrue(classes.containsKey(NFC + ".Greet"),
-                "generated: " + classes.keySet());
+        String greet = SoutherJvmAbi.nameOf(new GeneratedClass.BehaviorInterface(NFC, "greet"))
+                .binaryName();
+        assertTrue(classes.containsKey(greet), "generated: " + classes.keySet());
     }
 
     /** A data name, a field name, a type variable and a string literal, all written decomposed. A

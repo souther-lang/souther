@@ -5,10 +5,6 @@ import souther.runtime.ConstraintViolation;
 
 import org.junit.jupiter.api.Test;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
-import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -40,7 +36,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
     private static final String IMPL_SRC = """
             package demo;
-            public final class SourceImpl extends Source {
+            public final class SourceImpl extends $Behavior.Source {
                 public String apply() {
                     // "a" followed by a bare combining circumflex (U+0302) — decomposed, and never
                     // run through Strings.append, unlike anything this compiler would itself build.
@@ -56,12 +52,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void aRequiredBehaviorsBareStringAnswerArrivesComposed() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", IMPL_SRC));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         Object out = Codecs.apply(run, true);
 
@@ -84,7 +80,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
     private static final String IMPL_SRC_WITH_SEED = """
             package demo;
-            public final class SourceImpl extends Source {
+            public final class SourceImpl extends $Behavior.Source {
                 public String apply(Boolean seed) {
                     return "a" + java.lang.Character.toString(0x0302);
                 }
@@ -101,12 +97,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void theRuntimeEnsuresCheckSeesTheCanonicalAnswerNotTheRawOne() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE_WITH_ENSURES));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", IMPL_SRC_WITH_SEED));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", IMPL_SRC_WITH_SEED));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         Object out = Codecs.apply(run, true);
 
@@ -155,7 +151,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     private static final String LIST_IMPL_SRC = """
             package demo;
             import java.util.List;
-            public final class SourceImpl extends Source {
+            public final class SourceImpl extends $Behavior.Source {
                 public List<String> apply() {
                     return List.of("a" + java.lang.Character.toString(0x0302));
                 }
@@ -171,12 +167,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void aRequiredBehaviorsListOfStringAnswerArrivesComposed() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(LIST_MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", LIST_IMPL_SRC));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", LIST_IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         Object out = Codecs.apply(run, true);
 
@@ -201,7 +197,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
             package demo;
             import java.util.List;
             import java.util.Map;
-            public final class SourceImpl extends Source {
+            public final class SourceImpl extends $Behavior.Source {
                 public List<Map<String, String>> apply() {
                     return List.of(Map.of("k", "a" + java.lang.Character.toString(0x0302)));
                 }
@@ -219,12 +215,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void aListOfMapOfStringDoesNotCrashCodegenAndArrivesComposed() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(LIST_OF_MAP_MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", LIST_OF_MAP_IMPL_SRC));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", LIST_OF_MAP_IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         Object out = Codecs.apply(run, true);
 
@@ -255,12 +251,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void aPipelinesInjectedStageOutputArrivesComposedAtTheNextStage() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(PIPELINE_MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", IMPL_SRC_WITH_SEED));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", IMPL_SRC_WITH_SEED));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object flow = loader.loadClass("demo.Flow").getMethod("bind", source).invoke(null, impl);
+        Object flow = Emitted.behaviorInterface(loader, "demo", "flow").getMethod("bind", source).invoke(null, impl);
 
         Object out = Codecs.apply(flow, true);
 
@@ -315,11 +311,11 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
     private static final String UNION_IMPL_SRC = """
             package demo;
-            public final class SourceImpl extends Source {
-                public SourceResult apply(Boolean seed) {
+            public final class SourceImpl extends $Behavior.Source {
+                public $Behavior.Source.Result apply(Boolean seed) {
                     // String is bridged (a primitive belongs to no module), so a Java answer of the
                     // String arm is this generated wrapper record, not a bare String.
-                    return new StringCase("a" + java.lang.Character.toString(0x0302));
+                    return new $Case$Primitive$String("a" + java.lang.Character.toString(0x0302));
                 }
             }
             """;
@@ -335,12 +331,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void aRequiredBehaviorsUnionWithABareStringMemberArrivesComposed() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(UNION_MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", UNION_IMPL_SRC));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", UNION_IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         Object out = Codecs.apply(run, true);
 
@@ -364,7 +360,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
             package demo;
             import java.util.LinkedHashMap;
             import java.util.Map;
-            public final class SourceImpl extends Source {
+            public final class SourceImpl extends $Behavior.Source {
                 public Map<String, Long> apply() {
                     // Two distinct keys the crossing's own canonicalization collapses into one —
                     // "a\\u0302" and the precomposed "\\u00e2" — each with a different value.
@@ -386,12 +382,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void aMapKeyCanonicalizationCollisionAbortsRatherThanSilentlyOverwriting() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MAP_COLLISION_MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", MAP_COLLISION_IMPL_SRC));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", MAP_COLLISION_IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         org.junit.jupiter.api.function.Executable call = () -> Codecs.apply(run, true);
         org.junit.jupiter.api.Assertions.assertThrows(
@@ -400,7 +396,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
     private static final String HALF_A_PAIR_IMPL_SRC = """
             package demo;
-            public final class SourceImpl extends Source {
+            public final class SourceImpl extends $Behavior.Source {
                 public String apply() {
                     // Half of a surrogate pair, which a java.lang.String holds and a Souther
                     // String does not.
@@ -417,12 +413,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void anAnswerHoldingHalfASurrogatePairAborts() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", HALF_A_PAIR_IMPL_SRC));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", HALF_A_PAIR_IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         assertThrows(ConstraintViolation.class, () -> Codecs.apply(run, true));
     }
@@ -442,7 +438,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
     private static final String RAW_CONSTRUCTION_IMPL_SRC = """
             package demo;
-            public final class SourceImpl extends Source {
+            public final class SourceImpl extends $Behavior.Source {
                 public Name apply() {
                     // Same-package Java calling the canonical constructor directly, not through
                     // __construct or the protected factory — ADR-0065 lets raw record construction
@@ -464,12 +460,12 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     @Test
     void aSamePackageJavasRawConstructionOfADataArrivesComposed() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(RAW_CONSTRUCTION_MODULE));
-        classes.put("demo.SourceImpl", compileSubclass(classes, "demo.SourceImpl", RAW_CONSTRUCTION_IMPL_SRC));
+        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", RAW_CONSTRUCTION_IMPL_SRC));
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = loader.loadClass("demo.Source");
+        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
         Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = loader.loadClass("demo.Run").getMethod("bind", source).invoke(null, impl);
+        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
 
         Object out = Codecs.apply(run, true);
 
@@ -501,27 +497,5 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
         assertTrue(result instanceof souther.runtime.Result.Ok<?, ?>);
         Object ok = ((souther.runtime.Result.Ok<?, ?>) result).value();
         assertEquals(A_CIRCUMFLEX, ((Map<?, ?>) Codecs.encode(loader, "demo.Name", ok)).get("text"));
-    }
-
-    private static ClassFileImage compileSubclass(Map<String, ClassFileImage> generated,
-                                                    String className, String source)
-            throws Exception {
-        java.nio.file.Path classesDir = Files.createTempDirectory("souther-gen");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            java.nio.file.Path p = classesDir.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(p.getParent());
-            Files.write(p, e.getValue().bytes());
-        }
-        java.nio.file.Path srcFile = classesDir.resolve(className.replace('.', '/') + ".java");
-        Files.writeString(srcFile, source);
-        java.nio.file.Path outDir = Files.createTempDirectory("souther-impl");
-        String cp = classesDir + File.pathSeparator + System.getProperty("java.class.path");
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8", "-classpath", cp, "-d", outDir.toString(), srcFile.toString());
-        if (rc != 0) {
-            throw new IllegalStateException("javac failed for " + className + " (rc=" + rc + ")");
-        }
-        return ClassFileImage.of(
-                Files.readAllBytes(outDir.resolve(className.replace('.', '/') + ".class")));
     }
 }

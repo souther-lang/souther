@@ -20,6 +20,7 @@ import souther.compiler.observe.Stage;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.ExampleExecutions;
 import souther.compiler.ACompiledModel;
+import souther.compiler.Subclasses;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Output;
 import souther.compiler.query.Scopes;
@@ -27,12 +28,8 @@ import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Shapes;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -83,8 +80,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** Answers both rows the way the model says it owes. */
     private static final String ANSWERS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -96,8 +93,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
      *  wrong way round does. */
     private static final String MISMAPS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(1L), new Title("read the SQL"), false)
                             : new NotFound(id);
@@ -123,8 +120,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** Answers the stored row with a todo carrying an id nobody asked for. */
     private static final String ANSWERS_ABOUT_ANOTHER = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     return id.equals(new TodoId(1L))
                             ? new Todo(new TodoId(7L), new Title("write the SQL"), false)
                             : new NotFound(id);
@@ -303,14 +300,13 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
                 """;
         String breaks = """
                 package example.count;
-                public final class CountForImpl extends CountFor {
+                public final class CountForImpl extends $Behavior.CountFor {
                     public Long apply(TodoId id) { return -1L; }
                 }
                 """;
 
         BoundExamples examples = SoutherExamples.ofSource(model)
-                .bind(builtElsewhere(compiled(model), breaks, "example/count/CountForImpl.java",
-                        "example.count.CountForImpl"));
+                .bind(builtElsewhere(compiled(model), breaks, "example.count.CountForImpl"));
 
         RowEvaluation ran = examples.evaluate(examples.rows().get(0));
         assertEquals(FailurePhase.ENSURES, ran.outcome().failurePhase(),
@@ -321,8 +317,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** An implementation that stops with a throw rather than answering. */
     private static final String THROWS = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     throw new IllegalStateException("the query would not run");
                 }
             }
@@ -358,8 +354,8 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
     /** An implementation whose own dependency is not what it was built against. */
     private static final String DEPENDS_ON_A_METHOD_THAT_IS_NOT_THERE = """
             package example.todo;
-            public final class FindTodoImpl extends FindTodo {
-                public FindTodoResult apply(TodoId id) {
+            public final class FindTodoImpl extends $Behavior.FindTodo {
+                public $Behavior.FindTodo.Result apply(TodoId id) {
                     throw new NoSuchMethodError("a driver the query calls");
                 }
             }
@@ -494,26 +490,12 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
      */
     private static Object builtElsewhere(Map<String, ClassFileImage> generated, String source)
             throws Exception {
-        return builtElsewhere(generated, source, "example/todo/FindTodoImpl.java",
-                "example.todo.FindTodoImpl");
+        return builtElsewhere(generated, source, "example.todo.FindTodoImpl");
     }
 
     private static Object builtElsewhere(Map<String, ClassFileImage> generated, String source,
-                                         String written, String named) throws Exception {
-        Path classes = Files.createTempDirectory("souther-bound");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve(written);
-        Files.createDirectories(java.getParent());
-        Files.writeString(java, source);
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles against the module's classes");
+                                         String named) throws Exception {
+        Path classes = Subclasses.beside(generated, named, source);
 
         // Its own loader, and the module's classes in it: the base it extends is this loader's and
         // not the run's, which is the whole of what a supplied implementation is.

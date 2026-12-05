@@ -4,6 +4,7 @@ import souther.compiler.jvm.DecoderKind;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
+import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.TypeSymbol;
@@ -55,8 +56,45 @@ public final class Emitted {
         return name(new GeneratedClass.BehaviorResult(module, name));
     }
 
+    /**
+     * The interface a behavior is declared as, as Java source names it. It is a member type, so
+     * what a Java implementation extends is written through the class it is a member of, which is
+     * not how the class file is named.
+     */
+    public static String behaviorInJava(String module, String name) {
+        return inJava(new GeneratedClass.BehaviorInterface(module, name));
+    }
+
+    /** The class holding what a behavior declares it {@code ensures}. */
+    public static String ensures(String module, String name) {
+        return name(new GeneratedClass.Ensures(new GeneratedClass.BehaviorInterface(module, name)));
+    }
+
+    private static String inJava(GeneratedClass generated) {
+        SoutherJvmAbi.Member member = SoutherJvmAbi.memberOf(generated);
+        if (member == null) {
+            return name(generated);
+        }
+        // The class a behavior's union is a member of is a member itself, and is written as one.
+        String of = generated instanceof GeneratedClass.BehaviorResult r
+                ? inJava(new GeneratedClass.BehaviorInterface(r.module(), r.behavior()))
+                : member.of().binaryName();
+        return of + "." + member.name();
+    }
+
     public static String bridgeCase(String emittingModule, TypeSymbol member) {
         return name(new GeneratedClass.BridgeCase(emittingModule, member));
+    }
+
+    /** The bridge case a type {@code declaringModule} declares reaches a union of
+     *  {@code emittingModule} through. */
+    public static String bridgeCase(String emittingModule, String declaringModule, String type) {
+        return bridgeCase(emittingModule, TypeSymbols.declared(new TypeKey(declaringModule, type)));
+    }
+
+    /** The bridge case a primitive reaches a union of {@code emittingModule} through. */
+    public static String bridgeCase(String emittingModule, Type.Prim primitive) {
+        return bridgeCase(emittingModule, new TypeSymbol.Primitive(primitive));
     }
 
     public static String value(String module, String type) {
