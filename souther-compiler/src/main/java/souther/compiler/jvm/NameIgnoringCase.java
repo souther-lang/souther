@@ -1,5 +1,9 @@
 package souther.compiler.jvm;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import net.unit8.notation199x.CaseConversion;
 
 /**
@@ -32,5 +36,65 @@ public final class NameIgnoringCase {
         name.codePoints().forEach(c -> key.appendCodePoint(
                 CaseConversion.simpleLowercase(CaseConversion.simpleUppercase(c))));
         return key.toString();
+    }
+
+    /**
+     * How each name is spelled by what was held so far, and the one place the rule is asked of
+     * names that have parts. A module's name and a class file's path are each a name in a name:
+     * {@code shop.order} is {@code order} in {@code shop}, written out as a directory in a
+     * directory, so the rule is asked of the name and of every name it is under.
+     * {@code Shop.customer} is apart from {@code shop.order} only in the case of {@code Shop},
+     * and a disk that takes the two for one directory holds what is under both in it.
+     *
+     * @param <H> what holds a name: what is named as the other of two that are apart only in case
+     */
+    public static final class Spellings<H> {
+
+        private final char separator;
+        private final Map<String, Apart<H>> byKey = new HashMap<>();
+        private final Set<String> above = new HashSet<>();
+
+        /**
+         * Spellings of names whose parts {@code separator} stands between.
+         *
+         * @param separator {@code .} for a module's name, {@code /} for a path
+         */
+        public Spellings(char separator) {
+            this.separator = separator;
+        }
+
+        /**
+         * A name, or a name one is under, with another spelling of it that was held before.
+         *
+         * @param name  the name as it is spelled now
+         * @param other the name as it was spelled before
+         * @param by    what held it so
+         */
+        public record Apart<H>(String name, String other, H by) {}
+
+        /**
+         * Holds {@code name} and every name it is under for {@code by}, and answers the outermost
+         * of them that was held before in another spelling, or null where none was.
+         */
+        public Apart<H> hold(String name, H by) {
+            Apart<H> first = null;
+            int last = name.lastIndexOf(separator);
+            // What a name is under is held once, however many names are under it.
+            if (last > 0 && above.add(name.substring(0, last))) {
+                for (int at = name.indexOf(separator); at >= 0 && at <= last;
+                        at = name.indexOf(separator, at + 1)) {
+                    Apart<H> apart = held(name.substring(0, at), by);
+                    first = first != null ? first : apart;
+                }
+            }
+            Apart<H> apart = held(name, by);
+            return first != null ? first : apart;
+        }
+
+        private Apart<H> held(String name, H by) {
+            Apart<H> before = byKey.putIfAbsent(keyOf(name), new Apart<>(name, name, by));
+            return (before == null || before.name().equals(name))
+                    ? null : new Apart<>(name, before.name(), before.by());
+        }
     }
 }

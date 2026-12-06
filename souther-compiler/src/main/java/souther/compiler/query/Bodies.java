@@ -54,6 +54,7 @@ import souther.compiler.check.InjectionSigs;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.ValueDefinitions;
 import souther.compiler.jvm.JvmClassNames;
+import souther.compiler.jvm.NameIgnoringCase;
 import souther.compiler.check.InliningPolicy;
 import souther.compiler.check.InvariantChecker;
 import souther.compiler.check.Lower;
@@ -3584,9 +3585,9 @@ public final class Bodies {
      * one name that is its own.
      */
     public record ModulesApartOnlyInCase()
-            implements Key<Map<String, JvmClassNames.ApartOnlyInCase>> {
+            implements Key<Map<String, NameIgnoringCase.Spellings.Apart<String>>> {
         @Override
-        public Answer<Map<String, JvmClassNames.ApartOnlyInCase>> compute(Db db) {
+        public Answer<Map<String, NameIgnoringCase.Spellings.Apart<String>>> compute(Db db) {
             Front.Layout.Of layout = db.ask(new Front.Layout()).value();
             return Answer.of(layout == null ? Map.of() : Ordered.map(
                     JvmClassNames.modulesApartOnlyInCase(layout.idOfModule().keySet())));
