@@ -25,6 +25,8 @@ names and writes them into the scope the source's own names are in:
 | Rust binding | a behavior's struct or trait `Admit`, `<T>Case`, `<A>Or<B>` |
 | PHP binding | a behavior's class `Admit`, `Behaviors`, `Values`, `Injections`, `<Sum>Codec` |
 | WIT, typed | a function's interface takes the types it names under their own names |
+| WIT, JSON | a module's interface holds its behaviors beside the records `ended` and `invalid-answer` |
+| TypeScript binding | a type per declaration beside `Bound`, `Supplied`, `load`, `FINGERPRINT`; `Line_2`, `ShopLine` |
 
 Each such name is one the author can no longer declare: `data AdmitResult` beside `behavior admit`,
 `data NewOrder` beside `data Order`. What happens on a collision differs by target. The JVM check
@@ -191,6 +193,26 @@ them: nothing generated is named where they are. Two names of one scope that WIT
 (`Doubled` and `doubled`, `with_vat` and `withVat`) are still refused, which is the target's own
 rule about names and not a name the backend took.
 
+The JSON component is laid out as the typed one is: a behavior is an interface of its own in a
+package of its module (`souther:program-shop/admit`), with `call`, and a type a caller reads is
+one with `decode`. The records of a call that ended are inside that interface, where no name of
+the model's is, so a behavior may be called `ended`.
+
+The TypeScript binding declares a type for each declaration at the top of a file that also declares
+its own `Bound`, `Supplied`, `load` and `FINGERPRINT`. TypeScript reads `$` in an identifier and
+Souther does not, so a type is called by its module and its name with `$` between
+(`shop$Line`, `shop$order$Line`). The name is the type's alone: it does not change with what else
+the model declares, and it is none of the binding's names or TypeScript's reserved words. A page
+that wants `Line` writes `import { type shop$Line as Line }`.
+
+**A name of the model's is not a file's name where the target does not need it to be.** A file
+system and a build tool give a file's name meanings the model did not ask for: two names apart in
+case alone are one file on some systems, and Cargo reads `lib.rs`, `mod.rs`, `main.rs` and `bin/`
+as more than modules. The Rust binding writes every module inside `src/lib.rs`, where a module is
+only what Rust says it is. Go and PHP tie a package or a class to its path, so there the name stays
+a directory's, written with a hyphen where the tool would read it as more, and two names of one
+directory apart in case alone are refused.
+
 **Four questions about a name are kept apart.**
 
 - *The source's namespace.* `admit` and `Admit` are two identifiers. A behavior and a data of one
@@ -250,7 +272,9 @@ the same.
 
 A host of the typed WIT interface names a declared type `t-order` where the model says `Order`, and
 calls a behavior as `call` of the behavior's interface. That is the price of a target with one
-spelling for every name, paid once with the version of the typed interfaces.
+spelling for every name, paid once with the version of the typed interfaces. A host of the JSON
+component names `souther:program-shop/admit` and calls `call`, and a page written against a
+TypeScript binding imports `shop$Line`; both change once.
 
 ## References
 
