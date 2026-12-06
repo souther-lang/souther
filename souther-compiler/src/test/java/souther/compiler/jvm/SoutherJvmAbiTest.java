@@ -86,6 +86,19 @@ class SoutherJvmAbiTest {
                 new GeneratedClass.BehaviorResult("shop", "findOrder")),
                 "shop.$Behavior$FindOrder$Result$Enc"});
 
+        // Where the codecs of either are asked: a member type, as Java writes `Order.$Codec`.
+        rows.add(new Object[] {new GeneratedClass.Codec(order), "shop.Order$$Codec"});
+        rows.add(new Object[] {new GeneratedClass.Codec(
+                new GeneratedClass.BehaviorResult("shop", "findOrder")),
+                "shop.$Behavior$FindOrder$Result$$Codec"});
+
+        // A word Java keeps is written with `$` after it, by the place it stands in: `record`
+        // names a package and not a class.
+        rows.add(new Object[] {new GeneratedClass.Value(
+                TypeSymbols.declared(new TypeKey("shop.new.record", "record"))),
+                "shop.new$.record.record$"});
+        rows.add(new Object[] {new GeneratedClass.Helpers("shop.new"), "shop.new$.$Fns"});
+
         rows.add(new Object[] {new GeneratedClass.Ctfe(order), "shop.Order$Ctfe"});
         rows.add(new Object[] {new GeneratedClass.BehaviorStandIn(
                 new GeneratedClass.BehaviorInterface("shop", "findOrder")),

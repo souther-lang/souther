@@ -5232,7 +5232,7 @@ A name reaches the class file as it was written. What a class file may hold is a
 
 [[a-word-java-keeps-is-written-with-a-dollar]]One kind of name is not emitted as written: a word Java keeps for itself. The JVM loads a class called `+int+` in a package called `+new+`, and no Java source can refer to either, which a module whose behaviors Java implements cannot afford. Such a name MUST be emitted with `+$+` written after it, and which words those are depends on what the name is the name of, as it does in Java:
 
-* a part of a module's name, as a part of the package: the reserved keywords of the Java Language Specification §3.9, `+_+` among them, and `+true+`, `+false+` and `+null+`. `+module shop.new+` is the package `+shop.new$+`;
+* a part of a module's name, as a part of the package: the reserved keywords Java's own specification lists (JLS §3.9), `+_+` among them, and `+true+`, `+false+` and `+null+`. `+module shop.new+` is the package `+shop.new$+`;
 * a type's name, as the class and as the method of `+$Behavior+` that makes a value of it: those, and `+permits+`, `+record+`, `+sealed+`, `+var+` and `+yield+`, which Java lets a package or a method be called and not a type. `+data record+` is the class `+record$+`;
 * a field's name, as the component, the field and the accessor: the first list, and the eight names of <<a-field-java-keeps-a-component-off>>. A field called `+class+` is read as `+value.class$()+`, and one called `+record+` as `+value.record()+`.
 

@@ -168,8 +168,8 @@ public final class JvmClassNames {
      * Refuses {@code module} where a class of its is called what a package is called: the class
      * of a type it declares against the package of a module, or its own package against a class.
      *
-     * <p>Java holds a class and a package of one name to be one name twice (Java Language
-     * Specification §7.1), so Java code names neither {@code demo.Order} nor a class of
+     * <p>Java holds a class and a package of one name to be one name twice (JLS
+     * §7.1), so Java code names neither {@code demo.Order} nor a class of
      * {@code demo.Order.shipping} once both are there, though the JVM holds the two and a disk
      * keeps them apart. A package under the one of that name is refused with it: there is a
      * package {@code demo.Order} wherever there is a package {@code demo.Order.shipping}.

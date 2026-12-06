@@ -115,7 +115,7 @@ class CrossProjectProcessorTest {
                 import shop.new$.native$;
                 import shop.new$.record$;
 
-                public class Dummy extends $Behavior.Default {
+                class Implemented extends $Behavior.Default {
                     @Override
                     public Result apply(record$ given) {
                         int$ held = given.class$();
@@ -125,7 +125,7 @@ class CrossProjectProcessorTest {
                 """);
 
         assertTrue(Files.exists(classes.resolve("shop/new$/record$.class")));
-        assertTrue(Files.exists(classes.resolve("Dummy.class")));
+        assertTrue(Files.exists(classes.resolve("Implemented.class")));
 
         Path reader = build(dir, "reader", """
                 module till exposing ( Drawer, open )
@@ -149,7 +149,7 @@ class CrossProjectProcessorTest {
             throws IOException {
         for (String module : List.of("""
                 module shop
-                data Dummy = Int
+                data Taken = Int
                 data Order = Int
                 """, """
                 module shop
@@ -160,7 +160,7 @@ class CrossProjectProcessorTest {
             IOException failure = null;
             try {
                 build(root, "app", "module.sou", module, List.of(),
-                        "package shop; public class Dummy {}\n");
+                        "package shop; class Taken {}\n");
             } catch (IOException e) {
                 failure = e;
             }

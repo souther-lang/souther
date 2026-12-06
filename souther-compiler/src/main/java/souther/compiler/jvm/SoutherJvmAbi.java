@@ -245,7 +245,7 @@ public final class SoutherJvmAbi {
      * links against it; Java source cannot refer to it, and an annotation processor's
      * {@code Filer} does not make a class whose name has one in it.
      *
-     * <p>The words of the Java Language Specification §3.9 and §3.10.8, and no word a later Java
+     * <p>The words of JLS §3.9 and §3.10.8, and no word a later Java
      * reads as a keyword only where its grammar expects one: those stay names.
      */
     private static final Set<String> NOT_A_JAVA_NAME = Set.of(
@@ -259,7 +259,7 @@ public final class SoutherJvmAbi {
 
     /**
      * The words that are a name to Java everywhere but where a type is named: a package and a
-     * method may be called {@code record}, and a class may not (Java Language Specification §3.8,
+     * method may be called {@code record}, and a class may not (JLS §3.8,
      * {@code TypeIdentifier}).
      */
     private static final Set<String> NOT_A_JAVA_TYPE_NAME =
@@ -268,7 +268,7 @@ public final class SoutherJvmAbi {
     /**
      * The names Java keeps a record component off: the no-argument methods of {@code Object},
      * which an accessor of the same name would be a second declaration of, or an override of one
-     * that is final (Java Language Specification §8.10.1).
+     * that is final (JLS §8.10.1).
      */
     private static final Set<String> NOT_A_RECORD_COMPONENT = Set.of(
             "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
