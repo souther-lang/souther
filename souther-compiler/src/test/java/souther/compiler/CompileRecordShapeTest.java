@@ -1,7 +1,5 @@
 package souther.compiler;
 
-import souther.compiler.diag.msg.DataMessage;
-import souther.compiler.diag.CompileException;
 import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
@@ -28,9 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -122,22 +118,9 @@ class CompileRecordShapeTest {
     }
 
     /**
-     * A field is read through an accessor of its own name, so a no-argument method of {@code Object} is
-     * a name no field can take: a field called {@code toString} would emit a second {@code toString()}
-     * and the class would not load at all. {@code equals} is not one of them — {@code equals()} and
+     * {@code equals} is a field's name on the class as it is in the model: {@code equals()} and
      * {@code equals(Object)} are different methods, and javac accepts it as a component name too.
-     * Refused where the field is written.
      */
-    @Test
-    void aFieldNamedAfterAnObjectMethodIsRejected() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Odd = { toString: String }
-                """));
-
-        assertInstanceOf(DataMessage.AFieldTakesAMethodOfObject.class, e.diagnostic().said(), e.getMessage());
-    }
-
     @Test
     void aFieldNamedEqualsIsFine() throws Exception {
         Class<?> odd = new BytesClassLoader(Compiler.compile("""

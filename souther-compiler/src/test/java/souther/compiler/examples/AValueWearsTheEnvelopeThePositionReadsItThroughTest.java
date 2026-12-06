@@ -3,6 +3,7 @@ package souther.compiler.examples;
 import net.unit8.raoh.Ok;
 import net.unit8.raoh.Path;
 import net.unit8.raoh.decode.Decoder;
+import souther.compiler.Codecs;
 
 import org.junit.jupiter.api.Test;
 
@@ -85,8 +86,8 @@ class AValueWearsTheEnvelopeThePositionReadsItThroughTest {
 
     @SuppressWarnings("unchecked")
     private static Object value(Compilation from, String type, Object written) throws Exception {
-        Decoder<Object, ?> decoder = (Decoder<Object, ?>) from.loader()
-                .loadClass("demo." + type).getMethod("decoder").invoke(null);
+        Decoder<Object, ?> decoder = (Decoder<Object, ?>) Codecs.of(from.loader()
+                .loadClass("demo." + type)).getMethod("decoder").invoke(null);
         return ((Ok<?>) decoder.decode(written, Path.ROOT)).value();
     }
 

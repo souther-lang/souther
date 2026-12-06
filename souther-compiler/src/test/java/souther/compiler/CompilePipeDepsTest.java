@@ -47,7 +47,7 @@ class CompilePipeDepsTest {
                 import net.unit8.raoh.decode.Decoder;
                 public final class %s extends %s {
                     public Mid apply(%s in) {
-                        Decoder d = Mid.decoder();
+                        Decoder d = Mid.$Codec.decoder();
                         return (Mid) ((Ok) d.decode("%s", Path.ROOT)).value();
                     }
                 }

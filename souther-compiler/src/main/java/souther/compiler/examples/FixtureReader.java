@@ -39,6 +39,7 @@ import souther.compiler.types.LeafScalar;
 import souther.compiler.types.Type;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
@@ -769,31 +770,17 @@ public final class FixtureReader {
         return encoded != null ? show(name, encoded) : name;
     }
 
-    /**
-     * The generated {@code decoder()} / {@code encoder()} of a type, reached whether or not the type
-     * is exposed. {@code exposing} decides what leaves the module, and an {@code example} does not
-     * leave it: the fixture is built and the result read back inside the module being compiled, so a
-     * module-local type has to be readable here. Its generated class is package-private, which
-     * {@link Class#getMethod} cannot reach from this classloader, so the declared method is taken and
-     * opened.
-     */
-    private static Object staticCodec(Class<?> c, String name) throws ReflectiveOperationException {
-        java.lang.reflect.Method m = c.getDeclaredMethod(name);
-        m.setAccessible(true);
-        return m.invoke(null);
-    }
-
     /** {@code result} through the derived {@code encoder()} of the type it is, or null where the type
      * is not one a module declares and so has no derived codec to reach. The type names the class
      * whether or not the reader spells it the way its module does. */
     private Object encodedOrNull(Object result, TypeSymbol type) {
-        return type == null ? null : encoded(result, SoutherJvmAbi.nameOf(new GeneratedClass.Value(type)).binaryName());
+        return type == null ? null : encoded(result, new GeneratedClass.Value(type));
     }
 
-    private Object encoded(Object result, String className) {
+    private Object encoded(Object result, GeneratedClass.Value of) {
         try {
-            Class<?> c = loader.loadClass(className);
-            Object encoder = staticCodec(c, "encoder");
+            Object encoder = GeneratedClasses.codec(loader, of,
+                    SoutherJvmAbi.CodecFactory.ENCODER);
             return net.unit8.raoh.encode.Encoder.class.getMethod("encode", Object.class)
                     .invoke(encoder, result);
         } catch (ReflectiveOperationException | RuntimeException e) {
@@ -1672,8 +1659,8 @@ public final class FixtureReader {
             // program the author would find nothing wrong with.
             case FixtureShape.Nominal n -> {
                 try {
-                    Class<?> c = loader.loadClass(SoutherJvmAbi.nameOf(new GeneratedClass.Value(n.name())).binaryName());
-                    yield (Decoder<Object, ?>) staticCodec(c, "decoder");
+                    yield (Decoder<Object, ?>) GeneratedClasses.codec(loader,
+                            new GeneratedClass.Value(n.name()), SoutherJvmAbi.CodecFactory.DECODER);
                 } catch (ReflectiveOperationException e) {
                     EvaluationContext.rethrowUnlessAboutTheValue(e);
                     throw new IllegalStateException("`" + SoutherJvmAbi.nameOf(new GeneratedClass.Value(n.name())).binaryName()

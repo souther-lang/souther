@@ -159,20 +159,24 @@ public sealed interface LinkageProjection {
      * @param declaredAs      the member class its own class is, which a class naming that class
      *                        says of it
      * @param answersAs       the member class the union it answers with is, where it answers one
+     * @param answerCodecsAs  the member class of that union its codecs are asked of, where it
+     *                        answers one
      */
     record Behavior(ValueName.Behavior behavior, Realization realization, boolean exposed,
                     List<Type> takes, Type answers, String heldAs, Invocation apply,
                     Optional<Construction> construction, List<Bridged> answeredThrough,
                     Optional<Invocation> checkedWhereCalled, MemberClass declaredAs,
-                    Optional<MemberClass> answersAs)
+                    Optional<MemberClass> answersAs, Optional<MemberClass> answerCodecsAs)
             implements LinkageProjection {
 
         public Behavior {
             takes = List.copyOf(takes);
             answeredThrough = List.copyOf(answeredThrough);
-            if (answersAs.isPresent() != answers instanceof Type.Union) {
+            if (answersAs.isPresent() != answers instanceof Type.Union
+                    || answerCodecsAs.isPresent() != answersAs.isPresent()) {
                 throw new IllegalArgumentException("`" + behavior + "` answers "
-                        + shown(answers) + ", and a union is a class exactly when that is one");
+                        + shown(answers) + ", and a union is a class, with a class its codecs"
+                        + " are asked of, exactly when that is one");
             }
             if (construction.isPresent() != (realization == Realization.IMPLEMENTED)) {
                 throw new IllegalArgumentException("`" + behavior + "` is " + realization
@@ -205,6 +209,8 @@ public sealed interface LinkageProjection {
             facts.add(new Fact("answers", shown(answers)));
             facts.add(new Fact("declared as", declaredAs.shown()));
             answersAs.ifPresent(union -> facts.add(new Fact("answers as", union.shown())));
+            answerCodecsAs.ifPresent(codecs ->
+                    facts.add(new Fact("answer's codecs asked of", codecs.shown())));
             facts.add(new Fact("held as", heldAs));
             facts.add(new Fact("applied by", apply.shown()));
             construction.ifPresent(built -> {
@@ -309,9 +315,11 @@ public sealed interface LinkageProjection {
      * @param construction the entry a class elsewhere builds one through — a product's and a
      *                     newtype's {@code __construct}; a sum is built as one of its cases and a
      *                     unit is its one value, so neither has one
+     * @param codecsAs     the member class of its class its codecs are asked of
      */
     record Data(TypeKey key, Form form, boolean exposed, String carrier, Optional<HeldOrder> order,
-                List<Field> fields, List<TypeSymbol> cases, Optional<Invocation> construction)
+                List<Field> fields, List<TypeSymbol> cases, Optional<Invocation> construction,
+                MemberClass codecsAs)
             implements LinkageProjection {
 
         public Data {
@@ -376,6 +384,7 @@ public sealed interface LinkageProjection {
                         .collect(Collectors.joining(" | "))));
             }
             construction.ifPresent(entry -> facts.add(new Fact("built by", entry.shown())));
+            facts.add(new Fact("codecs asked of", codecsAs.shown()));
             return List.copyOf(facts);
         }
     }

@@ -9,6 +9,8 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.BehaviorMessage;
 import souther.compiler.diag.msg.ModuleMessage;
+import souther.compiler.jvm.NameIgnoringCase.Spellings;
+import souther.compiler.jvm.NameIgnoringCase.Spellings.Apart;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
@@ -17,7 +19,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Whether the classes a module is generated as keep to one class each.
@@ -164,35 +169,153 @@ public final class JvmClassNames {
     }
 
     /**
-     * For each of {@code modules} whose name differs only in case from one before it, that earlier
-     * module. A module's classes are written to a directory of its name, so the later of such a pair
-     * is the one that cannot be held beside the other, as the later of two classes is.
+     * Where a class of {@code module} is called what a package is called: the class of a type it
+     * declares against the package of a module, or its own package against a class.
+     *
+     * <p>Java holds a class and a package of one name to be one name twice (JLS
+     * §7.1), so Java code names neither {@code demo.Order} nor a class of
+     * {@code demo.Order.shipping} once both are there, though the JVM holds the two and a disk
+     * keeps them apart. A package under the one of that name is refused with it: there is a
+     * package {@code demo.Order} wherever there is a package {@code demo.Order.shipping}.
+     *
+     * <p>Held of what this compile can name. A type is asked against {@code packages}, the
+     * packages of the modules the compilation declares and of the ones it reads off the class
+     * path. The class path itself answers for one class at a time and lists nothing, so it is
+     * asked what costs a question for each part of the module's name and no more: whether it
+     * holds a class called what a package this module's is in or under is called. Asking it of
+     * each type in turn, for a module there that nothing reads, would be a question to every
+     * entry of the path for every type. So a package of Java's on the class path, and a module
+     * there this compilation reads nothing of, are not seen.
+     *
+     * @param packages  every name that is a package for the modules this compile knows of
+     *                  ({@link #packagesOf}), the one checked among them or not
+     * @param onThePath whether the class path holds a class of that binary name
+     * @return the first class and package of one name, in the order the module declares its
+     *         types and then from the outermost package in, or empty where there is none
+     */
+    public static Optional<NamedAsAPackage> aClassNamedAsAPackage(Hir.Module module,
+                                                                  Map<String, String> packages,
+                                                                  Predicate<String> onThePath) {
+        for (Hir.Def d : module.defs()) {
+            String cls = SoutherJvmAbi.nameOf(new GeneratedClass.Value(d.declares())).binaryName();
+            String named = packages.get(cls);
+            if (named != null) {
+                return Optional.of(new NamedAsAPackage.AType(d.name(), cls,
+                        SoutherJvmAbi.moduleIn(named)));
+            }
+        }
+        String own = SoutherJvmAbi.packageOf(module.name());
+        for (int dot = own.indexOf('.'); dot >= 0; dot = own.indexOf('.', dot + 1)) {
+            if (onThePath.test(own.substring(0, dot))) {
+                return Optional.of(new NamedAsAPackage.ThePackage(own.substring(0, dot)));
+            }
+        }
+        return onThePath.test(own)
+                ? Optional.of(new NamedAsAPackage.ThePackage(own)) : Optional.empty();
+    }
+
+    /**
+     * A class and a package of one name, as what is found and not yet as what is said of it: the
+     * names alone, so that two findings are the same finding where the names are.
+     */
+    public sealed interface NamedAsAPackage {
+
+        /** The class {@code cls} of the type {@code type}, and the package of {@code module}. */
+        record AType(String type, String cls, String module) implements NamedAsAPackage {}
+
+        /** A package the module is in or under, and a class the class path holds of that name. */
+        record ThePackage(String packageName) implements NamedAsAPackage {}
+    }
+
+    /**
+     * Refuses {@code module} for {@code found}, a finding of {@link #aClassNamedAsAPackage} about
+     * it.
+     *
+     * @throws CompileException at the type, or at the module's declaration where it is the
+     *                          module's own package that is called what a class is
+     */
+    public static void rejectAClassNamedAsAPackage(Hir.Module module, NamedAsAPackage found) {
+        switch (found) {
+            case NamedAsAPackage.AType t -> {
+                SourcePos at = module.pos();
+                for (Hir.Def d : module.defs()) {
+                    if (d.name().equals(t.type())) {
+                        at = d.pos();
+                    }
+                }
+                throw CompileException.of(Diagnostic.at(at)
+                        .say(new ModuleMessage.ATypeIsNamedAsAModulesPackage(t.type(), t.cls(),
+                                t.module()))
+                        .build());
+            }
+            case NamedAsAPackage.ThePackage p -> throw CompileException.of(
+                    Diagnostic.at(module.pos())
+                            .say(new ModuleMessage.AModulesPackageIsNamedAsAClass(module.name(),
+                                    p.packageName()))
+                            .build());
+        }
+    }
+
+    /**
+     * Every name that is a package where {@code modules} are compiled, with a package of a
+     * module that makes it one: the package of each module and every package that one is under,
+     * since there is a package {@code demo.Order} wherever there is a
+     * {@code demo.Order.shipping}. The module's own package where the name is one, and else the
+     * first in the order of the names.
+     */
+    public static Map<String, String> packagesOf(Iterable<String> modules) {
+        TreeSet<String> packages = new TreeSet<>();
+        for (String module : modules) {
+            packages.add(SoutherJvmAbi.packageOf(module));
+        }
+        Map<String, String> madeBy = new HashMap<>();
+        for (String made : packages) {
+            for (int dot = made.indexOf('.'); dot >= 0; dot = made.indexOf('.', dot + 1)) {
+                madeBy.putIfAbsent(made.substring(0, dot), made);
+            }
+            madeBy.put(made, made);
+        }
+        return Map.copyOf(madeBy);
+    }
+
+    /**
+     * For each of {@code modules} that a module before it is apart from only in case, what the
+     * two are apart in and that earlier module: its package, or a package that one is under
+     * ({@link NameIgnoringCase.Spellings}). The rule is about the directories classes are
+     * written to, so it is asked of the package the ABI writes a module's classes in and not of
+     * the module's name: {@code shop.int} is written under {@code shop/int$} and stands beside
+     * {@code shop.INT}. The later of such a pair is the one that cannot be held beside the
+     * other, as the later of two classes is.
      *
      * @param modules the modules of one compilation, in the order it holds them
      */
-    public static Map<String, String> modulesApartOnlyInCase(Iterable<String> modules) {
-        Map<String, String> first = new HashMap<>();
-        Map<String, String> later = new LinkedHashMap<>();
+    public static Map<String, Apart<String>> modulesApartOnlyInCase(Iterable<String> modules) {
+        Spellings<String> spelled = new Spellings<>('.');
+        Map<String, Apart<String>> later = new LinkedHashMap<>();
         for (String module : modules) {
-            String earlier = first.putIfAbsent(NameIgnoringCase.keyOf(module), module);
-            if (earlier != null) {
-                later.put(module, earlier);
+            // Asked of the modules held so far, so of two it is the later that is answered for.
+            String written = SoutherJvmAbi.packageOf(module);
+            spelled.hold(written, module);
+            Apart<String> apart = spelled.apartOf(written);
+            if (apart != null) {
+                later.put(module, apart);
             }
         }
         return later;
     }
 
     /**
-     * Refuses {@code module} where {@code earlier}, a module of the same compilation, has a name
-     * differing from its own only in case.
+     * Refuses {@code module} where a module of the same compilation declared before it has a
+     * name, or is under one, differing only in case from its own or one its own is under.
      *
-     * @param earlier that module, or null where there is none
+     * @param apart what the two are apart in, or null where there is no such module
      * @throws CompileException at the module's declaration, naming both
      */
-    public static void rejectAModuleApartOnlyInCase(Hir.Module module, String earlier) {
-        if (earlier != null) {
+    public static void rejectAModuleApartOnlyInCase(Hir.Module module, Apart<String> apart) {
+        if (apart != null) {
             throw CompileException.of(Diagnostic.at(module.pos())
-                    .say(new ModuleMessage.TwoModulesDifferOnlyInCase(module.name(), earlier))
+                    .say(new ModuleMessage.TwoModulesDifferOnlyInCase(module.name(),
+                            apart.name(), apart.by(), apart.other()))
                     .build());
         }
     }

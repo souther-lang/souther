@@ -202,6 +202,10 @@ public final class LinkageProjections {
                         ? Optional.of(BehaviorAbi.memberClass(
                                 new GeneratedClass.BehaviorResult(settled.module(), name),
                                 BehaviorAbi.UNION_MODIFIERS))
+                        : Optional.empty(),
+                answers instanceof Type.Union
+                        ? Optional.of(BehaviorAbi.codecsOf(
+                                new GeneratedClass.BehaviorResult(settled.module(), name), true))
                         : Optional.empty());
     }
 
@@ -252,6 +256,8 @@ public final class LinkageProjections {
                 .descriptorString();
         boolean exposed = settled.exposes(def.name());
         Optional<LinkageProjection.HeldOrder> order = settled.orders().get(declaration);
+        LinkageProjection.MemberClass codecsAs = BehaviorAbi.codecsOf(
+                new GeneratedClass.Value(def.declares()), exposed);
         return switch (def) {
             case Hir.Data data -> {
                 List<LinkageProjection.Field> fields = laidOut(data, settled.symbols());
@@ -259,14 +265,14 @@ public final class LinkageProjections {
                         data.newtype() ? LinkageProjection.Form.NEWTYPE
                                 : LinkageProjection.Form.PRODUCT,
                         exposed, carrier, order, fields, List.of(),
-                        Optional.of(construction(carrier, fields, foreign)));
+                        Optional.of(construction(carrier, fields, foreign)), codecsAs);
             }
             case Hir.SumData sum -> new LinkageProjection.Data(sum.declaredKey(),
                     LinkageProjection.Form.SUM, exposed, carrier, order,
-                    shared(sum, settled), cases(sum), Optional.empty());
+                    shared(sum, settled), cases(sum), Optional.empty(), codecsAs);
             case Hir.UnitData unit -> new LinkageProjection.Data(unit.declaredKey(),
                     LinkageProjection.Form.UNIT, exposed, carrier, order, List.of(), List.of(),
-                    Optional.empty());
+                    Optional.empty(), codecsAs);
         };
     }
 

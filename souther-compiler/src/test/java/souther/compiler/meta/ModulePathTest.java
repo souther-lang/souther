@@ -1,10 +1,13 @@
 package souther.compiler.meta;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.compiler.io.BoundedRead;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -48,6 +51,28 @@ class ModulePathTest {
 
         assertArrayEquals(CLASS, path.bytes("shared.billing.Amount"));
         assertNull(path.bytes("shared.billing.Missing"));
+        assertNull(path.bytes("shared.billing.amount"),
+                "another spelling is another class, whatever the disk takes the two names for");
+        assertNull(path.bytes("shared.Billing.Amount"));
+    }
+
+    /**
+     * Which file a name is comes before what the file holds: a class under another spelling is
+     * none, and is not read to find that out, so one larger than a class may be is none as
+     * well. Asked where the disk takes the two spellings for one file; elsewhere there is no
+     * file to read.
+     */
+    @Test
+    void aClassUnderAnotherSpellingIsNoneBeforeItIsRead(@TempDir Path dir) throws IOException {
+        ModulePath path = ModulePath.ofClassPath(List.of(classesDir(dir, CLASS)));
+        Path file = dir.resolve("shared/billing/Amount.class");
+        Assumptions.assumeTrue(Files.exists(file.resolveSibling("amount.class")),
+                "this file system takes the two spellings for one file");
+        try (RandomAccessFile grown = new RandomAccessFile(file.toFile(), "rw")) {
+            grown.setLength(BoundedRead.CLASS_FILE_BYTES + 1);
+        }
+
+        assertNull(path.bytes("shared.billing.amount"));
     }
 
     @Test

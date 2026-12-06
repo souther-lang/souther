@@ -223,12 +223,112 @@ directory apart in case alone are refused.
 - *The portability rule.* Two generated names that differ only in case, by the language's own
   fixed comparison, are not held together, so that what a module compiles to does not depend on the
   disk it is written to. The rule is no file system's table and does not claim that names it keeps
-  apart are two files everywhere.
+  apart are two files everywhere. A name written out as a path is a name in each directory on the
+  way, and the rule is asked of every one of them: `shop.order` and `Shop.customer` are apart only
+  in the case of `shop`.
 - *The output directory.* Whether a file about to be written is another's is asked of the
   directory itself, where it is written.
 
-No new reserved word comes of this, and no rule on how a module, a data or a behavior may be
-spelled.
+**A name the target requires is not a name the generator chose.** Both can meet a name of the
+source, and they are resolved differently, because only one of them is the generator's to move.
+
+| What meets | How it is resolved |
+|---|---|
+| Two names of the source, on one target | The target refuses, or projects both by a fixed rule |
+| A name of the source and a name the generator chose | The generator's name moves to a namespace the source cannot write |
+| A name of the source and a name the target requires | The source's name is written by a fixed escape; the target's stays |
+| A logical name and where it is physically written | The correspondence is removed where the target does not need it; where it does, the place is checked before it is written |
+
+On the JVM the generator chose the four static factories of a data class (`decoder`, `jsonDecoder`,
+`recordDecoder`, `encoder`), and they sat in the scope a record's accessors are in, so a field of
+one of those names was two methods of one signature. They are the generator's to move and are
+asked of a member class `$Codec`: `Order.$Codec.decoder()`. No factory is left on the data class as
+a second way in, since one left there would be the same collision kept for compatibility.
+
+The target requires other names. A record component may not be called what a no-argument method
+of `Object` is called (JLS §8.10.1), and a package, a class and a method may not be called a word
+Java keeps (§3.9), with a different list for each of the three. These are not the generator's, so
+the source's name is the one written differently: `hashCode$`, `new$`, `record$`. The escape is a
+function of the name and the place it stands in and is the ABI's, so the CLI, the annotation
+processor and a compile against another project's classes agree. It is applied to the JVM's name
+and nowhere else: the model, the JSON a value is carried as, a decoder's error path and every
+diagnostic say the name as written. The frontend's refusal of a field called `hashCode` is
+withdrawn with it; a rule of one target had become a rule of the language.
+
+The name of a type and the name of an operation generated on it are two things, and only the
+first is the source's name written for the target.
+
+| What is named | What the name is made from |
+|---|---|
+| a type, a field | the source's name, and the target's rule for that place |
+| building a value of a type | the operation, and the type's whole identity |
+| encoding or decoding one | the operation, in a scope that is the type's (`$Codec`) |
+| running a behavior | the operation (`apply`), in a scope that is the behavior's |
+
+The factories on the base class of an injected behavior were the second row written as the first:
+`Order(123)`, a method called what the type is called, in a scope that also holds `apply`, the
+methods of `Object`, and the factory of every other type the behavior builds. A type called
+`apply` made two methods of one descriptor, one called `hashCode` a method Java reads as
+`Object`'s with another answer, and `sales.Order` beside `shipping.Order` two methods apart only
+in what they return. A factory is now `$construct$Declared$sales$Order(123)`: the operation and
+the identity, spelled as a bridge case spells a member. It stays a `protected` method of the
+base, so who may build a value is as it was. A scope of its own (`base.$New.Order(...)`) was
+considered and does not serve: a static member class is outside what `protected` confines, and
+its methods would still meet `Object`'s and each other's.
+
+Two things are left unescaped and said instead. Which characters a Java identifier holds is the
+running JDK's answer, so a name outside them is written as it is, loads, and is one Java source
+cannot name; the annotation processor, which writes through javac, asks for every class before it
+writes any and reports the ones javac would not make, writing none. And a class called what a
+package is called (`data Order` of `module demo` beside `module demo.Order`, JLS §7.1) is refused
+as a rule of the JVM target: writing the class as `Order$` would make one declaration's name
+depend on what else is compiled, which stability refuses. It is asked of the modules a compile
+declares or reads, and the class path is asked by name whether it holds a class called what a
+package of the module is called. A class path cannot be listed, and asking it after every type
+measured as doubling a compile of 1,200 types against 27 entries, so a package of Java's own
+there, and a module there that nothing reads, are outside what is asked.
+
+A rule about names that are held together is asked wherever names come together, and there are
+two such places: one compilation, and one output directory over several compiles. The rule of
+case and the rule of a class and a package are both asked in both. In the directory they are
+asked of the same classes — the ones being written and the ones another source is recorded as
+having written and still has there — from the record the directory already keeps, so two
+compiles into one directory do not arrive at what one compile of both sources would refuse, and
+no class path is opened to find out.
+
+Three things hold of such a rule in every place it is asked. It is asked of the names as they
+are written, after the ABI has spelled them, since the rule is about the target: `shop.int` is
+written under `shop/int$` and stands beside `shop.INT`. What it answers for a name is of the
+names that are held and not of the order they came in or of what was asked before: once `shop`
+and `Shop` are both held, a name under either is answered for, so nothing is kept between two
+questions but the names. And a name read is the name asked for: a directory on the
+class path answers for a class under the spelling the class has, as a jar does, whatever the
+disk takes two spellings for.
+
+The rule of a class and a package is not a limit of the class file: the JVM loads both. It is
+kept in the check all the same, where every output meets it under ADR-0115, and a name Java
+cannot write (`注文・明細`) is not: that one is refused only where javac is what makes the class.
+The two differ in whom they reach. A class Java cannot name is unusable from Java by itself and
+takes nothing from any other declaration, so the model that has it is whole for every reader
+that is not Java source. A class called what a package is called takes away the Java name of
+every class in that package, declarations of another module that did nothing to meet it; what
+the JVM output promises of a module — that Java names its classes, which an injected behavior
+needs to be implemented at all — stops holding for a module because of a name in another. That
+is one declaration deciding what another's name comes to, which this ADR is against, and the
+JVM output of such a program is not one the specification describes. So it is a program the JVM
+output cannot be emitted for as specified, and ADR-0115's sentence covers it: the ceiling it
+names is what the JVM output is specified to be, of which the class file's limits are the part
+that was at hand when it was written. Telling outputs apart in what they accept would be the
+reversal that ADR names its trigger for, and is not made here.
+
+The output directory is the last row. A class file's path is the binary name and the JVM needs it
+to be, so the correspondence stays and the place is checked: before the record of what was
+written or any class is changed, each class is held to what the directory has there and to who is
+recorded as having written it. The rule of names (two that differ only in case) and the disk's
+answer (what is at this place) are asked apart, the first on every disk.
+
+No new reserved word comes of this. One rule on spelling does, and it is a target's: on the JVM a
+type and a module's package may not have one name.
 
 ## Alternatives
 
@@ -260,6 +360,21 @@ simple name it writes in code does not. The Go, Rust and PHP bindings' public na
 change. Each boundary's version moves with its own change and no other: the JVM boundary version
 and the bindings' published surfaces move, the C ABI and the JSON representation do not.
 
+Every Java caller of a codec changes as well (`Order.decoder()` to `Order.$Codec.decoder()`), and
+a class built before the change does not link against one built after; the JVM boundary version
+says so, and a module on the class path built under the earlier one is rebuilt. A field called
+`hashCode`, `toString` or one of the six beside them compiles, and so does a module, a type or a
+field called a word Java keeps. A compile into a directory that holds a class of another source,
+or a class file no record names, is refused where it used to write over it.
+
+These changes, with the bindings', are one release: the one after which what a generator needs is
+no longer a limit on the vocabulary of a model. Two things are left for later and are recorded
+here so that neither is taken for settled. The JSON component of the wasm target has no version of
+its own, and what moving its interfaces costs a reader built against the earlier ones is not yet
+designed. The native generator decides which symbols a binding needs by reading the text it
+generated; it now reads names the source cannot write, and recording each symbol as it is emitted
+would remove the reading.
+
 `JvmClassNames` shrinks to two questions, asked of every generated thing whatever its kind: whether
 two of them with different identities come to one generated name, and whether two generated names
 are one under the portability rule. Two behaviors that capitalize to one name are an instance of
@@ -281,5 +396,6 @@ TypeScript binding imports `shop$Line`; both change once.
 - Specification: `[#jvm-behavior]`, `[#jvm-anonymous-union]`, `[#bridge-case]`,
   `[#no-two-declarations-become-one-class]`, `[#a-spelling-answers-one-thing-where-a-value-is-written]`
 - ADR-0023, ADR-0057, ADR-0059, ADR-0081, ADR-0115, ADR-0119
-- The Java Language Specification, "Identifiers" and "The Form of a Binary"
+- The Java Language Specification, "Identifiers" and "The Form of a Binary"; §3.9 "Keywords",
+  §7.1 "Package Members", §8.10.1 "Record Components"
 - F# RFC FS-1019, "Implicitly add the Module suffix"

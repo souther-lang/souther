@@ -47,6 +47,19 @@ final class BehaviorAbi {
     static final int UNION_MODIFIERS =
             ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT;
 
+    /** What the class offering a class's codecs is declared as, beside being as visible as the
+     *  class it is a member of: a class nothing extends. */
+    static final int CODEC_MODIFIERS = ClassFile.ACC_FINAL;
+
+    /**
+     * The member class offering the codecs of {@code of}, public where the class of {@code of}
+     * is.
+     */
+    static LinkageProjection.MemberClass codecsOf(GeneratedClass.Encodable of, boolean isPublic) {
+        return memberClass(new GeneratedClass.Codec(of),
+                (isPublic ? ClassFile.ACC_PUBLIC : 0) | CODEC_MODIFIERS);
+    }
+
     /**
      * What a behavior's own class is declared as: the base Java extends where Java supplies the
      * behavior, which Java reaches whether or not the module exposes it, and otherwise an interface

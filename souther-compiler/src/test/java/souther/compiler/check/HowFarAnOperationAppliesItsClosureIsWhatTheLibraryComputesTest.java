@@ -4,6 +4,7 @@ import net.unit8.raoh.Ok;
 import net.unit8.raoh.Path;
 import net.unit8.raoh.decode.Decoder;
 import org.junit.jupiter.api.Test;
+import souther.compiler.Codecs;
 import souther.compiler.Compiler;
 import souther.compiler.DefaultStdlib;
 import souther.compiler.Emitted;
@@ -219,7 +220,7 @@ class HowFarAnOperationAppliesItsClosureIsWhatTheLibraryComputesTest {
             }
         };
         @SuppressWarnings("unchecked")
-        Decoder<Object, ?> decoder = (Decoder<Object, ?>) loader.loadClass("demo.In")
+        Decoder<Object, ?> decoder = (Decoder<Object, ?>) Codecs.of(loader.loadClass("demo.In"))
                 .getMethod("decoder").invoke(null);
         Object in = ((Ok<?>) decoder.decode(Map.of("n", 0L), Path.ROOT)).value();
         @SuppressWarnings("unchecked")

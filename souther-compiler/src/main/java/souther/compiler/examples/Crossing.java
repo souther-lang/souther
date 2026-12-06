@@ -9,11 +9,11 @@ import souther.compiler.check.BoundaryOutput;
 import souther.compiler.check.CrossingMapKey;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.MapKeyRepresentation;
 import souther.compiler.evaluate.EvaluationContext;
 import souther.runtime.Sets;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -159,12 +159,10 @@ final class Crossing {
     }
 
     private Object decoded(souther.compiler.types.TypeSymbol type, Object neutral) {
-        Class<?> value;
-        Method factory;
+        Object factory;
         try {
-            value = GeneratedClasses.load(into, new GeneratedClass.Value(type));
-            factory = value.getDeclaredMethod("decoder");
-            factory.setAccessible(true);
+            factory = GeneratedClasses.codec(into, new GeneratedClass.Value(type),
+                    SoutherJvmAbi.CodecFactory.DECODER);
         } catch (ReflectiveOperationException | LinkageError e) {
             // The classes are the other build's, so one that will not link is theirs failing to be
             // reached and not this compile's output.
@@ -174,9 +172,9 @@ final class Crossing {
         Result<?> read;
         try {
             @SuppressWarnings("unchecked")
-            Decoder<Object, ?> decoder = (Decoder<Object, ?>) factory.invoke(null);
+            Decoder<Object, ?> decoder = (Decoder<Object, ?>) factory;
             read = decoder.decode(neutral, Path.ROOT);
-        } catch (ReflectiveOperationException | ClassCastException | LinkageError e) {
+        } catch (ClassCastException | LinkageError e) {
             throw new ImplementationNotReached("`" + type.name() + "`'s decoder could not be run in"
                     + " the classes the implementation was built against: " + e, e);
         }

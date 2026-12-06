@@ -32,8 +32,21 @@ public final class Codecs {
         return (Behavior<Object, Object>) instance;
     }
 
+    /**
+     * The class Java code asks for the codecs of {@code clazz} on: its member type {@code $Codec},
+     * found as Java finds a member type, by what the two classes say of each other.
+     */
+    public static Class<?> of(Class<?> clazz) {
+        for (Class<?> member : clazz.getDeclaredClasses()) {
+            if (member.getSimpleName().equals("$Codec")) {
+                return member;
+            }
+        }
+        throw new AssertionError(clazz.getName() + " has no member type $Codec");
+    }
+
     static Decoder<Object, ?> decoder(ClassLoader loader, String className, String factory) throws Exception {
-        return asDecoder(loader.loadClass(className).getMethod(factory).invoke(null));
+        return asDecoder(of(loader.loadClass(className)).getMethod(factory).invoke(null));
     }
 
     static Decoder<Object, ?> decoder(ClassLoader loader, String className) throws Exception {
@@ -41,15 +54,15 @@ public final class Codecs {
     }
 
     static Decoder<Object, ?> decoder(Class<?> clazz) throws Exception {
-        return asDecoder(clazz.getMethod("decoder").invoke(null));
+        return asDecoder(of(clazz).getMethod("decoder").invoke(null));
     }
 
     static Encoder<Object, ?> encoder(ClassLoader loader, String className) throws Exception {
-        return asEncoder(loader.loadClass(className).getMethod("encoder").invoke(null));
+        return asEncoder(of(loader.loadClass(className)).getMethod("encoder").invoke(null));
     }
 
     static Encoder<Object, ?> encoder(Class<?> clazz) throws Exception {
-        return asEncoder(clazz.getMethod("encoder").invoke(null));
+        return asEncoder(of(clazz).getMethod("encoder").invoke(null));
     }
 
     /** Decode {@code raw} through the named class's {@code decoder} factory. */

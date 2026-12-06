@@ -41,8 +41,9 @@ import java.util.List;
  * <p>What the JVM can run bounds nothing. A constant construction whose check will not load is
  * {@code ConstantOutcome.NotEvaluatedHere} and is left to the check that runs when the program does
  * (ADR-0032); a row whose classes will not link is recorded as {@code LINKAGE_FAILED} and observes
- * nothing. Neither refuses the program, and what does is a declaration no JVM would load, decided
- * before anything runs.
+ * nothing. Neither refuses the program. What does is a declaration the JVM output cannot be
+ * emitted for as it is specified: one no JVM would load, or one whose classes take the Java name
+ * of another declaration's. Either is decided before anything runs.
  */
 public final class Acceptance {
 
