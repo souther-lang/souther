@@ -197,6 +197,22 @@ having written and still has there — from the record the directory already kee
 compiles into one directory do not arrive at what one compile of both sources would refuse, and
 no class path is opened to find out.
 
+The rule of a class and a package is not a limit of the class file: the JVM loads both. It is
+kept in the check all the same, where every output meets it under ADR-0115, and a name Java
+cannot write (`注文・明細`) is not: that one is refused only where javac is what makes the class.
+The two differ in whom they reach. A class Java cannot name is unusable from Java by itself and
+takes nothing from any other declaration, so the model that has it is whole for every reader
+that is not Java source. A class called what a package is called takes away the Java name of
+every class in that package, declarations of another module that did nothing to meet it; what
+the JVM output promises of a module — that Java names its classes, which an injected behavior
+needs to be implemented at all — stops holding for a module because of a name in another. That
+is one declaration deciding what another's name comes to, which this ADR is against, and the
+JVM output of such a program is not one the specification describes. So it is a program the JVM
+output cannot be emitted for as specified, and ADR-0115's sentence covers it: the ceiling it
+names is what the JVM output is specified to be, of which the class file's limits are the part
+that was at hand when it was written. Telling outputs apart in what they accept would be the
+reversal that ADR names its trigger for, and is not made here.
+
 The output directory is the last row. A class file's path is the binary name and the JVM needs it
 to be, so the correspondence stays and the place is checked: before the record of what was
 written or any class is changed, each class is held to what the directory has there and to who is

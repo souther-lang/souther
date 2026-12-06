@@ -378,9 +378,10 @@ public final class WrittenClasses {
      *
      * <p>A rule about names that are held together is asked of what the directory holds once
      * the write is done, since that is where the classes of several compiles come together:
-     * the classes of this write, and the ones an owner outside the scope is recorded as having
-     * written and still has there. What this compile's own sources wrote before and no longer
-     * write is taken back and is not among them. Two rules are asked of those classes: the one
+     * the classes of this write, and the ones that stay as an owner's outside the scope
+     * ({@link #keptByAnother}, by the rule that decides what is taken back). What this
+     * compile's own sources wrote before and no longer write is taken back and is not among
+     * them. Two rules are asked of those classes: the one
      * of case above, and Java's that a class and a package are not called the same, which the
      * check of a module asks of one compilation and cannot ask of a compile that came before.
      * A class file this record does not name, javac's or another record's, is outside both.
@@ -443,9 +444,13 @@ public final class WrittenClasses {
         // The rule of names, of every disk: what an owner outside the scope has there is held
         // first, then each class about to be written, so a class is held to both.
         Spellings<Line> spelled = new Spellings<>('/');
+        Map<String, Content> contents = new HashMap<>();
         List<Line> theirsThere = new ArrayList<>();
-        for (Line theirs : before) {
-            if (!scope.holds(theirs.owner()) && recorded.nameOf(theirs.path()) != null) {
+        for (Map.Entry<String, List<Line>> name : recorded.byName().entrySet()) {
+            Found found = recorded.found(name.getKey());
+            Line theirs = keptByAnother(found, name.getValue(),
+                    contents.computeIfAbsent(name.getKey(), _ -> new Content(found.file())));
+            if (theirs != null) {
                 spelled.hold(theirs.path(), theirs);
                 theirsThere.add(theirs);
             }
@@ -495,16 +500,15 @@ public final class WrittenClasses {
                 continue;
             }
             List<Line> lines = recorded.of(found.name());
-            Content content = new Content(found.file());
+            Content content = contents.computeIfAbsent(found.name(),
+                    _ -> new Content(found.file()));
             if (lines == null || !replaces(found, lines, content)) {
                 if (!found.attributes().isRegularFile()) {
                     // No class anybody wrote. That a class cannot go there is the write's to say.
                     continue;
                 }
                 String onDisk = content.digest();
-                Line keeper = lines == null ? null : lines.stream()
-                        .filter(each -> !scope.holds(each.owner()) && onDisk.equals(each.sha256()))
-                        .findFirst().orElse(null);
+                Line keeper = lines == null ? null : keeperOf(lines, onDisk);
                 if (keeper != null) {
                     refused.add(line.path() + " is a class " + keeper.owner() + " wrote"
                             + (keeper.path().equals(line.path()) ? "" : " as " + keeper.path()));
@@ -697,7 +701,8 @@ public final class WrittenClasses {
     /** As above, reading what the file holds through {@code content}, which keeps what it read. */
     private boolean replaces(Found found, List<Line> lines, Content content) throws IOException {
         if (!found.attributes().isRegularFile()
-                || !found.file().getFileName().toString().endsWith(CLASS_SUFFIX)) {
+                || !found.file().getFileName().toString().endsWith(CLASS_SUFFIX)
+                || lines.stream().noneMatch(line -> scope.holds(line.owner()))) {
             return false;
         }
         boolean namedAlone = lines.stream()
@@ -710,11 +715,43 @@ public final class WrittenClasses {
             return namedAlone;
         }
         String onDisk = content.digest();
-        boolean keptOutside = lines.stream()
-                .anyMatch(line -> !scope.holds(line.owner()) && onDisk.equals(line.sha256()));
         boolean writtenInScope = lines.stream()
                 .anyMatch(line -> scope.holds(line.owner()) && onDisk.equals(line.sha256()));
-        return !keptOutside && (namedAlone || writtenInScope);
+        return keeperOf(lines, onDisk) == null && (namedAlone || writtenInScope);
+    }
+
+    /** The line outside the scope that says it wrote what is there, {@code onDisk}, or null. */
+    private Line keeperOf(List<Line> lines, String onDisk) {
+        for (Line line : lines) {
+            if (!scope.holds(line.owner()) && onDisk.equals(line.sha256())) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The line of an owner outside the scope that {@code found} stays as once the write is done,
+     * or null where it is nobody else's or is this compile's to replace. The other face of
+     * {@link #replaces}, so what a rule of names is asked of and what is taken back or written
+     * over are told apart by one rule: a record a stopped write left with two owners for one
+     * file has the one whose line the content bears out, and the file is read only where a line
+     * in scope makes that a question.
+     */
+    private Line keptByAnother(Found found, List<Line> lines, Content content)
+            throws IOException {
+        if (replaces(found, lines, content)) {
+            return null;
+        }
+        if (content.wasRead()) {
+            return keeperOf(lines, content.digest());
+        }
+        for (Line line : lines) {
+            if (!scope.holds(line.owner())) {
+                return line;
+            }
+        }
+        return null;
     }
 
     /**
