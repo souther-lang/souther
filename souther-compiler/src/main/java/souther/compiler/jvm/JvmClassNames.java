@@ -275,35 +275,58 @@ public final class JvmClassNames {
     }
 
     /**
-     * For each of {@code modules} whose name differs only in case from one before it, that earlier
-     * module. A module's classes are written to a directory of its name, so the later of such a pair
-     * is the one that cannot be held beside the other, as the later of two classes is.
+     * For each of {@code modules} that a module before it is apart from only in case, what the
+     * two are apart in. A module's classes are written to a directory for each part of its name,
+     * so the rule is asked of the name and of every name it is under: {@code Shop.customer} is
+     * apart from {@code shop.order} only in the case of {@code Shop}, and a disk that takes the
+     * two for one directory holds the classes of both in it. The later of such a pair is the one
+     * that cannot be held beside the other, as the later of two classes is.
      *
      * @param modules the modules of one compilation, in the order it holds them
      */
-    public static Map<String, String> modulesApartOnlyInCase(Iterable<String> modules) {
-        Map<String, String> first = new HashMap<>();
-        Map<String, String> later = new LinkedHashMap<>();
+    public static Map<String, ApartOnlyInCase> modulesApartOnlyInCase(Iterable<String> modules) {
+        Map<String, Spelled> first = new HashMap<>();
+        Map<String, ApartOnlyInCase> later = new LinkedHashMap<>();
         for (String module : modules) {
-            String earlier = first.putIfAbsent(NameIgnoringCase.keyOf(module), module);
-            if (earlier != null) {
-                later.put(module, earlier);
-            }
+            int dot = -1;
+            do {
+                dot = module.indexOf('.', dot + 1);
+                String upTo = dot < 0 ? module : module.substring(0, dot);
+                Spelled earlier = first.putIfAbsent(NameIgnoringCase.keyOf(upTo),
+                        new Spelled(upTo, module));
+                if (earlier != null && !earlier.name().equals(upTo)) {
+                    later.putIfAbsent(module,
+                            new ApartOnlyInCase(upTo, earlier.by(), earlier.name()));
+                }
+            } while (dot >= 0);
         }
         return later;
     }
 
+    /** A name as the first module to hold it spells it, and that module. */
+    private record Spelled(String name, String by) {}
+
     /**
-     * Refuses {@code module} where {@code earlier}, a module of the same compilation, has a name
-     * differing from its own only in case.
+     * What a module is apart only in case in from one before it.
      *
-     * @param earlier that module, or null where there is none
+     * @param name      the module's name, or the name it is under, that is spelled two ways
+     * @param other     the earlier module
+     * @param otherName that name as the earlier module spells it
+     */
+    public record ApartOnlyInCase(String name, String other, String otherName) {}
+
+    /**
+     * Refuses {@code module} where a module of the same compilation declared before it has a
+     * name, or is under one, differing only in case from its own or one its own is under.
+     *
+     * @param apart what the two are apart in, or null where there is no such module
      * @throws CompileException at the module's declaration, naming both
      */
-    public static void rejectAModuleApartOnlyInCase(Hir.Module module, String earlier) {
-        if (earlier != null) {
+    public static void rejectAModuleApartOnlyInCase(Hir.Module module, ApartOnlyInCase apart) {
+        if (apart != null) {
             throw CompileException.of(Diagnostic.at(module.pos())
-                    .say(new ModuleMessage.TwoModulesDifferOnlyInCase(module.name(), earlier))
+                    .say(new ModuleMessage.TwoModulesDifferOnlyInCase(module.name(),
+                            apart.name(), apart.other(), apart.otherName()))
                     .build());
         }
     }

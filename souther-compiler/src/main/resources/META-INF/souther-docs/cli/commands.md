@@ -118,11 +118,13 @@ once by hand.
 A class is written only where `-d` holds nothing, a class a source on the line wrote before, or a
 file with exactly the bytes about to be written. A compile that would write over a class a source
 not on the line wrote, or over a file the record does not name — one javac wrote, say — is refused
-before any class or the record is changed, and so is one whose class differs only in case from a
-class a source not on the line wrote, on every file system. To move a class from one source to
-another, put both sources on the line; otherwise delete the class file or write to another
-directory. A source that respells its own class in another case has the class under the new
-spelling and no other. Leave `.souther-generated` out of a jar made from the directory: it names the sources
+before any class or the record is changed, and so is one whose class, or a directory the class is
+under, differs only in case from that of a class a source not on the line wrote, on every file
+system. To move a class from one source to another, put both sources on the line; otherwise delete
+the class file or write to another directory. A source that respells its own class in another case
+has the class under the new spelling and no other. A module renamed only in the case of its name is
+different where the file system ignores case: the directory is there under the old spelling and may
+hold what other tools wrote, so the compile is refused until the directory is deleted. Leave `.souther-generated` out of a jar made from the directory: it names the sources
 by their absolute paths.
 
 `--warnings error` refuses the build that warned: nothing is written and the exit code is non-zero.

@@ -106,7 +106,10 @@ public final class SoutherProcessor extends AbstractProcessor {
     }
 
     /**
-     * Writes {@code classes} through the {@link Filer}, all of them or none.
+     * Writes {@code classes} through the {@link Filer}, and none of them where the Filer refuses
+     * to make any one. What is held is that a refusal of a name leaves no class written; a write
+     * that fails once every class was handed over leaves the ones before it, as any write of
+     * several files does.
      *
      * <p>The Filer is asked for every class before one is written. It makes a class file by the
      * rules of the javac that is running, which are not the JVM's: it refuses a name Java source

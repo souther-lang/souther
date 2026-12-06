@@ -70,9 +70,12 @@ import java.util.regex.Pattern;
  *     wrote it and no other. A file outside the scope may still be recorded under more than one
  *     owner, left so by a write that stopped part way.</li>
  * <li>Admission: a class is written only where the directory holds nothing, a class this compile
- *     replaces, or exactly what is to be written, and only where no class of an owner outside the
- *     scope differs from it in case alone. All of the classes are held to that before the record
- *     or any class is changed, so a write that is refused leaves both as they were.</li>
+ *     replaces, or exactly what is to be written; only where neither its path nor a directory
+ *     the path goes through differs in case alone from that of a class written beside it or of
+ *     one an owner outside the scope has there; and only into directories that are there, where
+ *     they are, under the spelling of the class's package. All of the classes are held to that
+ *     before the record or any class is changed, so a write that is refused leaves both as they
+ *     were.</li>
  * <li>Confinement: nothing outside the output directory is touched, and nothing reached through a
  *     link in it.</li>
  * <li>Scope: a class recorded only under owners outside the scope is not replaced.</li>
@@ -355,12 +358,19 @@ public final class WrittenClasses {
      * language's rule of names ({@link NameIgnoringCase}), which no disk decides: two classes
      * written at once, or one written now and one an owner outside the scope is recorded as having
      * written and still has there, may not differ only in case, whether or not this directory
-     * would keep them as two files. The other is what the directory has at the place the class is
-     * to go, which only the disk says ({@link Found}): the class is written there when nothing is
-     * there, when what is there is this compile's to replace, or when it already holds exactly
-     * what is to be written. What an owner outside the scope is recorded as having written, and
-     * what no line of the record accounts for — a class javac wrote, or one of a record that is
-     * gone — is not this compile's to write over.
+     * would keep them as two files. It is asked of the class's path and of every directory the
+     * path goes through ({@link Spellings}), so {@code shop/order} and {@code Shop/customer} are
+     * refused as {@code p/Amount.class} and {@code p/AMOUNT.class} are. The other is what the
+     * directory has at the place the class is to go, which only the disk says ({@link Found}):
+     * the class is written there when nothing is there, when what is there is this compile's to
+     * replace, or when it already holds exactly what is to be written. What an owner outside the
+     * scope is recorded as having written, and what no line of the record accounts for — a class
+     * javac wrote, or one of a record that is gone — is not this compile's to write over. The
+     * disk answers for the directories too: one that is there under another spelling than the
+     * class's package is refused and not renamed, because a class written into it would be a
+     * file whose path is not its name, and what else the directory holds is not this compile's
+     * to move. Two classes the disk already has as one file are refused here as well; two it
+     * would make one that are not there yet are found after the write ({@link #namesOf}).
      *
      * @throws IOException naming every class that may not be written and why
      */
@@ -369,28 +379,67 @@ public final class WrittenClasses {
         List<String> refused = new ArrayList<>();
         List<String> respelled = new ArrayList<>();
         Set<String> held = new HashSet<>();
-        Map<String, String> writtenAs = new HashMap<>();
+        Spellings writtenAs = new Spellings();
         for (Line line : now) {
-            String other = writtenAs.putIfAbsent(NameIgnoringCase.keyOf(line.path()), line.path());
-            if (other != null) {
-                refused.add(line.path() + " and " + other + " differ only in case");
+            Spellings.Apart apart = writtenAs.hold(line.path());
+            if (apart != null) {
+                refused.add(apart.under(line.path()) + " and " + apart.other()
+                        + " differ only in case");
+            }
+        }
+        // The disk's answer for each directory a class goes under. A file is its owner's, and is
+        // taken away and written under the new spelling below; a directory is whatever else is
+        // in it too, and this renames none.
+        boolean rootIsThere = Files.isDirectory(output.root());
+        Path root = rootIsThere ? Path.of(nameOf(output.root())) : output.root();
+        Set<String> spelledOtherwise = new HashSet<>();
+        for (String directory : rootIsThere ? writtenAs.directories() : Set.<String>of()) {
+            if (spelledOtherwise.contains(parentOf(directory))) {
+                spelledOtherwise.add(directory);
+                continue;
+            }
+            Found found = Found.at(output, directory);
+            if (found != null && !found.name().equals(root.resolve(directory).toString())) {
+                spelledOtherwise.add(directory);
+                refused.add(directory + " is there as " + root.relativize(Path.of(found.name()))
+                        + ", and a directory is not renamed for a class: delete it and compile"
+                        + " again");
             }
         }
         Map<String, Found> there = new HashMap<>();
+        Map<String, String> askedFor = new HashMap<>();
         for (Line line : now) {
             Found found = Found.at(output, line.path());
             if (found != null) {
                 there.put(line.path(), found);
+                // Two that differ only in case are said above; this is any other two the disk
+                // already has as one.
+                String other = askedFor.putIfAbsent(found.name(), line.path());
+                if (other != null && !NameIgnoringCase.keyOf(other)
+                        .equals(NameIgnoringCase.keyOf(line.path()))) {
+                    refused.add(line.path() + " and " + other + " are one file here");
+                }
             }
         }
+        Set<String> theirDirectories = new HashSet<>();
         for (Line line : before) {
-            String mine = writtenAs.get(NameIgnoringCase.keyOf(line.path()));
             String theirs = recorded.nameOf(line.path());
+            if (scope.holds(line.owner()) || theirs == null) {
+                continue;
+            }
+            Spellings.Apart under = theirDirectories.add(parentOf(line.path()))
+                    ? writtenAs.apartFromADirectoryOf(line.path()) : null;
+            if (under != null) {
+                refused.add(under.other() + " differs only in case from " + under.name()
+                        + ", which " + line.path() + " of " + line.owner() + " is under");
+                continue;
+            }
+            Spellings.Apart apart = writtenAs.apartFrom(line.path());
             // Where the two are one file here, what that file holds decides, below.
-            if (mine != null && !mine.equals(line.path()) && !scope.holds(line.owner())
-                    && theirs != null
-                    && !(there.containsKey(mine) && there.get(mine).name().equals(theirs))) {
-                refused.add(mine + " differs only in case from " + line.path()
+            if (apart != null
+                    && !(there.containsKey(apart.other())
+                            && there.get(apart.other()).name().equals(theirs))) {
+                refused.add(apart.other() + " differs only in case from " + line.path()
                         + ", which " + line.owner() + " wrote");
             }
         }
@@ -446,6 +495,84 @@ public final class WrittenClasses {
      *                  be written
      */
     private record Admitted(List<String> respelled, Set<String> held) {}
+
+    /**
+     * How each name in the output is spelled by the classes held so far: the path of each class
+     * and each directory one is under. A path is a name in a directory in a directory, and the
+     * rule of names is asked of every one of them, since a disk that takes {@code shop} and
+     * {@code Shop} as one directory puts the classes under both into it.
+     */
+    private static final class Spellings {
+
+        private final Map<String, String> byKey = new HashMap<>();
+        private final Set<String> directories = new LinkedHashSet<>();
+
+        /** A name, and another spelling of it that was held before. */
+        record Apart(String name, String other) {
+
+            /** {@code path} as what this is about: itself, or the directory it is under. */
+            String under(String path) {
+                return name.equals(path) ? path : path + ", under " + name + ",";
+            }
+        }
+
+        /**
+         * Holds {@code path} and each directory it is under, and answers the first of them held
+         * before in another spelling, outermost first, or null.
+         */
+        Apart hold(String path) {
+            Apart first = null;
+            String directory = parentOf(path);
+            if (!directory.isEmpty() && !directories.contains(directory)) {
+                int slash = -1;
+                do {
+                    slash = directory.indexOf('/', slash + 1);
+                    String upTo = slash < 0 ? directory : directory.substring(0, slash);
+                    if (directories.add(upTo)) {
+                        Apart apart = held(upTo);
+                        first = first != null ? first : apart;
+                    }
+                } while (slash >= 0);
+            }
+            Apart apart = held(path);
+            return first != null ? first : apart;
+        }
+
+        private Apart held(String name) {
+            String other = byKey.putIfAbsent(NameIgnoringCase.keyOf(name), name);
+            return other == null || other.equals(name) ? null : new Apart(name, other);
+        }
+
+        /** Every directory a class held is under, one that is above another before it. */
+        Set<String> directories() {
+            return directories;
+        }
+
+        /** {@code name} and the spelling held of it, where that is another, or null. */
+        Apart apartFrom(String name) {
+            String other = byKey.get(NameIgnoringCase.keyOf(name));
+            return other == null || other.equals(name) ? null : new Apart(name, other);
+        }
+
+        /** The outermost directory {@code path} is under that is held in another spelling. */
+        Apart apartFromADirectoryOf(String path) {
+            String directory = parentOf(path);
+            for (int slash = directory.indexOf('/'); slash >= 0;
+                    slash = directory.indexOf('/', slash + 1)) {
+                Apart apart = apartFrom(directory.substring(0, slash));
+                if (apart != null) {
+                    return apart;
+                }
+            }
+            return directory.isEmpty() ? null : apartFrom(directory);
+        }
+    }
+
+    /** The directory {@code path} is in, as the record writes paths, or the empty string. */
+    private static String parentOf(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? "" : path.substring(0, slash);
+    }
 
     /** What a file holds, as the digest a line of the record writes, read once where it is asked. */
     private static final class Content {

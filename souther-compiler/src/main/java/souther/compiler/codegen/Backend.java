@@ -753,8 +753,10 @@ public final class Backend {
                 // body moves aside. A recursive call is an `invokestatic` of the called name (a tail
                 // call to the same helper loops instead and adds no frame), so putting the counting
                 // there is what makes a recursion count itself however it is reached — from a row, from
-                // a fixture's helper, or from another helper in its group.
-                String emitted = ctx.counting() ? called + "$body" : called;
+                // a fixture's helper, or from another helper in its group. The body's name holds
+                // `$$`, which the name of no definition comes to: a qualified name's dots are
+                // each one `$` between two parts, so `X$$body` is not the `X.body` of anything.
+                String emitted = ctx.counting() ? called + "$$body" : called;
                 if (ctx.counting()) {
                     cb.withMethodBody(called, desc, ClassFile.ACC_STATIC,
                             code -> emitDepthCounted(code, cdFns, emitted, desc, n));
@@ -1008,7 +1010,7 @@ public final class Backend {
     /** A no-arg factory for a unit case: the type has exactly one value, so it hands that out. */
     private void emitUnitFactory(ClassBuilder cb, TypeSymbol typeName) {
         ClassDesc caseCd = ctx.cd(typeName);
-        cb.withMethodBody(SoutherJvmAbi.typeName(typeName.name()), MethodTypeDesc.of(caseCd),
+        cb.withMethodBody(SoutherJvmAbi.factoryOf(typeName), MethodTypeDesc.of(caseCd),
                 ClassFile.ACC_PROTECTED | ClassFile.ACC_FINAL, code -> {
                     loadSharedInstance(code, caseCd);
                     code.areturn();
@@ -1032,7 +1034,7 @@ public final class Backend {
         SequencedMap<String, Type> fields = ctx.laidOutFields(data);
         ClassDesc[] fieldDs = fieldDescs(fields, ctx);
         String sig = factorySignature(fields, cdType);
-        cb.withMethod(SoutherJvmAbi.typeName(data.name()), MethodTypeDesc.of(cdType, fieldDs),
+        cb.withMethod(SoutherJvmAbi.factoryOf(construct), MethodTypeDesc.of(cdType, fieldDs),
                 ClassFile.ACC_PROTECTED | ClassFile.ACC_FINAL, mb -> {
                     if (sig != null) mb.with(SignatureAttribute.of(MethodSignature.parseFrom(sig)));
                     mb.withCode(code -> {

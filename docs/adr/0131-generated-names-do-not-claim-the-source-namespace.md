@@ -124,7 +124,9 @@ its own, whose function has a fixed name and whose types arrive under marked ali
 - *The portability rule.* Two generated names that differ only in case, by the language's own
   fixed comparison, are not held together, so that what a module compiles to does not depend on the
   disk it is written to. The rule is no file system's table and does not claim that names it keeps
-  apart are two files everywhere.
+  apart are two files everywhere. A name written out as a path is a name in each directory on the
+  way, and the rule is asked of every one of them: `shop.order` and `Shop.customer` are apart only
+  in the case of `shop`.
 - *The output directory.* Whether a file about to be written is another's is asked of the
   directory itself, where it is written.
 
@@ -153,6 +155,27 @@ processor and a compile against another project's classes agree. It is applied t
 and nowhere else: the model, the JSON a value is carried as, a decoder's error path and every
 diagnostic say the name as written. The frontend's refusal of a field called `hashCode` is
 withdrawn with it; a rule of one target had become a rule of the language.
+
+The name of a type and the name of an operation generated on it are two things, and only the
+first is the source's name written for the target.
+
+| What is named | What the name is made from |
+|---|---|
+| a type, a field | the source's name, and the target's rule for that place |
+| building a value of a type | the operation, and the type's whole identity |
+| encoding or decoding one | the operation, in a scope that is the type's (`$Codec`) |
+| running a behavior | the operation (`apply`), in a scope that is the behavior's |
+
+The factories on the base class of an injected behavior were the second row written as the first:
+`Order(123)`, a method called what the type is called, in a scope that also holds `apply`, the
+methods of `Object`, and the factory of every other type the behavior builds. A type called
+`apply` made two methods of one descriptor, one called `hashCode` a method Java reads as
+`Object`'s with another answer, and `sales.Order` beside `shipping.Order` two methods apart only
+in what they return. A factory is now `$construct$Declared$sales$Order(123)`: the operation and
+the identity, spelled as a bridge case spells a member. It stays a `protected` method of the
+base, so who may build a value is as it was. A scope of its own (`base.$New.Order(...)`) was
+considered and does not serve: a static member class is outside what `protected` confines, and
+its methods would still meet `Object`'s and each other's.
 
 Two things are left unescaped and said instead. Which characters a Java identifier holds is the
 running JDK's answer, so a name outside them is written as it is, loads, and is one Java source

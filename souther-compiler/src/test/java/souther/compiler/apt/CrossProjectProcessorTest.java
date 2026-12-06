@@ -119,7 +119,9 @@ class CrossProjectProcessorTest {
                     @Override
                     public Result apply(record$ given) {
                         int$ held = given.class$();
-                        return held.value() > given.record() ? native$() : record$(held, 0L);
+                        return held.value() > given.record()
+                                ? $construct$Declared$shop$new$native()
+                                : $construct$Declared$shop$new$record(held, 0L);
                     }
                 }
                 """);

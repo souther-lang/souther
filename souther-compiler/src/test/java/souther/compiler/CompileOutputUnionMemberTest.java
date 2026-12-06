@@ -295,7 +295,9 @@ class CompileOutputUnionMemberTest {
                 import down.$Case$Declared$up$Yen;
                 public final class HalfOwed extends Owed {
                     @Override public Owed.Result apply(Yen a) {
-                        return a.value() > 0 ? new $Case$Declared$up$Yen(Yen(a.value() / 2)) : NothingOwed();
+                        return a.value() > 0
+                                ? new $Case$Declared$up$Yen($construct$Declared$up$Yen(a.value() / 2))
+                                : $construct$Declared$down$NothingOwed();
                     }
                 }
                 """);

@@ -3579,12 +3579,14 @@ public final class Bodies {
 
     /**
      * The modules of this compilation that cannot be held beside one declared before them, each with
-     * that earlier module: the two names differ only in case. Read off the layout once, and asked by
-     * each module's check for the one name that is its own.
+     * what the two are apart in: a name of the one, or a name it is under, differs only in case
+     * from one of the other. Read off the layout once, and asked by each module's check for the
+     * one name that is its own.
      */
-    public record ModulesApartOnlyInCase() implements Key<Map<String, String>> {
+    public record ModulesApartOnlyInCase()
+            implements Key<Map<String, JvmClassNames.ApartOnlyInCase>> {
         @Override
-        public Answer<Map<String, String>> compute(Db db) {
+        public Answer<Map<String, JvmClassNames.ApartOnlyInCase>> compute(Db db) {
             Front.Layout.Of layout = db.ask(new Front.Layout()).value();
             return Answer.of(layout == null ? Map.of() : Ordered.map(
                     JvmClassNames.modulesApartOnlyInCase(layout.idOfModule().keySet())));

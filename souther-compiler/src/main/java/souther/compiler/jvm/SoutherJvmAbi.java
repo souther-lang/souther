@@ -301,8 +301,9 @@ public final class SoutherJvmAbi {
     }
 
     /**
-     * What the class of a type a model calls {@code type} is called in its package, and so what a
-     * method answering one is called where it is named after the type.
+     * What the class of a type a model calls {@code type} is called in its package. The name of
+     * the class and of nothing done to it: an operation on the type is named for itself
+     * ({@link #factoryOf}, {@link CodecFactory}).
      */
     public static String typeName(String type) {
         return writable(type,
@@ -404,6 +405,23 @@ public final class SoutherJvmAbi {
             case TypeSymbol.AtModule at -> "Declared$" + at.key().module().replace('.', '$')
                     + "$" + at.key().name();
         };
+    }
+
+    /**
+     * What the method that builds {@code type} is called on the base class of an injected
+     * behavior ({@code $construct$Declared$demo$Order}).
+     *
+     * <p>The name of an operation on a type and not the type's name: it says what is done and
+     * the whole identity of what it is done to, spelled as a bridge case spells it
+     * ({@link #memberOf(TypeSymbol)}). The base's methods are one scope with {@code apply}, with
+     * what every class has of {@code Object}, and with the factory of every other type the
+     * behavior builds, and a type may be called {@code apply} or {@code hashCode}, or what a type
+     * of another module is called. Under the type's own name those are two methods of one
+     * descriptor, or two that differ only in what they return, which Java cannot call. This holds
+     * a {@code $}, so it is no name of the source or of Java's, and two types are two names.
+     */
+    public static String factoryOf(TypeSymbol type) {
+        return "$construct$" + memberOf(type);
     }
 
     /**

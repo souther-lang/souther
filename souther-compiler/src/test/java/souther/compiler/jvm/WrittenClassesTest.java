@@ -444,6 +444,88 @@ class WrittenClassesTest {
         assertFalse(Files.exists(dir.resolve(RECORD)));
     }
 
+    /**
+     * A directory is a name as a class is: two classes under directories that differ only in
+     * case are refused on any disk, written at once or one of them there from an owner outside
+     * the scope, and two under one directory are not.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // there from b, written by a,              refused
+        "'',             shop.order.A Shop.customer.B, true",
+        "shop.order.A,   Shop.customer.B,              true",
+        "shop.order.A,   shop.Order.B,                 true",
+        "shop.order.A,   shop.customer.B,              false",
+    })
+    void classesUnderDirectoriesThatDifferOnlyInCaseAreRefusedOnAnyDisk(
+            String there, String written, boolean refused, @TempDir Path dir) throws IOException {
+        if (!there.isEmpty()) {
+            write(dir, Map.of("b", Map.of(there, cls("b's"))), Set.of("b"));
+        }
+        List<String> record = there.isEmpty() ? List.of() : recorded(dir);
+        Map<String, ClassFileImage> classes = new LinkedHashMap<>();
+        for (String name : written.split(" ")) {
+            classes.put(name, cls(name));
+        }
+
+        if (!refused) {
+            write(dir, Map.of("a", classes), Set.of("a"));
+            assertTrue(Files.exists(dir.resolve("shop/customer/B.class")));
+            return;
+        }
+        assertThrows(IOException.class, () -> write(dir, Map.of("a", classes), Set.of("a")));
+        assertEquals(record, there.isEmpty() ? List.of() : recorded(dir));
+        for (String name : classes.keySet()) {
+            assertFalse(Files.exists(dir.resolve(name.replace('.', '/') + ".class")),
+                    "no class of the write is there");
+        }
+    }
+
+    /**
+     * A class is at the path its name says, whatever the disk: an owner that respells its
+     * package in another case either has the class under the new directory, or is refused with
+     * the class and the record as they were. It is never written into the directory of the old
+     * spelling, where a jar made of the directory would hold it under a name no loader asks for.
+     */
+    @Test
+    void aClassIsNeverWrittenUnderADirectoryOfAnotherSpellingThanItsPackage(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("a", Map.of("shop.Order", cls("old"))), Set.of("a"));
+        List<String> record = recorded(dir);
+
+        try {
+            write(dir, Map.of("a", Map.of("Shop.Order", cls("new"))), Set.of("a"));
+        } catch (IOException refused) {
+            assertEquals("old", Files.readString(dir.resolve("shop/Order.class")));
+            assertEquals(record, recorded(dir));
+            return;
+        }
+        assertEquals(dir.toRealPath().resolve("Shop/Order.class"),
+                dir.resolve("Shop/Order.class").toRealPath());
+        assertEquals(List.of(line("Shop/Order.class", "a", "new")), recorded(dir));
+    }
+
+    /**
+     * Two classes the disk already has as one file, by a rule of its own that is not case, are
+     * refused before either is written.
+     */
+    @Test
+    void twoClassesTheDiskAlreadyHasAsOneFileAreRefusedBeforeTheWrite(@TempDir Path dir)
+            throws IOException {
+        String composed = "p.Café";
+        String decomposed = "p.Café";
+        write(dir, Map.of("a", Map.of(composed, cls("old"))), Set.of("a"));
+        Assumptions.assumeTrue(Files.exists(dir.resolve("p/Café.class")),
+                "this file system tells the two compositions apart");
+        List<String> record = recorded(dir);
+
+        assertThrows(IOException.class, () -> write(dir,
+                Map.of("a", Map.of(composed, cls("one"), decomposed, cls("two"))), Set.of("a")));
+
+        assertEquals(record, recorded(dir));
+        assertEquals("old", Files.readString(dir.resolve("p/Café.class")));
+    }
+
     /** Two hard links to one file's contents are two names, and taking back both deletes both. */
     @Test
     void twoNamesForOneFilesContentsAreTwoNamesToTakeBack(@TempDir Path dir) throws IOException {

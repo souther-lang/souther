@@ -37,7 +37,7 @@ class CompileImportedBehaviorUseTest {
             package probe.inventory;
             public final class AllocateImpl extends $Behavior.Allocate {
                 public Allocated apply(Sku sku, Quantity quantity) {
-                    return Allocated(sku, quantity);
+                    return $construct$Declared$probe$inventory$Allocated(sku, quantity);
                 }
             }
             """;

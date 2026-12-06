@@ -182,7 +182,7 @@ class CompileInjectedMultiArgTest {
         String impl = """
                 package demo;
                 public final class NowImpl extends $Behavior.Now {
-                    public R apply() { return R(41); }
+                    public R apply() { return $construct$Declared$demo$R(41); }
                 }
                 """;
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(src));
@@ -216,7 +216,7 @@ class CompileInjectedMultiArgTest {
         String impl = """
                 package demo;
                 public final class NowImpl extends $Behavior.Now {
-                    public R apply() { return R(40); }
+                    public R apply() { return $construct$Declared$demo$R(40); }
                 }
                 """;
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(src));
@@ -278,7 +278,7 @@ class CompileInjectedMultiArgTest {
         String impl = """
                 package demo;
                 public final class SendImpl extends $Behavior.Send {
-                    public R apply(A a, B b) { return R(a.x() + b.y()); }
+                    public R apply(A a, B b) { return $construct$Declared$demo$R(a.x() + b.y()); }
                 }
                 """;
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(src));
@@ -297,7 +297,7 @@ class CompileInjectedMultiArgTest {
             package demo;
             public final class SendImpl extends $Behavior.Send {
                 public R apply(A a, B b) {
-                    return R(a.x() + b.y());   // inherited protected factory for `constructs R`
+                    return $construct$Declared$demo$R(a.x() + b.y());   // inherited protected factory for `constructs R`
                 }
             }
             """;
@@ -347,7 +347,7 @@ class CompileInjectedMultiArgTest {
                 package demo;
                 public final class ScaleImpl extends $Behavior.Scale {
                     public R apply(Long n, A a) {
-                        return R(n * a.x());
+                        return $construct$Declared$demo$R(n * a.x());
                     }
                 }
                 """;

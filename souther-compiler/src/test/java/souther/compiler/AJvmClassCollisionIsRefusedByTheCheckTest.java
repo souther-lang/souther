@@ -4,7 +4,9 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Located;
+import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
@@ -18,6 +20,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * A module whose classes the JVM cannot hold — two of its identities spelled as one class, or as two
@@ -288,6 +291,30 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
                         + " would be written out is it refused");
     }
 
+    /**
+     * A name a module is under is held to the rule as the module's own is: the classes of
+     * {@code shop.order} and of {@code Shop.customer} go under {@code shop} and {@code Shop},
+     * one directory where case is not told apart. Two modules under one spelling are not refused.
+     */
+    @Test
+    void twoModulesUnderNamesThatDifferOnlyInCaseAreSaidAtTheSecond() {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("a.sou", "module shop.order\n\ndata Cart = { n: Int }\n");
+        sources.put("b.sou", "module shop.customer\n\ndata Card = { n: Int }\n");
+        sources.put("c.sou", "module Shop.customer\n\ndata Till = { n: Int }\n");
+        Compilation compilation = Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
+                .writtenOn(TestDay.DATE);
+
+        ACompiledModel.refusedWith(List.of("E2105"), compilation);
+        Map<SourceId, List<Diagnostic>> said = Located.diagnosticsOf(compilation.diagnostics());
+        assertEquals(List.of(), said.getOrDefault(new SourceId("a.sou"), List.of()));
+        assertEquals(List.of(), said.getOrDefault(new SourceId("b.sou"), List.of()),
+                "two modules under one spelling of a name stand together");
+        assertEquals(new ModuleMessage.TwoModulesDifferOnlyInCase(
+                        "Shop.customer", "Shop", "shop.order", "shop"),
+                said.get(new SourceId("c.sou")).getFirst().said());
+    }
+
     private static final String A_TYPE_CALLED_ORDER = """
             module demo
 
@@ -363,6 +390,45 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
         ACompiledModel.refusedWith(List.of(),
                 Compilation.ofSource(A_TYPE_CALLED_ORDER, "Main", aModuleThere)
                         .writtenOn(TestDay.DATE));
+    }
+
+    /**
+     * What is compared is the name each is written under and not the one the model gives it. A
+     * type called {@code record} is the class {@code record$} and a module's part called that is
+     * the package {@code record}, so the two stand together, compiled at once or one of them read
+     * off the class path; {@code int} is written {@code int$} in both places, and is refused.
+     */
+    @Test
+    void aTypeAndAModuleAreHeldToTheNamesTheyAreWrittenUnder() {
+        String aModule = """
+                module demo.%s exposing ( Line )
+
+                data Line = { n: Int }
+                """;
+        String aType = """
+                module demo
+
+                import demo.%1$s ( Line )
+
+                data %1$s = { line: Line }
+                """;
+        Map<String, String> together = new LinkedHashMap<>();
+        together.put("a.sou", aType.formatted("record"));
+        together.put("b.sou", aModule.formatted("record"));
+        ACompiledModel.refusedWith(List.of(),
+                Compilation.ofDocuments(together, Set.of(), ModulePath.EMPTY)
+                        .writtenOn(TestDay.DATE));
+        ACompiledModel.refusedWith(List.of(), Compilation.ofSource(aType.formatted("record"),
+                "Main", onThePath(aModule.formatted("record"))).writtenOn(TestDay.DATE));
+
+        ACompiledModel.refusedWith(List.of("E2111"), Compilation.ofSource(aType.formatted("int"),
+                "Main", onThePath(aModule.formatted("int"))).writtenOn(TestDay.DATE));
+
+        // Every word that is kept as a type's name and not as a package's is written apart.
+        for (String word : List.of("record", "permits", "sealed", "var", "yield")) {
+            assertNotEquals(SoutherJvmAbi.packageOf("demo." + word),
+                    SoutherJvmAbi.declaredValueClass("demo", word), word);
+        }
     }
 
     /**
