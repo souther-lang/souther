@@ -2,6 +2,7 @@ package souther.compiler.jvm;
 
 import souther.compiler.io.ConfinedTree;
 import souther.compiler.io.ConfinementException;
+import souther.compiler.jvm.NameIgnoringCase.Spellings;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,7 +18,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -67,6 +70,15 @@ import java.util.regex.Pattern;
  * <li>Ownership: once a write has finished, every file it wrote is recorded under the owner that
  *     wrote it and no other. A file outside the scope may still be recorded under more than one
  *     owner, left so by a write that stopped part way.</li>
+ * <li>Admission: a class is written only where the directory holds nothing, a class this compile
+ *     replaces, or exactly what is to be written; only where neither its path nor a directory
+ *     the path goes through differs in case alone from that of a class written beside it or of
+ *     one an owner outside the scope has there; and only into directories that are there, where
+ *     they are, under the spelling of the class's package; and only where no class is called
+ *     what a package is called, among the classes of the write and the ones an owner outside
+ *     the scope has there. All of the classes are held to that
+ *     before the record or any class is changed, so a write that is refused leaves both as they
+ *     were.</li>
  * <li>Confinement: nothing outside the output directory is touched, and nothing reached through a
  *     link in it.</li>
  * <li>Scope: a class recorded only under owners outside the scope is not replaced.</li>
@@ -142,7 +154,10 @@ public final class WrittenClasses {
     /**
      * What a write did.
      *
-     * @param written each class file written, in the order the classes were given
+     * @param written each class file the write settled, in the order the classes were given:
+     *                what the directory holds for this compile once the write is done. Whether
+     *                a file was written is not said: one that already held what was to be
+     *                written is left as it was and is listed all the same
      * @param removed each class file taken back
      */
     public record Outcome(List<Path> written, List<Path> removed) {}
@@ -253,8 +268,9 @@ public final class WrittenClasses {
      * @throws IllegalArgumentException when an owner is outside the scope, or two owners write one
      *         path
      * @throws IOException when an owner or a path cannot be written as a line of the record, or the
-     *         record would pass its bound, before anything is changed; when two classes written are
-     *         one file here; or when a class to be taken back cannot be read or deleted
+     *         record would pass its bound, or a class may not be written where it is to go
+     *         ({@link #admitted}), before anything is changed; when two classes
+     *         written are one file here; or when a class to be taken back cannot be read or deleted
      */
     public Outcome write(Map<String, Map<String, ClassFileImage>> classesByOwner) throws IOException {
         Map<String, byte[]> files = new LinkedHashMap<>();
@@ -283,11 +299,25 @@ public final class WrittenClasses {
         // at the end too. A record that already holds every line this writes is left as it is: a
         // compile of sources that did not change writes it neither here nor at the end.
         byte[] widenedRecord = rendered(widened);
+        Admitted admitted = admitted(now);
         if (!widened.equals(before)) {
             recordTree.write(recordName, widenedRecord);
         }
-
-        List<Path> written = output.writeAll(files);
+        // A name the directory holds in another case keeps that case when it is written over, so
+        // what is there is taken away first and the class is then written as it is now spelled.
+        for (String path : admitted.respelled()) {
+            output.deleteIfExists(path);
+        }
+        // A class the directory already holds as it is to be written is left alone: a compile of
+        // sources that did not change writes no class, and what reads the directory by the time a
+        // file was last written sees none of them as new.
+        Map<String, byte[]> changed = new LinkedHashMap<>(files);
+        changed.keySet().removeAll(admitted.held());
+        Iterator<Path> placed = output.writeAll(changed).iterator();
+        List<Path> written = new ArrayList<>();
+        for (String path : files.keySet()) {
+            written.add(admitted.held().contains(path) ? output.resolve(path) : placed.next());
+        }
         Set<String> writtenNames = namesOf(written);
 
         // Looked at now, after the classes are written, for the names as they are now. A class that
@@ -324,17 +354,238 @@ public final class WrittenClasses {
     }
 
     /**
-     * The name in the output of each file written. Two classes written to one name — names that
-     * differ only in case, where cases are not told apart — are an error: the second replaced the
-     * first, and the directory does not hold both.
+     * Holds the classes about to be written against the directory and the record as they are, and
+     * answers what they met there ({@link Admitted}).
+     * Asked before the record or a class is changed, so a write it refuses changes neither.
+     *
+     * <p>Two things are asked of each class, and they are different questions. One is the
+     * language's rule of names ({@link NameIgnoringCase}), which no disk decides: two classes
+     * written at once, or one written now and one an owner outside the scope is recorded as having
+     * written and still has there, may not differ only in case, whether or not this directory
+     * would keep them as two files. It is asked of the class's path and of every directory the
+     * path goes through ({@link Spellings}), so {@code shop/order} and {@code Shop/customer} are
+     * refused as {@code p/Amount.class} and {@code p/AMOUNT.class} are. The other is what the
+     * directory has at the place the class is to go, which only the disk says ({@link Found}):
+     * the class is written there when nothing is there, when what is there is this compile's to
+     * replace, or when it already holds exactly what is to be written. What an owner outside the
+     * scope is recorded as having written, and what no line of the record accounts for — a class
+     * javac wrote, or one of a record that is gone — is not this compile's to write over. The
+     * disk answers for the directories too: one that is there under another spelling than the
+     * class's package is refused and not renamed, because a class written into it would be a
+     * file whose path is not its name, and what else the directory holds is not this compile's
+     * to move. Two classes the disk already has as one file are refused here as well; two it
+     * would make one that are not there yet are found after the write ({@link #namesOf}).
+     *
+     * <p>A rule about names that are held together is asked of what the directory holds once
+     * the write is done, since that is where the classes of several compiles come together:
+     * the classes of this write, and the ones that stay as an owner's outside the scope
+     * ({@link #keptByAnother}, by the rule that decides what is taken back). What this
+     * compile's own sources wrote before and no longer write is taken back and is not among
+     * them. Two rules are asked of those classes: the one
+     * of case above, and Java's that a class and a package are not called the same, which the
+     * check of a module asks of one compilation and cannot ask of a compile that came before.
+     * A class file this record does not name, javac's or another record's, is outside both.
+     *
+     * @throws IOException naming every class that may not be written and why
+     */
+    private Admitted admitted(Set<Line> now) throws IOException {
+        Recorded recorded = Recorded.of(output, before, scope);
+        List<String> refused = new ArrayList<>();
+        List<String> respelled = new ArrayList<>();
+        Set<String> held = new HashSet<>();
+        // The disk's answer for what is where each class goes and for the directory it goes into.
+        // A file is its owner's, and is taken away and written under the new spelling below; a
+        // directory is whatever else is in it too, and this renames none.
+        Path root = Files.isDirectory(output.root()) ? Path.of(nameOf(output.root())) : null;
+        Map<String, Found> there = new HashMap<>();
+        Map<String, String> askedFor = new HashMap<>();
+        // Each directory a class of the write goes under, with the first such class, and whether
+        // the disk has it under that spelling. One that is not there has none under it either.
+        Map<String, Line> under = new HashMap<>();
+        Map<String, Boolean> thereAsSpelled = new HashMap<>();
+        Set<String> parents = new HashSet<>();
+        for (Line line : now) {
+            String path = line.path();
+            boolean asked = root == null;
+            if (parents.add(path.substring(0, Math.max(0, path.lastIndexOf('/'))))) {
+                for (int at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) {
+                    String directory = path.substring(0, at);
+                    under.putIfAbsent(directory, line);
+                    if (asked) {
+                        continue;
+                    }
+                    Boolean asSpelled = thereAsSpelled.get(directory);
+                    if (asSpelled == null) {
+                        Found into = Found.at(output, directory);
+                        asSpelled = into != null
+                                && into.name().equals(root.resolve(directory).toString());
+                        thereAsSpelled.put(directory, asSpelled);
+                        if (into != null && !asSpelled) {
+                            refused.add(directory + " is there as "
+                                    + root.relativize(Path.of(into.name())) + ", and a directory,"
+                                    + " which may hold what others wrote, is not renamed for a"
+                                    + " class");
+                        }
+                    }
+                    asked = !asSpelled;
+                }
+            }
+            Found found = Found.at(output, line.path());
+            if (found != null) {
+                there.put(line.path(), found);
+                String other = askedFor.putIfAbsent(found.name(), line.path());
+                // Two that differ only in case are said below, of every disk.
+                if (other != null && !NameIgnoringCase.keyOf(other)
+                        .equals(NameIgnoringCase.keyOf(line.path()))) {
+                    refused.add(line.path() + " and " + other + " are one file here");
+                }
+            }
+        }
+        // The rules of names, of every disk. Every class the directory holds once the write is
+        // done is held first: what stays as an owner's outside the scope, and what is written.
+        // Then each class of the write is asked about, so an answer is of all of them and of no
+        // order they came in.
+        Spellings<Line> spelled = new Spellings<>('/');
+        Map<String, Content> contents = new HashMap<>();
+        List<Line> theirsThere = new ArrayList<>();
+        for (Map.Entry<String, List<Line>> name : recorded.byName().entrySet()) {
+            Found found = recorded.found(name.getKey());
+            for (Line theirs : keptByAnother(found, name.getValue(),
+                    contents.computeIfAbsent(name.getKey(), _ -> new Content(found.file())))) {
+                spelled.hold(theirs.path(), theirs);
+                theirsThere.add(theirs);
+            }
+        }
+        for (Line line : now) {
+            spelled.hold(line.path(), line);
+        }
+        for (Line line : now) {
+            Spellings.Apart<Line> apart = spelled.apartOf(line.path());
+            if (apart == null) {
+                continue;
+            }
+            boolean whole = apart.name().equals(line.path());
+            Line by = apart.by();
+            String mine = whole ? line.path() : line.path() + ", under " + apart.name() + ",";
+            if (scope.holds(by.owner())) {
+                refused.add(mine + " and " + apart.other() + " differ only in case");
+            } else if (!whole) {
+                refused.add(mine + " differs only in case from " + apart.other() + ", which "
+                        + by.path() + " of " + by.owner() + " is under");
+            } else if (!(there.containsKey(line.path()) && there.get(line.path()).name()
+                    .equals(recorded.nameOf(by.path())))) {
+                // Where the two are one file here, what that file holds decides, below.
+                refused.add(mine + " differs only in case from " + apart.other() + ", which "
+                        + by.owner() + " wrote");
+            }
+        }
+        // Java's rule, of the same classes now that all are held: a class and a package of one
+        // name are one name declared twice (JLS §7.1), and Java source then names nothing in
+        // the package. A class of this write is held to every directory a class is under, and
+        // a class that is another's to the directories a class of this write goes under.
+        for (Line line : now) {
+            Line inIt = spelled.holderOf(packageNamedAs(line));
+            if (inIt != null) {
+                refused.add(line.path() + " is a class called what the package of "
+                        + inIt.path() + " is called, and Java names nothing in such a package");
+            }
+        }
+        for (Line theirs : theirsThere) {
+            Line mine = under.get(packageNamedAs(theirs));
+            if (mine != null) {
+                refused.add(mine.path() + " is in a package called what the class "
+                        + theirs.path() + " of " + theirs.owner()
+                        + " is called, and Java names nothing in such a package");
+            }
+        }
+        for (Line line : now) {
+            Found found = there.get(line.path());
+            if (found == null) {
+                continue;
+            }
+            List<Line> lines = recorded.of(found.name());
+            Content content = contents.computeIfAbsent(found.name(),
+                    _ -> new Content(found.file()));
+            if (lines == null || !replaces(found, lines, content)) {
+                if (!found.attributes().isRegularFile()) {
+                    // No class anybody wrote. That a class cannot go there is the write's to say.
+                    continue;
+                }
+                String onDisk = content.digest();
+                Line keeper = lines == null ? null : keeperOf(lines, onDisk);
+                if (keeper != null) {
+                    refused.add(line.path() + " is a class " + keeper.owner() + " wrote"
+                            + (keeper.path().equals(line.path()) ? "" : " as " + keeper.path()));
+                    continue;
+                }
+                if (!onDisk.equals(line.sha256())) {
+                    refused.add(line.path() + " is there and is not recorded as written from"
+                            + " the sources being compiled");
+                    continue;
+                }
+            }
+            if (!Path.of(found.name()).getFileName().toString()
+                    .equals(Path.of(line.path()).getFileName().toString())) {
+                respelled.add(line.path());
+            } else if (content.wasRead() && content.digest().equals(line.sha256())) {
+                // Known from a reading already made; a file is not read to find this out.
+                held.add(line.path());
+            }
+        }
+        if (!refused.isEmpty()) {
+            throw new IOException("nothing was written to " + output.root() + ": "
+                    + String.join("; ", refused) + ". A compile writes over the classes its own"
+                    + " sources wrote before. Compile the sources that wrote the others in the"
+                    + " same run, or write to another directory, or build clean with the tool"
+                    + " that owns this one");
+        }
+        return new Admitted(respelled, held);
+    }
+
+    /**
+     * What the classes about to be written met in the directory.
+     *
+     * @param respelled the paths the directory holds under another spelling of the file's name
+     * @param held      the paths the directory holds under this spelling with exactly what is to
+     *                  be written
+     */
+    private record Admitted(List<String> respelled, Set<String> held) {}
+
+    /** What a file holds, as the digest a line of the record writes, read once where it is asked. */
+    private static final class Content {
+
+        private final Path file;
+        private String digest;
+
+        Content(Path file) {
+            this.file = file;
+        }
+
+        String digest() throws IOException {
+            if (digest == null) {
+                digest = digestOf(file);
+            }
+            return digest;
+        }
+
+        boolean wasRead() {
+            return digest != null;
+        }
+    }
+
+    /**
+     * The name in the output of each file written. Two classes written to one name are an error:
+     * the second replaced the first, and the directory does not hold both. Names differing only
+     * in case never get here, being refused before the write; this is the disk's own answer, for
+     * two names it takes as one by a rule of its own that no rule of names foresaw.
      */
     private static Set<String> namesOf(List<Path> written) throws IOException {
         Map<String, Path> byName = new HashMap<>();
         for (Path path : written) {
             Path other = byName.putIfAbsent(nameOf(path), path);
             if (other != null) {
-                throw new IOException(other + " and " + path + " are one file here: two classes"
-                        + " whose names differ only in case cannot both be written to this directory");
+                throw new IOException(other + " and " + path + " are one file here: this"
+                        + " directory does not keep the two classes apart");
             }
         }
         return byName.keySet();
@@ -448,8 +699,14 @@ public final class WrittenClasses {
      * it always has.
      */
     private boolean replaces(Found found, List<Line> lines) throws IOException {
+        return replaces(found, lines, new Content(found.file()));
+    }
+
+    /** As above, reading what the file holds through {@code content}, which keeps what it read. */
+    private boolean replaces(Found found, List<Line> lines, Content content) throws IOException {
         if (!found.attributes().isRegularFile()
-                || !found.file().getFileName().toString().endsWith(CLASS_SUFFIX)) {
+                || !found.file().getFileName().toString().endsWith(CLASS_SUFFIX)
+                || lines.stream().noneMatch(line -> scope.holds(line.owner()))) {
             return false;
         }
         boolean namedAlone = lines.stream()
@@ -461,12 +718,47 @@ public final class WrittenClasses {
         if (!digestOutside && !(digestInScope && !namedAlone)) {
             return namedAlone;
         }
-        String onDisk = digestOf(found.file());
-        boolean keptOutside = lines.stream()
-                .anyMatch(line -> !scope.holds(line.owner()) && onDisk.equals(line.sha256()));
+        String onDisk = content.digest();
         boolean writtenInScope = lines.stream()
                 .anyMatch(line -> scope.holds(line.owner()) && onDisk.equals(line.sha256()));
-        return !keptOutside && (namedAlone || writtenInScope);
+        return keeperOf(lines, onDisk) == null && (namedAlone || writtenInScope);
+    }
+
+    /** The line outside the scope that says it wrote what is there, {@code onDisk}, or null. */
+    private Line keeperOf(List<Line> lines, String onDisk) {
+        for (Line line : lines) {
+            if (!scope.holds(line.owner()) && onDisk.equals(line.sha256())) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The lines of owners outside the scope that {@code found} stays as once the write is done:
+     * none where it is nobody else's or is this compile's to replace. The other face of
+     * {@link #replaces}, so what a rule of names is asked of and what is taken back or written
+     * over are told apart by one rule: a record a stopped write left with two owners for one
+     * file has the one whose line the content bears out, and the file is read only where a line
+     * in scope makes that a question.
+     *
+     * <p>Every such line and not one of them. Two classes whose names this disk takes for one
+     * file are two names another wrote, and a rule of names is asked of names: which of the
+     * two the file is called here is the disk's, and what is refused is not to depend on it.
+     */
+    private List<Line> keptByAnother(Found found, List<Line> lines, Content content)
+            throws IOException {
+        if (replaces(found, lines, content)) {
+            return List.of();
+        }
+        String onDisk = content.wasRead() ? content.digest() : null;
+        List<Line> kept = new ArrayList<>();
+        for (Line line : lines) {
+            if (!scope.holds(line.owner()) && (onDisk == null || onDisk.equals(line.sha256()))) {
+                kept.add(line);
+            }
+        }
+        return kept;
     }
 
     /**
@@ -496,6 +788,11 @@ public final class WrittenClasses {
     }
 
     private static final String CLASS_SUFFIX = ".class";
+
+    /** The directory of the package that is called what the class {@code line} is of is called. */
+    private static String packageNamedAs(Line line) {
+        return line.path().substring(0, line.path().length() - CLASS_SUFFIX.length());
+    }
 
     /** The digest of what the regular file {@code file} holds, as a line of the record writes it. */
     private static String digestOf(Path file) throws IOException {

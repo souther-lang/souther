@@ -109,6 +109,21 @@ public sealed interface GeneratedClass {
         }
     }
 
+    /**
+     * The class Java code asks for the codecs of {@code of} on: a member type of the class it is
+     * derived from, holding one static method for each codec there is. It holds no codec itself;
+     * each method answers the shared instance of the class that is one.
+     *
+     * <p>A member type and not methods of the class itself, because that class's own members are
+     * the model's: a field is read by a method of the field's name, and a field may be called
+     * {@code encoder}.
+     */
+    record Codec(Encodable of) implements GeneratedClass {
+        public Codec {
+            Require.derivedFrom(of);
+        }
+    }
+
     /** The class carrying a declared type's compile-time evaluation entry point. */
     record Ctfe(Value of) implements GeneratedClass {
         public Ctfe {

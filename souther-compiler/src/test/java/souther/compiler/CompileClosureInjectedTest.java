@@ -42,7 +42,7 @@ class CompileClosureInjectedTest {
             import java.util.Map;
             public final class DepImpl extends $Behavior.Dep {
                 public Out apply(In in) {
-                    Decoder d = Out.decoder();
+                    Decoder d = Out.$Codec.decoder();
                     Result r = d.decode(Map.of("v", "got:" + in.name()), Path.ROOT);
                     return (Out) ((Ok) r).value();
                 }

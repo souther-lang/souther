@@ -1,5 +1,7 @@
 package souther.compiler.codegen;
 
+import souther.compiler.jvm.SoutherJvmAbi;
+
 import java.lang.classfile.Annotation;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassElement;
@@ -70,17 +72,18 @@ final class Descriptors {
 
     /**
      * The {@code .sou} source file a generated class came from, for its {@code SourceFile} attribute:
-     * the module's simple name plus {@code .sou}. A class's package is its module name (a class is
-     * {@code module + "." + name}), so the file name is derived from {@link ClassDesc#packageName()}
-     * without threading the original path down. A single-file module named after its file (ADR-0043)
-     * makes this exact; a multi-segment module resolves to its last segment.
+     * the module's simple name plus {@code .sou}. A class's package is its module's
+     * ({@link SoutherJvmAbi#packageOf}), so the file name is derived from
+     * {@link ClassDesc#packageName()} without threading the original path down. A single-file
+     * module named after its file (ADR-0043) makes this exact; a multi-segment module resolves to
+     * its last segment.
      */
     private static String sourceFileName(ClassDesc cd) {
-        String pkg = cd.packageName();
-        if (pkg.isEmpty()) {
+        String module = SoutherJvmAbi.moduleIn(cd.packageName());
+        if (module.isEmpty()) {
             return "source.sou";
         }
-        return pkg.substring(pkg.lastIndexOf('.') + 1) + ".sou";
+        return module.substring(module.lastIndexOf('.') + 1) + ".sou";
     }
 
     static final ClassDesc CD_Object = ConstantDescs.CD_Object;

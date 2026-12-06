@@ -38,12 +38,6 @@ public final class DataChecker {
 
     private DataChecker() {}
 
-    /** The no-argument methods of {@code Object}: a field of one of these names would generate an
-     * accessor that collides with a method the class already has, so none can be a field name. This is
-     * the same list the JLS keeps a record component off. */
-    private static final Set<String> OBJECT_METHOD_NAMES = Set.of(
-            "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
-
     /** A constant newtype construction to verify after codegen: its wrapped constant and its site.
      * {@code type} says which module declared it — the check runs that module's generated class, not
      * one named after the module the construction is written in. {@code typeName} is what was
@@ -814,15 +808,6 @@ public final class DataChecker {
         // mapping that says what each of them holds.
         for (String field : TypeOps.fieldLayout(ctx.data(), ctx.symbols())) {
             Type held = fields.get(field);
-            // A field is read through an accessor of the same name, and a data is a record over its
-            // fields (spec §jvm-product). A no-argument method of Object is therefore taken: `toString` would
-            // emit a second `toString()` and the class would not load, and the rest cannot be a record
-            // component either. Reported here rather than left to codegen, as a duplicate name is.
-            if (OBJECT_METHOD_NAMES.contains(field)) {
-                throw CompileException.of(Diagnostic
-                                .at(fieldRegion(ctx.data(), field))
-                                .say(new DataMessage.AFieldTakesAMethodOfObject(ctx.data().name(), field)).build());
-            }
             if (TypeOps.withoutExternalForm(held, ctx.symbols()) instanceof Type.TupleOf) {
                 throw CompileException.of(Diagnostic
                                 .at(fieldRegion(ctx.data(), field))

@@ -7,6 +7,7 @@ import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.jvm.MemberClasses;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
@@ -99,10 +100,13 @@ public final class LinkageReader implements DeclarationReads {
 
     /** The member classes {@code projection} says its declaration is written as. */
     static List<LinkageProjection.MemberClass> membersOf(LinkageProjection projection) {
-        return projection instanceof LinkageProjection.Behavior behavior
-                ? Stream.concat(Stream.of(behavior.declaredAs()), behavior.answersAs().stream())
-                        .toList()
-                : List.of();
+        return switch (projection) {
+            case LinkageProjection.Behavior behavior -> Stream.of(Stream.of(behavior.declaredAs()),
+                    behavior.answersAs().stream(), behavior.answerCodecsAs().stream())
+                    .flatMap(each -> each).toList();
+            case LinkageProjection.Data data -> List.of(data.codecsAs());
+            case LinkageProjection.Value _ -> List.of();
+        };
     }
 
     private void member(LinkageProjection.MemberClass member) {
@@ -137,8 +141,9 @@ public final class LinkageReader implements DeclarationReads {
             return Optional.of(member.written());
         }
         ClassDesc cls = ClassDesc.ofInternalName(named);
-        boolean ofAModuleRead = cls.packageName().equals(module)
-                || read.keySet().stream().anyMatch(each -> each.module().equals(cls.packageName()));
+        String declaredIn = SoutherJvmAbi.moduleIn(cls.packageName());
+        boolean ofAModuleRead = declaredIn.equals(module)
+                || read.keySet().stream().anyMatch(each -> each.module().equals(declaredIn));
         return (ofAModuleRead || Descriptors.OF_A_LIBRARY_NOT_HELD.contains(cls))
                 ? Optional.empty() : MemberClasses.ofThisCompilers(named);
     }
@@ -190,6 +195,7 @@ public final class LinkageReader implements DeclarationReads {
             case GeneratedClass.BehaviorImpl b -> behaviorNamed(b.module(), b.behavior());
             case GeneratedClass.BehaviorResult b -> behaviorNamed(b.module(), b.behavior());
             case GeneratedClass.Encoder e -> named(e.of());
+            case GeneratedClass.Codec c -> named(c.of());
             case GeneratedClass.Decoder d -> named(d.of());
             case GeneratedClass.Ctfe c -> named(c.of());
             case GeneratedClass.Ensures e -> named(e.of());

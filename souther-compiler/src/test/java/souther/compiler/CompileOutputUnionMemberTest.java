@@ -260,10 +260,9 @@ class CompileOutputUnionMemberTest {
                 """));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
         Class<?> bridge = loader.loadClass(Emitted.bridgeCase("down", TypeSymbols.declared(new TypeKey("up", "Yen"))));
-        for (String factory : List.of("encoder", "decoder")) {
-            assertThrows(NoSuchMethodException.class, () -> bridge.getMethod(factory),
-                    "a bridge case is a JVM form, not a type with an external representation");
-        }
+        assertEquals(List.of(), List.of(bridge.getDeclaredClasses()),
+                "a bridge case is a JVM form, not a type with an external representation, so it"
+                        + " has no class its codecs are asked of");
         Object answered = Codecs.apply(Emitted.behaviorInterface(loader, "down", "owed").getMethod("of").invoke(null),
                 Codecs.decoded(loader, "up.Yen", 500L));
         Object held = answered.getClass().getMethod("value").invoke(answered);
@@ -296,7 +295,9 @@ class CompileOutputUnionMemberTest {
                 import down.$Case$Declared$up$Yen;
                 public final class HalfOwed extends Owed {
                     @Override public Owed.Result apply(Yen a) {
-                        return a.value() > 0 ? new $Case$Declared$up$Yen(Yen(a.value() / 2)) : NothingOwed();
+                        return a.value() > 0
+                                ? new $Case$Declared$up$Yen($construct$Declared$up$Yen(a.value() / 2))
+                                : $construct$Declared$down$NothingOwed();
                     }
                 }
                 """);

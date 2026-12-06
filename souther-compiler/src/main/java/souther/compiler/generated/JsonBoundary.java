@@ -5,6 +5,7 @@ import souther.compiler.check.CrossingMapKey;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.evaluate.EvaluationContext;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.LeafScalar;
 import souther.compiler.types.MapKeyRepresentation;
@@ -99,7 +100,8 @@ public final class JsonBoundary {
     private static Decoder<JsonNode, ?> decoderFor(ClassLoader loader, BoundaryInput shape) {
         return switch (shape) {
             case BoundaryInput.Scalar s -> leafDecoder(s.scalar());
-            case BoundaryInput.Nominal n -> codecOf(loader, n.name(), "jsonDecoder");
+            case BoundaryInput.Nominal n ->
+                    codecOf(loader, n.name(), SoutherJvmAbi.CodecFactory.JSON_DECODER);
             case BoundaryInput.ListOf l -> JsonDecoders.list(decoderFor(loader, l.element()));
             case BoundaryInput.SetOf s -> JsonDecoders.list(decoderFor(loader, s.element()))
                     .map(elements -> Sets.fromList(new ArrayList<Object>(elements), EvaluationContext.checkpoint()));
@@ -123,7 +125,8 @@ public final class JsonBoundary {
      */
     private static Decoder<Object, ?> keyDecoder(ClassLoader loader, CrossingMapKey key) {
         return switch (key.representation()) {
-            case MapKeyRepresentation.NamedKey n -> codecOf(loader, n.name(), "decoder");
+            case MapKeyRepresentation.NamedKey n ->
+                    codecOf(loader, n.name(), SoutherJvmAbi.CodecFactory.DECODER);
             case MapKeyRepresentation.Text _ -> text();
             // Through the same rules a field's text goes through, for the same reason.
             case MapKeyRepresentation.Lexical l -> temporal(text(), l.leaf());
@@ -206,24 +209,25 @@ public final class JsonBoundary {
     private static final String DUPLICATE_KEY_MESSAGE = "two keys are the same key once decoded";
 
     /**
-     * The named static decoder factory of a generated class — {@code jsonDecoder} for a value read
-     * from JSON, {@code decoder} for a map key, which is read from the string the object carried.
-     * Either erases at the reflection boundary.
+     * A decoder of a declared type — {@code jsonDecoder} for a value read from JSON,
+     * {@code decoder} for a map key, which is read from the string the object carried. Either
+     * erases at the reflection boundary.
      *
      * <p>The name came out of the witness, so it is one a model declared and one this compilation
-     * generated a class for, and that class carries both factories. There is nothing here to report:
+     * generated a class for, and the class its codecs are asked of answers both. There is nothing here to report:
      * a reflective failure would mean the class this run emitted is not the class it emitted, which
      * is not something a reader of the boundary can say anything useful about.
      */
-    private static <I> Decoder<I, ?> codecOf(ClassLoader loader, TypeSymbol type, String factory) {
+    private static <I> Decoder<I, ?> codecOf(ClassLoader loader, TypeSymbol type,
+                                             SoutherJvmAbi.CodecFactory factory) {
+        GeneratedClass.Value value = new GeneratedClass.Value(type);
         try {
             @SuppressWarnings("unchecked")
-            Decoder<I, ?> decoder = (Decoder<I, ?>)
-                    loader.loadClass(SoutherJvmAbi.nameOf(new GeneratedClass.Value(type)).binaryName()).getMethod(factory).invoke(null);
+            Decoder<I, ?> decoder = (Decoder<I, ?>) GeneratedClasses.codec(loader, value, factory);
             return decoder;
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("`" + SoutherJvmAbi.nameOf(new GeneratedClass.Value(type)).binaryName()
-                    + "` has no `" + factory + "()`", e);
+            throw new IllegalStateException("`" + SoutherJvmAbi.nameOf(value).binaryName()
+                    + "` has no `" + factory.method() + "()`", e);
         }
     }
 
@@ -340,12 +344,12 @@ public final class JsonBoundary {
                 yield Representations.sortedObject(encoded, EvaluationContext.checkpoint());
             }
             case BoundaryOutput.Nominal n ->
-                    encodeThrough(loader, SoutherJvmAbi.nameOf(new GeneratedClass.Value(n.name())).binaryName(), result);
+                    encodeThrough(loader, new GeneratedClass.Value(n.name()), result);
             // A union nobody named is generated as the behavior's result type, which is where its
             // encoder is (spec §jvm-anonymous-union). It is the only output with no name in the source, so it is the
             // behavior that says which class to reach for.
             case BoundaryOutput.Cases _ -> encodeThrough(loader,
-                    SoutherJvmAbi.nameOf(new GeneratedClass.BehaviorResult(pkg, behavior)).binaryName(), result);
+                    new GeneratedClass.BehaviorResult(pkg, behavior), result);
         };
     }
 
@@ -359,21 +363,23 @@ public final class JsonBoundary {
         return (String) switch (key.representation()) {
             case MapKeyRepresentation.Lexical l -> encodeLeaf(l.leaf(), value);
             case MapKeyRepresentation.NamedKey n ->
-                    encodeThrough(loader, SoutherJvmAbi.nameOf(new GeneratedClass.Value(n.name())).binaryName(), value);
+                    encodeThrough(loader, new GeneratedClass.Value(n.name()), value);
         };
     }
 
     /** {@code result} through the derived {@code encoder()} of the named generated class. Every type
      *  a witness names has one, and so does the class a behavior's anonymous answer is generated as,
      *  so this reads what was emitted rather than asking whether it was. */
-    private static Object encodeThrough(ClassLoader loader, String className, Object result) {
+    private static Object encodeThrough(ClassLoader loader, GeneratedClass.Encodable of,
+                                        Object result) {
         try {
             @SuppressWarnings("unchecked")   // the generated class's encoder() erases at the reflection boundary
             Encoder<Object, ?> encoder = (Encoder<Object, ?>)
-                    loader.loadClass(className).getMethod("encoder").invoke(null);
+                    GeneratedClasses.codec(loader, of, SoutherJvmAbi.CodecFactory.ENCODER);
             return encoder.encode(result);
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("`" + className + "` has no `encoder()`", e);
+            throw new IllegalStateException("`" + SoutherJvmAbi.nameOf(of).binaryName()
+                    + "` has no `encoder()`", e);
         }
     }
 

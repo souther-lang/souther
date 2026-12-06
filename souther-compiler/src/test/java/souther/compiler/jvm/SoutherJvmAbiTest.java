@@ -10,6 +10,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What every class this compiler invents is called. The one place a generated class's name is written
@@ -85,6 +86,19 @@ class SoutherJvmAbiTest {
         rows.add(new Object[] {new GeneratedClass.Encoder(
                 new GeneratedClass.BehaviorResult("shop", "findOrder")),
                 "shop.$Behavior$FindOrder$Result$Enc"});
+
+        // Where the codecs of either are asked: a member type, as Java writes `Order.$Codec`.
+        rows.add(new Object[] {new GeneratedClass.Codec(order), "shop.Order$$Codec"});
+        rows.add(new Object[] {new GeneratedClass.Codec(
+                new GeneratedClass.BehaviorResult("shop", "findOrder")),
+                "shop.$Behavior$FindOrder$Result$$Codec"});
+
+        // A word Java keeps is written with `$` after it, by the place it stands in: `record`
+        // names a package and not a class.
+        rows.add(new Object[] {new GeneratedClass.Value(
+                TypeSymbols.declared(new TypeKey("shop.new.record", "record"))),
+                "shop.new$.record.record$"});
+        rows.add(new Object[] {new GeneratedClass.Helpers("shop.new"), "shop.new$.$Fns"});
 
         rows.add(new Object[] {new GeneratedClass.Ctfe(order), "shop.Order$Ctfe"});
         rows.add(new Object[] {new GeneratedClass.BehaviorStandIn(
@@ -169,6 +183,49 @@ class SoutherJvmAbiTest {
         assertEquals(null, SoutherJvmAbi.valueTypeCandidate("Loose"), "a name with no module names no type");
         assertEquals(null, SoutherJvmAbi.valueTypeCandidate(".Foo"));
         assertEquals(null, SoutherJvmAbi.valueTypeCandidate("demo."));
+    }
+
+    /**
+     * A name the ABI makes up and a name it writes for the source's are never one name. What it
+     * makes up holds a {@code $}; what it writes for a type, a field or a part of a module's name
+     * is that name, or that name with one {@code $} after it where the target keeps the word.
+     * Each is a function of the one name and the place it stands in, so what else is declared
+     * changes none of them.
+     */
+    @Test
+    void whatIsMadeUpAndWhatIsTheSourcesAreNeverOneName() {
+        for (Object[] row : abi()) {
+            GeneratedClass generated = (GeneratedClass) row[0];
+            String binary = SoutherJvmAbi.nameOf(generated).binaryName();
+            // A `$` before the last character: the one after a word the target keeps is the last.
+            String simple = binary.substring(binary.lastIndexOf('.') + 1);
+            assertEquals(!(generated instanceof GeneratedClass.Value),
+                    simple.substring(0, simple.length() - 1).contains("$"), binary);
+        }
+        for (String name : List.of("Order", "apply", "hashCode", "class", "record", "int", "金額")) {
+            for (String written : List.of(SoutherJvmAbi.typeName(name),
+                    SoutherJvmAbi.fieldName(name), SoutherJvmAbi.packageOf(name))) {
+                assertTrue(written.equals(name) || written.equals(name + "$"), written);
+            }
+        }
+    }
+
+    /**
+     * What is generated to be done to a type is named for what it does and for the type's whole
+     * identity, and not for the type's name alone: two types of one name in two modules are two
+     * names, and neither is a name the source or Java has. The identity is spelled one way, the
+     * way a bridge case spells its member, from the names the model writes.
+     */
+    @Test
+    void anOperationOnATypeIsNamedFromTheTypesWholeIdentity() {
+        assertEquals("$construct$Declared$shop$Order", SoutherJvmAbi.factoryOf(ORDER));
+        assertEquals("$construct$Declared$a$b$c$Order", SoutherJvmAbi.factoryOf(
+                TypeSymbols.declared(new TypeKey("a.b.c", "Order"))));
+        assertEquals("$construct$Declared$shop$new$record", SoutherJvmAbi.factoryOf(
+                TypeSymbols.declared(new TypeKey("shop.new", "record"))),
+                "the identity is the model's and is not the class's name, which Java's words change");
+        assertEquals("till.$Case$Declared$shop$Order",
+                SoutherJvmAbi.nameOf(new GeneratedClass.BridgeCase("till", ORDER)).binaryName());
     }
 
     /** And every decoder does, which is the one branch that is a value rather than a kind. */

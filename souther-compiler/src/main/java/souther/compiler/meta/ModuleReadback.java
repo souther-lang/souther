@@ -159,7 +159,7 @@ public final class ModuleReadback {
         Map<String, PublishedSignature> signaturesFrom = new LinkedHashMap<>();
         for (String type : m.types()) {
             PublishedClasses.Declarations carried;
-            switch (classes.of(moduleName + "." + type)) {
+            switch (classes.of(SoutherJvmAbi.declaredValueClass(moduleName, type))) {
                 case PublishedClasses.Carried.UnreadableMetadata _ -> {
                     return unreadable(moduleName,
                             new Readback.Failure.UnreadableMetadata());

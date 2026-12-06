@@ -95,7 +95,7 @@ class CompileSharedInstanceTest {
     @Test
     void aCodecFactoryHandsOutOneImplementation() throws Exception {
         BytesClassLoader loader = compiled();
-        Class<?> tally = loader.loadClass("demo.Tally");
+        Class<?> tally = Codecs.of(loader.loadClass("demo.Tally"));
         assertSame(tally.getMethod("decoder").invoke(null), tally.getMethod("decoder").invoke(null),
                 "decoder() must hand out one stateless implementation");
         assertSame(tally.getMethod("encoder").invoke(null), tally.getMethod("encoder").invoke(null),

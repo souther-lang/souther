@@ -43,7 +43,7 @@ class ABehaviorAndADataOfItsNameAreUsedFromJavaTest {
                     $Behavior.Admit admit = $Behavior.Admit.of();
                     $Behavior.Admit.Result answer = admit.apply(n);
                     return switch (answer) {
-                        case Admit admitted -> "admitted " + Admit.encoder().encode(admitted);
+                        case Admit admitted -> "admitted " + Admit.$Codec.encoder().encode(admitted);
                         case Refused refused -> "refused";
                         case $Case$Primitive$String text -> "said " + text.value();
                     };
@@ -92,7 +92,7 @@ class ABehaviorAndADataOfItsNameAreUsedFromJavaTest {
                     public static String ask(long n) {
                         $Behavior.Result.Result answer = $Behavior.Result.of().apply(n);
                         return switch (answer) {
-                            case Result made -> "made " + Result.encoder().encode(made);
+                            case Result made -> "made " + Result.$Codec.encoder().encode(made);
                             case Refused refused -> "refused";
                         };
                     }

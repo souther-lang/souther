@@ -218,11 +218,11 @@ public enum DiagnosticCode {
     E2103("generated-classes-fit-jvm-constant-pool", "e2103.title"),
     E2104("source-nesting-is-bounded", "e2104.title"),
     E2105("no-two-declarations-become-one-class", "check.duplicate.title"),
-    E2106("a-field-does-not-collide-with-an-object-method", "check.reserved.title"),
     E2107("source-structural-complexity-is-bounded", "e2107.title"),
     E2108("running-out-of-room-is-reported", "e2108.title"),
     E2109("a-pattern-runs-as-a-machine-a-class-holds", "e2109.title"),
     E2110("a-pattern-is-admitted-within-three-limits", "e2110.title"),
+    E2111("no-class-is-named-as-a-package", "e2111.title"),
 
     // --- the text as written ---
     E2301("declaration-syntax", "parse.title"),
