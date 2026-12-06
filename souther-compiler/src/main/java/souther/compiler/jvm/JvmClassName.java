@@ -1,5 +1,6 @@
 package souther.compiler.jvm;
 
+import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
 
 /**
@@ -52,6 +53,26 @@ public final class JvmClassName {
      */
     public static String classFile(String binaryName) {
         return binaryName.replace('.', '/') + ".class";
+    }
+
+    /**
+     * Whether {@code bytes}, read from where {@link #classFile(String)} puts {@code binaryName}, are
+     * that class: whether they say they are ({@code this_class}), which is what a class loader holds
+     * them to. Where a class file is found is no answer: a disk that does not tell case apart hands
+     * over {@code demo/Order.class} for {@code demo/order.class}, and a jar's entry may be named
+     * anything. So every reader that takes a class by its name asks this of what it found, and an
+     * entry holding another class is passed over for the next one.
+     *
+     * <p>Bytes that are no class file are taken as the class, so that what they are is said where
+     * they are read, by the reader that reads them.
+     */
+    public static boolean declaredBy(byte[] bytes, String binaryName) {
+        try {
+            return ClassFile.of().parse(bytes).thisClass().asInternalName()
+                    .equals(binaryName.replace('.', '/'));
+        } catch (IllegalArgumentException notAClass) {
+            return true;
+        }
     }
 
     /** The path of this name's class file; see {@link #classFile(String)}. */

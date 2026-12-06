@@ -6,11 +6,17 @@ import org.junit.jupiter.api.Test;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.reflect.AccessFlag;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -250,19 +256,40 @@ class TheJapiCommandReadsAJarsPublicApiTest {
     }
 
     /**
-     * A class is answered only where its class file is the class asked for: a disk that does not
-     * tell case apart has {@code acme/greeter.class} where {@code acme/Greeter.class} is, and that
-     * is another class's, which is not answered under the name asked, on any disk.
+     * A class is answered only where its class file is the class asked for, whatever holds the
+     * file under the name: a disk that does not tell case apart answers {@code acme/greeter.class}
+     * with {@code acme/Greeter.class}, and a jar's entry may be named anything. Both are made here
+     * by putting Greeter's class file under {@code acme/greeter.class}, so this holds on any disk.
+     * Such an entry answers neither the class nor its package, and the entry after it is asked.
      */
     @Test
-    void aClassIsAnsweredOnlyWhereItsFileIsThatClass() {
-        Answer asSpelled = run("acme.Greeter", "-cp", classes.toString());
-        Answer inAnotherCase = run("acme.greeter", "-cp", classes.toString());
+    void aClassIsAnsweredOnlyWhereItsFileIsThatClass() throws Exception {
+        Path dir = Files.createTempDirectory("misnamed");
+        byte[] greeter = Files.readAllBytes(classes.resolve("acme/Greeter.class"));
+        Path misnamed = dir.resolve("misnamed");
+        Files.createDirectories(misnamed.resolve("acme"));
+        Files.write(misnamed.resolve("acme/greeter.class"), greeter);
+        Path misnamedJar = dir.resolve("misnamed.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(misnamedJar))) {
+            out.putNextEntry(new JarEntry("acme/greeter.class"));
+            out.write(greeter);
+        }
+        Path named = dir.resolve("named");
+        Files.createDirectories(named.resolve("acme"));
+        Files.write(named.resolve("acme/greeter.class"), ClassFile.of().build(ClassDesc.of("acme.greeter"),
+                build -> build.withFlags(AccessFlag.PUBLIC).withSuperclass(ConstantDescs.CD_Object)));
 
-        assertEquals(0, asSpelled.code(), asSpelled.err());
-        assertTrue(asSpelled.out().contains("class acme.Greeter"), asSpelled.out());
-        assertNotEquals(0, inAnotherCase.code(), inAnotherCase.out());
-        assertFalse(inAnotherCase.out().contains("class acme.Greeter"), inAnotherCase.out());
+        for (Path holding : List.of(misnamed, misnamedJar)) {
+            Answer alone = run("acme.greeter", "-cp", holding.toString());
+            Answer before = run("acme.greeter", "-cp", holding + File.pathSeparator + named);
+            Answer listed = run("acme", "-cp", holding.toString());
+
+            assertNotEquals(0, alone.code(), holding + ": " + alone.out());
+            assertFalse(alone.out().contains("acme.Greeter"), holding + ": " + alone.out());
+            assertEquals(0, before.code(), holding + ": " + before.err());
+            assertTrue(before.out().contains("class acme.greeter"), holding + ": " + before.out());
+            assertFalse(listed.out().contains("acme.greeter"), holding + ": " + listed.out());
+        }
     }
 
     @Test

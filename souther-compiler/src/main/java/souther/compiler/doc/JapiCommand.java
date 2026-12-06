@@ -406,50 +406,38 @@ public final class JapiCommand {
     }
 
     /**
-     * The class {@code binaryName} names, from the first entry that holds it. A file found where
-     * the class would be is the class only where it says it is: a disk that does not tell case
-     * apart answers {@code demo/Order.class} when {@code demo/order.class} is asked for, and that
-     * file is another class's, so the entries after it are asked.
+     * The class {@code binaryName} names, from the first entry that holds it. What an entry holds
+     * where the class would be is the class only where it says it is
+     * ({@link JvmClassName#declaredBy}), a directory's file and a jar's entry alike, so an entry
+     * holding another class there is passed over for the entries after it.
      */
     private static Found findClass(String binaryName, List<Entry> entries, Skipped skipped) {
         String resource = JvmClassName.classFile(binaryName);
         for (Entry entry : entries) {
             try {
+                byte[] bytes = null;
                 Path path = entry.file();
                 if (Files.isDirectory(path)) {
                     Path f = entry.below(resource);
                     if (Files.isRegularFile(f)) {
-                        byte[] bytes = entry.disk().read(f);
-                        if (isTheClass(bytes, binaryName)) {
-                            return new Found(bytes, entry);
-                        }
+                        bytes = entry.disk().read(f);
                     }
                 } else if (Files.isRegularFile(path)) {
                     try (JarFile jar = openJar(entry, path)) {
                         ZipEntry e = jar.getEntry(resource);
                         if (e != null) {
-                            return new Found(jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES), entry);
+                            bytes = jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES);
                         }
                     }
+                }
+                if (bytes != null && JvmClassName.declaredBy(bytes, binaryName)) {
+                    return new Found(bytes, entry);
                 }
             } catch (IOException e) {
                 skipped.report(entry, e);
             }
         }
         return null;
-    }
-
-    /**
-     * Whether {@code bytes} declare the class {@code binaryName}. Bytes that are no class file are
-     * taken as found, so that what they are is said where the class is read, as before.
-     */
-    private static boolean isTheClass(byte[] bytes, String binaryName) {
-        try {
-            return ClassFile.of().parse(bytes).thisClass().asInternalName()
-                    .equals(binaryName.replace('.', '/'));
-        } catch (IllegalArgumentException notAClass) {
-            return true;
-        }
     }
 
     /**
@@ -494,7 +482,7 @@ public final class JapiCommand {
                         });
                         for (String fileName : names) {
                             String simple = typeName(fileName);
-                            if (simple != null && isPublishedTopLevel(
+                            if (simple != null && isPublishedTopLevel(packageName + "." + simple,
                                     entry.disk().read(entry.below(packageDirectory + "/" + fileName)))) {
                                 classes.add(packageName + "." + simple);
                             }
@@ -517,7 +505,7 @@ public final class JapiCommand {
                             if (simple == null || simple.contains("/")) {
                                 continue;
                             }
-                            if (isPublishedTopLevel(
+                            if (isPublishedTopLevel(packageName + "." + simple,
                                     jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES))) {
                                 classes.add(packageName + "." + simple);
                             }
@@ -723,14 +711,19 @@ public final class JapiCommand {
     }
 
     /**
-     * Whether the class in {@code bytes} is a public class of its package and no member of
-     * another, nor one declared in a method.
+     * Whether {@code bytes}, found where the class {@code binaryName} would be, are that class
+     * ({@link JvmClassName#declaredBy}), and it is a public class of its package and no member of
+     * another, nor one declared in a method. A package is answered with the classes a request for
+     * each by name finds, and not with another class a disk or a jar holds under the name.
      *
      * <p>Asked of the class file, which says of itself what it is a member of. Its name does not:
      * a compiler for another language names a class of a package with a {@code $} as freely as
      * javac names a member with one, and a class generated for a Souther module is such a class.
      */
-    private static boolean isPublishedTopLevel(byte[] bytes) {
+    private static boolean isPublishedTopLevel(String binaryName, byte[] bytes) {
+        if (!JvmClassName.declaredBy(bytes, binaryName)) {
+            return false;
+        }
         ClassModel cm = ClassFile.of().parse(bytes);
         if (!cm.flags().flags().contains(AccessFlag.PUBLIC)
                 || cm.findAttribute(Attributes.enclosingMethod()).isPresent()) {

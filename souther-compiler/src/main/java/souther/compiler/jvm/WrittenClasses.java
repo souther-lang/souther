@@ -398,8 +398,9 @@ public final class WrittenClasses {
             throw new IOException("nothing was written to " + output.root() + ": "
                     + String.join(", ", unkept) + (unkept.size() == 1 ? " is a name" : " are names")
                     + " Windows keeps no file or directory of as it is spelt (a device's name such"
-                    + " as CON, AUX or NUL, in any case, before the first dot). Rename the type or"
-                    + " the module");
+                    + " as CON, AUX or NUL in any case before the first dot, a name ending in a dot"
+                    + " or a space, or one a short name such as ABC~1 could stand for). Rename the"
+                    + " type or the module");
         }
         Recorded recorded = Recorded.of(output, before, scope);
         List<String> refused = new ArrayList<>();

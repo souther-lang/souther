@@ -8,6 +8,7 @@ import souther.compiler.diag.Messages;
 import souther.compiler.io.NameOnEveryDisk;
 import souther.compiler.io.Place;
 import souther.compiler.io.WholeFile;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.text.DisplayColumns;
 import souther.compiler.meta.ModuleMetadata;
 
@@ -110,6 +111,10 @@ public final class InitCommand {
         List<Line> report = new ArrayList<>();
         Coordinate coordinate;
         Path target;
+        // The directory this command names and makes, where it names one: the artifactId's, which
+        // is a name it derived. A directory given with --dir, or the one this runs in, is the
+        // author's.
+        String made = null;
         if (existing != null) {
             // A build that is already there decides three of the four: which build runs this, what
             // the project is called, and that what is being added is a model rather than a project.
@@ -170,9 +175,8 @@ public final class InitCommand {
                 return refuse(err, locale, "cli.init.coordinate.form", coordinateAsWritten,
                         Coordinate.FORM);
             }
-            if (directory == null && !NameOnEveryDisk.takes(coordinate.artifactId())) {
-                return refuse(err, locale, "cli.init.coordinate.directory",
-                        coordinate.artifactId());
+            if (directory == null) {
+                made = coordinate.artifactId();
             }
             target = directory != null ? directory : here.resolve(coordinate.artifactId());
             if (asked == null) {
@@ -204,8 +208,13 @@ public final class InitCommand {
 
         Project project = new Project(coordinate, module, level,
                 existing != null ? existing : asked, souther);
+        List<Templates.File> files = filesOf(project, existing == null);
+        List<String> unkept = unkept(made, files, module);
+        if (!unkept.isEmpty()) {
+            return refuse(err, locale, "cli.init.disk", String.join(", ", unkept));
+        }
         try {
-            for (Templates.File file : filesOf(project, existing == null)) {
+            for (Templates.File file : files) {
                 Line line = write(target.resolve(file.path()), file.content(), here);
                 List<Note> notes = notesUnder(file.path(), project, module);
                 report.add(notes.isEmpty() ? line
@@ -222,6 +231,31 @@ public final class InitCommand {
         out.println();
         next(out, project, target, here, locale, existing == null, variables);
         return 0;
+    }
+
+    /**
+     * Every name this command derived that would reach a disk and that Windows keeps no file or
+     * directory of ({@link NameOnEveryDisk}), as it would be written: the directory it makes
+     * ({@code made}, or null where it makes none), each file it writes, and the package the
+     * module's classes are compiled into ({@link SoutherJvmAbi#packageOf}), which is a directory
+     * every compile of the project writes. Asked of all of them before anything is written, so a
+     * project is made whole or not at all, and never one its own compile refuses.
+     */
+    private static List<String> unkept(String made, List<Templates.File> files, String module) {
+        List<String> unkept = new ArrayList<>();
+        if (made != null && !NameOnEveryDisk.takes(made)) {
+            unkept.add(made + "/");
+        }
+        for (Templates.File file : files) {
+            if (!NameOnEveryDisk.takesEachPartOf(file.path())) {
+                unkept.add(file.path());
+            }
+        }
+        String classes = SoutherJvmAbi.packageOf(module).replace('.', '/');
+        if (!NameOnEveryDisk.takesEachPartOf(classes)) {
+            unkept.add(classes + "/");
+        }
+        return unkept;
     }
 
     /** Says that reading or writing a file failed, and why, and answers the code for it. */

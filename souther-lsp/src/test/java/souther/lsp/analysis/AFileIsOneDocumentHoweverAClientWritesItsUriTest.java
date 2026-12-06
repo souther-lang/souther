@@ -26,8 +26,7 @@ class AFileIsOneDocumentHoweverAClientWritesItsUriTest {
         Path root = Files.createDirectories(
                 Files.createTempDirectory("uri").resolve("ws@2").resolve("C++ (copy)"));
         Path file = Files.writeString(root.resolve("a.sou"), "module a\ndata N = { v: Int }\n");
-        String asVsCodeWritesIt = "file://" + file.toString().replace("@", "%40")
-                .replace("+", "%2B").replace(" ", "%20").replace("(", "%28").replace(")", "%29");
+        String asVsCodeWritesIt = asVsCodeWrites(file);
         String unsaved = "module a\ndata N = { v: String }\n";
         JsonNode didOpen = JsonMapper.builder().build().valueToTree(Map.of("textDocument",
                 Map.of("uri", asVsCodeWritesIt, "text", unsaved)));
@@ -39,5 +38,19 @@ class AFileIsOneDocumentHoweverAClientWritesItsUriTest {
 
         assertEquals(List.of(file.toUri().toString()), List.copyOf(graph.uris()));
         assertEquals(unsaved, graph.text(file.toUri().toString()));
+    }
+
+    /**
+     * The URI vscode-uri's {@code URI.file} writes for {@code file}, from the one {@link Path#toUri}
+     * writes on this machine: the same path, with {@code @ + ( )} escaped as well, and a drive
+     * written {@code /c%3A/} where Windows has one.
+     */
+    private static String asVsCodeWrites(Path file) {
+        String path = file.toUri().getRawPath().replace("@", "%40").replace("+", "%2B")
+                .replace("(", "%28").replace(")", "%29");
+        if (path.length() > 3 && path.charAt(2) == ':' && path.charAt(3) == '/') {
+            path = "/" + Character.toLowerCase(path.charAt(1)) + "%3A" + path.substring(3);
+        }
+        return "file://" + path;
     }
 }
