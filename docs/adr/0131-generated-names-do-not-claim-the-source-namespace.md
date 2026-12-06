@@ -189,6 +189,14 @@ package of the module is called. A class path cannot be listed, and asking it af
 measured as doubling a compile of 1,200 types against 27 entries, so a package of Java's own
 there, and a module there that nothing reads, are outside what is asked.
 
+A rule about names that are held together is asked wherever names come together, and there are
+two such places: one compilation, and one output directory over several compiles. The rule of
+case and the rule of a class and a package are both asked in both. In the directory they are
+asked of the same classes — the ones being written and the ones another source is recorded as
+having written and still has there — from the record the directory already keeps, so two
+compiles into one directory do not arrive at what one compile of both sources would refuse, and
+no class path is opened to find out.
+
 The output directory is the last row. A class file's path is the binary name and the JVM needs it
 to be, so the correspondence stays and the place is checked: before the record of what was
 written or any class is changed, each class is held to what the directory has there and to who is

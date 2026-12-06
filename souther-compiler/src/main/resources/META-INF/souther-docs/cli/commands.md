@@ -125,7 +125,10 @@ the class file or write to another directory. A source that respells its own cla
 has the class under the new spelling and no other. A module renamed only in the case of its name is
 different where the file system ignores case: the directory is there under the old spelling and may
 hold what other tools wrote, so the compile is refused and the directory is not renamed: write to
-another directory, or build clean with the tool the directory belongs to. Leave `.souther-generated` out of a jar made from the directory: it names the sources
+another directory, or build clean with the tool the directory belongs to. A class is not written
+beside a package of its name either: with `demo/Order/Parcel.class` there from another source,
+`demo/Order.class` is refused, and the other way round, since Java source then names nothing in the
+package. Leave `.souther-generated` out of a jar made from the directory: it names the sources
 by their absolute paths.
 
 `--warnings error` refuses the build that warned: nothing is written and the exit code is non-zero.

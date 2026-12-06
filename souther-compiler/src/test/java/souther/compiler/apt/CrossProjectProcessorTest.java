@@ -3,6 +3,8 @@ package souther.compiler.apt;
 import souther.compiler.Emitted;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -131,20 +133,24 @@ class CrossProjectProcessorTest {
     }
 
     /**
-     * A class javac does not make for a processor is found before any class is written: here one
-     * named with the middle dot a Souther name may hold and a Java name may not, declared after a
-     * class javac would have made.
+     * A class javac does not make for a processor is found before any class is written, each
+     * declared after a class javac would have made. javac refuses for two reasons that are not
+     * one rule: a name its source could not write, here with the middle dot a Souther name may
+     * hold and a Java name may not, and a class that is another's, here one the Java of the same
+     * run declares.
      */
-    @Test
-    void aClassJavacDoesNotMakeLeavesNoClassOfTheCompileWritten(@TempDir Path dir)
+    @ParameterizedTest
+    @CsvSource({"注文・明細, 'class Other {}'", "Taken, 'package shop; class Taken {}'"})
+    void aClassJavacDoesNotMakeLeavesNoClassOfTheCompileWritten(String type, String java,
+                                                               @TempDir Path dir)
             throws IOException {
         IOException failure = null;
         try {
-            build(dir, "app", """
+            build(dir, "app", "module.sou", """
                     module shop
                     data Line = Int
-                    data 注文・明細 = Int
-                    """, List.of());
+                    data %s = Int
+                    """.formatted(type), List.of(), java);
         } catch (IOException e) {
             failure = e;
         }

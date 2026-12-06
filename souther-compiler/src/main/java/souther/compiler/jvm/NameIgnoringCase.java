@@ -91,6 +91,16 @@ public final class NameIgnoringCase {
             return first != null ? first : apart;
         }
 
+        /**
+         * What holds {@code name} as it is spelled here, itself or as a name another is under, or
+         * null where nothing does. A name held only in another spelling is another name to this:
+         * that the two are apart only in case is what {@link #hold} answered.
+         */
+        public H holderOf(String name) {
+            Apart<H> held = byKey.get(keyOf(name));
+            return (held == null || !held.name().equals(name)) ? null : held.by();
+        }
+
         private Apart<H> held(String name, H by) {
             Apart<H> before = byKey.putIfAbsent(keyOf(name), new Apart<>(name, name, by));
             return (before == null || before.name().equals(name))

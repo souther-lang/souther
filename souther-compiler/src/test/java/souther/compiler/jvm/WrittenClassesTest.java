@@ -482,6 +482,43 @@ class WrittenClassesTest {
     }
 
     /**
+     * A class and a package of one name are not held in one directory, whichever compile came
+     * first and however deep the package is, since Java source then names nothing in the
+     * package. Names that are only alike are not refused, and what the compile's own source
+     * wrote before and no longer writes is taken back and stands in nobody's way.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // there, from, written by a, refused
+        "demo.Order.Parcel,          b, demo.Order,        true",
+        "demo.Order,                 b, demo.Order.Parcel, true",
+        "demo.Order.shipping.Parcel, b, demo.Order,        true",
+        "demo.order.Parcel,          b, demo.Order,        false",
+        "demo.Orders.Parcel,         b, demo.Order,        false",
+        "demo.Order.Parcel,          a, demo.Order,        false",
+    })
+    void aClassAndAPackageOfOneNameAreNotHeldInOneDirectory(
+            String there, String from, String written, boolean refused, @TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of(from, Map.of(there, cls("there"))), Set.of(from));
+        List<String> record = recorded(dir);
+        Path thereFile = dir.resolve(there.replace('.', '/') + ".class");
+        Path writtenFile = dir.resolve(written.replace('.', '/') + ".class");
+
+        if (refused) {
+            assertThrows(IOException.class,
+                    () -> write(dir, Map.of("a", Map.of(written, cls("a's"))), Set.of("a")));
+            assertEquals(record, recorded(dir));
+            assertFalse(Files.exists(writtenFile), "no class of the write is there");
+        } else {
+            write(dir, Map.of("a", Map.of(written, cls("a's"))), Set.of("a"));
+            assertTrue(Files.exists(writtenFile));
+        }
+        assertEquals(!from.equals("a"), Files.exists(thereFile),
+                "what another wrote stays, and what this source wrote before is taken back");
+    }
+
+    /**
      * A class is at the path its name says, whatever the disk: an owner that respells its
      * package in another case either has the class under the new directory, or is refused with
      * the class and the record as they were. It is never written into the directory of the old

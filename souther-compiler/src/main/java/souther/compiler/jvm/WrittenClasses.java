@@ -74,7 +74,9 @@ import java.util.regex.Pattern;
  *     replaces, or exactly what is to be written; only where neither its path nor a directory
  *     the path goes through differs in case alone from that of a class written beside it or of
  *     one an owner outside the scope has there; and only into directories that are there, where
- *     they are, under the spelling of the class's package. All of the classes are held to that
+ *     they are, under the spelling of the class's package; and only where no class is called
+ *     what a package is called, among the classes of the write and the ones an owner outside
+ *     the scope has there. All of the classes are held to that
  *     before the record or any class is changed, so a write that is refused leaves both as they
  *     were.</li>
  * <li>Confinement: nothing outside the output directory is touched, and nothing reached through a
@@ -152,9 +154,10 @@ public final class WrittenClasses {
     /**
      * What a write did.
      *
-     * @param written each class file of the write, in the order the classes were given: the ones
-     *                written, and the ones left as they were for already holding what was to be
-     *                written
+     * @param written each class file the write settled, in the order the classes were given:
+     *                what the directory holds for this compile once the write is done. Whether
+     *                a file was written is not said: one that already held what was to be
+     *                written is left as it was and is listed all the same
      * @param removed each class file taken back
      */
     public record Outcome(List<Path> written, List<Path> removed) {}
@@ -373,6 +376,15 @@ public final class WrittenClasses {
      * to move. Two classes the disk already has as one file are refused here as well; two it
      * would make one that are not there yet are found after the write ({@link #namesOf}).
      *
+     * <p>A rule about names that are held together is asked of what the directory holds once
+     * the write is done, since that is where the classes of several compiles come together:
+     * the classes of this write, and the ones an owner outside the scope is recorded as having
+     * written and still has there. What this compile's own sources wrote before and no longer
+     * write is taken back and is not among them. Two rules are asked of those classes: the one
+     * of case above, and Java's that a class and a package are not called the same, which the
+     * check of a module asks of one compilation and cannot ask of a compile that came before.
+     * A class file this record does not name, javac's or another record's, is outside both.
+     *
      * @throws IOException naming every class that may not be written and why
      */
     private Admitted admitted(Set<Line> now) throws IOException {
@@ -411,9 +423,11 @@ public final class WrittenClasses {
         // The rule of names, of every disk: what an owner outside the scope has there is held
         // first, then each class about to be written, so a class is held to both.
         Spellings<Line> spelled = new Spellings<>('/');
+        List<Line> theirsThere = new ArrayList<>();
         for (Line theirs : before) {
             if (!scope.holds(theirs.owner()) && recorded.nameOf(theirs.path()) != null) {
                 spelled.hold(theirs.path(), theirs);
+                theirsThere.add(theirs);
             }
         }
         for (Line line : now) {
@@ -434,6 +448,25 @@ public final class WrittenClasses {
                 // Where the two are one file here, what that file holds decides, below.
                 refused.add(mine + " differs only in case from " + apart.other() + ", which "
                         + by.owner() + " wrote");
+            }
+        }
+        // Java's rule, of the same classes now that all are held: a class and a package of one
+        // name are one name declared twice (JLS §7.1), and Java source then names nothing in
+        // the package. A class of this write is held to every directory a class is under, and
+        // a class that is another's to the directories this write is what puts a class under.
+        for (Line line : now) {
+            Line under = spelled.holderOf(packageNamedAs(line));
+            if (under != null) {
+                refused.add(line.path() + " is a class called what the package of "
+                        + under.path() + " is called, and Java names nothing in such a package");
+            }
+        }
+        for (Line theirs : theirsThere) {
+            Line under = spelled.holderOf(packageNamedAs(theirs));
+            if (under != null && scope.holds(under.owner())) {
+                refused.add(under.path() + " is in a package called what the class "
+                        + theirs.path() + " of " + theirs.owner()
+                        + " is called, and Java names nothing in such a package");
             }
         }
         for (Line line : now) {
@@ -691,6 +724,11 @@ public final class WrittenClasses {
     }
 
     private static final String CLASS_SUFFIX = ".class";
+
+    /** The directory of the package that is called what the class {@code line} is of is called. */
+    private static String packageNamedAs(Line line) {
+        return line.path().substring(0, line.path().length() - CLASS_SUFFIX.length());
+    }
 
     /** The digest of what the regular file {@code file} holds, as a line of the record writes it. */
     private static String digestOf(Path file) throws IOException {
