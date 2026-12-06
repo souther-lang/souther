@@ -335,9 +335,9 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
     }
 
     /**
-     * What the class path holds is asked the same, either way round: a module compiled under a
-     * class that is there, and a type compiled as the package of a module that is there. Neither
-     * compile imports the other, so the path is asked by name and not read as a module.
+     * What the class path holds is asked as well: a module compiled under a class that is there,
+     * which the path is asked by name, and a type compiled as the package of a module that is
+     * there and is read. A module there that nothing reads is not asked after.
      */
     @Test
     void aClassOnThePathAndAPackageCompiledHereOfOneNameAreRefused() {
@@ -349,13 +349,42 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
                 """, "Main", aTypeThere).writtenOn(TestDay.DATE));
 
         ModulePath aModuleThere = onThePath("""
-                module demo.Order
+                module demo.Order exposing ( Parcel )
 
                 data Parcel = { n: Int }
                 """);
-        ACompiledModel.refusedWith(List.of("E2111"),
+        ACompiledModel.refusedWith(List.of("E2111"), Compilation.ofSource("""
+                module demo
+
+                import demo.Order ( Parcel )
+
+                data Order = { parcel: Parcel }
+                """, "Main", aModuleThere).writtenOn(TestDay.DATE));
+        ACompiledModel.refusedWith(List.of(),
                 Compilation.ofSource(A_TYPE_CALLED_ORDER, "Main", aModuleThere)
                         .writtenOn(TestDay.DATE));
+    }
+
+    /**
+     * A module and a type called words Java keeps are read off the class path by the names the
+     * model gives them, their classes being found under the names the ABI writes.
+     */
+    @Test
+    void aModuleOfWordsJavaKeepsIsReadOffTheClassPathByItsOwnName() {
+        ModulePath there = onThePath("""
+                module shop.new exposing ( record )
+
+                data record = { class: Int }
+                """);
+
+        ACompiledModel.refusedWith(List.of(), Compilation.ofSource("""
+                module till
+
+                import shop.new ( record )
+
+                data Drawer = { held: record }
+                    invariant held.class >= 0
+                """, "Main", there).writtenOn(TestDay.DATE));
     }
 
     /** The classes {@code source} compiles to, as a class path another compile is given. */

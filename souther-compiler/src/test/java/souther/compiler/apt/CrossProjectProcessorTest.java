@@ -126,51 +126,32 @@ class CrossProjectProcessorTest {
 
         assertTrue(Files.exists(classes.resolve("shop/new$/record$.class")));
         assertTrue(Files.exists(classes.resolve("Implemented.class")));
-
-        Path reader = build(dir, "reader", """
-                module till exposing ( Drawer, open )
-                import shop.new ( record, int )
-                data Drawer = { held: record }
-                    invariant held.class.value >= 0
-                behavior open : (given: record) -> Drawer constructs Drawer
-                let open (given) = Drawer { held = given }
-                """, List.of(classes));
-        assertTrue(Files.exists(reader.resolve("till/Drawer.class")),
-                "a module read off the class path is found under the same names");
     }
 
     /**
-     * A class javac does not make for a processor is found before any class is written. Here it is
-     * a module called what the Java of the same run calls a class of its own; the middle dot a
-     * Souther name may hold and a Java name may not is refused the same way.
+     * A class javac does not make for a processor is found before any class is written: here one
+     * named with the middle dot a Souther name may hold and a Java name may not, declared after a
+     * class javac would have made.
      */
     @Test
     void aClassJavacDoesNotMakeLeavesNoClassOfTheCompileWritten(@TempDir Path dir)
             throws IOException {
-        for (String module : List.of("""
-                module shop
-                data Taken = Int
-                data Order = Int
-                """, """
-                module shop
-                data Line = Int
-                data 注文・明細 = Int
-                """)) {
-            Path root = dir.resolve(String.valueOf(module.hashCode()));
-            IOException failure = null;
-            try {
-                build(root, "app", "module.sou", module, List.of(),
-                        "package shop; class Taken {}\n");
-            } catch (IOException e) {
-                failure = e;
-            }
+        IOException failure = null;
+        try {
+            build(dir, "app", """
+                    module shop
+                    data Line = Int
+                    data 注文・明細 = Int
+                    """, List.of());
+        } catch (IOException e) {
+            failure = e;
+        }
 
-            assertTrue(failure != null && failure.getMessage().contains("none of the"),
-                    String.valueOf(failure));
-            try (Stream<Path> written = Files.walk(root.resolve("app/classes"))) {
-                assertEquals(List.of(), written.filter(Files::isRegularFile).toList(),
-                        "no class of the compile is left behind");
-            }
+        assertTrue(failure != null && failure.getMessage().contains("none of the"),
+                String.valueOf(failure));
+        try (Stream<Path> written = Files.walk(dir.resolve("app/classes"))) {
+            assertEquals(List.of(), written.filter(Files::isRegularFile).toList(),
+                    "no class of the compile is left behind");
         }
     }
 

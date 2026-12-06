@@ -133,6 +133,26 @@ class WrittenClassesTest {
         assertFalse(Files.exists(dir.resolve("p/Other.class")), "no class of the write is there");
     }
 
+    /** A class the directory already holds as it is to be written is left as it is, and listed. */
+    @Test
+    void aClassThatAlreadyHoldsWhatIsToBeWrittenIsNotWrittenAgain(@TempDir Path dir)
+            throws IOException {
+        Map<String, Map<String, ClassFileImage>> classes =
+                Map.of("a", Map.of("p.Same", cls("same"), "p.Moved", cls("old")));
+        write(dir, classes, Set.of("a"));
+        FileTime longAgo = FileTime.fromMillis(0);
+        Files.setLastModifiedTime(dir.resolve("p/Same.class"), longAgo);
+        Files.setLastModifiedTime(dir.resolve("p/Moved.class"), longAgo);
+
+        Outcome outcome = write(dir,
+                Map.of("a", Map.of("p.Same", cls("same"), "p.Moved", cls("new"))), Set.of("a"));
+
+        assertEquals(longAgo, Files.getLastModifiedTime(dir.resolve("p/Same.class")));
+        assertEquals("new", Files.readString(dir.resolve("p/Moved.class")));
+        assertEquals(Set.of(dir.resolve("p/Same.class"), dir.resolve("p/Moved.class")),
+                Set.copyOf(outcome.written()));
+    }
+
     /** What is there already holding exactly what is to be written is written, and recorded. */
     @Test
     void aFileNoLineAccountsForThatHoldsWhatIsToBeWrittenIsRecorded(@TempDir Path dir)

@@ -13,10 +13,13 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -165,8 +168,8 @@ public final class JvmClassNames {
     }
 
     /**
-     * Refuses {@code module} where a class of its is called what a package is called: the class
-     * of a type it declares against the package of a module, or its own package against a class.
+     * Where a class of {@code module} is called what a package is called: the class of a type it
+     * declares against the package of a module, or its own package against a class.
      *
      * <p>Java holds a class and a package of one name to be one name twice (JLS
      * §7.1), so Java code names neither {@code demo.Order} nor a class of
@@ -174,58 +177,101 @@ public final class JvmClassNames {
      * keeps them apart. A package under the one of that name is refused with it: there is a
      * package {@code demo.Order} wherever there is a package {@code demo.Order.shipping}.
      *
-     * <p>Held of what this compile can name. Every module in {@code modules} is asked, which is
-     * the modules of the compilation and the ones it reads off the class path. The class path
-     * itself answers for one class at a time and lists nothing, so it is asked the two names that
-     * can be worked out from here: a module called what the type's class is called, and a class
-     * called what a package this module's is in or under is called. A package of Java's on the
-     * class path, and a module there this compilation reads nothing of, are not seen.
+     * <p>Held of what this compile can name. A type is asked against {@code packages}, the
+     * packages of the modules the compilation declares and of the ones it reads off the class
+     * path. The class path itself answers for one class at a time and lists nothing, so it is
+     * asked what costs a question for each part of the module's name and no more: whether it
+     * holds a class called what a package this module's is in or under is called. Asking it of
+     * each type in turn, for a module there that nothing reads, would be a question to every
+     * entry of the path for every type. So a package of Java's on the class path, and a module
+     * there this compilation reads nothing of, are not seen.
      *
-     * @param modules   the modules this compile knows of, the one checked among them or not
+     * @param packages  the package of each module this compile knows of ({@link #packagesOf}),
+     *                  the one checked among them or not
      * @param onThePath whether the class path holds a class of that binary name
-     * @throws CompileException at the type, or at the module's declaration where it is the
-     *                          module's own package that is called what a class is
+     * @return the first class and package of one name, in the order the module declares its
+     *         types and then from the outermost package in, or empty where there is none
      */
-    public static void rejectAClassNamedAsAPackage(Hir.Module module, Iterable<String> modules,
-                                                   Predicate<String> onThePath) {
+    public static Optional<NamedAsAPackage> aClassNamedAsAPackage(Hir.Module module,
+                                                                  List<String> packages,
+                                                                  Predicate<String> onThePath) {
         for (Hir.Def d : module.defs()) {
             String cls = SoutherJvmAbi.nameOf(new GeneratedClass.Value(d.declares())).binaryName();
-            String declaredAsAModule = module.name() + "." + d.name();
-            for (String other : modules) {
-                if (isOrIsUnder(SoutherJvmAbi.packageOf(other), cls)) {
-                    throw aTypeNamedAsAPackage(d, cls, other);
-                }
+            // The packages are in order, so the class's own name is found where it stands, and
+            // the first package at or after the name with a dot is under it where any is.
+            String under = cls + ".";
+            String named = null;
+            if (Collections.binarySearch(packages, cls) >= 0) {
+                named = cls;
+            } else {
+                int at = Collections.binarySearch(packages, under);
+                at = at >= 0 ? at : -at - 1;
+                named = at < packages.size() ? packages.get(at) : null;
             }
-            if (onThePath.test(SoutherJvmAbi.nameOf(
-                    new GeneratedClass.ModuleDeclarations(declaredAsAModule)).binaryName())) {
-                throw aTypeNamedAsAPackage(d, cls, declaredAsAModule);
+            if (named != null && (named.equals(cls) || named.startsWith(under))) {
+                return Optional.of(new NamedAsAPackage.AType(d.name(), cls,
+                        SoutherJvmAbi.moduleIn(named)));
             }
         }
         String own = SoutherJvmAbi.packageOf(module.name());
         for (int dot = own.indexOf('.'); dot >= 0; dot = own.indexOf('.', dot + 1)) {
-            rejectAPackageNamedAsAClass(module, own.substring(0, dot), onThePath);
+            if (onThePath.test(own.substring(0, dot))) {
+                return Optional.of(new NamedAsAPackage.ThePackage(own.substring(0, dot)));
+            }
         }
-        rejectAPackageNamedAsAClass(module, own, onThePath);
+        return onThePath.test(own)
+                ? Optional.of(new NamedAsAPackage.ThePackage(own)) : Optional.empty();
     }
 
-    private static boolean isOrIsUnder(String packageName, String named) {
-        return packageName.equals(named) || packageName.startsWith(named + ".");
+    /**
+     * A class and a package of one name, as what is found and not yet as what is said of it: the
+     * names alone, so that two findings are the same finding where the names are.
+     */
+    public sealed interface NamedAsAPackage {
+
+        /** The class {@code cls} of the type {@code type}, and the package of {@code module}. */
+        record AType(String type, String cls, String module) implements NamedAsAPackage {}
+
+        /** A package the module is in or under, and a class the class path holds of that name. */
+        record ThePackage(String packageName) implements NamedAsAPackage {}
     }
 
-    private static CompileException aTypeNamedAsAPackage(Hir.Def type, String cls, String module) {
-        return CompileException.of(Diagnostic.at(type.pos())
-                .say(new ModuleMessage.ATypeIsNamedAsAModulesPackage(type.name(), cls, module))
-                .build());
-    }
-
-    private static void rejectAPackageNamedAsAClass(Hir.Module module, String packageName,
-                                                    Predicate<String> onThePath) {
-        if (onThePath.test(packageName)) {
-            throw CompileException.of(Diagnostic.at(module.pos())
-                    .say(new ModuleMessage.AModulesPackageIsNamedAsAClass(module.name(),
-                            packageName))
-                    .build());
+    /**
+     * Refuses {@code module} for {@code found}, a finding of {@link #aClassNamedAsAPackage} about
+     * it.
+     *
+     * @throws CompileException at the type, or at the module's declaration where it is the
+     *                          module's own package that is called what a class is
+     */
+    public static void rejectAClassNamedAsAPackage(Hir.Module module, NamedAsAPackage found) {
+        switch (found) {
+            case NamedAsAPackage.AType t -> {
+                SourcePos at = module.pos();
+                for (Hir.Def d : module.defs()) {
+                    if (d.name().equals(t.type())) {
+                        at = d.pos();
+                    }
+                }
+                throw CompileException.of(Diagnostic.at(at)
+                        .say(new ModuleMessage.ATypeIsNamedAsAModulesPackage(t.type(), t.cls(),
+                                t.module()))
+                        .build());
+            }
+            case NamedAsAPackage.ThePackage p -> throw CompileException.of(
+                    Diagnostic.at(module.pos())
+                            .say(new ModuleMessage.AModulesPackageIsNamedAsAClass(module.name(),
+                                    p.packageName()))
+                            .build());
         }
+    }
+
+    /** The package of each of {@code modules}, each once, in the order a name is searched for. */
+    public static List<String> packagesOf(Iterable<String> modules) {
+        TreeSet<String> packages = new TreeSet<>();
+        for (String module : modules) {
+            packages.add(SoutherJvmAbi.packageOf(module));
+        }
+        return List.copyOf(packages);
     }
 
     /**

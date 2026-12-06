@@ -121,6 +121,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.SortedSet;
@@ -3591,23 +3592,52 @@ public final class Bodies {
     }
 
     /**
-     * The modules this compilation knows by name: the ones its sources declare and the ones it
-     * reads off the path. Each has a package, which no class of another may be called
+     * The packages of the modules this compilation knows by name: the ones its sources declare
+     * and the ones it reads off the path. No class of a type may be called what one of them is
      * ({@link JvmClassNames#rejectAClassNamedAsAPackage}).
      */
-    public record ModulesKnown() implements Key<Set<String>> {
+    public record PackagesOfTheModulesKnown() implements Key<List<String>> {
         @Override
-        public Answer<Set<String>> compute(Db db) {
+        public Answer<List<String>> compute(Db db) {
             Front.Layout.Of layout = db.ask(new Front.Layout()).value();
             Front.FromPath.Of fromPath = db.ask(new Front.FromPath()).value();
-            Set<String> known = new TreeSet<>();
+            Set<String> known = new LinkedHashSet<>();
             if (layout != null) {
                 known.addAll(layout.idOfModule().keySet());
             }
             if (fromPath != null) {
                 known.addAll(fromPath.modules().keySet());
             }
-            return Answer.of(Collections.unmodifiableSet(known));
+            return Answer.of(JvmClassNames.packagesOf(known));
+        }
+    }
+
+    /**
+     * The class of {@code name} that is called what a package is called, or none. The names
+     * alone, which the check of the module says as a report at the place they stand.
+     *
+     * <p>A question of its own and not a step of the module's check, because it reads every
+     * module's name: a module added to the compilation moves what this is answered from and, for
+     * every module but one that clashes with it, not the answer. The check reads the answer, and
+     * so is not run again for a module the new one says nothing about.
+     */
+    public record AClassNamedAsAPackage(String name)
+            implements Key<Optional<JvmClassNames.NamedAsAPackage>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Optional<JvmClassNames.NamedAsAPackage>> compute(Db db) {
+            Answer<Lower.Lowered> lowering = db.ask(new Lowering(name));
+            if (!lowering.present()) {
+                return Answer.of(Optional.empty());
+            }
+            ModulePath path = db.ask(new Front.Path()).value();
+            return Answer.of(JvmClassNames.aClassNamedAsAPackage(lowering.value().settled(),
+                    db.ask(new PackagesOfTheModulesKnown()).value(),
+                    cls -> path != null && path.bytes(cls) != null));
         }
     }
 
@@ -3717,10 +3747,12 @@ public final class Bodies {
                         behavior -> signatures.present() && signatures.value().get(behavior) != null
                                 ? signatures.value().get(behavior).outputType() : null,
                         Shapes.declarationKinds(db), Shapes.sumCases(db));
-                ModulePath path = db.ask(new Front.Path()).value();
-                JvmClassNames.rejectAClassNamedAsAPackage(lowering.value().settled(),
-                        db.ask(new ModulesKnown()).value(),
-                        cls -> path != null && path.bytes(cls) != null);
+                Optional<JvmClassNames.NamedAsAPackage> namedAsAPackage =
+                        db.ask(new AClassNamedAsAPackage(name)).value();
+                if (namedAsAPackage.isPresent()) {
+                    JvmClassNames.rejectAClassNamedAsAPackage(lowering.value().settled(),
+                            namedAsAPackage.get());
+                }
             } catch (CompileException e) {
                 namesKept = false;
                 reports.addAll(Report.of(e));

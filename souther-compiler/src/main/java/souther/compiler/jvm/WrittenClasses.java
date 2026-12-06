@@ -17,7 +17,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -146,7 +148,9 @@ public final class WrittenClasses {
     /**
      * What a write did.
      *
-     * @param written each class file written, in the order the classes were given
+     * @param written each class file of the write, in the order the classes were given: the ones
+     *                written, and the ones left as they were for already holding what was to be
+     *                written
      * @param removed each class file taken back
      */
     public record Outcome(List<Path> written, List<Path> removed) {}
@@ -258,7 +262,7 @@ public final class WrittenClasses {
      *         path
      * @throws IOException when an owner or a path cannot be written as a line of the record, or the
      *         record would pass its bound, or a class may not be written where it is to go
-     *         ({@link #respelledOnceAdmitted}), before anything is changed; when two classes
+     *         ({@link #admitted}), before anything is changed; when two classes
      *         written are one file here; or when a class to be taken back cannot be read or deleted
      */
     public Outcome write(Map<String, Map<String, ClassFileImage>> classesByOwner) throws IOException {
@@ -288,17 +292,25 @@ public final class WrittenClasses {
         // at the end too. A record that already holds every line this writes is left as it is: a
         // compile of sources that did not change writes it neither here nor at the end.
         byte[] widenedRecord = rendered(widened);
-        List<String> respelled = respelledOnceAdmitted(now);
+        Admitted admitted = admitted(now);
         if (!widened.equals(before)) {
             recordTree.write(recordName, widenedRecord);
         }
         // A name the directory holds in another case keeps that case when it is written over, so
         // what is there is taken away first and the class is then written as it is now spelled.
-        for (String path : respelled) {
+        for (String path : admitted.respelled()) {
             output.deleteIfExists(path);
         }
-
-        List<Path> written = output.writeAll(files);
+        // A class the directory already holds as it is to be written is left alone: a compile of
+        // sources that did not change writes no class, and what reads the directory by the time a
+        // file was last written sees none of them as new.
+        Map<String, byte[]> changed = new LinkedHashMap<>(files);
+        changed.keySet().removeAll(admitted.held());
+        Iterator<Path> placed = output.writeAll(changed).iterator();
+        List<Path> written = new ArrayList<>();
+        for (String path : files.keySet()) {
+            written.add(admitted.held().contains(path) ? output.resolve(path) : placed.next());
+        }
         Set<String> writtenNames = namesOf(written);
 
         // Looked at now, after the classes are written, for the names as they are now. A class that
@@ -336,7 +348,7 @@ public final class WrittenClasses {
 
     /**
      * Holds the classes about to be written against the directory and the record as they are, and
-     * answers the paths among them the directory holds under another spelling of the file's name.
+     * answers what they met there ({@link Admitted}).
      * Asked before the record or a class is changed, so a write it refuses changes neither.
      *
      * <p>Two things are asked of each class, and they are different questions. One is the
@@ -352,10 +364,11 @@ public final class WrittenClasses {
      *
      * @throws IOException naming every class that may not be written and why
      */
-    private List<String> respelledOnceAdmitted(Set<Line> now) throws IOException {
+    private Admitted admitted(Set<Line> now) throws IOException {
         Recorded recorded = Recorded.of(output, before, scope);
         List<String> refused = new ArrayList<>();
         List<String> respelled = new ArrayList<>();
+        Set<String> held = new HashSet<>();
         Map<String, String> writtenAs = new HashMap<>();
         for (Line line : now) {
             String other = writtenAs.putIfAbsent(NameIgnoringCase.keyOf(line.path()), line.path());
@@ -387,12 +400,13 @@ public final class WrittenClasses {
                 continue;
             }
             List<Line> lines = recorded.of(found.name());
-            if (lines == null || !replaces(found, lines)) {
+            Content content = new Content(found.file());
+            if (lines == null || !replaces(found, lines, content)) {
                 if (!found.attributes().isRegularFile()) {
                     // No class anybody wrote. That a class cannot go there is the write's to say.
                     continue;
                 }
-                String onDisk = digestOf(found.file());
+                String onDisk = content.digest();
                 Line keeper = lines == null ? null : lines.stream()
                         .filter(each -> !scope.holds(each.owner()) && onDisk.equals(each.sha256()))
                         .findFirst().orElse(null);
@@ -410,6 +424,9 @@ public final class WrittenClasses {
             if (!Path.of(found.name()).getFileName().toString()
                     .equals(Path.of(line.path()).getFileName().toString())) {
                 respelled.add(line.path());
+            } else if (content.wasRead() && content.digest().equals(line.sha256())) {
+                // Known from a reading already made; a file is not read to find this out.
+                held.add(line.path());
             }
         }
         if (!refused.isEmpty()) {
@@ -418,7 +435,38 @@ public final class WrittenClasses {
                     + " sources wrote before. Compile the sources that wrote the others in the"
                     + " same run, or delete those class files, or write to another directory");
         }
-        return respelled;
+        return new Admitted(respelled, held);
+    }
+
+    /**
+     * What the classes about to be written met in the directory.
+     *
+     * @param respelled the paths the directory holds under another spelling of the file's name
+     * @param held      the paths the directory holds under this spelling with exactly what is to
+     *                  be written
+     */
+    private record Admitted(List<String> respelled, Set<String> held) {}
+
+    /** What a file holds, as the digest a line of the record writes, read once where it is asked. */
+    private static final class Content {
+
+        private final Path file;
+        private String digest;
+
+        Content(Path file) {
+            this.file = file;
+        }
+
+        String digest() throws IOException {
+            if (digest == null) {
+                digest = digestOf(file);
+            }
+            return digest;
+        }
+
+        boolean wasRead() {
+            return digest != null;
+        }
     }
 
     /**
@@ -547,6 +595,11 @@ public final class WrittenClasses {
      * it always has.
      */
     private boolean replaces(Found found, List<Line> lines) throws IOException {
+        return replaces(found, lines, new Content(found.file()));
+    }
+
+    /** As above, reading what the file holds through {@code content}, which keeps what it read. */
+    private boolean replaces(Found found, List<Line> lines, Content content) throws IOException {
         if (!found.attributes().isRegularFile()
                 || !found.file().getFileName().toString().endsWith(CLASS_SUFFIX)) {
             return false;
@@ -560,7 +613,7 @@ public final class WrittenClasses {
         if (!digestOutside && !(digestInScope && !namedAlone)) {
             return namedAlone;
         }
-        String onDisk = digestOf(found.file());
+        String onDisk = content.digest();
         boolean keptOutside = lines.stream()
                 .anyMatch(line -> !scope.holds(line.owner()) && onDisk.equals(line.sha256()));
         boolean writtenInScope = lines.stream()

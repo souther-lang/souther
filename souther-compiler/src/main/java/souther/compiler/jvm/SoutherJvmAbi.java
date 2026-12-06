@@ -4,7 +4,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.StringJoiner;
 import java.util.function.UnaryOperator;
 import souther.compiler.types.LanguageCaseId;
 import souther.compiler.types.TypeSymbol;
@@ -328,12 +327,31 @@ public final class SoutherJvmAbi {
                 ? part.substring(0, part.length() - 1) : part);
     }
 
+    /**
+     * {@code dotted} with each of its parts as {@code written} gives it, and {@code dotted} itself
+     * where no part is given otherwise — which is every name but the few that hold a word Java
+     * keeps, and a class is named far more often than a module is declared.
+     */
     private static String eachPart(String dotted, UnaryOperator<String> written) {
-        StringJoiner out = new StringJoiner(".");
-        for (String part : dotted.split("\\.", -1)) {
-            out.add(written.apply(part));
+        StringBuilder out = null;
+        for (int start = 0; ; ) {
+            int dot = dotted.indexOf('.', start);
+            String part = dotted.substring(start, dot < 0 ? dotted.length() : dot);
+            String as = written.apply(part);
+            if (out == null && !as.equals(part)) {
+                out = new StringBuilder(dotted.length() + 4).append(dotted, 0, start);
+            }
+            if (out != null) {
+                out.append(as);
+            }
+            if (dot < 0) {
+                return out == null ? dotted : out.toString();
+            }
+            if (out != null) {
+                out.append('.');
+            }
+            start = dot + 1;
         }
-        return out.toString();
     }
 
     /**

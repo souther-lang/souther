@@ -161,8 +161,10 @@ writes any and reports the ones javac would not make, writing none. And a class 
 package is called (`data Order` of `module demo` beside `module demo.Order`, JLS §7.1) is refused
 as a rule of the JVM target: writing the class as `Order$` would make one declaration's name
 depend on what else is compiled, which stability refuses. It is asked of the modules a compile
-declares or reads and of the class path by name; a class path cannot be listed, so a package of
-Java's own there is outside what is asked.
+declares or reads, and the class path is asked by name whether it holds a class called what a
+package of the module is called. A class path cannot be listed, and asking it after every type
+measured as doubling a compile of 1,200 types against 27 entries, so a package of Java's own
+there, and a module there that nothing reads, are outside what is asked.
 
 The output directory is the last row. A class file's path is the binary name and the JVM needs it
 to be, so the correspondence stays and the place is checked: before the record of what was
