@@ -2,12 +2,14 @@ package souther.compiler.meta;
 
 import souther.compiler.io.BoundedRead;
 import souther.compiler.io.ConfinedTree;
+import souther.compiler.io.ConfinementException;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.JvmClassName;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -150,14 +152,20 @@ public interface ModulePath {
                 // The resource is a name a source file chose, and the directory may be a project's
                 // class output that somebody else wrote; neither is allowed to reach past it.
                 ConfinedTree classes = ConfinedTree.at(entry);
-                byte[] bytes =
-                        classes.readIfPresent(resource, BoundedRead.CLASS_FILE_BYTES).orElse(null);
                 // A directory answers for a class under the name the class has, as a jar does. A
                 // disk that does not tell case apart hands over demo/Order.class for demo/order,
-                // which is another class and, to a loader, none.
-                return (bytes != null && entry.resolve(resource).toRealPath().toString()
-                        .replace(File.separatorChar, '/').endsWith("/" + resource))
-                        ? bytes : null;
+                // which is another class and, to a loader, none. Which file it is comes before
+                // what it holds: another class is none whatever its size and whoever may read it.
+                Path file;
+                try {
+                    file = classes.resolve(resource).toRealPath();
+                } catch (ConfinementException | NoSuchFileException _) {
+                    return null;
+                }
+                if (!file.toString().replace(File.separatorChar, '/').endsWith("/" + resource)) {
+                    return null;
+                }
+                return classes.readIfPresent(resource, BoundedRead.CLASS_FILE_BYTES).orElse(null);
             }
             if (!Files.isRegularFile(entry)) {
                 return null;

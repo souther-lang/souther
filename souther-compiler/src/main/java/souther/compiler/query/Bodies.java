@@ -3599,9 +3599,9 @@ public final class Bodies {
      * and the ones it reads off the path. No class of a type may be called what one of them is
      * ({@link JvmClassNames#rejectAClassNamedAsAPackage}).
      */
-    public record PackagesOfTheModulesKnown() implements Key<List<String>> {
+    public record PackagesOfTheModulesKnown() implements Key<Map<String, String>> {
         @Override
-        public Answer<List<String>> compute(Db db) {
+        public Answer<Map<String, String>> compute(Db db) {
             Front.Layout.Of layout = db.ask(new Front.Layout()).value();
             Front.FromPath.Of fromPath = db.ask(new Front.FromPath()).value();
             Set<String> known = new LinkedHashSet<>();

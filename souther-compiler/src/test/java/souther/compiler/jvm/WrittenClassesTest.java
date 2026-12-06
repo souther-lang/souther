@@ -18,6 +18,7 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -572,6 +573,103 @@ class WrittenClassesTest {
             assertEquals(record, recorded(dir));
             assertEquals("old", Files.readString(dir.resolve("Shop/old/A.class")));
         }
+    }
+
+    /**
+     * Whether a write is refused for the names of its classes is what the two rules say of the
+     * classes the directory would hold, read off the names with no index: for every one or two
+     * classes another owner has there and every one or two this write brings, out of classes
+     * and packages that are alike in case, in name, or in nothing. A refused write leaves the
+     * record as it was. So no refusal depends on the order of the record's lines, on which
+     * spelling was there first, or on what the others already have wrong among themselves.
+     */
+    @Test
+    void aWriteIsRefusedForItsNamesWhereTheRulesSayItIs(@TempDir Path dir) throws IOException {
+        List<String> classes = List.of("p.Order", "p.order", "P.Order", "p.Order.A", "p.order.A",
+                "P.x.A", "q.B");
+        List<List<String>> upToTwo = new ArrayList<>();
+        upToTwo.add(List.of());
+        for (int i = 0; i < classes.size(); i++) {
+            upToTwo.add(List.of(classes.get(i)));
+            for (int j = i + 1; j < classes.size(); j++) {
+                upToTwo.add(List.of(classes.get(i), classes.get(j)));
+            }
+        }
+        int at = 0;
+        for (List<String> theirs : upToTwo) {
+            for (List<String> mine : upToTwo) {
+                if (mine.isEmpty() || theirs.size() + mine.size() > 3
+                        || mine.stream().anyMatch(theirs::contains)) {
+                    continue;
+                }
+                Path out = Files.createDirectories(dir.resolve(String.valueOf(at++)));
+                StringBuilder record = new StringBuilder();
+                for (String cls : theirs) {
+                    Path file = out.resolve(pathOf(cls));
+                    Files.createDirectories(file.getParent());
+                    Files.writeString(file, "b's");
+                    record.append(line(pathOf(cls), "b", "b's")).append('\n');
+                }
+                Files.writeString(out.resolve(RECORD), record);
+                Map<String, ClassFileImage> written = new LinkedHashMap<>();
+                mine.forEach(cls -> written.put(cls, cls("a's")));
+
+                boolean refused = false;
+                try {
+                    write(out, Map.of("a", written), Set.of("a"));
+                } catch (IOException _) {
+                    refused = true;
+                    assertEquals(record.toString(), Files.readString(out.resolve(RECORD)));
+                }
+                assertEquals(theRulesRefuse(mine, theirs), refused,
+                        mine + " written where another has " + theirs);
+            }
+        }
+    }
+
+    private static String pathOf(String cls) {
+        return cls.replace('.', '/') + ".class";
+    }
+
+    /** The directories {@code path} is under, from the outermost in. */
+    private static List<String> directoriesOf(String path) {
+        List<String> directories = new ArrayList<>();
+        for (int at = path.indexOf('/'); at >= 0; at = path.indexOf('/', at + 1)) {
+            directories.add(path.substring(0, at));
+        }
+        return directories;
+    }
+
+    /**
+     * The two rules, of a class of the write and any other class the directory would hold: no
+     * name on the way to one differs only in case from a name on the way to the other, and
+     * neither is a class called what a directory the other is under is called.
+     */
+    private static boolean theRulesRefuse(List<String> mine, List<String> theirs) {
+        List<String> all = new ArrayList<>(theirs);
+        all.addAll(mine);
+        for (String written : mine) {
+            String path = pathOf(written);
+            List<String> way = new ArrayList<>(directoriesOf(path));
+            way.add(path);
+            for (String other : all) {
+                String otherPath = pathOf(other);
+                List<String> otherWay = new ArrayList<>(directoriesOf(otherPath));
+                otherWay.add(otherPath);
+                for (String name : way) {
+                    for (String otherName : otherWay) {
+                        if (!name.equals(otherName) && name.equalsIgnoreCase(otherName)) {
+                            return true;
+                        }
+                    }
+                }
+                if (directoriesOf(otherPath).contains(written.replace('.', '/'))
+                        || directoriesOf(path).contains(other.replace('.', '/'))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

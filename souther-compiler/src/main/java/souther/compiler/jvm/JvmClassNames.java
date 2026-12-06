@@ -15,7 +15,6 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -188,29 +187,19 @@ public final class JvmClassNames {
      * entry of the path for every type. So a package of Java's on the class path, and a module
      * there this compilation reads nothing of, are not seen.
      *
-     * @param packages  the package of each module this compile knows of ({@link #packagesOf}),
-     *                  the one checked among them or not
+     * @param packages  every name that is a package for the modules this compile knows of
+     *                  ({@link #packagesOf}), the one checked among them or not
      * @param onThePath whether the class path holds a class of that binary name
      * @return the first class and package of one name, in the order the module declares its
      *         types and then from the outermost package in, or empty where there is none
      */
     public static Optional<NamedAsAPackage> aClassNamedAsAPackage(Hir.Module module,
-                                                                  List<String> packages,
+                                                                  Map<String, String> packages,
                                                                   Predicate<String> onThePath) {
         for (Hir.Def d : module.defs()) {
             String cls = SoutherJvmAbi.nameOf(new GeneratedClass.Value(d.declares())).binaryName();
-            // The packages are in order, so the class's own name is found where it stands, and
-            // the first package at or after the name with a dot is under it where any is.
-            String under = cls + ".";
-            String named = null;
-            if (Collections.binarySearch(packages, cls) >= 0) {
-                named = cls;
-            } else {
-                int at = Collections.binarySearch(packages, under);
-                at = at >= 0 ? at : -at - 1;
-                named = at < packages.size() ? packages.get(at) : null;
-            }
-            if (named != null && (named.equals(cls) || named.startsWith(under))) {
+            String named = packages.get(cls);
+            if (named != null) {
                 return Optional.of(new NamedAsAPackage.AType(d.name(), cls,
                         SoutherJvmAbi.moduleIn(named)));
             }
@@ -267,13 +256,26 @@ public final class JvmClassNames {
         }
     }
 
-    /** The package of each of {@code modules}, each once, in the order a name is searched for. */
-    public static List<String> packagesOf(Iterable<String> modules) {
+    /**
+     * Every name that is a package where {@code modules} are compiled, with a package of a
+     * module that makes it one: the package of each module and every package that one is under,
+     * since there is a package {@code demo.Order} wherever there is a
+     * {@code demo.Order.shipping}. The module's own package where the name is one, and else the
+     * first in the order of the names.
+     */
+    public static Map<String, String> packagesOf(Iterable<String> modules) {
         TreeSet<String> packages = new TreeSet<>();
         for (String module : modules) {
             packages.add(SoutherJvmAbi.packageOf(module));
         }
-        return List.copyOf(packages);
+        Map<String, String> madeBy = new HashMap<>();
+        for (String made : packages) {
+            for (int dot = made.indexOf('.'); dot >= 0; dot = made.indexOf('.', dot + 1)) {
+                madeBy.putIfAbsent(made.substring(0, dot), made);
+            }
+            madeBy.put(made, made);
+        }
+        return Map.copyOf(madeBy);
     }
 
     /**
@@ -291,7 +293,10 @@ public final class JvmClassNames {
         Spellings<String> spelled = new Spellings<>('.');
         Map<String, Apart<String>> later = new LinkedHashMap<>();
         for (String module : modules) {
-            Apart<String> apart = spelled.hold(SoutherJvmAbi.packageOf(module), module);
+            // Asked of the modules held so far, so of two it is the later that is answered for.
+            String written = SoutherJvmAbi.packageOf(module);
+            spelled.hold(written, module);
+            Apart<String> apart = spelled.apartOf(written);
             if (apart != null) {
                 later.put(module, apart);
             }

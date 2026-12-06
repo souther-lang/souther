@@ -441,22 +441,26 @@ public final class WrittenClasses {
                 }
             }
         }
-        // The rule of names, of every disk: what an owner outside the scope has there is held
-        // first, then each class about to be written, so a class is held to both.
+        // The rules of names, of every disk. Every class the directory holds once the write is
+        // done is held first: what stays as an owner's outside the scope, and what is written.
+        // Then each class of the write is asked about, so an answer is of all of them and of no
+        // order they came in.
         Spellings<Line> spelled = new Spellings<>('/');
         Map<String, Content> contents = new HashMap<>();
         List<Line> theirsThere = new ArrayList<>();
         for (Map.Entry<String, List<Line>> name : recorded.byName().entrySet()) {
             Found found = recorded.found(name.getKey());
-            Line theirs = keptByAnother(found, name.getValue(),
-                    contents.computeIfAbsent(name.getKey(), _ -> new Content(found.file())));
-            if (theirs != null) {
+            for (Line theirs : keptByAnother(found, name.getValue(),
+                    contents.computeIfAbsent(name.getKey(), _ -> new Content(found.file())))) {
                 spelled.hold(theirs.path(), theirs);
                 theirsThere.add(theirs);
             }
         }
         for (Line line : now) {
-            Spellings.Apart<Line> apart = spelled.hold(line.path(), line);
+            spelled.hold(line.path(), line);
+        }
+        for (Line line : now) {
+            Spellings.Apart<Line> apart = spelled.apartOf(line.path());
             if (apart == null) {
                 continue;
             }
@@ -731,27 +735,30 @@ public final class WrittenClasses {
     }
 
     /**
-     * The line of an owner outside the scope that {@code found} stays as once the write is done,
-     * or null where it is nobody else's or is this compile's to replace. The other face of
+     * The lines of owners outside the scope that {@code found} stays as once the write is done:
+     * none where it is nobody else's or is this compile's to replace. The other face of
      * {@link #replaces}, so what a rule of names is asked of and what is taken back or written
      * over are told apart by one rule: a record a stopped write left with two owners for one
      * file has the one whose line the content bears out, and the file is read only where a line
      * in scope makes that a question.
+     *
+     * <p>Every such line and not one of them. Two classes whose names this disk takes for one
+     * file are two names another wrote, and a rule of names is asked of names: which of the
+     * two the file is called here is the disk's, and what is refused is not to depend on it.
      */
-    private Line keptByAnother(Found found, List<Line> lines, Content content)
+    private List<Line> keptByAnother(Found found, List<Line> lines, Content content)
             throws IOException {
         if (replaces(found, lines, content)) {
-            return null;
+            return List.of();
         }
-        if (content.wasRead()) {
-            return keeperOf(lines, content.digest());
-        }
+        String onDisk = content.wasRead() ? content.digest() : null;
+        List<Line> kept = new ArrayList<>();
         for (Line line : lines) {
-            if (!scope.holds(line.owner())) {
-                return line;
+            if (!scope.holds(line.owner()) && (onDisk == null || onDisk.equals(line.sha256()))) {
+                kept.add(line);
             }
         }
-        return null;
+        return kept;
     }
 
     /**
