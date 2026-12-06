@@ -3,8 +3,7 @@
 Status: Accepted. Supersedes ADR-0023: a behavior's class still takes the behavior's name with its
 first letter capitalized, and it no longer shares a namespace with the module's data. Keeps
 ADR-0057, ADR-0059, ADR-0081 and ADR-0115 as they stand; where one of them spells a generated
-name, this ADR says where that name goes. The JVM layout is implemented; the bindings and the
-typed WIT interface are as the decision leaves them until each is taken up.
+name, this ADR says where that name goes.
 
 ## Context
 
@@ -171,10 +170,26 @@ holds a binding to completeness stays, since it is no question of names: whether
 can hold a value, whether a host can reach an operation, whether something generated is needed,
 and writing a type only where something written holds a value of it.
 
-The typed WIT interface is left as it is, refusing a function and a type that come to one name.
-WIT has no spelling a Souther name cannot produce. Three ways forward are on record and none is
-chosen: keep the refusal; mark every function and every type; or give each behavior an interface of
-its own, whose function has a fixed name and whose types arrive under marked aliases.
+WIT has no spelling a Souther name cannot produce, so the typed WIT interface keeps a generated
+name from the model's by where it is and by how it starts, and never by spelling it oddly.
+
+- Each behavior is an interface of its own, in a package of its module
+  (`souther:typed-program-shop/admit`), and its one function has a fixed name, `call`. A type a
+  caller reads on its own is an interface the same way, with `decode`. The module is the package's
+  name and the behavior the interface's, so `shop.order` declaring `admit` is not `shop` declaring
+  `orderAdmit`. In such an interface every name is the backend's: the function, what a refused call
+  answers, and the types it uses, each under an alias made of the type's module and name
+  (`m1-shop-t-order`, the number being how many words the module's name is).
+- A module's types interface holds the model's types beside generated ones, so every name in it is
+  marked by what it is, the model's own included: `t-` a declared type, `b-…-result` the union a
+  behavior answers that nobody named, `m<n>-…` a type of another module. Marking only the generated
+  ones would not do, since a declared type can be spelled as any of them; marking on a collision
+  would make a name depend on what else is declared.
+
+A record's fields, a variant's cases and a function's parameters are called what the model calls
+them: nothing generated is named where they are. Two names of one scope that WIT writes as one
+(`Doubled` and `doubled`, `with_vat` and `withVat`) are still refused, which is the target's own
+rule about names and not a name the backend took.
 
 **Four questions about a name are kept apart.**
 
@@ -233,8 +248,9 @@ A generator is held to the conditions by tests that add declarations spelled lik
 published surface of everything else to stay as it was, and that reorder declarations and require
 the same.
 
-Until the typed WIT interface is revisited, a model with `admit` and `Admit` in one module compiles
-for every target but that one.
+A host of the typed WIT interface names a declared type `t-order` where the model says `Order`, and
+calls a behavior as `call` of the behavior's interface. That is the price of a target with one
+spelling for every name, paid once with the version of the typed interfaces.
 
 ## References
 
