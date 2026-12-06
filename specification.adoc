@@ -2127,7 +2127,7 @@ A Decoder is the boundary that constructs internal data from external input. It 
 
 [,text]
 ----
-MemberId.decoder() : Decoder<MemberId>     // external representation -> Result<MemberId> (failure = Raoh Issues)
+MemberId.$Codec.decoder() : Decoder<MemberId>     // external representation -> Result<MemberId> (failure = Raoh Issues)
 ----
 
 A decode failure is not a Souther domain type. Malformed input is not a business result but a boundary concern (<<unmarked-sum>>), so it is not listed among domain sum cases but placed on the failure side of Raoh's `+Result+`. Decode is not a behavior but the edge of the boundary and is not a `+>->+` stage (<<sequential-composition>>). Composition in the domain world is done only with behaviors and `+>->+`.
@@ -2227,7 +2227,7 @@ When the discriminator key or tag is business-specific (reading `+"status"+` and
 
 [[a-codec-reached-for-exists]]`+T.decoder+` and `+T.encode+` MAY be written only where `+T+` has one. Every declaration of a program that compiles has one: a product's is derived from its declared shape, a sum's from what its cases are, and a unit is read and written as the single value it is.
 
-When the default derivation is insufficient (a different key name, normalization, default filling, a business-specific discriminator, persistence version branching), write a Decoder on the Java side that assembles the external representation and calls the data's (invariant-checking) construction. The `+JdbcFindMember+` calling `+Member.decoder()+` in <<java-example>> is this form. External-representation conversion stays confined to the boundary and is not brought into domain definitions.
+When the default derivation is insufficient (a different key name, normalization, default filling, a business-specific discriminator, persistence version branching), write a Decoder on the Java side that assembles the external representation and calls the data's (invariant-checking) construction. The `+JdbcFindMember+` calling `+Member.$Codec.decoder()+` in <<java-example>> is this form. External-representation conversion stays confined to the boundary and is not brought into domain definitions.
 
 A business-specific sum tag does not mean rebuilding the case decoders. Souther generates a public per-case decoder (on the JVM `+Submitted.$Codec.decoder()+`, <<jvm-codec>>) and a sum decoder that is only a `+discriminate("type", …)+` over them (<<sum-discrimination>>). The boundary keeps the per-case decoders and rewrites just that one layer with its own key and tags — reading `+"status"+` and dispatching `+"draft"+` / `+"submitted"+` is `+discriminate("status", variant("draft", Drafting.$Codec.decoder()), variant("submitted", Submitted.$Codec.decoder()))+`. Field assembly and invariant checks are reused; only the tag table is written. A newtype case is reached the same way through the key its contents sit under — `+variant("manager", field("value", Manager.$Codec.decoder()).asDecoder())+` — since its decoder reads what the case is on its own. The encoder side is the mirror of it: a per-case encoder writes what the case is on its own, so a custom sum encoder writes the tag beside it, in the case's own Object where it has one and beside the contents where it does not.
 
@@ -2282,7 +2282,7 @@ An Encoder is a total function converting internal data to an external represent
 
 [,text]
 ----
-TravelRequest.encoder() : Encoder<TravelRequest>     // TravelRequest -> external representation (Raoh's neutral tree)
+TravelRequest.$Codec.encoder() : Encoder<TravelRequest>     // TravelRequest -> external representation (Raoh's neutral tree)
 ----
 
 Like a Decoder, an Encoder does not appear in Souther's syntax. A default Encoder is derived from a data's field names and types (<<decoder-role>>). Encode is also an edge of the boundary and is not a `+>->+` stage.

@@ -128,8 +128,50 @@ its own, whose function has a fixed name and whose types arrive under marked ali
 - *The output directory.* Whether a file about to be written is another's is asked of the
   directory itself, where it is written.
 
-No new reserved word comes of this, and no rule on how a module, a data or a behavior may be
-spelled.
+**A name the target requires is not a name the generator chose.** Both can meet a name of the
+source, and they are resolved differently, because only one of them is the generator's to move.
+
+| What meets | How it is resolved |
+|---|---|
+| Two names of the source, on one target | The target refuses, or projects both by a fixed rule |
+| A name of the source and a name the generator chose | The generator's name moves to a namespace the source cannot write |
+| A name of the source and a name the target requires | The source's name is written by a fixed escape; the target's stays |
+| A logical name and where it is physically written | The correspondence is removed where the target does not need it; where it does, the place is checked before it is written |
+
+On the JVM the generator chose the four static factories of a data class (`decoder`, `jsonDecoder`,
+`recordDecoder`, `encoder`), and they sat in the scope a record's accessors are in, so a field of
+one of those names was two methods of one signature. They are the generator's to move and are
+asked of a member class `$Codec`: `Order.$Codec.decoder()`. No factory is left on the data class as
+a second way in, since one left there would be the same collision kept for compatibility.
+
+The target requires other names. A record component may not be called what a no-argument method
+of `Object` is called (JLS §8.10.1), and a package, a class and a method may not be called a word
+Java keeps (§3.9), with a different list for each of the three. These are not the generator's, so
+the source's name is the one written differently: `hashCode$`, `new$`, `record$`. The escape is a
+function of the name and the place it stands in and is the ABI's, so the CLI, the annotation
+processor and a compile against another project's classes agree. It is applied to the JVM's name
+and nowhere else: the model, the JSON a value is carried as, a decoder's error path and every
+diagnostic say the name as written. The frontend's refusal of a field called `hashCode` is
+withdrawn with it; a rule of one target had become a rule of the language.
+
+Two things are left unescaped and said instead. Which characters a Java identifier holds is the
+running JDK's answer, so a name outside them is written as it is, loads, and is one Java source
+cannot name; the annotation processor, which writes through javac, asks for every class before it
+writes any and reports the ones javac would not make, writing none. And a class called what a
+package is called (`data Order` of `module demo` beside `module demo.Order`, JLS §7.1) is refused
+as a rule of the JVM target: writing the class as `Order$` would make one declaration's name
+depend on what else is compiled, which stability refuses. It is asked of the modules a compile
+declares or reads and of the class path by name; a class path cannot be listed, so a package of
+Java's own there is outside what is asked.
+
+The output directory is the last row. A class file's path is the binary name and the JVM needs it
+to be, so the correspondence stays and the place is checked: before the record of what was
+written or any class is changed, each class is held to what the directory has there and to who is
+recorded as having written it. The rule of names (two that differ only in case) and the disk's
+answer (what is at this place) are asked apart, the first on every disk.
+
+No new reserved word comes of this. One rule on spelling does, and it is a target's: on the JVM a
+type and a module's package may not have one name.
 
 ## Alternatives
 
@@ -161,6 +203,21 @@ simple name it writes in code does not. The Go, Rust and PHP bindings' public na
 change. Each boundary's version moves with its own change and no other: the JVM boundary version
 and the bindings' published surfaces move, the C ABI and the JSON representation do not.
 
+Every Java caller of a codec changes as well (`Order.decoder()` to `Order.$Codec.decoder()`), and
+a class built before the change does not link against one built after; the JVM boundary version
+says so, and a module on the class path built under the earlier one is rebuilt. A field called
+`hashCode`, `toString` or one of the six beside them compiles, and so does a module, a type or a
+field called a word Java keeps. A compile into a directory that holds a class of another source,
+or a class file no record names, is refused where it used to write over it.
+
+These changes, with the bindings', are one release: the one after which what a generator needs is
+no longer a limit on the vocabulary of a model. Two things are left for later and are recorded
+here so that neither is taken for settled. The JSON component of the wasm target has no version of
+its own, and what moving its interfaces costs a reader built against the earlier ones is not yet
+designed. The native generator decides which symbols a binding needs by reading the text it
+generated; it now reads names the source cannot write, and recording each symbol as it is emitted
+would remove the reading.
+
 `JvmClassNames` shrinks to two questions, asked of every generated thing whatever its kind: whether
 two of them with different identities come to one generated name, and whether two generated names
 are one under the portability rule. Two behaviors that capitalize to one name are an instance of
@@ -179,5 +236,6 @@ for every target but that one.
 - Specification: `[#jvm-behavior]`, `[#jvm-anonymous-union]`, `[#bridge-case]`,
   `[#no-two-declarations-become-one-class]`, `[#a-spelling-answers-one-thing-where-a-value-is-written]`
 - ADR-0023, ADR-0057, ADR-0059, ADR-0081, ADR-0115, ADR-0119
-- The Java Language Specification, "Identifiers" and "The Form of a Binary"
+- The Java Language Specification, "Identifiers" and "The Form of a Binary"; §3.9 "Keywords",
+  §7.1 "Package Members", §8.10.1 "Record Components"
 - F# RFC FS-1019, "Implicitly add the Module suffix"

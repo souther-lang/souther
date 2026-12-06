@@ -900,7 +900,7 @@ final class CodecGen {
                 code -> {
             // locals: src=0, path=1, keyDec=2, out=3, issues=4, it=5, entry=6, key=7, kr=8, decoded=9
             emitKeyDecoder(code, key);
-            code.astore(2);                                              // keyDec = K.decoder()
+            code.astore(2);                                              // keyDec = K's decoder
             code.new_(CD_LinkedHashMap);
             code.dup();
             code.invokespecial(CD_LinkedHashMap, "<init>", MTD_void);
