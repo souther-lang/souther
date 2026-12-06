@@ -402,8 +402,8 @@ public final class WrittenClasses {
             if (found != null && !found.name().equals(root.resolve(directory).toString())) {
                 spelledOtherwise.add(directory);
                 refused.add(directory + " is there as " + root.relativize(Path.of(found.name()))
-                        + ", and a directory is not renamed for a class: delete it and compile"
-                        + " again");
+                        + ", and a directory, which may hold what others wrote, is not renamed"
+                        + " for a class");
             }
         }
         Map<String, Found> there = new HashMap<>();
@@ -482,7 +482,8 @@ public final class WrittenClasses {
             throw new IOException("nothing was written to " + output.root() + ": "
                     + String.join("; ", refused) + ". A compile writes over the classes its own"
                     + " sources wrote before. Compile the sources that wrote the others in the"
-                    + " same run, or delete those class files, or write to another directory");
+                    + " same run, or write to another directory, or build clean with the tool"
+                    + " that owns this one");
         }
         return new Admitted(respelled, held);
     }
@@ -540,7 +541,7 @@ public final class WrittenClasses {
 
         private Apart held(String name) {
             String other = byKey.putIfAbsent(NameIgnoringCase.keyOf(name), name);
-            return other == null || other.equals(name) ? null : new Apart(name, other);
+            return (other == null || other.equals(name)) ? null : new Apart(name, other);
         }
 
         /** Every directory a class held is under, one that is above another before it. */
@@ -551,7 +552,7 @@ public final class WrittenClasses {
         /** {@code name} and the spelling held of it, where that is another, or null. */
         Apart apartFrom(String name) {
             String other = byKey.get(NameIgnoringCase.keyOf(name));
-            return other == null || other.equals(name) ? null : new Apart(name, other);
+            return (other == null || other.equals(name)) ? null : new Apart(name, other);
         }
 
         /** The outermost directory {@code path} is under that is held in another spelling. */

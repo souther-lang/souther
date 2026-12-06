@@ -11,6 +11,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.SoutherJvmAbi;
+import souther.compiler.types.TypeKey;
+import souther.compiler.types.TypeSymbols;
 
 import java.util.Map;
 import java.util.Set;
@@ -93,7 +96,7 @@ class CompileInjectedFactoryTest {
                 data In = { x: Int }
                 behavior mk : (i: In) -> Bag constructs Bag
                 """);
-        Method factory = mk.getDeclaredMethod(factoryOf("Bag"),java.util.List.class);
+        Method factory = mk.getDeclaredMethod(factoryOf("Bag"), List.class);
         assertEquals("java.util.List<demo.Line>", factory.getGenericParameterTypes()[0].getTypeName());
     }
 
@@ -154,7 +157,7 @@ class CompileInjectedFactoryTest {
 
     /** What the base of a behavior of {@code module demo} calls the factory of its type {@code name}. */
     private static String factoryOf(String name) {
-        return "$construct$Declared$demo$" + name;
+        return SoutherJvmAbi.factoryOf(TypeSymbols.declared(new TypeKey("demo", name)));
     }
 
     /**

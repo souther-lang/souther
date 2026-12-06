@@ -188,7 +188,7 @@ public final class SoutherJvmAbi {
             case GeneratedClass.BehaviorResult b ->
                     behaviorClassName(b.module(), b.behavior()) + "$Result";
             case GeneratedClass.BridgeCase c ->
-                    packageOf(c.emittingModule()) + ".$Case$" + memberOf(c.member());
+                    packageOf(c.emittingModule()) + ".$Case$" + identityOf(c.member());
             case GeneratedClass.Encoder e -> nameOf(e.of()).binaryName() + "$Enc";
             case GeneratedClass.Decoder d -> nameOf(d.of()).binaryName() + switch (d.kind()) {
                 case VALUE -> "$Dec";
@@ -392,13 +392,17 @@ public final class SoutherJvmAbi {
     }
 
     /**
-     * A union's member as a bridge case is named after it: what kind of type it is, the module that
-     * declares it where one does, and its name. The whole identity, so two members are two names
-     * and one member is one name, with nothing counted and nothing hashed. A module's dots are
-     * written {@code $}, which no part of a module's name and no type's name holds, so the last
-     * part is the type and the ones before it the module.
+     * The whole identity of a type as one name: what kind of type it is, the module that declares
+     * it where one does, and its name. Two types are two names and one type is one name, with
+     * nothing counted and nothing hashed. A module's dots are written {@code $}, which no part of
+     * a module's name and no type's name holds, so the last part is the type and the ones before
+     * it the module.
+     *
+     * <p>Whatever is generated for a type and is no class of the type's own is named with this:
+     * the bridge case a union reaches a member through, and the method a base builds a value by.
+     * Each says what it is before it, and neither is spelled from the other.
      */
-    private static String memberOf(TypeSymbol member) {
+    private static String identityOf(TypeSymbol member) {
         return switch (member) {
             case TypeSymbol.Primitive p -> "Primitive$" + p.name();
             case TypeSymbol.LanguageCase c -> "Language$" + c.name();
@@ -412,8 +416,9 @@ public final class SoutherJvmAbi {
      * behavior ({@code $construct$Declared$demo$Order}).
      *
      * <p>The name of an operation on a type and not the type's name: it says what is done and
-     * the whole identity of what it is done to, spelled as a bridge case spells it
-     * ({@link #memberOf(TypeSymbol)}). The base's methods are one scope with {@code apply}, with
+     * the whole identity of what it is done to ({@link #identityOf}). Which types a base has a
+     * factory for is the emitter's to say and is not widened by there being a name for every
+     * kind of type. The base's methods are one scope with {@code apply}, with
      * what every class has of {@code Object}, and with the factory of every other type the
      * behavior builds, and a type may be called {@code apply} or {@code hashCode}, or what a type
      * of another module is called. Under the type's own name those are two methods of one
@@ -421,7 +426,7 @@ public final class SoutherJvmAbi {
      * a {@code $}, so it is no name of the source or of Java's, and two types are two names.
      */
     public static String factoryOf(TypeSymbol type) {
-        return "$construct$" + memberOf(type);
+        return "$construct$" + identityOf(type);
     }
 
     /**

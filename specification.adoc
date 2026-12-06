@@ -3076,14 +3076,13 @@ behavior now : () -> DateTime
 
 // spec DSL: // depends: memberRepository
 behavior findMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
-    constructs NoSuchMember, CorruptStoredData
 ----
 
 Output cases are domain outcomes only. `+NoSuchMember+` (not found) and `+CorruptStoredData+` (a stored value breaks a domain invariant) are business-meaningful results, so they are cases. A *platform failure* such as DB down is not placed here — the Java Binding throws an exception and Souther passes it through (<<java-impl-rules>>).
 
 No keyword is needed. Having no implementation is what "provided from outside" means. The spec DSL also has no word for `+required+`; whether something is a dependency is only noted in a comment. This form keeps the DSL line as is.
 
-`+constructs+` is required on a behavior with no implementation too (<<constructs>>). The declaration reads the same as when implemented in Souther. `+findMember+` creates two failures and does not create `+Member+`; `+Member+` is obtained by passing a value read from outside through the decoder. The factory of <<java-base-class>> distributes from here.
+`+constructs+` is required on a behavior with no implementation too (<<constructs>>), for each field-bearing data it builds. The declaration reads the same as when implemented in Souther. `+findMember+` writes none: its two failures are unit data, which no clause names (<<constructs-excludes-unit-data>>), and it does not create `+Member+`, which is obtained by passing a value read from outside through the decoder. The factories of <<java-base-class>> are handed out from here: one for each unit case of the output, and one for each data the clause names.
 
 Typical uses: DB query, HTTP call, file I/O, clock, ID generation, message sending. The concrete APIs are not brought into the language core. The distinction between dependency (only reads) and side effect (changes) is documentation of intent and does not affect value composition.
 
@@ -3116,7 +3115,6 @@ A behavior subject to injection (wrote a type, no `+let+`; <<injected-behavior>>
 [,souther]
 ----
 behavior findMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
-    constructs NoSuchMember, CorruptStoredData
 ----
 
 generates, conceptually:
