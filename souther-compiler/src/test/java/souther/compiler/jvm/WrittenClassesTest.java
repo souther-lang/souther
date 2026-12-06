@@ -575,6 +575,26 @@ class WrittenClassesTest {
     }
 
     /**
+     * What others have in the directory may already be apart only in case among themselves,
+     * written before the rule was asked of directories. That is not this write's to refuse; a
+     * class of this write under one of the two spellings is, though the others were met first.
+     */
+    @Test
+    void aClassUnderADirectoryOthersAlreadySpellTwoWaysIsRefused(@TempDir Path dir)
+            throws IOException {
+        for (String theirs : List.of("shop/order/A.class", "Shop/customer/B.class")) {
+            Files.createDirectories(dir.resolve(theirs).getParent());
+            Files.writeString(dir.resolve(theirs), "b's");
+        }
+        Files.writeString(dir.resolve(RECORD), line("shop/order/A.class", "b", "b's") + "\n"
+                + line("Shop/customer/B.class", "b", "b's") + "\n");
+
+        write(dir, Map.of("a", Map.of("other.D", cls("a's"))), Set.of("a"));
+        assertThrows(IOException.class, () -> write(dir,
+                Map.of("a", Map.of("Shop.customer.C", cls("a's"))), Set.of("a")));
+    }
+
+    /**
      * A class is another's to a rule of names by what decides whether the write replaces it, and
      * not by a line of the record alone. A write that stopped while {@code a} took a class over
      * from {@code b} left a line of each; the file bears out {@code a}'s, so it is {@code a}'s

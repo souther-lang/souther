@@ -1,9 +1,7 @@
 package souther.compiler.jvm;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import net.unit8.notation199x.CaseConversion;
 
 /**
@@ -52,7 +50,7 @@ public final class NameIgnoringCase {
 
         private final char separator;
         private final Map<String, Apart<H>> byKey = new HashMap<>();
-        private final Set<String> above = new HashSet<>();
+        private final Map<String, Apart<H>> above = new HashMap<>();
 
         /**
          * Spellings of names whose parts {@code separator} stands between.
@@ -77,18 +75,32 @@ public final class NameIgnoringCase {
          * of them that was held before in another spelling, or null where none was.
          */
         public Apart<H> hold(String name, H by) {
-            Apart<H> first = null;
             int last = name.lastIndexOf(separator);
-            // What a name is under is held once, however many names are under it.
-            if (last > 0 && above.add(name.substring(0, last))) {
-                for (int at = name.indexOf(separator); at >= 0 && at <= last;
-                        at = name.indexOf(separator, at + 1)) {
-                    Apart<H> apart = held(name.substring(0, at), by);
-                    first = first != null ? first : apart;
-                }
-            }
+            Apart<H> first = last > 0 ? above(name.substring(0, last), by) : null;
             Apart<H> apart = held(name, by);
             return first != null ? first : apart;
+        }
+
+        /**
+         * Holds {@code parent} and every name it is under, and answers the outermost that was
+         * held before in another spelling. The answer for one spelling of a parent is the same
+         * however often it is asked, since the first to hold a name is the one it stays held
+         * by; so it is kept, and every name under the parent is given it.
+         */
+        private Apart<H> above(String parent, H by) {
+            if (above.containsKey(parent)) {
+                return above.get(parent);
+            }
+            Apart<H> first = null;
+            for (int at = parent.indexOf(separator); at >= 0;
+                    at = parent.indexOf(separator, at + 1)) {
+                Apart<H> apart = held(parent.substring(0, at), by);
+                first = first != null ? first : apart;
+            }
+            Apart<H> apart = held(parent, by);
+            first = first != null ? first : apart;
+            above.put(parent, first);
+            return first;
         }
 
         /**

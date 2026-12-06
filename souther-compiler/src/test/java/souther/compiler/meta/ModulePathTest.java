@@ -48,6 +48,9 @@ class ModulePathTest {
 
         assertArrayEquals(CLASS, path.bytes("shared.billing.Amount"));
         assertNull(path.bytes("shared.billing.Missing"));
+        assertNull(path.bytes("shared.billing.amount"),
+                "another spelling is another class, whatever the disk takes the two names for");
+        assertNull(path.bytes("shared.Billing.Amount"));
     }
 
     @Test

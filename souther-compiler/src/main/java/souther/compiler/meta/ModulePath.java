@@ -4,6 +4,7 @@ import souther.compiler.io.BoundedRead;
 import souther.compiler.io.ConfinedTree;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.JvmClassName;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -149,7 +150,14 @@ public interface ModulePath {
                 // The resource is a name a source file chose, and the directory may be a project's
                 // class output that somebody else wrote; neither is allowed to reach past it.
                 ConfinedTree classes = ConfinedTree.at(entry);
-                return classes.readIfPresent(resource, BoundedRead.CLASS_FILE_BYTES).orElse(null);
+                byte[] bytes =
+                        classes.readIfPresent(resource, BoundedRead.CLASS_FILE_BYTES).orElse(null);
+                // A directory answers for a class under the name the class has, as a jar does. A
+                // disk that does not tell case apart hands over demo/Order.class for demo/order,
+                // which is another class and, to a loader, none.
+                return (bytes != null && entry.resolve(resource).toRealPath().toString()
+                        .replace(File.separatorChar, '/').endsWith("/" + resource))
+                        ? bytes : null;
             }
             if (!Files.isRegularFile(entry)) {
                 return null;

@@ -197,6 +197,14 @@ having written and still has there — from the record the directory already kee
 compiles into one directory do not arrive at what one compile of both sources would refuse, and
 no class path is opened to find out.
 
+Three things hold of such a rule in every place it is asked. It is asked of the names as they
+are written, after the ABI has spelled them, since the rule is about the target: `shop.int` is
+written under `shop/int$` and stands beside `shop.INT`. What it answers for a name does not
+depend on which names were asked before it, so anything kept between two questions is an answer
+and not that a question was put. And a name read is the name asked for: a directory on the
+class path answers for a class under the spelling the class has, as a jar does, whatever the
+disk takes two spellings for.
+
 The rule of a class and a package is not a limit of the class file: the JVM loads both. It is
 kept in the check all the same, where every output meets it under ADR-0115, and a name Java
 cannot write (`注文・明細`) is not: that one is refused only where javac is what makes the class.

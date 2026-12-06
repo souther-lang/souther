@@ -1,6 +1,8 @@
 package souther.compiler;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Located;
@@ -313,6 +315,29 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
         assertEquals(new ModuleMessage.TwoModulesDifferOnlyInCase(
                         "Shop.customer", "Shop", "shop.order", "shop"),
                 said.get(new SourceId("c.sou")).getFirst().said());
+    }
+
+    /**
+     * The rule is asked of the packages the classes are written in, and not of the modules'
+     * names. {@code int} and {@code new} are words Java keeps, written {@code int$} and
+     * {@code new$}, which no disk takes for {@code INT} or {@code NEW}. {@code record} is a word
+     * a package may be called, so it is written as it is and stands in the way of {@code Record}.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "shop.int,       shop.INT,          false",
+        "shop.new.order, shop.NEW.customer, false",
+        "shop.record,    shop.Record,       true",
+    })
+    void modulesAreApartInCaseByThePackagesTheyAreWrittenIn(String first, String second,
+                                                           boolean refused) {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("a.sou", "module " + first + "\n\ndata Cart = { n: Int }\n");
+        sources.put("b.sou", "module " + second + "\n\ndata Card = { n: Int }\n");
+
+        ACompiledModel.refusedWith(refused ? List.of("E2105") : List.of(),
+                Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
+                        .writtenOn(TestDay.DATE));
     }
 
     private static final String A_TYPE_CALLED_ORDER = """

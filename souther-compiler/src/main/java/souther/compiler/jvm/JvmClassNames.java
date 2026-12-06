@@ -278,9 +278,12 @@ public final class JvmClassNames {
 
     /**
      * For each of {@code modules} that a module before it is apart from only in case, what the
-     * two are apart in and that earlier module: its name, or a name it is under
-     * ({@link NameIgnoringCase.Spellings}). The later of such a pair is the one that cannot be
-     * held beside the other, as the later of two classes is.
+     * two are apart in and that earlier module: its package, or a package that one is under
+     * ({@link NameIgnoringCase.Spellings}). The rule is about the directories classes are
+     * written to, so it is asked of the package the ABI writes a module's classes in and not of
+     * the module's name: {@code shop.int} is written under {@code shop/int$} and stands beside
+     * {@code shop.INT}. The later of such a pair is the one that cannot be held beside the
+     * other, as the later of two classes is.
      *
      * @param modules the modules of one compilation, in the order it holds them
      */
@@ -288,7 +291,7 @@ public final class JvmClassNames {
         Spellings<String> spelled = new Spellings<>('.');
         Map<String, Apart<String>> later = new LinkedHashMap<>();
         for (String module : modules) {
-            Apart<String> apart = spelled.hold(module, module);
+            Apart<String> apart = spelled.hold(SoutherJvmAbi.packageOf(module), module);
             if (apart != null) {
                 later.put(module, apart);
             }

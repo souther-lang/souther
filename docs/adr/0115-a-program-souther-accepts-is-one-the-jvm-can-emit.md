@@ -88,8 +88,9 @@ is checked when the program runs. Reading that as "the JVM could not run it, so 
 refused" would turn a compile that continues into a compile that stops, which is the opposite of what
 that ADR decided.
 
-So a program refused here is refused for a class no JVM would load, decided at the declaration and
-before anything runs. Nothing about whether this compiler could execute the result on the day it was
+So a program refused here is refused for what the JVM output cannot be emitted as — a class no JVM
+would load, or classes that are not what that output is specified to be — decided at the
+declaration and before anything runs. Nothing about whether this compiler could execute the result on the day it was
 compiled reaches the verdict.
 
 ### What was weighed and rejected
