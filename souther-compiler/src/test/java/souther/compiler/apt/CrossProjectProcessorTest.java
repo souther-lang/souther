@@ -18,7 +18,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -92,6 +94,86 @@ class CrossProjectProcessorTest {
                 String.valueOf(failure));
     }
 
+    /**
+     * A module, a type, a unit and a field called what Java keeps as words of its own are classes
+     * the processor writes, under names the Java of the same run writes: each such word with
+     * {@code $} after it, by the rule of the place it stands in. {@code record} is a word Java
+     * keeps a type off and lets a field be called.
+     */
+    @Test
+    void javaOfTheSameRunNamesWhatIsCalledAWordJavaKeeps(@TempDir Path dir) throws IOException {
+        Path classes = build(dir, "app", "module.sou", """
+                module shop.new exposing ( int, record, native, default )
+                data int = Int
+                data record = { class: int, record: Int }
+                data native
+                behavior default : (given: record) -> record | native
+                    constructs record
+                """, List.of(), """
+                import shop.new$.$Behavior;
+                import shop.new$.int$;
+                import shop.new$.native$;
+                import shop.new$.record$;
+
+                public class Dummy extends $Behavior.Default {
+                    @Override
+                    public Result apply(record$ given) {
+                        int$ held = given.class$();
+                        return held.value() > given.record() ? native$() : record$(held, 0L);
+                    }
+                }
+                """);
+
+        assertTrue(Files.exists(classes.resolve("shop/new$/record$.class")));
+        assertTrue(Files.exists(classes.resolve("Dummy.class")));
+
+        Path reader = build(dir, "reader", """
+                module till exposing ( Drawer, open )
+                import shop.new ( record, int )
+                data Drawer = { held: record }
+                    invariant held.class.value >= 0
+                behavior open : (given: record) -> Drawer constructs Drawer
+                let open (given) = Drawer { held = given }
+                """, List.of(classes));
+        assertTrue(Files.exists(reader.resolve("till/Drawer.class")),
+                "a module read off the class path is found under the same names");
+    }
+
+    /**
+     * A class javac does not make for a processor is found before any class is written. Here it is
+     * a module called what the Java of the same run calls a class of its own; the middle dot a
+     * Souther name may hold and a Java name may not is refused the same way.
+     */
+    @Test
+    void aClassJavacDoesNotMakeLeavesNoClassOfTheCompileWritten(@TempDir Path dir)
+            throws IOException {
+        for (String module : List.of("""
+                module shop
+                data Dummy = Int
+                data Order = Int
+                """, """
+                module shop
+                data Line = Int
+                data 注文・明細 = Int
+                """)) {
+            Path root = dir.resolve(String.valueOf(module.hashCode()));
+            IOException failure = null;
+            try {
+                build(root, "app", "module.sou", module, List.of(),
+                        "package shop; public class Dummy {}\n");
+            } catch (IOException e) {
+                failure = e;
+            }
+
+            assertTrue(failure != null && failure.getMessage().contains("none of the"),
+                    String.valueOf(failure));
+            try (Stream<Path> written = Files.walk(root.resolve("app/classes"))) {
+                assertEquals(List.of(), written.filter(Files::isRegularFile).toList(),
+                        "no class of the compile is left behind");
+            }
+        }
+    }
+
     /** Runs one project's build: javac over a throwaway Java file with the processor pointed at the
      * {@code .sou}, {@code classPath} on the compile classpath. Returns where the classes landed. */
     private static Path build(Path dir, String project, String source, List<Path> classPath)
@@ -102,9 +184,15 @@ class CrossProjectProcessorTest {
     /** As above, with the {@code .sou} written under {@code fileName}. */
     private static Path build(Path dir, String project, String fileName, String source,
                               List<Path> classPath) throws IOException {
+        return build(dir, project, fileName, source, classPath, "public class Dummy {}\n");
+    }
+
+    /** As above, with {@code java} as the Java source the same run compiles. */
+    private static Path build(Path dir, String project, String fileName, String source,
+                              List<Path> classPath, String java) throws IOException {
         Path root = Files.createDirectories(dir.resolve(project));
         Files.writeString(root.resolve(fileName), source);
-        Files.writeString(root.resolve("Dummy.java"), "public class Dummy {}\n");
+        Files.writeString(root.resolve("Dummy.java"), java);
         Path classes = Files.createDirectories(root.resolve("classes"));
 
         StringBuilder cp = new StringBuilder(System.getProperty("java.class.path"));

@@ -1008,7 +1008,7 @@ public final class Backend {
     /** A no-arg factory for a unit case: the type has exactly one value, so it hands that out. */
     private void emitUnitFactory(ClassBuilder cb, TypeSymbol typeName) {
         ClassDesc caseCd = ctx.cd(typeName);
-        cb.withMethodBody(typeName.name(), MethodTypeDesc.of(caseCd),
+        cb.withMethodBody(SoutherJvmAbi.typeName(typeName.name()), MethodTypeDesc.of(caseCd),
                 ClassFile.ACC_PROTECTED | ClassFile.ACC_FINAL, code -> {
                     loadSharedInstance(code, caseCd);
                     code.areturn();
@@ -1032,7 +1032,7 @@ public final class Backend {
         SequencedMap<String, Type> fields = ctx.laidOutFields(data);
         ClassDesc[] fieldDs = fieldDescs(fields, ctx);
         String sig = factorySignature(fields, cdType);
-        cb.withMethod(data.name(), MethodTypeDesc.of(cdType, fieldDs),
+        cb.withMethod(SoutherJvmAbi.typeName(data.name()), MethodTypeDesc.of(cdType, fieldDs),
                 ClassFile.ACC_PROTECTED | ClassFile.ACC_FINAL, mb -> {
                     if (sig != null) mb.with(SignatureAttribute.of(MethodSignature.parseFrom(sig)));
                     mb.withCode(code -> {
@@ -1546,7 +1546,9 @@ public final class Backend {
      * and a behavior answering a union offer another module says what member class that is. It
      * also admits a field called what a no-argument method of {@code Object} is called, which a
      * class reads through the accessor {@link SoutherJvmAbi#fieldName} names and no class emitted
-     * under 41 has.
+     * under 41 has. And a module, a type or a field called a word Java keeps is a package, a
+     * class or an accessor of that word with {@code $} after it
+     * ({@link SoutherJvmAbi#packageOf}, {@link SoutherJvmAbi#typeName}), where 41 wrote the word.
      *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a

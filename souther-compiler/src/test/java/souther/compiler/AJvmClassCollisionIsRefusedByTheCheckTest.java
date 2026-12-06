@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Located;
+import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
@@ -285,6 +286,83 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
         assertEquals(List.of(), said.getOrDefault(new SourceId("c.sou"), List.of()),
                 "the module is declared all the same: what imports it reads it, and only where it"
                         + " would be written out is it refused");
+    }
+
+    private static final String A_TYPE_CALLED_ORDER = """
+            module demo
+
+            data Order = { n: Int }
+            """;
+
+    /**
+     * A type's class and a module's package of one name are refused at the type, whether the
+     * package is the module's own or one its own is under. Java reads {@code demo.Order} as one
+     * of the two and so names neither.
+     */
+    @Test
+    void aTypeCalledWhatAModulesPackageIsCalledIsRefusedAtTheType() {
+        for (String module : List.of("demo.Order", "demo.Order.shipping.internal")) {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("a.sou", A_TYPE_CALLED_ORDER);
+            sources.put("b.sou", """
+                    module %s
+
+                    data Parcel = { n: Int }
+                    """.formatted(module));
+            Compilation compilation = Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
+                    .writtenOn(TestDay.DATE);
+            ACompiledModel.refusedWith(List.of("E2111"), compilation);
+            assertEquals(1, Located.diagnosticsOf(compilation.diagnostics())
+                    .get(new SourceId("a.sou")).size(), module);
+        }
+    }
+
+    /** A package beside the type's class, and one the type's module is under, are no clash. */
+    @Test
+    void aModuleBesideOrAboveATypeIsToldNothingOfTheKind() {
+        for (String module : List.of("demo.Orders", "demo.order.shipping", "de")) {
+            Map<String, String> sources = new LinkedHashMap<>();
+            sources.put("a.sou", A_TYPE_CALLED_ORDER);
+            sources.put("b.sou", """
+                    module %s
+
+                    data Parcel = { n: Int }
+                    """.formatted(module));
+            ACompiledModel.refusedWith(List.of(),
+                    Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
+                            .writtenOn(TestDay.DATE));
+        }
+    }
+
+    /**
+     * What the class path holds is asked the same, either way round: a module compiled under a
+     * class that is there, and a type compiled as the package of a module that is there. Neither
+     * compile imports the other, so the path is asked by name and not read as a module.
+     */
+    @Test
+    void aClassOnThePathAndAPackageCompiledHereOfOneNameAreRefused() {
+        ModulePath aTypeThere = onThePath(A_TYPE_CALLED_ORDER);
+        ACompiledModel.refusedWith(List.of("E2111"), Compilation.ofSource("""
+                module demo.Order.shipping
+
+                data Parcel = { n: Int }
+                """, "Main", aTypeThere).writtenOn(TestDay.DATE));
+
+        ModulePath aModuleThere = onThePath("""
+                module demo.Order
+
+                data Parcel = { n: Int }
+                """);
+        ACompiledModel.refusedWith(List.of("E2111"),
+                Compilation.ofSource(A_TYPE_CALLED_ORDER, "Main", aModuleThere)
+                        .writtenOn(TestDay.DATE));
+    }
+
+    /** The classes {@code source} compiles to, as a class path another compile is given. */
+    private static ModulePath onThePath(String source) {
+        Map<String, ClassFileImage> classes =
+                Compilation.ofSource(source, "Main").writtenOn(TestDay.DATE).classes();
+        return name -> classes.containsKey(name) ? classes.get(name).bytes() : null;
     }
 
     @Test

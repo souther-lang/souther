@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
+import java.util.function.UnaryOperator;
 import souther.compiler.types.LanguageCaseId;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeKey;
@@ -178,15 +180,16 @@ public final class SoutherJvmAbi {
     public static JvmClassName nameOf(GeneratedClass generated) {
         return new JvmClassName(switch (generated) {
             // A declaration the runtime ships is called what it is called there, which is not
-            // where the library declares it. Every other value class is its type's own address,
-            // the module being the package.
+            // where the library declares it. Every other value class is its type's own address
+            // as Java can write it, the module being the package.
             case GeneratedClass.Value v -> valueClassName(v.type());
-            case GeneratedClass.Behaviors b -> b.module() + ".$Behavior";
+            case GeneratedClass.Behaviors b -> packageOf(b.module()) + ".$Behavior";
             case GeneratedClass.BehaviorInterface b -> behaviorClassName(b.module(), b.behavior());
             case GeneratedClass.BehaviorImpl b -> behaviorClassName(b.module(), b.behavior()) + "$Impl";
             case GeneratedClass.BehaviorResult b ->
                     behaviorClassName(b.module(), b.behavior()) + "$Result";
-            case GeneratedClass.BridgeCase c -> c.emittingModule() + ".$Case$" + memberOf(c.member());
+            case GeneratedClass.BridgeCase c ->
+                    packageOf(c.emittingModule()) + ".$Case$" + memberOf(c.member());
             case GeneratedClass.Encoder e -> nameOf(e.of()).binaryName() + "$Enc";
             case GeneratedClass.Decoder d -> nameOf(d.of()).binaryName() + switch (d.kind()) {
                 case VALUE -> "$Dec";
@@ -199,10 +202,10 @@ public final class SoutherJvmAbi {
             case GeneratedClass.Ctfe c -> nameOf(c.of()).binaryName() + "$Ctfe";
             case GeneratedClass.BehaviorStandIn f -> nameOf(f.of()).binaryName() + "$Fake";
             case GeneratedClass.Ensures e -> nameOf(e.of()).binaryName() + "$Ensures";
-            case GeneratedClass.ModuleDeclarations m -> m.module() + ".$Module";
-            case GeneratedClass.Helpers h -> h.module() + ".$Fns";
-            case GeneratedClass.Values v -> v.module() + ".$Values";
-            case GeneratedClass.Lambda l -> l.module() + ".$Fn" + l.id();
+            case GeneratedClass.ModuleDeclarations m -> packageOf(m.module()) + ".$Module";
+            case GeneratedClass.Helpers h -> packageOf(h.module()) + ".$Fns";
+            case GeneratedClass.Values v -> packageOf(v.module()) + ".$Values";
+            case GeneratedClass.Lambda l -> packageOf(l.module()) + ".$Fn" + l.id();
         });
     }
 
@@ -237,27 +240,100 @@ public final class SoutherJvmAbi {
     }
 
     /**
+     * The words Java source cannot write as a name of any kind: its reserved keywords, {@code _}
+     * among them, and its three literals. A class file may hold any of them as a name and the JVM
+     * links against it; Java source cannot refer to it, and an annotation processor's
+     * {@code Filer} does not make a class whose name has one in it.
+     *
+     * <p>The words of the Java Language Specification §3.9 and §3.10.8, and no word a later Java
+     * reads as a keyword only where its grammar expects one: those stay names.
+     */
+    private static final Set<String> NOT_A_JAVA_NAME = Set.of(
+            "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class",
+            "const", "continue", "default", "do", "double", "else", "enum", "extends", "final",
+            "finally", "float", "for", "goto", "if", "implements", "import", "instanceof", "int",
+            "interface", "long", "native", "new", "package", "private", "protected", "public",
+            "return", "short", "static", "strictfp", "super", "switch", "synchronized", "this",
+            "throw", "throws", "transient", "try", "void", "volatile", "while", "_",
+            "true", "false", "null");
+
+    /**
+     * The words that are a name to Java everywhere but where a type is named: a package and a
+     * method may be called {@code record}, and a class may not (Java Language Specification §3.8,
+     * {@code TypeIdentifier}).
+     */
+    private static final Set<String> NOT_A_JAVA_TYPE_NAME =
+            Set.of("permits", "record", "sealed", "var", "yield");
+
+    /**
      * The names Java keeps a record component off: the no-argument methods of {@code Object},
      * which an accessor of the same name would be a second declaration of, or an override of one
-     * that is final.
+     * that is final (Java Language Specification §8.10.1).
      */
     private static final Set<String> NOT_A_RECORD_COMPONENT = Set.of(
             "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
+
+    /**
+     * {@code name} as Java can write it: itself, or with {@code $} after it where {@code kept}
+     * says Java keeps the place it stands in off that word.
+     *
+     * <p>Decided by the name and the place alone, never by what else is declared, so a name is
+     * written one way in every compile and by every way of compiling. No name of a model has
+     * {@code $} in it, so the name written is no other name's.
+     */
+    private static String writable(String name, boolean kept) {
+        return kept ? name + "$" : name;
+    }
 
     /**
      * What a field of a data is called on its class: the record component, the field behind it and
      * the accessor it is read by, on the class and on the interface of a sum every case of which
      * holds it.
      *
-     * <p>The name the model gave it, but for the names Java keeps a record component off, which
-     * are written with {@code $} after them: {@code hashCode} is read as {@code hashCode$()}. No
-     * field of a model has {@code $} in its name, so the two it is told apart from are a field of
-     * another name and the method of {@code Object}. This is the class's name for the field and
-     * nothing else's: what a model reads, what a codec writes as a key and what a message quotes
-     * is the name the model gave.
+     * <p>The name the model gave it, but for the words Java cannot write as a name and the names
+     * it keeps a record component off, which are written with {@code $} after them:
+     * {@code hashCode} is read as {@code hashCode$()} and {@code class} as {@code class$()}. This
+     * is the class's name for the field and nothing else's: what a model reads, what a codec
+     * writes as a key and what a message quotes is the name the model gave.
      */
     public static String fieldName(String field) {
-        return NOT_A_RECORD_COMPONENT.contains(field) ? field + "$" : field;
+        return writable(field,
+                NOT_A_JAVA_NAME.contains(field) || NOT_A_RECORD_COMPONENT.contains(field));
+    }
+
+    /**
+     * What the class of a type a model calls {@code type} is called in its package, and so what a
+     * method answering one is called where it is named after the type.
+     */
+    public static String typeName(String type) {
+        return writable(type,
+                NOT_A_JAVA_NAME.contains(type) || NOT_A_JAVA_TYPE_NAME.contains(type));
+    }
+
+    /**
+     * The package the classes of {@code module} are in: the module's name, each part of it written
+     * as Java can write a part of a package's name.
+     */
+    public static String packageOf(String module) {
+        return eachPart(module, part -> writable(part, NOT_A_JAVA_NAME.contains(part)));
+    }
+
+    /**
+     * The module whose classes are in {@code packageName}, which is {@link #packageOf} read
+     * backwards. It says nothing about whether there is such a module.
+     */
+    public static String moduleIn(String packageName) {
+        return eachPart(packageName, part -> part.endsWith("$")
+                && NOT_A_JAVA_NAME.contains(part.substring(0, part.length() - 1))
+                ? part.substring(0, part.length() - 1) : part);
+    }
+
+    private static String eachPart(String dotted, UnaryOperator<String> written) {
+        StringJoiner out = new StringJoiner(".");
+        for (String part : dotted.split("\\.", -1)) {
+            out.add(written.apply(part));
+        }
+        return out.toString();
     }
 
     /**
@@ -293,7 +369,7 @@ public final class SoutherJvmAbi {
      * Java code writes it {@code Admit} once {@code m.$Behavior.Admit} is imported.
      */
     private static String behaviorClassName(String module, String behavior) {
-        return module + ".$Behavior$" + capitalized(behavior);
+        return packageOf(module) + ".$Behavior$" + capitalized(behavior);
     }
 
     /**
@@ -326,9 +402,18 @@ public final class SoutherJvmAbi {
             return shipped.binaryName();
         }
         if (type instanceof TypeSymbol.AtModule at) {
-            return at.key().qualified();
+            return declaredValueClass(at.key().module(), at.key().name());
         }
         throw new IllegalStateException("`" + type + "` is no value class of this backend");
+    }
+
+    /**
+     * The binary name of the class the type {@code module} declares as {@code type} is emitted
+     * as. For a reader that has the two names and no symbol: what a module on the class path says
+     * it declares is found under this name before anything of it is read.
+     */
+    public static String declaredValueClass(String module, String type) {
+        return packageOf(module) + "." + typeName(type);
     }
 
     /**
@@ -357,7 +442,10 @@ public final class SoutherJvmAbi {
         if (dot <= 0 || dot == binaryName.length() - 1) {
             return null;
         }
-        return new TypeKey(binaryName.substring(0, dot), binaryName.substring(dot + 1));
+        String simple = binaryName.substring(dot + 1);
+        String declared = simple.endsWith("$") ? simple.substring(0, simple.length() - 1) : simple;
+        return new TypeKey(moduleIn(binaryName.substring(0, dot)),
+                typeName(declared).equals(simple) ? declared : simple);
     }
 
     /**

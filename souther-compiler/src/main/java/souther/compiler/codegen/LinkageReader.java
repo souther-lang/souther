@@ -7,6 +7,7 @@ import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.jvm.MemberClasses;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
@@ -140,8 +141,9 @@ public final class LinkageReader implements DeclarationReads {
             return Optional.of(member.written());
         }
         ClassDesc cls = ClassDesc.ofInternalName(named);
-        boolean ofAModuleRead = cls.packageName().equals(module)
-                || read.keySet().stream().anyMatch(each -> each.module().equals(cls.packageName()));
+        String declaredIn = SoutherJvmAbi.moduleIn(cls.packageName());
+        boolean ofAModuleRead = declaredIn.equals(module)
+                || read.keySet().stream().anyMatch(each -> each.module().equals(declaredIn));
         return (ofAModuleRead || Descriptors.OF_A_LIBRARY_NOT_HELD.contains(cls))
                 ? Optional.empty() : MemberClasses.ofThisCompilers(named);
     }

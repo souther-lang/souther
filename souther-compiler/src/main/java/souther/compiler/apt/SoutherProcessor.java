@@ -15,6 +15,7 @@ import souther.compiler.meta.ModulePath;
 
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Filer;
+import javax.annotation.processing.FilerException;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
@@ -28,6 +29,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -92,14 +94,7 @@ public final class SoutherProcessor extends AbstractProcessor {
             for (String reported : render(warnings, sources)) {
                 processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING, reported);
             }
-            Map<String, ClassFileImage> classes = compilation.classes();
-            Filer filer = processingEnv.getFiler();
-            for (Map.Entry<String, ClassFileImage> entry : classes.entrySet()) {
-                JavaFileObject file = filer.createClassFile(entry.getKey());
-                try (OutputStream out = file.openOutputStream()) {
-                    out.write(entry.getValue().bytes());
-                }
-            }
+            write(compilation.classes());
         } catch (CompileException e) {
             for (String reported : render(e, sources)) {
                 processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, reported);
@@ -108,6 +103,42 @@ public final class SoutherProcessor extends AbstractProcessor {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, "souther: io error: " + e.getMessage());
         }
         return false;
+    }
+
+    /**
+     * Writes {@code classes} through the {@link Filer}, all of them or none.
+     *
+     * <p>The Filer is asked for every class before one is written. It makes a class file by the
+     * rules of the javac that is running, which are not the JVM's: it refuses a name Java source
+     * could not write with the characters that javac knows, and a class the same run compiles
+     * from Java source. Which names those are is its to say, so it is asked, and a file it has
+     * handed over is not on disk until it is opened. Asked one class at a time as each was
+     * written, a refusal would leave the classes before it in the output and the ones after it
+     * missing.
+     */
+    private void write(Map<String, ClassFileImage> classes) throws IOException {
+        Filer filer = processingEnv.getFiler();
+        Map<JavaFileObject, ClassFileImage> made = new LinkedHashMap<>();
+        List<String> refused = new ArrayList<>();
+        for (Map.Entry<String, ClassFileImage> entry : classes.entrySet()) {
+            try {
+                made.put(filer.createClassFile(entry.getKey()), entry.getValue());
+            } catch (FilerException e) {
+                refused.add("`" + entry.getKey() + "` (" + e.getMessage() + ")");
+            }
+        }
+        if (!refused.isEmpty()) {
+            processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR,
+                    "souther: javac did not let this processor create "
+                            + String.join(", ", refused) + ", so none of the " + classes.size()
+                            + " classes of this compile was written.");
+            return;
+        }
+        for (Map.Entry<JavaFileObject, ClassFileImage> each : made.entrySet()) {
+            try (OutputStream out = each.getKey().openOutputStream()) {
+                out.write(each.getValue().bytes());
+            }
+        }
     }
 
     /**

@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Whether the classes a module is generated as keep to one class each.
@@ -161,6 +162,70 @@ public final class JvmClassNames {
             }
         }
         return bridged;
+    }
+
+    /**
+     * Refuses {@code module} where a class of its is called what a package is called: the class
+     * of a type it declares against the package of a module, or its own package against a class.
+     *
+     * <p>Java holds a class and a package of one name to be one name twice (Java Language
+     * Specification §7.1), so Java code names neither {@code demo.Order} nor a class of
+     * {@code demo.Order.shipping} once both are there, though the JVM holds the two and a disk
+     * keeps them apart. A package under the one of that name is refused with it: there is a
+     * package {@code demo.Order} wherever there is a package {@code demo.Order.shipping}.
+     *
+     * <p>Held of what this compile can name. Every module in {@code modules} is asked, which is
+     * the modules of the compilation and the ones it reads off the class path. The class path
+     * itself answers for one class at a time and lists nothing, so it is asked the two names that
+     * can be worked out from here: a module called what the type's class is called, and a class
+     * called what a package this module's is in or under is called. A package of Java's on the
+     * class path, and a module there this compilation reads nothing of, are not seen.
+     *
+     * @param modules   the modules this compile knows of, the one checked among them or not
+     * @param onThePath whether the class path holds a class of that binary name
+     * @throws CompileException at the type, or at the module's declaration where it is the
+     *                          module's own package that is called what a class is
+     */
+    public static void rejectAClassNamedAsAPackage(Hir.Module module, Iterable<String> modules,
+                                                   Predicate<String> onThePath) {
+        for (Hir.Def d : module.defs()) {
+            String cls = SoutherJvmAbi.nameOf(new GeneratedClass.Value(d.declares())).binaryName();
+            String declaredAsAModule = module.name() + "." + d.name();
+            for (String other : modules) {
+                if (isOrIsUnder(SoutherJvmAbi.packageOf(other), cls)) {
+                    throw aTypeNamedAsAPackage(d, cls, other);
+                }
+            }
+            if (onThePath.test(SoutherJvmAbi.nameOf(
+                    new GeneratedClass.ModuleDeclarations(declaredAsAModule)).binaryName())) {
+                throw aTypeNamedAsAPackage(d, cls, declaredAsAModule);
+            }
+        }
+        String own = SoutherJvmAbi.packageOf(module.name());
+        for (int dot = own.indexOf('.'); dot >= 0; dot = own.indexOf('.', dot + 1)) {
+            rejectAPackageNamedAsAClass(module, own.substring(0, dot), onThePath);
+        }
+        rejectAPackageNamedAsAClass(module, own, onThePath);
+    }
+
+    private static boolean isOrIsUnder(String packageName, String named) {
+        return packageName.equals(named) || packageName.startsWith(named + ".");
+    }
+
+    private static CompileException aTypeNamedAsAPackage(Hir.Def type, String cls, String module) {
+        return CompileException.of(Diagnostic.at(type.pos())
+                .say(new ModuleMessage.ATypeIsNamedAsAModulesPackage(type.name(), cls, module))
+                .build());
+    }
+
+    private static void rejectAPackageNamedAsAClass(Hir.Module module, String packageName,
+                                                    Predicate<String> onThePath) {
+        if (onThePath.test(packageName)) {
+            throw CompileException.of(Diagnostic.at(module.pos())
+                    .say(new ModuleMessage.AModulesPackageIsNamedAsAClass(module.name(),
+                            packageName))
+                    .build());
+        }
     }
 
     /**

@@ -82,6 +82,7 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.msg.Message;
 import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.Reported;
+import souther.compiler.meta.ModulePath;
 import souther.compiler.meta.ModuleReadback;
 import souther.compiler.claims.ClaimDiagnostics;
 import souther.compiler.claims.Claims;
@@ -3590,6 +3591,27 @@ public final class Bodies {
     }
 
     /**
+     * The modules this compilation knows by name: the ones its sources declare and the ones it
+     * reads off the path. Each has a package, which no class of another may be called
+     * ({@link JvmClassNames#rejectAClassNamedAsAPackage}).
+     */
+    public record ModulesKnown() implements Key<Set<String>> {
+        @Override
+        public Answer<Set<String>> compute(Db db) {
+            Front.Layout.Of layout = db.ask(new Front.Layout()).value();
+            Front.FromPath.Of fromPath = db.ask(new Front.FromPath()).value();
+            Set<String> known = new TreeSet<>();
+            if (layout != null) {
+                known.addAll(layout.idOfModule().keySet());
+            }
+            if (fromPath != null) {
+                known.addAll(fromPath.modules().keySet());
+            }
+            return Answer.of(Collections.unmodifiableSet(known));
+        }
+    }
+
+    /**
      * What a module's own check found: its declarations, its helpers, its {@code exposing} line, its
      * compositions — everything that is not one behavior's body.
      *
@@ -3695,6 +3717,10 @@ public final class Bodies {
                         behavior -> signatures.present() && signatures.value().get(behavior) != null
                                 ? signatures.value().get(behavior).outputType() : null,
                         Shapes.declarationKinds(db), Shapes.sumCases(db));
+                ModulePath path = db.ask(new Front.Path()).value();
+                JvmClassNames.rejectAClassNamedAsAPackage(lowering.value().settled(),
+                        db.ask(new ModulesKnown()).value(),
+                        cls -> path != null && path.bytes(cls) != null);
             } catch (CompileException e) {
                 namesKept = false;
                 reports.addAll(Report.of(e));
