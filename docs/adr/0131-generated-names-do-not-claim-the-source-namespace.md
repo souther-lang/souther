@@ -194,9 +194,12 @@ them: nothing generated is named where they are. Two names of one scope that WIT
 rule about names and not a name the backend took.
 
 The JSON component is laid out as the typed one is: a behavior is an interface of its own in a
-package of its module (`souther:program-shop/admit`), with `call`, and a type a caller reads is
-one with `decode`. The records of a call that ended are inside that interface, where no name of
-the model's is, so a behavior may be called `ended`.
+package of its module (`souther:program-shop/admit@0.1.0`), with `call`, and a type a caller reads
+is one with `decode`. The records of a call that ended are inside that interface, where no name of
+the model's is, so a behavior may be called `ended`. The interfaces carry a version of their own,
+as the typed ones do: the version of how a call crosses as JSON and of where its interface is. They
+had none before this layout, so a host written against the earlier one finds no interface under
+the name it asks for, and is not handed one that means something else.
 
 The TypeScript binding declares a type for each declaration at the top of a file that also declares
 its own `Bound`, `Supplied`, `load` and `FINGERPRINT`. TypeScript reads `$` in an identifier and
@@ -368,12 +371,10 @@ field called a word Java keeps. A compile into a directory that holds a class of
 or a class file no record names, is refused where it used to write over it.
 
 These changes, with the bindings', are one release: the one after which what a generator needs is
-no longer a limit on the vocabulary of a model. Two things are left for later and are recorded
-here so that neither is taken for settled. The JSON component of the wasm target has no version of
-its own, and what moving its interfaces costs a reader built against the earlier ones is not yet
-designed. The native generator decides which symbols a binding needs by reading the text it
-generated; it now reads names the source cannot write, and recording each symbol as it is emitted
-would remove the reading.
+no longer a limit on the vocabulary of a model. One thing is left for later and is recorded here
+so that it is not taken for settled. The native generator decides which symbols a binding needs by
+reading the text it generated; it now reads names the source cannot write, and recording each
+symbol as it is emitted would remove the reading.
 
 `JvmClassNames` shrinks to two questions, asked of every generated thing whatever its kind: whether
 two of them with different identities come to one generated name, and whether two generated names
@@ -388,7 +389,7 @@ the same.
 A host of the typed WIT interface names a declared type `t-order` where the model says `Order`, and
 calls a behavior as `call` of the behavior's interface. That is the price of a target with one
 spelling for every name, paid once with the version of the typed interfaces. A host of the JSON
-component names `souther:program-shop/admit` and calls `call`, and a page written against a
+component names `souther:program-shop/admit@0.1.0` and calls `call`, and a page written against a
 TypeScript binding imports `shop$Line`; both change once.
 
 ## References
