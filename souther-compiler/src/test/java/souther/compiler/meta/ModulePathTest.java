@@ -1,13 +1,15 @@
 package souther.compiler.meta;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.compiler.io.BoundedRead;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -56,18 +58,21 @@ class ModulePathTest {
 
     /**
      * Which file a name is comes before what the file holds: a class under another spelling is
-     * none, and is not read to find that out, so one nobody may read is none as well.
+     * none, and is not read to find that out, so one larger than a class may be is none as
+     * well. Asked where the disk takes the two spellings for one file; elsewhere there is no
+     * file to read.
      */
     @Test
     void aClassUnderAnotherSpellingIsNoneBeforeItIsRead(@TempDir Path dir) throws IOException {
         ModulePath path = ModulePath.ofClassPath(List.of(classesDir(dir, CLASS)));
         Path file = dir.resolve("shared/billing/Amount.class");
-        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("---------"));
-        try {
-            assertNull(path.bytes("shared.billing.amount"));
-        } finally {
-            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        Assumptions.assumeTrue(Files.exists(file.resolveSibling("amount.class")),
+                "this file system takes the two spellings for one file");
+        try (RandomAccessFile grown = new RandomAccessFile(file.toFile(), "rw")) {
+            grown.setLength(BoundedRead.CLASS_FILE_BYTES + 1);
         }
+
+        assertNull(path.bytes("shared.billing.amount"));
     }
 
     @Test
