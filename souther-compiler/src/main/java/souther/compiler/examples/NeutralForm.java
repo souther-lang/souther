@@ -1,6 +1,7 @@
 package souther.compiler.examples;
 
 import souther.compiler.cst.CstLexer;
+import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.Boundary;
@@ -182,9 +183,7 @@ final class NeutralForm {
      * package-private, so the declared method is taken and opened, as a codec is. */
     private Object field(Object live, String name, String what) {
         try {
-            java.lang.reflect.Method accessor = live.getClass().getDeclaredMethod(name);
-            accessor.setAccessible(true);
-            return accessor.invoke(live);
+            return GeneratedClasses.accessor(live.getClass(), name).invoke(live);
         } catch (ReflectiveOperationException | LinkageError e) {
             ownership.readFailed(live, e);
             throw new FixtureException(what + " cannot be read back as a fixture: "

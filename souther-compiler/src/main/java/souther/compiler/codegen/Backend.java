@@ -1543,7 +1543,10 @@ public final class Backend {
      * type of the class, {@code $Codec}, where a class emitted under version 41 has them on the
      * class itself, beside the accessors its fields are read by. A class calling
      * {@code Order.$Codec.encoder()} does not link against one emitted under 41, and what a data
-     * and a behavior answering a union offer another module says what member class that is.
+     * and a behavior answering a union offer another module says what member class that is. It
+     * also admits a field called what a no-argument method of {@code Object} is called, which a
+     * class reads through the accessor {@link SoutherJvmAbi#fieldName} names and no class emitted
+     * under 41 has.
      *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a

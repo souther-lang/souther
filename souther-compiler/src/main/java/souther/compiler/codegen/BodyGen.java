@@ -41,6 +41,7 @@ import souther.compiler.coverage.WalkRewrite;
 
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.Refinement;
 import souther.compiler.types.ValueName;
 import java.lang.classfile.ClassFile;
@@ -307,11 +308,12 @@ final class BodyGen {
          */
         private void emitFieldRead(CodeBuilder code, TypeSymbol ownerName, String field, Type ft) {
             MethodTypeDesc mtd = MethodTypeDesc.of(jvmType(ft));
+            String accessor = SoutherJvmAbi.fieldName(field);
             if (symbols.declaredNode(ownerName) instanceof Hir.SumData) {
                 // a field every case spreads is declared on the sum's sealed interface (issue #160)
-                code.invokeinterface(cd(ownerName), field, mtd);
+                code.invokeinterface(cd(ownerName), accessor, mtd);
             } else {
-                code.invokevirtual(cd(ownerName), field, mtd);
+                code.invokevirtual(cd(ownerName), accessor, mtd);
             }
         }
 

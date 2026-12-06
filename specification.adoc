@@ -5212,10 +5212,9 @@ A declaration is emitted as classes and methods, and a class file has structural
 * [[generated-methods-fit-jvm-code-size]]a generated method's code MUST fit the JVM code-size limit;
 * [[generated-classes-fit-jvm-constant-pool]]a generated class's constant pool MUST fit what a class file can address and write out.
 
-Two more come from names rather than sizes:
+One more comes from names rather than sizes:
 
-* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A name the compiler makes up is no declaration's (<<a-generated-name-is-no-declarations-name>>), so the one pair that comes to one class is two behaviors whose names differ in the case of their first letter alone, both capitalizing into one class name (<<jvm-behavior>>). Two class names that differ only in case are refused as one class as well, and so are two modules of one compilation whose names differ only in case, at the later of the two: a class is a file and a module's package a directory wherever classes are written out, a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, and what a module compiles to is not to depend on the disk it is written to. So a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here. The rule is the language's own and the table of no file system: it says which names a module may hold together on any machine, and not that two names it keeps apart are two files on every disk;
-* [[a-field-does-not-collide-with-an-object-method]]a field MUST NOT be named after a no-argument method of `+Object+`, whose accessor the generated class already has (<<jvm-product>>).
+* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A name the compiler makes up is no declaration's (<<a-generated-name-is-no-declarations-name>>), so the one pair that comes to one class is two behaviors whose names differ in the case of their first letter alone, both capitalizing into one class name (<<jvm-behavior>>). Two class names that differ only in case are refused as one class as well, and so are two modules of one compilation whose names differ only in case, at the later of the two: a class is a file and a module's package a directory wherever classes are written out, a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, and what a module compiles to is not to depend on the disk it is written to. So a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here. The rule is the language's own and the table of no file system: it says which names a module may hold together on any machine, and not that two names it keeps apart are two files on every disk.
 
 The first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met.
 
@@ -5273,7 +5272,9 @@ Every data gets a public read accessor per field (<<field-visibility>>), so an e
 
 `+toString+` prints the record form, `+Submitted[applicant=..., estimatedCost=...]+`. It is generated rather than inherited: `+java.lang.Record+` declares it abstract, so a class without one would throw `+AbstractMethodError+` when anything printed the value. `+equals+` / `+hashCode+` are generated over the components as well, and compare a `+Decimal+` by value rather than by scale (<<primitives>>) — a record's shape does not dictate what equality means.
 
-A field MUST NOT be named after a no-argument method of `+Object+` (`+toString+`, `+hashCode+`, `+getClass+`, `+clone+`, `+finalize+`, `+notify+`, `+notifyAll+`, `+wait+`): the accessor would collide with a method the class already has. It is a compile error where the field is written, as a record component of that name is in Java. `+equals+` is not among them — `+equals()+` and `+equals(Object)+` are different methods — and is allowed, as Java allows it as a component name.
+[[a-field-java-keeps-a-component-off]]A field is called on the class what the model calls it, with eight exceptions. Java keeps a record component off the names of the no-argument methods of `+Object+` — `+clone+`, `+finalize+`, `+getClass+`, `+hashCode+`, `+notify+`, `+notifyAll+`, `+toString+`, `+wait+` — since its accessor would be a second declaration of a method the class already has. A field of one of those names MUST be emitted with `+$+` written after it: the component, the field behind it and the accessor are `+hashCode$+`, on the class and on the interface of a sum every case of which holds it, and Java reads it as `+value.hashCode$()+` and binds it in a record pattern like any other component. `+$+` is in no name a model declares (<<a-generated-name-is-no-declarations-name>>), so the name is neither another field's nor the method's, and `+value.hashCode()+` stays the hash of the value. The list is fixed: it is the one the Java Language Specification gives, and a name is not added to it for being awkward. `+equals+` is not on it — `+equals()+` and `+equals(Object)+` are different methods — and is emitted as it is written, as Java allows it as a component name.
+
+The name is the class's and nobody else's. A model reads the field as `+hashCode+`, the derived codecs read and write the key `+"hashCode"+` (<<codec-generation>>), a decoder's failure is reported at the path `+/hashCode+`, `+toString+` prints `+hashCode=...+`, and a diagnostic quotes what was written.
 
 A framework that constructs records reflectively — Jackson, given a generated type as a request body — can reach the canonical constructor and build a value without passing the invariant `+__construct+` runs. Construction authority is governed by declaration rather than by visibility, and the same value was already reachable through `+setAccessible+`; what is guaranteed is what a decoder admits (<<decoder>>), not what reflection cannot forge.
 
@@ -7877,16 +7878,10 @@ one so their class names differ.
 
 Reported at the second of the two (<<no-two-declarations-become-one-class>>). What is generated for a behavior takes no name a declaration has (<<a-generated-name-is-no-declarations-name>>), so the two are always two behaviors: nothing else the compiler names can be another's name. Two class names that differ only in case are reported here too, naming both classes, and two modules of one compilation whose names differ only in case at the later module, naming both.
 
-[#e2106]
-=== A field is named after a method of `Object`
+[#e2106-removed]
+=== (retired)
 
-[,text]
-----
-`hashCode` cannot be a field of `Member`: the generated class reads its fields through accessors of
-the same name, and `hashCode()` is already a method every JVM value has. Choose another name.
-----
-
-Reported at the field (<<a-field-does-not-collide-with-an-object-method>>). `+equals+` is not among them: `+equals()+` and `+equals(Object)+` are different methods, and Java allows it as a component name.
+E2106 is retired. It refused a field named after a no-argument method of `+Object+` (`+hashCode+`, `+toString+` and the six beside them), because the class a data is emitted as reads a field through an accessor of the field's name. That made a rule of one target a rule of the language: a model no JVM would ever run could not call a field `+hashCode+`. The field is a field like any other, and the class reads it through an accessor written with `+$+` after the name (<<a-field-java-keeps-a-component-off>>).
 
 [#e2109]
 === A pattern's machine is larger than a class holds

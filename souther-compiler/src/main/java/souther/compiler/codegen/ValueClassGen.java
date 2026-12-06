@@ -73,6 +73,12 @@ final class ValueClassGen {
             Collections.unmodifiableSequencedMap(new LinkedHashMap<>());
 
     private int pub(String name) { return ctx.pub(name); }
+
+    /** What the field a model calls {@code field} is called on the class: its component, the field
+     *  behind it and its accessor alike. */
+    private static String member(String field) {
+        return SoutherJvmAbi.fieldName(field);
+    }
     private ClassDesc jvmType(Type type) { return JvmTypes.jvmType(type, ctx); }
     private ClassDesc[] fieldDescs(SequencedMap<String, Type> fields) {
         return JvmTypes.fieldDescs(fields, ctx);
@@ -251,7 +257,7 @@ final class ValueClassGen {
             // each case record's accessor of the same name and descriptor. Which fields those are
             // is what the sum offers another module's classes, so it is read off that.
             for (LinkageProjection.Field field : ctx.declaredType(sum.declaredKey()).fields()) {
-                cb.withMethod(field.name(), MethodTypeDesc.of(jvmType(field.type())),
+                cb.withMethod(member(field.name()), MethodTypeDesc.of(jvmType(field.type())),
                         ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT, mb -> { });
             }
             // An enumeration travels as its case's name (issue #161): one place says which name that
@@ -463,9 +469,9 @@ final class ValueClassGen {
                         for (Map.Entry<String, Type> f : fields.entrySet()) {
                             Type t = f.getValue();
                             code.aload(0);
-                            code.getfield(cdName, f.getKey(), jvmType(t));
+                            code.getfield(cdName, member(f.getKey()), jvmType(t));
                             code.aload(2);
-                            code.getfield(cdName, f.getKey(), jvmType(t));
+                            code.getfield(cdName, member(f.getKey()), jvmType(t));
                             if (t == Type.INT) {
                                 code.lcmp();
                                 code.ifne(differs);
@@ -496,7 +502,7 @@ final class ValueClassGen {
                         code.loadConstant(31);
                         code.imul();
                         code.aload(0);
-                        code.getfield(cdName, f.getKey(), jvmType(t));
+                        code.getfield(cdName, member(f.getKey()), jvmType(t));
                         if (t == Type.INT) {
                             code.invokestatic(CD_Long, "hashCode", MTD_Long_hashCode);
                         } else if (t == Type.BOOL) {
@@ -595,7 +601,7 @@ final class ValueClassGen {
                 first = false;
                 Type t = f.getValue();
                 code.aload(0);
-                code.getfield(cdName, f.getKey(), jvmType(t));
+                code.getfield(cdName, member(f.getKey()), jvmType(t));
                 if (t == Type.INT) {
                     code.invokevirtual(CD_StringBuilder, "append", MTD_SB_appendLong);
                 } else if (t == Type.BOOL) {
@@ -637,12 +643,12 @@ final class ValueClassGen {
         cb.withMethodBody("compareTo", MethodTypeDesc.of(ConstantDescs.CD_int, cdName),
                 ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL, code -> {
                     code.aload(0);
-                    code.getfield(cdName, value.getKey(), fd);
+                    code.getfield(cdName, member(value.getKey()), fd);
                     if (how instanceof Ordering.Places places) {
                         code.invokestatic(cd(places.enumeration()), ORDER_METHOD, MTD_order, true);
                     }
                     code.aload(1);
-                    code.getfield(cdName, value.getKey(), fd);
+                    code.getfield(cdName, member(value.getKey()), fd);
                     switch (how) {
                         case Ordering.Longs _ ->
                                 code.lcmp();   // -1 / 0 / 1, which is compareTo's contract
@@ -702,7 +708,7 @@ final class ValueClassGen {
             String sig = JvmTypes.genericSig(ft, ctx);
             List<TypeAnnotation> nonNull =
                     JvmTypes.nonNullPositions(ft, TypeAnnotation.TargetInfo.ofMethodReturn());
-            cb.withMethod(f.getKey(), MethodTypeDesc.of(fd),
+            cb.withMethod(member(f.getKey()), MethodTypeDesc.of(fd),
                     ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL, mb -> {
                         if (sig != null) mb.with(SignatureAttribute.of(MethodSignature.parseFrom("()" + sig)));
                         if (!nonNull.isEmpty()) {
@@ -710,7 +716,7 @@ final class ValueClassGen {
                         }
                         mb.withCode(code -> {
                             code.aload(0);
-                            code.getfield(cdName, f.getKey(), fd);
+                            code.getfield(cdName, member(f.getKey()), fd);
                             if (ft == Type.INT) {
                                 code.lreturn();
                             } else if (ft == Type.BOOL) {
@@ -741,7 +747,7 @@ final class ValueClassGen {
             List<TypeAnnotation> nonNull =
                     JvmTypes.nonNullPositions(type, TypeAnnotation.TargetInfo.ofField());
             if (!nonNull.isEmpty()) attrs.add(RuntimeVisibleTypeAnnotationsAttribute.of(nonNull));
-            components.add(RecordComponentInfo.of(f.getKey(), jvmType(type), attrs));
+            components.add(RecordComponentInfo.of(member(f.getKey()), jvmType(type), attrs));
         }
         return RecordAttribute.of(components);
     }
@@ -755,7 +761,7 @@ final class ValueClassGen {
      */
     private void emitField(ClassBuilder cb, String name, Type type) {
         String sig = JvmTypes.genericSig(type, ctx);
-        cb.withField(name, jvmType(type), fb -> {
+        cb.withField(member(name), jvmType(type), fb -> {
             fb.withFlags(ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
             if (sig != null) fb.with(SignatureAttribute.of(Signature.parseFrom(sig)));
         });
@@ -785,7 +791,7 @@ final class ValueClassGen {
                 code.aload(0);
                 load(code, slot, f.getValue());
                 CanonicalizeAtCrossing.emit(ctx, code, f.getValue());
-                code.putfield(cdName, f.getKey(), jvmType(f.getValue()));
+                code.putfield(cdName, member(f.getKey()), jvmType(f.getValue()));
                 slot += width(f.getValue());
             }
             code.return_();

@@ -3,6 +3,7 @@ package souther.compiler.examples;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.Symbols;
 import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.observe.Limits;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.TypeSymbol;
@@ -168,9 +169,7 @@ final class ObservedValues {
 
     private static Object read(Object live, String name, ValueOwnership ownership) {
         try {
-            java.lang.reflect.Method accessor = live.getClass().getDeclaredMethod(name);
-            accessor.setAccessible(true);
-            return accessor.invoke(live);
+            return GeneratedClasses.accessor(live.getClass(), name).invoke(live);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             // The value may be one a supplied implementation answered, and resolving an accessor
             // can raise a link failure unwrapped. Whose class it is decides what that means.

@@ -37,4 +37,20 @@ public final class GeneratedClasses {
         factory.setAccessible(true);
         return factory.invoke(null);
     }
+
+    /**
+     * The accessor the field a model calls {@code field} is read by on {@code data}, the class of
+     * a value of a declared type.
+     *
+     * <p>Opened, for the reason {@link #codec} opens what it takes: the class of a type its module
+     * keeps is not public.
+     *
+     * @throws ReflectiveOperationException where the class reads no such field
+     */
+    public static Method accessor(Class<?> data, String field)
+            throws ReflectiveOperationException {
+        Method accessor = data.getDeclaredMethod(SoutherJvmAbi.fieldName(field));
+        accessor.setAccessible(true);
+        return accessor;
+    }
 }

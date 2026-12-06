@@ -237,6 +237,30 @@ public final class SoutherJvmAbi {
     }
 
     /**
+     * The names Java keeps a record component off: the no-argument methods of {@code Object},
+     * which an accessor of the same name would be a second declaration of, or an override of one
+     * that is final.
+     */
+    private static final Set<String> NOT_A_RECORD_COMPONENT = Set.of(
+            "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
+
+    /**
+     * What a field of a data is called on its class: the record component, the field behind it and
+     * the accessor it is read by, on the class and on the interface of a sum every case of which
+     * holds it.
+     *
+     * <p>The name the model gave it, but for the names Java keeps a record component off, which
+     * are written with {@code $} after them: {@code hashCode} is read as {@code hashCode$()}. No
+     * field of a model has {@code $} in its name, so the two it is told apart from are a field of
+     * another name and the method of {@code Object}. This is the class's name for the field and
+     * nothing else's: what a model reads, what a codec writes as a key and what a message quotes
+     * is the name the model gave.
+     */
+    public static String fieldName(String field) {
+        return NOT_A_RECORD_COMPONENT.contains(field) ? field + "$" : field;
+    }
+
+    /**
      * A generated class as a member type of another: the class it is a member of and the name it
      * has there, which is what Java code writes after that class's name.
      */
