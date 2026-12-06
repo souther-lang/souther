@@ -49,8 +49,12 @@ public final class NameIgnoringCase {
     public static final class Spellings<H> {
 
         private final char separator;
-        private final Map<String, Apart<H>> byKey = new HashMap<>();
-        private final Map<String, Apart<H>> above = new HashMap<>();
+        private final Map<String, Held<H>> bySpelling = new HashMap<>();
+        private final Map<String, String> firstOf = new HashMap<>();
+        private final Map<String, String> otherOf = new HashMap<>();
+
+        /** The first to hold a name under one spelling, and the key of that spelling. */
+        private record Held<H>(H by, String key) {}
 
         /**
          * Spellings of names whose parts {@code separator} stands between.
@@ -62,61 +66,61 @@ public final class NameIgnoringCase {
         }
 
         /**
-         * A name, or a name one is under, with another spelling of it that was held before.
+         * A name, or a name one is under, with another spelling of it that is held.
          *
-         * @param name  the name as it is spelled now
-         * @param other the name as it was spelled before
-         * @param by    what held it so
+         * @param name  the name as it is spelled here
+         * @param other the name as it is spelled there
+         * @param by    the first to hold it so
          */
         public record Apart<H>(String name, String other, H by) {}
 
         /**
          * Holds {@code name} and every name it is under for {@code by}, and answers the outermost
-         * of them that was held before in another spelling, or null where none was.
+         * of them that is held in another spelling, or null where none is.
+         *
+         * <p>The answer is of what is held when it is asked and not of the order it came in:
+         * once two spellings of a name are held, a name under either is answered for, whichever
+         * of the two was first and however many names under it were asked before. Nothing is
+         * kept between two questions but what is held.
          */
         public Apart<H> hold(String name, H by) {
-            int last = name.lastIndexOf(separator);
-            Apart<H> first = last > 0 ? above(name.substring(0, last), by) : null;
+            Apart<H> first = null;
+            for (int at = name.indexOf(separator); at >= 0;
+                    at = name.indexOf(separator, at + 1)) {
+                Apart<H> apart = at == 0 ? null : held(name.substring(0, at), by);
+                first = first != null ? first : apart;
+            }
             Apart<H> apart = held(name, by);
             return first != null ? first : apart;
         }
 
         /**
-         * Holds {@code parent} and every name it is under, and answers the outermost that was
-         * held before in another spelling. The answer for one spelling of a parent is the same
-         * however often it is asked, since the first to hold a name is the one it stays held
-         * by; so it is kept, and every name under the parent is given it.
-         */
-        private Apart<H> above(String parent, H by) {
-            if (above.containsKey(parent)) {
-                return above.get(parent);
-            }
-            Apart<H> first = null;
-            for (int at = parent.indexOf(separator); at >= 0;
-                    at = parent.indexOf(separator, at + 1)) {
-                Apart<H> apart = held(parent.substring(0, at), by);
-                first = first != null ? first : apart;
-            }
-            Apart<H> apart = held(parent, by);
-            first = first != null ? first : apart;
-            above.put(parent, first);
-            return first;
-        }
-
-        /**
-         * What holds {@code name} as it is spelled here, itself or as a name another is under, or
-         * null where nothing does. A name held only in another spelling is another name to this:
-         * that the two are apart only in case is what {@link #hold} answered.
+         * What first held {@code name} as it is spelled here, itself or as a name another is
+         * under, or null where nothing does. A name held only in another spelling is another
+         * name to this: that the two are apart only in case is what {@link #hold} answers.
          */
         public H holderOf(String name) {
-            Apart<H> held = byKey.get(keyOf(name));
-            return (held == null || !held.name().equals(name)) ? null : held.by();
+            Held<H> held = bySpelling.get(name);
+            return held == null ? null : held.by();
         }
 
         private Apart<H> held(String name, H by) {
-            Apart<H> before = byKey.putIfAbsent(keyOf(name), new Apart<>(name, name, by));
-            return (before == null || before.name().equals(name))
-                    ? null : new Apart<>(name, before.name(), before.by());
+            Held<H> held = bySpelling.get(name);
+            if (held == null) {
+                held = new Held<>(by, keyOf(name));
+                bySpelling.put(name, held);
+            }
+            String first = firstOf.putIfAbsent(held.key(), name);
+            if (first == null) {
+                return null;
+            }
+            String other = first;
+            if (first.equals(name)) {
+                other = otherOf.get(held.key());
+            } else {
+                otherOf.putIfAbsent(held.key(), name);
+            }
+            return other == null ? null : new Apart<>(name, other, bySpelling.get(other).by());
         }
     }
 }

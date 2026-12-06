@@ -34,23 +34,29 @@ class NameIgnoringCaseTest {
     }
 
     /**
-     * Every name under a name that is spelled two ways is answered for, the first under it and
-     * each one after: what is kept of a parent is the answer and not that it was asked. A name
-     * of one spelling throughout is answered with nothing however often its parent is met.
+     * Every name under a name that is spelled two ways is answered for: the first under it and
+     * each one after, and under the spelling that came first as under the one that came second.
+     * The answer is of what is held and not of what was asked before. A name of one spelling
+     * throughout is answered with nothing however often its parent is met.
      */
     @Test
     void everyNameUnderANameSpelledTwoWaysIsAnsweredFor() {
         NameIgnoringCase.Spellings<String> spelled = new NameIgnoringCase.Spellings<>('.');
-        NameIgnoringCase.Spellings.Apart<String> apart =
+        NameIgnoringCase.Spellings.Apart<String> later =
                 new NameIgnoringCase.Spellings.Apart<>("Shop", "shop", "a");
 
         assertNull(spelled.hold("shop.order.a", "a"));
         assertNull(spelled.hold("shop.order.b", "b"));
-        assertEquals(apart, spelled.hold("Shop.customer.a", "c"));
-        assertEquals(apart, spelled.hold("Shop.customer.b", "d"));
-        assertEquals(apart, spelled.hold("Shop.customer.inner.c", "e"));
+        assertEquals(later, spelled.hold("Shop.customer.a", "c"));
+        assertEquals(later, spelled.hold("Shop.customer.b", "d"));
+        assertEquals(later, spelled.hold("Shop.customer.inner.c", "e"));
+        assertEquals(new NameIgnoringCase.Spellings.Apart<>("shop", "Shop", "c"),
+                spelled.hold("shop.order.f", "f"), "the first spelling is apart from the second");
+        assertEquals(new NameIgnoringCase.Spellings.Apart<>("SHOP", "shop", "a"),
+                spelled.hold("SHOP", "g"));
         assertEquals("a", spelled.holderOf("shop.order"));
-        assertNull(spelled.holderOf("Shop"), "held in another spelling is not held in this one");
+        assertEquals("c", spelled.holderOf("Shop"));
+        assertNull(spelled.holderOf("shop.Order"));
     }
 
     /** A letter composed and the same letter with its accent apart are two names to this rule. */

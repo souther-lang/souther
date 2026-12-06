@@ -199,9 +199,10 @@ no class path is opened to find out.
 
 Three things hold of such a rule in every place it is asked. It is asked of the names as they
 are written, after the ABI has spelled them, since the rule is about the target: `shop.int` is
-written under `shop/int$` and stands beside `shop.INT`. What it answers for a name does not
-depend on which names were asked before it, so anything kept between two questions is an answer
-and not that a question was put. And a name read is the name asked for: a directory on the
+written under `shop/int$` and stands beside `shop.INT`. What it answers for a name is of the
+names that are held and not of the order they came in or of what was asked before: once `shop`
+and `Shop` are both held, a name under either is answered for, so nothing is kept between two
+questions but the names. And a name read is the name asked for: a directory on the
 class path answers for a class under the spelling the class has, as a jar does, whatever the
 disk takes two spellings for.
 
