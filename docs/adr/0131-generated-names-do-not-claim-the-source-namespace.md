@@ -371,10 +371,11 @@ field called a word Java keeps. A compile into a directory that holds a class of
 or a class file no record names, is refused where it used to write over it.
 
 These changes, with the bindings', are one release: the one after which what a generator needs is
-no longer a limit on the vocabulary of a model. One thing is left for later and is recorded here
-so that it is not taken for settled. The native generator decides which symbols a binding needs by
-reading the text it generated; it now reads names the source cannot write, and recording each
-symbol as it is emitted would remove the reading.
+no longer a limit on the vocabulary of a model. A native generator decides what a binding looks up
+in the library by what its code calls: each function of the library, and the runtime's functions
+for text, are noted where the expression calling them is written, and nothing is read back out of
+the text generated. A name the model writes into a binding as a string, such as a row's, is never
+taken for a call.
 
 `JvmClassNames` shrinks to two questions, asked of every generated thing whatever its kind: whether
 two of them with different identities come to one generated name, and whether two generated names
