@@ -113,7 +113,16 @@ is. A class that is to be deleted and cannot be read or deleted fails the compil
 compile tries again. When `-cp` names `<outdir>` as well, the classes this compile replaces there
 are not on the class path, so a source cannot import a module the compile is about to delete; a
 module another source wrote there can still be imported. A directory written before there was a record keeps the classes it already held; delete them
-once by hand. Leave `.souther-generated` out of a jar made from the directory: it names the sources
+once by hand.
+
+A class is written only where `-d` holds nothing, a class a source on the line wrote before, or a
+file with exactly the bytes about to be written. A compile that would write over a class a source
+not on the line wrote, or over a file the record does not name — one javac wrote, say — is refused
+before any class or the record is changed, and so is one whose class differs only in case from a
+class a source not on the line wrote, on every file system. To move a class from one source to
+another, put both sources on the line; otherwise delete the class file or write to another
+directory. A source that respells its own class in another case has the class under the new
+spelling and no other. Leave `.souther-generated` out of a jar made from the directory: it names the sources
 by their absolute paths.
 
 `--warnings error` refuses the build that warned: nothing is written and the exit code is non-zero.

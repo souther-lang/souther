@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -93,17 +94,73 @@ class WrittenClassesTest {
         assertEquals(List.of(), recorded(dir));
     }
 
+    /** A class moves from one owner to another in a compile that speaks for both. */
     @Test
-    void aPathThatMovesToAnotherOwnerIsRecordedUnderThatOwnerAlone(@TempDir Path dir)
+    void aPathThatMovesToAnotherOwnerInOneWriteIsRecordedUnderThatOwnerAlone(@TempDir Path dir)
             throws IOException {
-        write(dir, Map.of("b", Map.of("p.Foo", cls("foo"))), Set.of("b"));
+        write(dir, Map.of("b", Map.of("p.Foo", cls("b's"))), Set.of("b"));
+
+        write(dir, Map.of("a", Map.of("p.Foo", cls("a's")), "b", Map.of()), Set.of("a", "b"));
+
+        assertEquals(List.of(line("p/Foo.class", "a", "a's")), recorded(dir));
+        assertEquals("a's", Files.readString(dir.resolve("p/Foo.class")));
+    }
+
+    /**
+     * A class is not written where the directory holds one that is not this compile's to replace:
+     * one an owner outside the scope wrote, under this name or under one differing only in case
+     * whether or not this disk keeps the two apart, and one no line of the record accounts for.
+     * The write is refused before anything is changed.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        // written before by b, on disk now, written now by a
+        "p.Foo,  b's,     p.Foo",
+        "p.Foo,  b's,     p.FOO",
+        "p.Foo,  javac's, p.Foo",
+    })
+    void aClassThatIsNotThisCompilesToReplaceIsRefusedAndNothingIsChanged(
+            String before, String onDisk, String now, @TempDir Path dir) throws IOException {
+        write(dir, Map.of("b", Map.of(before, cls("b's"), "p.Kept", cls("kept"))), Set.of("b"));
+        Files.writeString(dir.resolve("p/Foo.class"), onDisk);
+        List<String> record = recorded(dir);
+
+        assertThrows(IOException.class, () -> write(dir,
+                Map.of("a", Map.of(now, cls("a's"), "p.Other", cls("other"))), Set.of("a")));
+
+        assertEquals(record, recorded(dir));
+        assertEquals(onDisk, Files.readString(dir.resolve("p/Foo.class")));
+        assertFalse(Files.exists(dir.resolve("p/Other.class")), "no class of the write is there");
+    }
+
+    /** What is there already holding exactly what is to be written is written, and recorded. */
+    @Test
+    void aFileNoLineAccountsForThatHoldsWhatIsToBeWrittenIsRecorded(@TempDir Path dir)
+            throws IOException {
+        Files.createDirectories(dir.resolve("p"));
+        Files.writeString(dir.resolve("p/Foo.class"), "foo");
 
         write(dir, Map.of("a", Map.of("p.Foo", cls("foo"))), Set.of("a"));
-        Outcome later = write(dir, Map.of(), Set.of("b"));
 
         assertEquals(List.of(line("p/Foo.class", "a", "foo")), recorded(dir));
-        assertEquals(List.of(), later.removed());
-        assertTrue(Files.exists(dir.resolve("p/Foo.class")));
+    }
+
+    /**
+     * An owner that spells its class in another case has the class under the new spelling and
+     * under no other, whether the disk took the two spellings for one file or for two.
+     */
+    @Test
+    void aClassItsOwnerSpellsInAnotherCaseIsThereUnderTheNewSpellingAlone(@TempDir Path dir)
+            throws IOException {
+        write(dir, Map.of("a", Map.of("p.Amount", cls("old"))), Set.of("a"));
+
+        write(dir, Map.of("a", Map.of("p.AMOUNT", cls("new"))), Set.of("a"));
+
+        try (Stream<Path> held = Files.list(dir.resolve("p"))) {
+            assertEquals(List.of("AMOUNT.class"),
+                    held.map(file -> file.getFileName().toString()).toList());
+        }
+        assertEquals(List.of(line("p/AMOUNT.class", "a", "new")), recorded(dir));
     }
 
     /**
@@ -355,18 +412,16 @@ class WrittenClassesTest {
     }
 
     /**
-     * Where cases are not told apart, a file one owner wrote under one spelling and another writes
-     * under another is one file, and it is the second owner's alone.
+     * Two classes of one write whose names differ only in case are refused whatever the disk
+     * would have made of them, before either is written.
      */
     @Test
-    void aFileWrittenUnderAnotherSpellingIsRecordedUnderTheOwnerThatWroteItAlone(@TempDir Path dir)
-            throws IOException {
-        caseInsensitive(dir);
-        write(dir, Map.of("a", Map.of("p.Amount", cls("a's"))), Set.of("a"));
+    void twoClassesOfOneWriteThatDifferOnlyInCaseAreRefusedOnAnyDisk(@TempDir Path dir) {
+        assertThrows(IOException.class, () -> write(dir,
+                Map.of("a", Map.of("p.Amount", cls("one"), "p.AMOUNT", cls("two"))), Set.of("a")));
 
-        write(dir, Map.of("b", Map.of("p.AMOUNT", cls("b's"))), Set.of("b"));
-
-        assertEquals(List.of(line("p/AMOUNT.class", "b", "b's")), recorded(dir));
+        assertFalse(Files.exists(dir.resolve("p")), "nothing is written");
+        assertFalse(Files.exists(dir.resolve(RECORD)));
     }
 
     /** Two hard links to one file's contents are two names, and taking back both deletes both. */
@@ -424,14 +479,6 @@ class WrittenClassesTest {
         } finally {
             Files.setPosixFilePermissions(q, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
-    }
-
-    @Test
-    void twoClassesWhoseNamesAreOneFileHereFailTheWrite(@TempDir Path dir) throws IOException {
-        caseInsensitive(dir);
-
-        assertThrows(IOException.class, () -> write(dir,
-                Map.of("a", Map.of("p.Amount", cls("one"), "p.AMOUNT", cls("two"))), Set.of("a")));
     }
 
     /**
