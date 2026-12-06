@@ -3,8 +3,7 @@
 Status: Accepted. Supersedes ADR-0023: a behavior's class still takes the behavior's name with its
 first letter capitalized, and it no longer shares a namespace with the module's data. Keeps
 ADR-0057, ADR-0059, ADR-0081 and ADR-0115 as they stand; where one of them spells a generated
-name, this ADR says where that name goes. The JVM layout is implemented; the bindings and the
-typed WIT interface are as the decision leaves them until each is taken up.
+name, this ADR says where that name goes.
 
 ## Context
 
@@ -26,6 +25,8 @@ names and writes them into the scope the source's own names are in:
 | Rust binding | a behavior's struct or trait `Admit`, `<T>Case`, `<A>Or<B>` |
 | PHP binding | a behavior's class `Admit`, `Behaviors`, `Values`, `Injections`, `<Sum>Codec` |
 | WIT, typed | a function's interface takes the types it names under their own names |
+| WIT, JSON | a module's interface holds its behaviors beside the records `ended` and `invalid-answer` |
+| TypeScript binding | a type per declaration beside `Bound`, `Supplied`, `load`, `FINGERPRINT`; `Line_2`, `ShopLine` |
 
 Each such name is one the author can no longer declare: `data AdmitResult` beside `behavior admit`,
 `data NewOrder` beside `data Order`. What happens on a collision differs by target. The JVM check
@@ -102,17 +103,118 @@ Java gives a sub-package no access to its parent, so a behavior's implementation
 reach a data its module does not expose, and a union's unexposed case could not join a sealed
 interface in another package.
 
-In the Go binding a behavior is a package of its own, and the cgo boundary is one internal package
-that knows no behavior and no domain type. In the Rust binding a behavior is a module of its own,
-and in the PHP binding a namespace of its own. What a data's derived names become follows the same
-ownership rule and is designed per binding, because who may construct a value and which package
-may import which constrain it differently in each. The C ABI and the JSON representation already
-keep to the conditions and do not change.
+In the Go binding a behavior is a package of its own, in the Rust binding a module of its own, and
+in the PHP binding a namespace of its own. The C ABI and the JSON representation already keep to
+the conditions and do not change.
 
-The typed WIT interface is left as it is, refusing a function and a type that come to one name.
-WIT has no spelling a Souther name cannot produce. Three ways forward are on record and none is
-chosen: keep the refusal; mark every function and every type; or give each behavior an interface of
-its own, whose function has a fixed name and whose types arrive under marked aliases.
+Giving each behavior and each type a Go package must not give each one a piece of the foreign
+function boundary. What is required of that boundary is four things, and where cgo is written is
+not one of them: no public package uses cgo; no type that comes of the C declarations is in a
+public signature; dividing the public packages further adds no code that crosses the boundary;
+and what crosses it depends on no public package. Whether cgo is in the internal package of each
+module or in one internal package of its own is the Go generator's to choose, by what keeps the
+generated code local and simple and quick to build.
+
+**In a binding, what is generated for a module is under two segments the source cannot write.**
+`behavior` and `data` are reserved words, so no module, type or behavior is called either, and a
+package, module or namespace of that name beside a module's own types meets nothing the source
+declares. Under them each owner has a place of its own, and what is inside it is named for the
+part it plays, with a fixed word:
+
+| Owner | Place, in Go's spelling | What is in it |
+|---|---|---|
+| a behavior | `shop/behavior/admit` | `Call`, `Bound`, `Bind`, `Result`; for one a host implements `Behavior`, `Implementation`, `Implement`, `Examples` |
+| a declared type | `shop/data/declared/order` | `New`, `Decode`, `Decoder`, `Encode`; for a sum `Case`, `Which`, `From<Member>` |
+| a type no declaration names (a union, a function type) | `shop/data/shape` | the type, spelled from its whole structure |
+| the module's published values | `shop/data/values` | a reader for each |
+
+The kinds of owner are kept in places of their own, so that a data called `Values` and the place
+of the module's values are not one. Only what the contract offers for a declaration is written: a
+behavior that binds nothing has no `Bound`. Rust and PHP have the same places as modules and
+namespaces, and the same words in their own case.
+
+A type's own members are the ones the source names: a field's reader. What the generator adds for
+a type — constructing, decoding, encoding, telling a sum's case — is in the type's place and not
+among its members, so no field's name is one the generator already took. What a binding needs of
+a type for its own use is no public member either. Where a member the binding owns cannot be
+moved, it begins with `_`: a Souther name begins with a character Unicode gives `XID_Start`, and
+`_` is not one. A name that only ends in `__` is one the source can write and keeps nothing apart.
+
+**A place owns a name, and not always the type.** In a binding a behavior's `Result` is the name
+its output union has in the behavior's place; the type itself is the module's, one for each union
+however many behaviors answer it and wherever else it is taken, as two behaviors of one module
+answering `Owed | Settled` answer values of one type. Were each `Result` a type of its own, a value
+one behavior answered could not be handed to another, and a union that came to be taken as a
+parameter would change owner, against stability. On the JVM the union is a sealed
+interface of the behavior's, which its cases implement; a binding keeps the identity the model has.
+
+Go needs this said of every type. A package cannot import one that imports it, the cases of a sum
+are an interface its members implement by a method only their own package can write, and declared
+types may refer to each other in a cycle. So the types of a module are defined in one internal
+package of the binding, and every public name is an alias of one of them: `shop.Order`, a case
+type, a `Result`. A host cannot import the internal package, and reflection shows the internal
+name (`%T` prints it), which is the cost.
+
+**A type no declaration names is spelled from its structure, each part delimited.** Joining the
+parts' names (`AOrBOrC`, `FnAAndBToInt`) gives one name to two structures: `A | BOrC` and
+`AOrB | C`, `(AAndB) -> Int` and `(A, B) -> Int`. The spelling says each part's kind, module and
+name and where it ends, with no counter and no hash, as a bridge case's does. It is long, and a
+host seldom writes it: a behavior's output is its `Result`.
+
+A segment a target's own rules do not take as it is — a Go package called `main` or `internal`, a
+keyword of the target — is written by an escape that depends on that name alone, never on what
+else is declared. A module whose own segment is `behavior` or `data` in another case meets the
+generated one under the portability rule, and is refused where that binding is asked for.
+
+What a binding had to keep names apart goes with this: refusing a behavior whose generated type
+was another's name, and leaving a type out where it only added to what a host could do. What
+holds a binding to completeness stays, since it is no question of names: whether the host language
+can hold a value, whether a host can reach an operation, whether something generated is needed,
+and writing a type only where something written holds a value of it.
+
+WIT has no spelling a Souther name cannot produce, so the typed WIT interface keeps a generated
+name from the model's by where it is and by how it starts, and never by spelling it oddly.
+
+- Each behavior is an interface of its own, in a package of its module
+  (`souther:typed-program-shop/admit`), and its one function has a fixed name, `call`. A type a
+  caller reads on its own is an interface the same way, with `decode`. The module is the package's
+  name and the behavior the interface's, so `shop.order` declaring `admit` is not `shop` declaring
+  `orderAdmit`. In such an interface every name is the backend's: the function, what a refused call
+  answers, and the types it uses, each under an alias made of the type's module and name
+  (`m1-shop-t-order`, the number being how many words the module's name is).
+- A module's types interface holds the model's types beside generated ones, so every name in it is
+  marked by what it is, the model's own included: `t-` a declared type, `b-…-result` the union a
+  behavior answers that nobody named, `m<n>-…` a type of another module. Marking only the generated
+  ones would not do, since a declared type can be spelled as any of them; marking on a collision
+  would make a name depend on what else is declared.
+
+A record's fields, a variant's cases and a function's parameters are called what the model calls
+them: nothing generated is named where they are. Two names of one scope that WIT writes as one
+(`Doubled` and `doubled`, `with_vat` and `withVat`) are still refused, which is the target's own
+rule about names and not a name the backend took.
+
+The JSON component is laid out as the typed one is: a behavior is an interface of its own in a
+package of its module (`souther:program-shop/admit@0.1.0`), with `call`, and a type a caller reads
+is one with `decode`. The records of a call that ended are inside that interface, where no name of
+the model's is, so a behavior may be called `ended`. The interfaces carry a version of their own,
+as the typed ones do: the version of how a call crosses as JSON and of where its interface is. They
+had none before this layout, so a host written against the earlier one finds no interface under
+the name it asks for, and is not handed one that means something else.
+
+The TypeScript binding declares a type for each declaration at the top of a file that also declares
+its own `Bound`, `Supplied`, `load` and `FINGERPRINT`. TypeScript reads `$` in an identifier and
+Souther does not, so a type is called by its module and its name with `$` between
+(`shop$Line`, `shop$order$Line`). The name is the type's alone: it does not change with what else
+the model declares, and it is none of the binding's names or TypeScript's reserved words. A page
+that wants `Line` writes `import { type shop$Line as Line }`.
+
+**A name of the model's is not a file's name where the target does not need it to be.** A file
+system and a build tool give a file's name meanings the model did not ask for: two names apart in
+case alone are one file on some systems, and Cargo reads `lib.rs`, `mod.rs`, `main.rs` and `bin/`
+as more than modules. The Rust binding writes every module inside `src/lib.rs`, where a module is
+only what Rust says it is. Go and PHP tie a package or a class to its path, so there the name stays
+a directory's, written with a hyphen where the tool would read it as more, and two names of one
+directory apart in case alone are refused.
 
 **Four questions about a name are kept apart.**
 
@@ -269,12 +371,11 @@ field called a word Java keeps. A compile into a directory that holds a class of
 or a class file no record names, is refused where it used to write over it.
 
 These changes, with the bindings', are one release: the one after which what a generator needs is
-no longer a limit on the vocabulary of a model. Two things are left for later and are recorded
-here so that neither is taken for settled. The JSON component of the wasm target has no version of
-its own, and what moving its interfaces costs a reader built against the earlier ones is not yet
-designed. The native generator decides which symbols a binding needs by reading the text it
-generated; it now reads names the source cannot write, and recording each symbol as it is emitted
-would remove the reading.
+no longer a limit on the vocabulary of a model. A native generator decides what a binding looks up
+in the library by what its code calls: each function of the library, and the runtime's functions
+for text, are noted where the expression calling them is written, and nothing is read back out of
+the text generated. A name the model writes into a binding as a string, such as a row's, is never
+taken for a call.
 
 `JvmClassNames` shrinks to two questions, asked of every generated thing whatever its kind: whether
 two of them with different identities come to one generated name, and whether two generated names
@@ -286,8 +387,11 @@ A generator is held to the conditions by tests that add declarations spelled lik
 published surface of everything else to stay as it was, and that reorder declarations and require
 the same.
 
-Until the typed WIT interface is revisited, a model with `admit` and `Admit` in one module compiles
-for every target but that one.
+A host of the typed WIT interface names a declared type `t-order` where the model says `Order`, and
+calls a behavior as `call` of the behavior's interface. That is the price of a target with one
+spelling for every name, paid once with the version of the typed interfaces. A host of the JSON
+component names `souther:program-shop/admit@0.1.0` and calls `call`, and a page written against a
+TypeScript binding imports `shop$Line`; both change once.
 
 ## References
 
