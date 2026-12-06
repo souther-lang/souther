@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -47,6 +48,30 @@ class WhatThisCommandCannotDecideItRefusesTest {
             assertEquals(2, run.code(), written + " was read as a coordinate");
             assertTrue(run.err().contains(written), run.err());
         }
+    }
+
+    /**
+     * A half that is no part of a coordinate is refused, and one naming a directory Windows keeps
+     * none of is refused where the project would be made in it: nothing is written outside the
+     * directory this runs in, and nothing a machine cannot hold. A directory given with
+     * {@code --dir} is the author's, and the artifactId is then only a coordinate's.
+     */
+    @Test
+    void aHalfThatIsNoPartOfACoordinateOrNoDirectoryIsRefusedAndNothingIsWritten(
+            @TempDir Path directory) throws IOException {
+        for (String written : List.of("com.acme:../x", "com.acme:a/b", "com.acme:.x", "../x:y",
+                "com.acme:aux", "com.acme:Con.app", "com.acme:nul")) {
+            Run run = run(directory, written, "--module", "m");
+
+            assertEquals(2, run.code(), written + " was taken");
+            try (Stream<Path> wrote = Files.list(directory)) {
+                assertEquals(List.of(), wrote.toList(), written);
+            }
+            assertFalse(Files.exists(directory.resolveSibling("x")), written);
+        }
+        Run there = run(directory, "com.acme:aux", "--module", "m", "--dir", "elsewhere");
+
+        assertEquals(0, there.code(), there.err());
     }
 
     /**

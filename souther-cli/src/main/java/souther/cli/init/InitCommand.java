@@ -5,6 +5,7 @@ import souther.cli.ProjectVersion;
 import souther.compiler.command.Why;
 import souther.compiler.Reserved;
 import souther.compiler.diag.Messages;
+import souther.compiler.io.NameOnEveryDisk;
 import souther.compiler.io.Place;
 import souther.compiler.io.WholeFile;
 import souther.compiler.text.DisplayColumns;
@@ -168,6 +169,10 @@ public final class InitCommand {
             if (coordinate == null) {
                 return refuse(err, locale, "cli.init.coordinate.form", coordinateAsWritten,
                         Coordinate.FORM);
+            }
+            if (directory == null && !NameOnEveryDisk.takes(coordinate.artifactId())) {
+                return refuse(err, locale, "cli.init.coordinate.directory",
+                        coordinate.artifactId());
             }
             target = directory != null ? directory : here.resolve(coordinate.artifactId());
             if (asked == null) {

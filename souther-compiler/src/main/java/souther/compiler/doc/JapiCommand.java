@@ -405,6 +405,12 @@ public final class JapiCommand {
         return true;
     }
 
+    /**
+     * The class {@code binaryName} names, from the first entry that holds it. A file found where
+     * the class would be is the class only where it says it is: a disk that does not tell case
+     * apart answers {@code demo/Order.class} when {@code demo/order.class} is asked for, and that
+     * file is another class's, so the entries after it are asked.
+     */
     private static Found findClass(String binaryName, List<Entry> entries, Skipped skipped) {
         String resource = JvmClassName.classFile(binaryName);
         for (Entry entry : entries) {
@@ -413,7 +419,10 @@ public final class JapiCommand {
                 if (Files.isDirectory(path)) {
                     Path f = entry.below(resource);
                     if (Files.isRegularFile(f)) {
-                        return new Found(entry.disk().read(f), entry);
+                        byte[] bytes = entry.disk().read(f);
+                        if (isTheClass(bytes, binaryName)) {
+                            return new Found(bytes, entry);
+                        }
                     }
                 } else if (Files.isRegularFile(path)) {
                     try (JarFile jar = openJar(entry, path)) {
@@ -428,6 +437,19 @@ public final class JapiCommand {
             }
         }
         return null;
+    }
+
+    /**
+     * Whether {@code bytes} declare the class {@code binaryName}. Bytes that are no class file are
+     * taken as found, so that what they are is said where the class is read, as before.
+     */
+    private static boolean isTheClass(byte[] bytes, String binaryName) {
+        try {
+            return ClassFile.of().parse(bytes).thisClass().asInternalName()
+                    .equals(binaryName.replace('.', '/'));
+        } catch (IllegalArgumentException notAClass) {
+            return true;
+        }
     }
 
     /**

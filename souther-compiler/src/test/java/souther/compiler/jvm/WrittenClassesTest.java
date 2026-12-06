@@ -423,6 +423,27 @@ class WrittenClassesTest {
         assertEquals(within, Files.readString(dir.resolve(RECORD)));
     }
 
+    /**
+     * A class or a package Windows keeps no file of is refused on every disk, and nothing of the
+     * write reaches the directory: not the class beside it, not the record.
+     */
+    @Test
+    void aClassOrAPackageWindowsKeepsNoFileOfIsRefusedBeforeAnythingIsWritten(@TempDir Path dir)
+            throws IOException {
+        for (String refused : List.of("p.Con", "aux.Order", "p.nul", "shop.Com1")) {
+            IOException thrown = assertThrows(IOException.class,
+                    () -> write(dir, Map.of("a", Map.of("p.Order", cls("o"), refused, cls("r"))),
+                            Set.of("a")),
+                    refused);
+            assertTrue(thrown.getMessage().contains(refused.replace('.', '/') + ".class"),
+                    thrown.getMessage());
+            assertFalse(Files.exists(dir.resolve("p/Order.class")), refused);
+            assertFalse(Files.exists(dir.resolve(RECORD)), refused);
+        }
+        write(dir, Map.of("a", Map.of("p.Console", cls("c"), "p.Con_", cls("u"))), Set.of("a"));
+        assertTrue(Files.exists(dir.resolve("p/Console.class")));
+    }
+
     @Test
     void anOwnerARecordLineCannotHoldIsRefusedBeforeAnythingIsWritten(@TempDir Path dir) {
         for (String owner : List.of("/sources/a\tb.sou", "")) {

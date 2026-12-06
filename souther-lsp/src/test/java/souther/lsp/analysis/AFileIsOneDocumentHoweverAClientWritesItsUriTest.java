@@ -1,0 +1,43 @@
+package souther.lsp.analysis;
+
+import org.junit.jupiter.api.Test;
+import souther.lsp.rpc.InboundDecoders;
+import souther.lsp.rpc.Params;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * A file the editor has open and the same file read from disk are one document, however the client
+ * writes the file's URI. VS Code writes {@code ws%402} where the path says {@code ws@2}, as
+ * vscode-uri's {@code URI.file} does, and this server reads the disk by {@code Path.toUri}, which
+ * writes it as it is: the two are one file, and the open buffer is the text of it.
+ */
+class AFileIsOneDocumentHoweverAClientWritesItsUriTest {
+
+    @Test
+    void anOpenBufferUnderAUriWrittenAnotherWayIsTheFileOnDisk() throws Exception {
+        Path root = Files.createDirectories(
+                Files.createTempDirectory("uri").resolve("ws@2").resolve("C++ (copy)"));
+        Path file = Files.writeString(root.resolve("a.sou"), "module a\ndata N = { v: Int }\n");
+        String asVsCodeWritesIt = "file://" + file.toString().replace("@", "%40")
+                .replace("+", "%2B").replace(" ", "%20").replace("(", "%28").replace(")", "%29");
+        String unsaved = "module a\ndata N = { v: String }\n";
+        JsonNode didOpen = JsonMapper.builder().build().valueToTree(Map.of("textDocument",
+                Map.of("uri", asVsCodeWritesIt, "text", unsaved)));
+        Params.DidOpen opened = InboundDecoders.decode(InboundDecoders.DID_OPEN, didOpen).orElseThrow();
+        Workspace workspace = new Workspace();
+        workspace.setRoots(List.of(root.toUri().toString()));
+
+        ModuleGraph graph = workspace.snapshot(Map.of(opened.uri(), opened.text()));
+
+        assertEquals(List.of(file.toUri().toString()), List.copyOf(graph.uris()));
+        assertEquals(unsaved, graph.text(file.toUri().toString()));
+    }
+}

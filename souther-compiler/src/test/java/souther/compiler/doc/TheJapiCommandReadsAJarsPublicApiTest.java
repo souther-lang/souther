@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class TheJapiCommandReadsAJarsPublicApiTest {
 
     private static Path jar;
+    private static Path classes;
     private static Path sourceOfGreeter;
 
     @BeforeAll
@@ -110,7 +112,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
                 }
                 """);
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        Path classes = dir.resolve("classes");
+        classes = dir.resolve("classes");
         Files.createDirectories(classes);
         assertEquals(0, javac.run(null, OutputStream.nullOutputStream(), OutputStream.nullOutputStream(),
                 "-d", classes.toString(), "-parameters", src.toString(), record.toString(),
@@ -245,6 +247,22 @@ class TheJapiCommandReadsAJarsPublicApiTest {
             out.write(Files.readAllBytes(sourceOfGreeter));
         }
         return at;
+    }
+
+    /**
+     * A class is answered only where its class file is the class asked for: a disk that does not
+     * tell case apart has {@code acme/greeter.class} where {@code acme/Greeter.class} is, and that
+     * is another class's, which is not answered under the name asked, on any disk.
+     */
+    @Test
+    void aClassIsAnsweredOnlyWhereItsFileIsThatClass() {
+        Answer asSpelled = run("acme.Greeter", "-cp", classes.toString());
+        Answer inAnotherCase = run("acme.greeter", "-cp", classes.toString());
+
+        assertEquals(0, asSpelled.code(), asSpelled.err());
+        assertTrue(asSpelled.out().contains("class acme.Greeter"), asSpelled.out());
+        assertNotEquals(0, inAnotherCase.code(), inAnotherCase.out());
+        assertFalse(inAnotherCase.out().contains("class acme.Greeter"), inAnotherCase.out());
     }
 
     @Test

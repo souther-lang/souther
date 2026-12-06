@@ -2,6 +2,7 @@ package souther.compiler.jvm;
 
 import souther.compiler.io.ConfinedTree;
 import souther.compiler.io.ConfinementException;
+import souther.compiler.io.NameOnEveryDisk;
 import souther.compiler.jvm.NameIgnoringCase.Spellings;
 
 import java.io.IOException;
@@ -389,6 +390,17 @@ public final class WrittenClasses {
      * @throws IOException naming every class that may not be written and why
      */
     private Admitted admitted(Set<Line> now) throws IOException {
+        // A class or a package is a file or a directory every disk keeps, wherever this runs, so a
+        // directory written here is one any machine can hold. No record is read for this.
+        List<String> unkept = now.stream().map(Line::path).filter(path -> !NameOnEveryDisk
+                .takesEachPartOf(path)).sorted().toList();
+        if (!unkept.isEmpty()) {
+            throw new IOException("nothing was written to " + output.root() + ": "
+                    + String.join(", ", unkept) + (unkept.size() == 1 ? " is a name" : " are names")
+                    + " Windows keeps no file or directory of as it is spelt (a device's name such"
+                    + " as CON, AUX or NUL, in any case, before the first dot). Rename the type or"
+                    + " the module");
+        }
         Recorded recorded = Recorded.of(output, before, scope);
         List<String> refused = new ArrayList<>();
         List<String> respelled = new ArrayList<>();
