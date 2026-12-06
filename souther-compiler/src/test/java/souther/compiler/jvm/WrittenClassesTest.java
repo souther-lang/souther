@@ -543,6 +543,26 @@ class WrittenClassesTest {
     }
 
     /**
+     * The disk is asked about every directory on a class's way and not the last alone: one
+     * nobody's record names that is there under another spelling is refused, once however many
+     * classes go under it, though the directory the class itself goes into is not there yet.
+     */
+    @Test
+    void aDirectoryAboveWhereAClassGoesIsHeldToItsSpellingToo(@TempDir Path dir)
+            throws IOException {
+        Files.createDirectories(dir.resolve("Shop"));
+        Assumptions.assumeTrue(Files.exists(dir.resolve("shop")),
+                "this file system takes the two spellings for one directory");
+
+        IOException refused = assertThrows(IOException.class, () -> write(dir, Map.of("a",
+                Map.of("shop.order.Order", cls("a"), "shop.stock.Item", cls("b"))), Set.of("a")));
+
+        assertEquals(1, refused.getMessage().split("is there as", -1).length - 1,
+                refused.getMessage());
+        assertFalse(Files.exists(dir.resolve("Shop/order")), "nothing was made under it");
+    }
+
+    /**
      * Two classes the disk already has as one file, by a rule of its own that is not case, are
      * refused before either is written.
      */

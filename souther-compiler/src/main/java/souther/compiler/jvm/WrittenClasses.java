@@ -398,16 +398,36 @@ public final class WrittenClasses {
         Path root = Files.isDirectory(output.root()) ? Path.of(nameOf(output.root())) : null;
         Map<String, Found> there = new HashMap<>();
         Map<String, String> askedFor = new HashMap<>();
-        Set<String> directories = new HashSet<>();
+        // Each directory a class of the write goes under, with the first such class, and whether
+        // the disk has it under that spelling. One that is not there has none under it either.
+        Map<String, Line> under = new HashMap<>();
+        Map<String, Boolean> thereAsSpelled = new HashMap<>();
+        Set<String> parents = new HashSet<>();
         for (Line line : now) {
-            int slash = line.path().lastIndexOf('/');
-            String directory = slash < 0 ? "" : line.path().substring(0, slash);
-            Found into = root != null && slash > 0 && directories.add(directory)
-                    ? Found.at(output, directory) : null;
-            if (into != null && !into.name().equals(root.resolve(directory).toString())) {
-                refused.add(directory + " is there as " + root.relativize(Path.of(into.name()))
-                        + ", and a directory, which may hold what others wrote, is not renamed"
-                        + " for a class");
+            String path = line.path();
+            boolean asked = root == null;
+            if (parents.add(path.substring(0, Math.max(0, path.lastIndexOf('/'))))) {
+                for (int at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) {
+                    String directory = path.substring(0, at);
+                    under.putIfAbsent(directory, line);
+                    if (asked) {
+                        continue;
+                    }
+                    Boolean asSpelled = thereAsSpelled.get(directory);
+                    if (asSpelled == null) {
+                        Found into = Found.at(output, directory);
+                        asSpelled = into != null
+                                && into.name().equals(root.resolve(directory).toString());
+                        thereAsSpelled.put(directory, asSpelled);
+                        if (into != null && !asSpelled) {
+                            refused.add(directory + " is there as "
+                                    + root.relativize(Path.of(into.name())) + ", and a directory,"
+                                    + " which may hold what others wrote, is not renamed for a"
+                                    + " class");
+                        }
+                    }
+                    asked = !asSpelled;
+                }
             }
             Found found = Found.at(output, line.path());
             if (found != null) {
@@ -453,18 +473,18 @@ public final class WrittenClasses {
         // Java's rule, of the same classes now that all are held: a class and a package of one
         // name are one name declared twice (JLS §7.1), and Java source then names nothing in
         // the package. A class of this write is held to every directory a class is under, and
-        // a class that is another's to the directories this write is what puts a class under.
+        // a class that is another's to the directories a class of this write goes under.
         for (Line line : now) {
-            Line under = spelled.holderOf(packageNamedAs(line));
-            if (under != null) {
+            Line inIt = spelled.holderOf(packageNamedAs(line));
+            if (inIt != null) {
                 refused.add(line.path() + " is a class called what the package of "
-                        + under.path() + " is called, and Java names nothing in such a package");
+                        + inIt.path() + " is called, and Java names nothing in such a package");
             }
         }
         for (Line theirs : theirsThere) {
-            Line under = spelled.holderOf(packageNamedAs(theirs));
-            if (under != null && scope.holds(under.owner())) {
-                refused.add(under.path() + " is in a package called what the class "
+            Line mine = under.get(packageNamedAs(theirs));
+            if (mine != null) {
+                refused.add(mine.path() + " is in a package called what the class "
                         + theirs.path() + " of " + theirs.owner()
                         + " is called, and Java names nothing in such a package");
             }
