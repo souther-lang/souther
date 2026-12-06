@@ -721,11 +721,9 @@ public final class JapiCommand {
      * javac names a member with one, and a class generated for a Souther module is such a class.
      */
     private static boolean isPublishedTopLevel(String binaryName, byte[] bytes) {
-        if (!JvmClassName.declaredBy(bytes, binaryName)) {
-            return false;
-        }
         ClassModel cm = ClassFile.of().parse(bytes);
-        if (!cm.flags().flags().contains(AccessFlag.PUBLIC)
+        if (!JvmClassName.declaredBy(cm, binaryName)
+                || !cm.flags().flags().contains(AccessFlag.PUBLIC)
                 || cm.findAttribute(Attributes.enclosingMethod()).isPresent()) {
             return false;
         }

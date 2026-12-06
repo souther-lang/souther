@@ -1,6 +1,7 @@
 package souther.compiler.jvm;
 
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
 import java.lang.constant.ClassDesc;
 
 /**
@@ -67,12 +68,18 @@ public final class JvmClassName {
      * they are read, by the reader that reads them.
      */
     public static boolean declaredBy(byte[] bytes, String binaryName) {
+        ClassModel model;
         try {
-            return ClassFile.of().parse(bytes).thisClass().asInternalName()
-                    .equals(binaryName.replace('.', '/'));
+            model = ClassFile.of().parse(bytes);
         } catch (IllegalArgumentException notAClass) {
             return true;
         }
+        return declaredBy(model, binaryName);
+    }
+
+    /** {@link #declaredBy(byte[], String)}, of a class file a reader has already parsed. */
+    public static boolean declaredBy(ClassModel model, String binaryName) {
+        return model.thisClass().asInternalName().equals(binaryName.replace('.', '/'));
     }
 
     /** The path of this name's class file; see {@link #classFile(String)}. */
