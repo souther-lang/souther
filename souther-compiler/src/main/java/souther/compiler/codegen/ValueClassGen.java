@@ -14,6 +14,7 @@ import souther.compiler.core.ValueShape;
 import souther.compiler.jvm.DecoderKind;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
+import souther.compiler.jvm.SoutherJvmAbi;
 import java.lang.classfile.Attribute;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
@@ -138,12 +139,17 @@ final class ValueClassGen {
             }
             emitConstructMethod(cb, cdName, data, fields);
             emitAccessors(cb, cdName, fields);
-            boolean mapInput = codec.isMapInput(data);
-            codec.emitFactory(cb, "decoder", CD_RDecoder, data, new GeneratedClass.Decoder(valueOf(data), DecoderKind.VALUE));
-            codec.emitSourceFactory(cb, data, CodecGen.Src.JSON, mapInput);
-            if (codec.recordCompatible(data)) codec.emitSourceFactory(cb, data, CodecGen.Src.JOOQ, mapInput);
-            codec.emitFactory(cb, "encoder", CD_REncoder, data, new GeneratedClass.Encoder(valueOf(data)));
         }));
+        boolean mapInput = codec.isMapInput(data);
+        List<CodecGen.Factory> factories = new ArrayList<>();
+        factories.add(codec.decoderFactory(data));
+        factories.add(codec.sourceFactory(data, CodecGen.Src.JSON, mapInput));
+        if (codec.recordCompatible(data)) {
+            factories.add(codec.sourceFactory(data, CodecGen.Src.JOOQ, mapInput));
+        }
+        factories.add(codec.encoderFactory(data));
+        out.put(new GeneratedClass.Codec(valueOf(data)),
+                codec.generateCodec(valueOf(data), pub(data.name()), factories));
 
         Hir.DecoderDef dec = symbols.derived(data).decoder();
         out.put(new GeneratedClass.Decoder(valueOf(data), DecoderKind.VALUE),
@@ -264,13 +270,20 @@ final class ValueClassGen {
             if (ctx.declaredType(sum.declaredKey()).order().isPresent()) {
                 emitOrderMethods(cb, cdX, alternatives.atoms());
             }
-            codec.emitCodecFactory(cb, "decoder", CD_RDecoder, cd(new GeneratedClass.Decoder(valueOf(sum), DecoderKind.VALUE)),
-                    CodecGen.decoderSig(cdX, !enumeration));
-            codec.emitSourceFactory(cb, sum, CodecGen.Src.JSON, !enumeration);
-            if (codec.recordCompatible(sum)) codec.emitSourceFactory(cb, sum, CodecGen.Src.JOOQ, true);
-            codec.emitCodecFactory(cb, "encoder", CD_REncoder, cd(new GeneratedClass.Encoder(valueOf(sum))),
-                    CodecGen.encoderSig(cdX, enumeration ? CD_String : CD_Map));
         }));
+        List<CodecGen.Factory> factories = new ArrayList<>();
+        factories.add(new CodecGen.Factory(SoutherJvmAbi.CodecFactory.DECODER,
+                cd(new GeneratedClass.Decoder(valueOf(sum), DecoderKind.VALUE)),
+                CodecGen.decoderSig(cdX, !enumeration)));
+        factories.add(codec.sourceFactory(sum, CodecGen.Src.JSON, !enumeration));
+        if (codec.recordCompatible(sum)) {
+            factories.add(codec.sourceFactory(sum, CodecGen.Src.JOOQ, true));
+        }
+        factories.add(new CodecGen.Factory(SoutherJvmAbi.CodecFactory.ENCODER,
+                cd(new GeneratedClass.Encoder(valueOf(sum))),
+                CodecGen.encoderSig(cdX, enumeration ? CD_String : CD_Map)));
+        out.put(new GeneratedClass.Codec(valueOf(sum)),
+                codec.generateCodec(valueOf(sum), pub(sum.name()), factories));
         out.put(new GeneratedClass.Decoder(valueOf(sum), DecoderKind.VALUE), enumeration
                 ? codec.generateEnumSumDecoder(sum, alternatives, CodecGen.Src.NEUTRAL)
                 : codec.generateSumDecoder(sum, alternatives, CodecGen.Src.NEUTRAL));
@@ -403,16 +416,22 @@ final class ValueClassGen {
             // Java too — which costs nothing a unit was protecting: it carries no invariant, and
             // construction is governed by `constructs` rather than by visibility (ADR-0059).
             emitSharedInstance(cb, cdU);
-            // a unit is a field-less data: its codec reads/writes nothing but the tag the sum adds
-            // A unit ignores its input, so it decodes from every source. Generate all three so
-            // unit cases of a JSON/record sum have a matching decoder to dispatch to.
-            codec.emitCodecFactory(cb, "decoder", CD_RDecoder, cdDec, CodecGen.decoderSig(cdU, false));
-            codec.emitCodecFactory(cb, "jsonDecoder", CD_RDecoder, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON)),
-                    CodecGen.decoderSigFor(CodecGen.Src.JSON, cdU, false));
-            codec.emitCodecFactory(cb, "recordDecoder", CD_RDecoder, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD)),
-                    CodecGen.decoderSigFor(CodecGen.Src.JOOQ, cdU, false));
-            codec.emitCodecFactory(cb, "encoder", CD_REncoder, cdEnc, CodecGen.encoderSig(cdU, CD_Map));
         }));
+        // a unit is a field-less data: its codec reads/writes nothing but the tag the sum adds
+        // A unit ignores its input, so it decodes from every source. Generate all three so
+        // unit cases of a JSON/record sum have a matching decoder to dispatch to.
+        out.put(new GeneratedClass.Codec(valueOf(unit)), codec.generateCodec(valueOf(unit),
+                pub(unit.name()), List.of(
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.DECODER, cdDec,
+                                CodecGen.decoderSig(cdU, false)),
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.JSON_DECODER,
+                                cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON)),
+                                CodecGen.decoderSigFor(CodecGen.Src.JSON, cdU, false)),
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.RECORD_DECODER,
+                                cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD)),
+                                CodecGen.decoderSigFor(CodecGen.Src.JOOQ, cdU, false)),
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.ENCODER, cdEnc,
+                                CodecGen.encoderSig(cdU, CD_Map)))));
         out.put(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.VALUE), codec.generateUnitDecoder(cdU, cdDec));
         out.put(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON), codec.generateUnitDecoder(cdU, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON))));
         out.put(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD), codec.generateUnitDecoder(cdU, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD))));

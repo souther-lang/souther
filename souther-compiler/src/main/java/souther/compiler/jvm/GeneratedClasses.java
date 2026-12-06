@@ -1,5 +1,7 @@
 package souther.compiler.jvm;
 
+import java.lang.reflect.Method;
+
 /**
  * Entering a class this compilation emitted, from Java.
  *
@@ -16,5 +18,23 @@ public final class GeneratedClasses {
     /** The class {@code generated} was emitted as, loaded from {@code loader}. */
     public static Class<?> load(ClassLoader loader, GeneratedClass generated) throws ClassNotFoundException {
         return loader.loadClass(SoutherJvmAbi.nameOf(generated).binaryName());
+    }
+
+    /**
+     * The codec {@code which} of {@code of}, as the classes {@code loader} holds offer it.
+     *
+     * <p>Reached whether or not the type is exposed. What a module exposes is what leaves it, and
+     * a reader inside this compiler does not: the class of a type its module keeps is not public,
+     * so the method is taken as declared and opened.
+     *
+     * @throws ReflectiveOperationException where the classes hold no such codec
+     */
+    public static Object codec(ClassLoader loader, GeneratedClass.Encodable of,
+                               SoutherJvmAbi.CodecFactory which)
+            throws ReflectiveOperationException {
+        Method factory = load(loader, new GeneratedClass.Codec(of))
+                .getDeclaredMethod(which.method());
+        factory.setAccessible(true);
+        return factory.invoke(null);
     }
 }

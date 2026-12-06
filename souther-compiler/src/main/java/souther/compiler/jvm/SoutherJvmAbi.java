@@ -193,6 +193,9 @@ public final class SoutherJvmAbi {
                 case JSON -> "$DecJson";
                 case RECORD -> "$DecRecord";
             };
+            // The `$` a member's name is written after, and then the member's own name, which
+            // begins with one so that no declaration can have it.
+            case GeneratedClass.Codec c -> nameOf(c.of()).binaryName() + "$" + CODEC;
             case GeneratedClass.Ctfe c -> nameOf(c.of()).binaryName() + "$Ctfe";
             case GeneratedClass.BehaviorStandIn f -> nameOf(f.of()).binaryName() + "$Fake";
             case GeneratedClass.Ensures e -> nameOf(e.of()).binaryName() + "$Ensures";
@@ -201,6 +204,36 @@ public final class SoutherJvmAbi {
             case GeneratedClass.Values v -> v.module() + ".$Values";
             case GeneratedClass.Lambda l -> l.module() + ".$Fn" + l.id();
         });
+    }
+
+    /** What the member type holding a class's codecs is called in that class. */
+    private static final String CODEC = "$Codec";
+
+    /**
+     * The methods of a {@link GeneratedClass.Codec}, each answering one codec: what Java code
+     * writes after {@code $Codec.}, and what generated code and this compiler's own reading of a
+     * loaded class call it by.
+     */
+    public enum CodecFactory {
+        /** The decoder of a value handed over as the language's own values. */
+        DECODER("decoder"),
+        /** The decoder of a value handed over as JSON. */
+        JSON_DECODER("jsonDecoder"),
+        /** The decoder of a value handed over as a row of a database. */
+        RECORD_DECODER("recordDecoder"),
+        /** The encoder. */
+        ENCODER("encoder");
+
+        private final String method;
+
+        CodecFactory(String method) {
+            this.method = method;
+        }
+
+        /** The method's name. */
+        public String method() {
+            return method;
+        }
     }
 
     /**
@@ -224,6 +257,7 @@ public final class SoutherJvmAbi {
             case GeneratedClass.BehaviorResult b -> new Member(
                     nameOf(new GeneratedClass.BehaviorInterface(b.module(), b.behavior())),
                     "Result");
+            case GeneratedClass.Codec c -> new Member(nameOf(c.of()), CODEC);
             default -> null;
         };
     }

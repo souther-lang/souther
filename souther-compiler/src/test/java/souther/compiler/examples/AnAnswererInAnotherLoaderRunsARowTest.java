@@ -1,5 +1,6 @@
 package souther.compiler.examples;
 
+import souther.compiler.Codecs;
 import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.execute.jvm.JvmDeadlines;
 import souther.compiler.observe.Observations;
@@ -186,7 +187,7 @@ class AnAnswererInAnotherLoaderRunsARowTest {
         /** A neutral form, read by this answerer's own derived decoder. */
         private Object decodedHere(NeutralValue neutral) {
             try {
-                Class<?> amount = mine.loadClass("example.crossing.金額");
+                Class<?> amount = Codecs.of(mine.loadClass("example.crossing.金額"));
                 java.lang.reflect.Method decoder = amount.getDeclaredMethod("decoder");
                 decoder.setAccessible(true);
                 @SuppressWarnings("unchecked")

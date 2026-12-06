@@ -116,7 +116,7 @@ class CompileNewtypeTest {
     }
 
     private static Type inputOfTheDecoder(ClassLoader loader, String className) throws Exception {
-        Method factory = loader.loadClass(className).getMethod("decoder");
+        Method factory = Codecs.of(loader.loadClass(className)).getMethod("decoder");
         Type in = ((ParameterizedType) factory.getGenericReturnType()).getActualTypeArguments()[0];
         return in instanceof ParameterizedType p ? p.getRawType() : in;
     }

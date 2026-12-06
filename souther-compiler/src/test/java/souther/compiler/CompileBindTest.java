@@ -47,7 +47,7 @@ class CompileBindTest {
             import java.util.Map;
             public final class FindMemberImpl extends $Behavior.FindMember {
                 public Member apply(Id in) {
-                    Decoder d = Member.decoder();
+                    Decoder d = Member.$Codec.decoder();
                     return (Member) ((Ok) d.decode(Map.of("id", "m-1"), Path.ROOT)).value();
                 }
             }

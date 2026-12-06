@@ -2227,7 +2227,7 @@ When the discriminator key or tag is business-specific (reading `+"status"+` and
 
 When the default derivation is insufficient (a different key name, normalization, default filling, a business-specific discriminator, persistence version branching), write a Decoder on the Java side that assembles the external representation and calls the data's (invariant-checking) construction. The `+JdbcFindMember+` calling `+Member.decoder()+` in <<java-example>> is this form. External-representation conversion stays confined to the boundary and is not brought into domain definitions.
 
-A business-specific sum tag does not mean rebuilding the case decoders. Souther generates a public per-case decoder (`+Submitted.decoder()+`) and a sum decoder that is only a `+discriminate("type", …)+` over them (<<sum-discrimination>>). The boundary keeps the per-case decoders and rewrites just that one layer with its own key and tags — reading `+"status"+` and dispatching `+"draft"+` / `+"submitted"+` is `+discriminate("status", variant("draft", Drafting.decoder()), variant("submitted", Submitted.decoder()))+`. Field assembly and invariant checks are reused; only the tag table is written. A newtype case is reached the same way through the key its contents sit under — `+variant("manager", field("value", Manager.decoder()).asDecoder())+` — since its decoder reads what the case is on its own. The encoder side is the mirror of it: a per-case encoder writes what the case is on its own, so a custom sum encoder writes the tag beside it, in the case's own Object where it has one and beside the contents where it does not.
+A business-specific sum tag does not mean rebuilding the case decoders. Souther generates a public per-case decoder (on the JVM `+Submitted.$Codec.decoder()+`, <<jvm-codec>>) and a sum decoder that is only a `+discriminate("type", …)+` over them (<<sum-discrimination>>). The boundary keeps the per-case decoders and rewrites just that one layer with its own key and tags — reading `+"status"+` and dispatching `+"draft"+` / `+"submitted"+` is `+discriminate("status", variant("draft", Drafting.$Codec.decoder()), variant("submitted", Submitted.$Codec.decoder()))+`. Field assembly and invariant checks are reused; only the tag table is written. A newtype case is reached the same way through the key its contents sit under — `+variant("manager", field("value", Manager.$Codec.decoder()).asDecoder())+` — since its decoder reads what the case is on its own. The encoder side is the mirror of it: a per-case encoder writes what the case is on its own, so a custom sum encoder writes the tag beside it, in the case's own Object where it has one and beside the contents where it does not.
 
 [#decoder-error]
 === Decoder errors
@@ -5304,13 +5304,17 @@ A case may itself be a sum (<<sum-data>>), and then its interface extends the ou
 
 An exposed data gets a per-source acquisition API. What is returned is a Raoh Decoder / Encoder (`+Decoder<I, T>+` is `+I -> Result<T>+`).
 
+The API is on a member type of the data's class, `+$Codec+`, and not on the class itself: `+TravelRequest.$Codec.decoder()+`. The members of the class are the model's — a field `+encoder+` is read as `+request.encoder()+` — and `+$Codec+` is a name no declaration of a model can be written with, so no field can be called what the codecs are asked of. The member type is as visible as the class and declares nothing but these methods.
+
 [,text]
 ----
-public static Decoder<Map<String,Object>, TravelRequest> decoder()      // Map (raoh-core; a newtype is Decoder<Object,T>)
-public static Decoder<JsonNode, TravelRequest> jsonDecoder()            // JSON (raoh-json)
-public static Decoder<Record, TravelRequest> recordDecoder()            // DB row (raoh-jooq)
-public static Encoder<TravelRequest, Map<String,Object>> encoder()      // object/sum -> Map (JSON via valueToTree at the boundary)
-// newtype encodes to a bare scalar. e.g. MemberId.encoder() : Encoder<MemberId, String>
+public static final class $Codec {      // TravelRequest.$Codec
+    public static Decoder<Map<String,Object>, TravelRequest> decoder()      // Map (raoh-core; a newtype is Decoder<Object,T>)
+    public static Decoder<JsonNode, TravelRequest> jsonDecoder()            // JSON (raoh-json)
+    public static Decoder<Record, TravelRequest> recordDecoder()            // DB row (raoh-jooq)
+    public static Encoder<TravelRequest, Map<String,Object>> encoder()      // object/sum -> Map (JSON via valueToTree at the boundary)
+}
+// newtype encodes to a bare scalar. e.g. MemberId.$Codec.encoder() : Encoder<MemberId, String>
 ----
 
 The concrete implementation is generated directly as bytecode by the ClassFile backend from Raoh combinators (<<codec-generation>>). Nothing in souther-runtime calls Raoh — the dependency is the generated code's — and souther-runtime declares it, because that is where a project and everything downstream of it resolve it from without being asked to name a version. `+jsonDecoder()+` / `+recordDecoder()+` are generated only when the data's shape supports it (<<codec-generation>>; JSON for a shape without temporal, `+Record+` for a flat shape). `+decoder()+` (bare values / Map) is always generated.
@@ -5336,7 +5340,7 @@ An injected behavior (a `+behavior+` with no `+let+`) is instead an abstract cla
 
 A data's constructor is non-public (package-private): nothing reaches the fields without the invariant. The checked entry `+__construct+` is public for an exposed data and non-public otherwise, so a construction declared in another module (<<closed-construction>>) has the path its declaration names, and a data a module keeps to itself has none. The Java implementation of a behavior with no implementation extends the generated abstract base class (<<java-base-class>>) and constructs failure cases via the base's `+protected+` factories; it may be placed outside the generated package.
 
-What is guaranteed to Java is that no unvalidated value can be created — not that no value can be created. `+decoder()+` is public API (<<jvm-codec>>) and `+__construct+` is public for an exposed data, so Java may build one at any time; the invariant is checked on both paths (<<invariant-on-construct>>), a decode violation becoming a `+Result+` failure. A unit data ignores input and decodes (<<codec-generation>>), so its `+decoder()+` lets anyone construct it — but a unit data has nothing to validate.
+What is guaranteed to Java is that no unvalidated value can be created — not that no value can be created. `+$Codec.decoder()+` is public API (<<jvm-codec>>) and `+__construct+` is public for an exposed data, so Java may build one at any time; the invariant is checked on both paths (<<invariant-on-construct>>), a decode violation becoming a `+Result+` failure. A unit data ignores input and decodes (<<codec-generation>>), so its `+decoder()+` lets anyone construct it — but a unit data has nothing to validate.
 
 Reflection, Unsafe, and bytecode manipulation are out of scope for guarantees.
 
@@ -5374,7 +5378,7 @@ One data type may appear in the output of multiple behaviors, so it may implemen
 The union is named inside its behavior's class, so it takes no name of the module's (<<a-generated-name-is-no-declarations-name>>): a `+data BillResult+` or a `+behavior billResult+` beside a `+behavior bill+` whose output is a union is a module like any other, and so is a behavior named `+result+`, whose own union is `+Result.Result+`.
 
 [#union-encoder]
-The generated type carries an `+encoder()+` (<<jvm-codec>>) that dispatches its members by the discriminator `+"type"+`, like a sum over the same leaves (<<sum-discrimination>>). It has to: a member's own encoder writes no discriminator — only the union it sits in knows which member it is — so a behavior answering `+-> Member | NoSuchMember+` would otherwise put out a form nothing could tell apart. What each member writes is what <<sum-discrimination>> says a case of that shape writes. A member that is a product lays its fields flatly beside `+"type"+`; a unit writes `+"type"+` alone; a member whose own representation is not an object — a primitive, a newtype — goes under `+"value"+` beside it. A union every one of whose members is a unit data is an enumeration and travels as the member's name, a bare string, exactly as the named sum over those leaves does. A member reaching the union through a bridge case is read out of it first, so the bridge case appears in no external representation and still carries no codec of its own. A member declaring a field named `+"type"+` is refused, as a sum's case is (<<discriminator-field>>).
+The generated type carries a `+$Codec.encoder()+` (<<jvm-codec>>) that dispatches its members by the discriminator `+"type"+`, like a sum over the same leaves (<<sum-discrimination>>). It has to: a member's own encoder writes no discriminator — only the union it sits in knows which member it is — so a behavior answering `+-> Member | NoSuchMember+` would otherwise put out a form nothing could tell apart. What each member writes is what <<sum-discrimination>> says a case of that shape writes. A member that is a product lays its fields flatly beside `+"type"+`; a unit writes `+"type"+` alone; a member whose own representation is not an object — a primitive, a newtype — goes under `+"value"+` beside it. A union every one of whose members is a unit data is an enumeration and travels as the member's name, a bare string, exactly as the named sum over those leaves does. A member reaching the union through a bridge case is read out of it first, so the bridge case appears in no external representation and still carries no codec of its own. A member declaring a field named `+"type"+` is refused, as a sum's case is (<<discriminator-field>>).
 
 [,text]
 ----
@@ -8162,7 +8166,7 @@ public final class JdbcFindMember extends FindMember {
                  "select id, email, display_name from member where id = ?")) {
 
             // value extraction goes through the encoder. MemberId is a newtype, so encode is a bare String.
-            statement.setString(1, MemberId.encoder().encode(id));
+            statement.setString(1, MemberId.$Codec.encoder().encode(id));
 
             try (var resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
@@ -8174,7 +8178,7 @@ public final class JdbcFindMember extends FindMember {
                     "displayName", resultSet.getString("display_name"));
 
                 // decode is a Raoh Result<Member>. An invariant violation maps to the CorruptStoredData case
-                return switch (Member.decoder().decode(raw, Path.ROOT)) {
+                return switch (Member.$Codec.decoder().decode(raw, Path.ROOT)) {
                     case Ok<Member> ok   -> ok.value();              // Member (mainline)
                     case Err<Member> err -> CorruptStoredData();          // inherited protected factory
                 };

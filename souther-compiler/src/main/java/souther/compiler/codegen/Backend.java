@@ -404,6 +404,8 @@ public final class Backend {
                 out.put(union, b.generateBehaviorResult(union, alternatives));
                 out.put(new GeneratedClass.Encoder(union),
                         b.codec.generateResultUnionEncoder(union, alternatives));
+                out.put(new GeneratedClass.Codec(union),
+                        b.codec.generateResultUnionCodec(union, alternatives));
             });
         });
         // A bridge case is shared by every union that reaches its member, so no one behavior owns it;
@@ -1224,9 +1226,10 @@ public final class Backend {
     /**
      * Generates the sealed interface for a behavior's anonymous union output (spec §jvm-anonymous-union). A member
      * this module declared is permitted as itself; any other is permitted as its bridge case. The
-     * interface carries the union's {@code encoder()}: a Java consumer that switches reads a case
-     * and uses that case's own codec, and one that wants the answer as it crosses a boundary asks
-     * the union, which writes the discriminator no member writes on itself.
+     * union's {@code encoder()} is asked of its member type ({@link GeneratedClass.Codec}): a Java
+     * consumer that switches reads a case and uses that case's own codec, and one that wants the
+     * answer as it crosses a boundary asks the union, which writes the discriminator no member
+     * writes on itself.
      */
     private byte[] generateBehaviorResult(GeneratedClass.BehaviorResult union,
                                           Boundary.Alternatives alternatives) {
@@ -1238,7 +1241,6 @@ public final class Backend {
         return ctx.build(cdR, cb -> {
             cb.withFlags(BehaviorAbi.UNION_MODIFIERS);
             cb.with(PermittedSubclassesAttribute.ofSymbols(caseCds));
-            codec.emitResultUnionEncoderFactory(cb, union, alternatives);
         });
     }
 
@@ -1537,6 +1539,12 @@ public final class Backend {
      * compiler does not link against. What a behavior offers another module says what member class
      * its own class and its union are, which a class naming either writes of it.
      *
+     * <p>Version 42 changes where a class's codecs are asked. They are static methods of a member
+     * type of the class, {@code $Codec}, where a class emitted under version 41 has them on the
+     * class itself, beside the accessors its fields are read by. A class calling
+     * {@code Order.$Codec.encoder()} does not link against one emitted under 41, and what a data
+     * and a behavior answering a union offer another module says what member class that is.
+     *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a
      * behavior's class and methods, how one is held and built, a type's layout and codecs. It does
@@ -1547,7 +1555,7 @@ public final class Backend {
      * {@code [#a-published-module-agrees-with-what-it-copied]}). An edit to a declaration moves
      * that and not this; an edit to a rule moves this.
      */
-    public static final int BOUNDARY_VERSION = 41;
+    public static final int BOUNDARY_VERSION = 42;
 
     /** Emits the class a module's own declarations are published on, carrying {@code declarations}.
      * What it says is the caller's; that it is built like every other generated class — the same Java

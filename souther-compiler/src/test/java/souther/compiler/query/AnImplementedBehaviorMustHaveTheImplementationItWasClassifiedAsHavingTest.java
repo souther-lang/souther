@@ -90,7 +90,7 @@ class AnImplementedBehaviorMustHaveTheImplementationItWasClassifiedAsHavingTest 
                     realization == LinkageProjection.Realization.IMPLEMENTED
                             ? built : Optional.empty(),
                     was.answeredThrough(), Optional.empty(), was.declaredAs(),
-                    was.answersAs()));
+                    was.answersAs(), was.answerCodecsAs()));
         });
         LinkageReader linkage = new LinkageReader("m", provides,
                 Linkages.reading(compilation.db()), own.read());
