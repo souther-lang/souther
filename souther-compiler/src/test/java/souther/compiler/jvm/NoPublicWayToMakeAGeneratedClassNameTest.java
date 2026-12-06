@@ -81,7 +81,8 @@ class NoPublicWayToMakeAGeneratedClassNameTest {
      * what a caller finishes by hand, and finishing by hand is the defect.
      *
      * <p>A whole answer to another question is not a piece of one: where a class of this name is
-     * written is complete on its own, and a caller holding it has nothing left to finish.
+     * written is complete on its own, and a caller holding it has nothing left to finish. So is
+     * whether the bytes read from there are that class, which hands back no name at all.
      */
     @Test
     void andANameHandsBackNoPieceOfItself() {
@@ -89,7 +90,7 @@ class NoPublicWayToMakeAGeneratedClassNameTest {
             if (m.getDeclaringClass() != JvmClassName.class) {
                 continue;
             }
-            assertTrue(List.of("binaryName", "classDesc", "classFile", "is",
+            assertTrue(List.of("binaryName", "classDesc", "classFile", "declaredBy", "is",
                             "equals", "hashCode", "toString").contains(m.getName()),
                     "a public member of a name that is not the whole name: " + m.getName());
         }
