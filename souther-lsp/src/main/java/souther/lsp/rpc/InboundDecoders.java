@@ -3,14 +3,11 @@ package souther.lsp.rpc;
 import net.unit8.raoh.Ok;
 import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
+import souther.lsp.protocol.DocumentUri;
 import souther.lsp.protocol.Position;
 import souther.lsp.protocol.Range;
 import tools.jackson.databind.JsonNode;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.nio.file.FileSystemNotFoundException;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,23 +34,9 @@ public final class InboundDecoders {
     private InboundDecoders() {
     }
 
-    /**
-     * A {@code uri}, as this server writes the one of a file: the URI of the path it names
-     * ({@link Path#toUri}), which is what the files read from disk are held by. A client writes a
-     * file's URI its own way ({@code ws%402} for {@code ws@2}, {@code c%3A} for {@code C:}), and
-     * a file must be one document whoever wrote its URI. Any other URI is kept as written.
-     */
+    /** A {@code uri}, as the document it names is held: {@link DocumentUri#canonical}. */
     private static final Decoder<JsonNode, String> URI_OF_A_FILE =
-            string().map(InboundDecoders::asThisServerWritesIt);
-
-    private static String asThisServerWritesIt(String uri) {
-        try {
-            URI parsed = new URI(uri);
-            return "file".equals(parsed.getScheme()) ? Path.of(parsed).toUri().toString() : uri;
-        } catch (URISyntaxException | IllegalArgumentException | FileSystemNotFoundException notAPath) {
-            return uri;
-        }
-    }
+            string().map(DocumentUri::canonical);
 
     /** {@code { textDocument: { uri, text } }} */
     public static final Decoder<JsonNode, Params.DidOpen> DID_OPEN =

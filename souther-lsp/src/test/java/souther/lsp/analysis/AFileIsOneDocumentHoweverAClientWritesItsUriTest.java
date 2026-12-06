@@ -1,6 +1,7 @@
 package souther.lsp.analysis;
 
 import org.junit.jupiter.api.Test;
+import souther.lsp.protocol.DocumentUri;
 import souther.lsp.rpc.InboundDecoders;
 import souther.lsp.rpc.Params;
 import tools.jackson.databind.JsonNode;
@@ -16,8 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * A file the editor has open and the same file read from disk are one document, however the client
  * writes the file's URI. VS Code writes {@code ws%402} where the path says {@code ws@2}, as
- * vscode-uri's {@code URI.file} does, and this server reads the disk by {@code Path.toUri}, which
- * writes it as it is: the two are one file, and the open buffer is the text of it.
+ * vscode-uri's {@code URI.file} does, and {@code Path.toUri} writes it as it is: the disk is read
+ * and the client is heard through {@link DocumentUri}, so the two are one file, and the open buffer
+ * is the text of it.
  */
 class AFileIsOneDocumentHoweverAClientWritesItsUriTest {
 
@@ -36,8 +38,8 @@ class AFileIsOneDocumentHoweverAClientWritesItsUriTest {
 
         ModuleGraph graph = workspace.snapshot(Map.of(opened.uri(), opened.text()));
 
-        assertEquals(List.of(file.toUri().toString()), List.copyOf(graph.uris()));
-        assertEquals(unsaved, graph.text(file.toUri().toString()));
+        assertEquals(List.of(DocumentUri.of(file)), List.copyOf(graph.uris()));
+        assertEquals(unsaved, graph.text(DocumentUri.of(file)));
     }
 
     /**
