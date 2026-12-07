@@ -2,6 +2,7 @@ package souther.lsp.protocol;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -14,9 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
  */
 class DocumentUriTest {
 
-    /** The path this machine has under a drive, where it has drives, or at its root. */
-    private static final Path FILE =
-            Path.of("").toAbsolutePath().getRoot().resolve("ws@2").resolve("C++ (copy)").resolve("a.sou");
+    /** A path under a root of this machine: a drive's, where it has drives. Nothing is there. */
+    private static final Path FILE = FileSystems.getDefault().getRootDirectories().iterator().next()
+            .resolve("ws@2").resolve("C++ (copy)").resolve("a.sou");
 
     @Test
     void aUriWrittenWithItsEscapesIsTheDocumentThePathIs() {
