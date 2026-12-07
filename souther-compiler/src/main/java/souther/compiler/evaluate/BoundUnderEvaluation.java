@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 import souther.compiler.semantics.CaseMapping;
+import souther.runtime.Admissions;
 import souther.runtime.ConstraintViolation;
 import souther.runtime.Lists;
 import souther.runtime.Maps;
@@ -84,6 +85,10 @@ public final class BoundUnderEvaluation {
         return Strings.admit(text, EvaluationContext.checkpoint());
     }
 
+    public static <T> List<T> held(List<T> decoded) {
+        return Lists.held(decoded, EvaluationContext.checkpoint());
+    }
+
     public static <T> Set<T> fromList(List<T> xs) {
         return Sets.fromList(xs, EvaluationContext.checkpoint());
     }
@@ -92,22 +97,24 @@ public final class BoundUnderEvaluation {
         return Sets.toList(s, EvaluationContext.checkpoint());
     }
 
-    public static <T> List<Object> map(Function<? super T, Object> f, List<T> xs) {
-        return Lists.map(f, xs, EvaluationContext.checkpoint());
-    }
-
-    public static Set<Object> map(Function<Object, Object> f, Set<?> s) {
-        return Sets.map(f, s, EvaluationContext.checkpoint());
-    }
-
     public static <K, V> Map<String, V> mapKeysWith(Function<K, ?> keyFn, Map<K, V> m) {
         return Maps.mapKeysWith(keyFn, m, EvaluationContext.checkpoint());
     }
 
-    public static Map<Object, Object> canonicalizeWithCaptured(Function<Object, Object> keyFn,
-                                                               Function<Object, Object> valueFn,
-                                                               Map<Object, Object> m) {
-        return Maps.canonicalizeWithCaptured(keyFn, valueFn, m, EvaluationContext.checkpoint());
+    public static Object text(Object value) {
+        return Admissions.text(value, EvaluationContext.checkpoint());
+    }
+
+    public static Object list(Function<Object, Object> element, Object value) {
+        return Admissions.list(element, value, EvaluationContext.checkpoint());
+    }
+
+    public static Object set(Function<Object, Object> element, Object value) {
+        return Admissions.set(element, value, EvaluationContext.checkpoint());
+    }
+
+    public static Object map(Function<Object, Object> key, Function<Object, Object> value, Object map) {
+        return Admissions.map(key, value, map, EvaluationContext.checkpoint());
     }
 
     public static Object sortedArray(Object encoded) {

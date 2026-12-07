@@ -83,6 +83,8 @@ class WhatIsSealedIsNoLongerWrittenTest {
         // The class a module's behaviors are members of is one more class.
         ways.put("nested", emissions -> emissions.nested(
                 new LinkageReader("demo", Map.of(), _ -> null, Map.of())));
+        // Which class hosts each class of the module is written onto every one of them.
+        ways.put("nest", Emissions::nest);
         // What the classes offer and what they were built against is published with them, so it is
         // said before they are handed over or not at all.
         ways.put("linked", out -> out.linked(new TreeMap<>(), new TreeMap<>()));

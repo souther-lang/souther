@@ -308,8 +308,6 @@ final class Descriptors {
     static final MethodTypeDesc MTD_Integer_compare =
             MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int);
     static final MethodTypeDesc MTD_Map_put = MethodTypeDesc.of(CD_Object, CD_Object, CD_Object);
-    static final MethodTypeDesc MTD_Map_containsKey =
-            MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_Object);
     static final MethodTypeDesc MTD_apply = MethodTypeDesc.of(CD_Object, CD_Object);
     static final MethodTypeDesc MTD_orThrow = MethodTypeDesc.of(CD_Object, CD_Result);
     /** {@code orThrow(Result, module, line, column)}: the same, naming the construction. */
@@ -475,27 +473,18 @@ final class Descriptors {
     static final MethodTypeDesc MTD_Path_append = MethodTypeDesc.of(CD_RPath, CD_String);
     static final MethodTypeDesc MTD_mapKeys = MethodTypeDesc.of(CD_Map, CD_Map, CD_Function);
     static final MethodTypeDesc MTD_mapKeysWith = MethodTypeDesc.of(CD_Map, CD_Function, CD_Map);
-    /** {@code Lists.map(Function, List)} — a crossing's canonicalization recursing into a
-     *  {@code List}'s elements. */
-    static final MethodTypeDesc MTD_Lists_map = MethodTypeDesc.of(CD_List, CD_Function, CD_List);
-    /** {@code Sets.map(Function, Set)} — the same, deduplicating where canonicalization collapses
-     *  two elements into one. */
-    static final MethodTypeDesc MTD_Sets_map = MethodTypeDesc.of(CD_Set, CD_Function, CD_Set);
-    /** {@code Options.mapWith(Function, Option)} — the same, keeping the {@code Option} shape
-     *  rather than unwrapping it the way {@link #MTD_encodedOrNull} does. */
-    static final MethodTypeDesc MTD_optionMapWith = MethodTypeDesc.of(CD_Option, CD_Function, CD_Option);
-    /** {@code Maps.canonicalizeWith(Map, Function, Function)} — key and value in one pass, failing
-     *  on a canonicalization collision rather than the encoder-side {@link #MTD_mapKeysWith}'s
-     *  overwrite ({@code CanonicalizeAtCrossing}). */
-    static final MethodTypeDesc MTD_mapsCanonicalizeWith =
-            MethodTypeDesc.of(CD_Map, CD_Map, CD_Function, CD_Function);
-    /** {@code Maps.canonicalizeWithCaptured(Function, Function, Map)} — the same, the map last, for
-     *  a {@code Map} nested inside another container's single captured element function. */
-    static final MethodTypeDesc MTD_mapsCanonicalizeWithCaptured =
-            MethodTypeDesc.of(CD_Map, CD_Function, CD_Function, CD_Map);
-    /** {@code Function.identity()} — the side of a crossing's {@code Map} canonicalization that
-     *  does not reach a {@code String}. */
-    static final MethodTypeDesc MTD_functionIdentity = MethodTypeDesc.of(CD_Function);
+    /** {@code souther.runtime.Admissions}: what a value a host hands over is let in by, one part
+     *  per kind of type, each a static whose last parameter is the value. */
+    static final ClassDesc CD_Admissions = ClassDesc.of("souther.runtime.Admissions");
+    static final MethodTypeDesc MTD_Admissions_ofAClass =
+            MethodTypeDesc.of(CD_Object, CD_Class, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_text = MethodTypeDesc.of(CD_Object, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_ofOne =
+            MethodTypeDesc.of(CD_Object, CD_Function, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_map =
+            MethodTypeDesc.of(CD_Object, CD_Function, CD_Function, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_either =
+            MethodTypeDesc.of(CD_Object, CD_Class, CD_Function, CD_Function, CD_Object);
     /** {@code Encoder.contramap(Function)}: pre-processes the value an element encoder receives —
      * a nested Set is listed, a nested newtype-keyed Map has its keys rendered bare. */
     static final MethodTypeDesc MTD_Rencoder_contramap = MethodTypeDesc.of(CD_REncoder, CD_Function);

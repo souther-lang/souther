@@ -81,10 +81,19 @@ class EveryOperationSaysWhetherItsWorkGrowsWithWhatItIsHandedTest {
         FIXED.put("Maps.put(Map, Object, Object)",
                 "one entry written into a builder, whose keys are compared under the checkpoint the"
                         + " builder was made with");
+        FIXED.put("Maps.added(Map, Object, Object)",
+                "one entry written into a builder where its key is new, whose keys are compared under"
+                        + " the checkpoint the builder was made with");
         String once = "the function applied to the one value an option holds, which counts what it does itself";
         FIXED.put("Options.map(Fn, Option)", once);
-        FIXED.put("Options.mapWith(Function, Option)", once);
         FIXED.put("Options.encodedOrNull(Function, Option)", once);
+        FIXED.put("Admissions.option(Function, Object)", once);
+        FIXED.put("Admissions.either(Class, Function, Function, Object)",
+                "one class asked of the value, and the value handed to the function it chose, which"
+                        + " counts what it does itself");
+        String admitted = "a value's class asked, and a time's fraction of a second read off it";
+        FIXED.put("Admissions.carrier(Class, Object)", admitted);
+        FIXED.put("Admissions.toTheSecond(Class, Object)", admitted);
         String made = "a value made of what it is handed, compared with nothing";
         FIXED.put("Option.none()", made);
         FIXED.put("Option.ofNullable(Object)", made);

@@ -35,6 +35,16 @@ final class ResultBoundary {
 
     private ResultBoundary() {}
 
+    /**
+     * The type of the private constructor a bridge case holding {@code value} is built through by a
+     * class of its module ({@link #inject}): it stores the value as it is, where the public one lets
+     * in what Java hands it. A record has one canonical constructor, so this one takes a second
+     * argument, always {@code null}, that only tells the two apart.
+     */
+    static MethodTypeDesc insideConstructor(ClassDesc value) {
+        return MethodTypeDesc.of(ConstantDescs.CD_void, value, ConstantDescs.CD_Void);
+    }
+
     /** Returns the value on the stack as a member of {@code members}' union. */
     static void inject(CodeBuilder code, CodegenContext ctx, List<TypeSymbol> bridged, int slot) {
         if (bridged.isEmpty()) {
@@ -53,8 +63,8 @@ final class ResultBoundary {
             code.dup();
             code.aload(slot);
             JvmTypes.castFromObject(code, held, ctx);
-            code.invokespecial(bridge, "<init>",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, JvmTypes.jvmType(held, ctx)));
+            code.aconst_null();
+            code.invokespecial(bridge, "<init>", insideConstructor(JvmTypes.jvmType(held, ctx)));
             code.areturn();
             code.labelBinding(next);
         }

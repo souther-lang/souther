@@ -102,10 +102,18 @@ public final class Maps {
         return acc;
     }
 
-    /** {@code m} without {@code key}; {@code m} unchanged when the key is absent. The
-     *  {@code containsKey} probe is worth the extra lookup: when the key is absent it returns the
-     *  original map untouched, which avoids normalizing a still-JDK input map (a just-decoded one)
-     *  into a {@code PersistentHashMap} for a no-op removal. */
+    /**
+     * Writes {@code key} and {@code value} into the builder {@code acc} unless it holds the key
+     * already, and answers whether it wrote them. A key the language calls the same as one the
+     * builder holds is not one more entry, and which of the two is kept is not this method's to
+     * decide, so it keeps the first and says it did not write the second.
+     */
+    public static <K, V> boolean added(Map<K, V> acc, K key, V value) {
+        return ((PersistentHashMap.Builder<K, V>) acc).add(key, value);
+    }
+
+    /** {@code m} without {@code key}; {@code m} itself when the key is absent, which the
+     *  {@code containsKey} probe says before anything is built. */
     public static <K, V> Map<K, V> remove(K key, Map<K, V> m) {
         return remove(key, m, WorkCheckpoint.NONE);
     }
@@ -164,22 +172,34 @@ public final class Maps {
      *  null value — absence is {@code None}, not a null entry — so a single lookup distinguishes the
      *  two, no {@code containsKey} probe before {@code get}.
      *
-     *  <p>The map is read as it stands, by the index it carries. Every map Souther builds is indexed
-     *  by the language ({@link Values}), so a Decimal key is found by the amount it is. A map that
-     *  arrived from outside carries Java's index instead, and a boundary map's key is a String, a
-     *  temporal, an enumeration or a newtype over one of those (ADR-0040) — for every one of those the
-     *  two indexes agree, so nothing is bought by rebuilding it and a lookup would cost the whole
-     *  map. A {@code java.util.Map} handed in from Java with some other key is answered by its own
-     *  index, as a foreign collection is anywhere else (ADR-0085). */
+     *  <p>Keys are compared by the language's equality ({@link Values}), so a Decimal key is found by
+     *  the amount it is. Every map the domain holds is one this runtime built: a map Java hands over
+     *  is let in as one ({@link Admissions}), and a decoder builds one. */
     public static <V> Option<V> get(Map<?, V> map, Object key) {
         return get(map, key, WorkCheckpoint.NONE);
     }
 
-    /** {@link #get(Map, Object)}, comparing keys under {@code checkpoint} where the map is one this
-     *  runtime built; a map from outside answers by its own index, as it does without one. */
+    /** {@link #get(Map, Object)}, comparing keys under {@code checkpoint}. A map a fold is still
+     *  filling compares under the checkpoint of the operation filling it, and its own lookup is the
+     *  one asked, since it remembers where the key was for the write that follows. */
     public static <V> Option<V> get(Map<?, V> map, Object key, WorkCheckpoint checkpoint) {
-        @Nullable V value = map instanceof PersistentHashMap<?, V> ours ? ours.get(key, checkpoint) : map.get(key);
+        @Nullable V value = switch (map) {
+            case PersistentHashMap<?, V> ours -> ours.get(key, checkpoint);
+            case PersistentHashMap.Builder<?, V> filling -> filling.get(key);
+            default -> throw notBuiltHere(map);
+        };
         return value != null ? Option.some(value) : Option.none();
+    }
+
+    /**
+     * What is said of a map that is neither one this runtime built nor one it is filling. Every map
+     * the domain holds is one of those: a map Java hands over is let in as one ({@link Admissions}),
+     * and a decoder builds one. Another reaching here came in by a way that skipped both, which is a
+     * fault of what emitted the code.
+     */
+    private static IllegalStateException notBuiltHere(Map<?, ?> map) {
+        return new IllegalStateException("a map the runtime did not build reached the domain: "
+                + map.getClass().getName());
     }
 
     public static boolean containsKey(Map<?, ?> map, Object key) {
@@ -189,8 +209,11 @@ public final class Maps {
     /** {@link #containsKey(Map, Object)}, comparing keys under {@code checkpoint} as
      *  {@link #get(Map, Object, WorkCheckpoint)} does. */
     public static boolean containsKey(Map<?, ?> map, Object key, WorkCheckpoint checkpoint) {
-        return map instanceof PersistentHashMap<?, ?> ours ? ours.containsKey(key, checkpoint)
-                : map.containsKey(key);
+        return switch (map) {
+            case PersistentHashMap<?, ?> ours -> ours.containsKey(key, checkpoint);
+            case PersistentHashMap.Builder<?, ?> filling -> filling.containsKey(key);
+            default -> throw notBuiltHere(map);
+        };
     }
 
     public static List<Object> keys(Map<?, ?> map) {
@@ -256,60 +279,5 @@ public final class Maps {
     public static <K, V> Map<String, V> mapKeysWith(Function<K, ?> keyFn, Map<K, V> m,
                                                     WorkCheckpoint checkpoint) {
         return mapKeys(m, keyFn, checkpoint);
-    }
-
-    /** Key and value through {@code keyFn}/{@code valueFn} in one pass, for a crossing's
-     *  canonicalization ({@code CanonicalizeAtCrossing}) — not {@link #mapKeysWith}, which the
-     *  encoder also calls and which overwrites on a collision because the encoder's own keys are
-     *  already known distinct before it renders them. A crossing's keys are not: a Java-supplied
-     *  {@code Map} can hold two keys, canonically equivalent to each other, that were two entries
-     *  before the invariant was established and would be one silently dropped entry after — the
-     *  same shape of loss a derived decoder refuses outright as {@code duplicate_key}. This aborts
-     *  the same way rather than choosing a survivor. Either function may be
-     *  {@code Function.identity()} where that half of the crossing does not reach a {@code String}. */
-    public static Map<Object, Object> canonicalizeWith(Map<Object, Object> m,
-                                                        Function<Object, Object> keyFn,
-                                                        Function<Object, Object> valueFn) {
-        return canonicalizeWith(m, keyFn, valueFn, WorkCheckpoint.NONE);
-    }
-
-    /** {@link #canonicalizeWith(Map, Function, Function)},
-     *  passing {@code checkpoint} once for each entry and comparing the canonical keys under it. */
-    public static Map<Object, Object> canonicalizeWith(Map<Object, Object> m,
-                                                        Function<Object, Object> keyFn,
-                                                        Function<Object, Object> valueFn,
-                                                        WorkCheckpoint checkpoint) {
-        Map<Object, Object> canonicalToOriginal = new java.util.HashMap<>();
-        PersistentHashMap.Builder<Object, Object> out = new PersistentHashMap.Builder<>(checkpoint);
-        for (Map.Entry<Object, Object> e : m.entrySet()) {
-            checkpoint.pass();
-            Object canonicalKey = keyFn.apply(e.getKey());
-            Object priorOriginal = canonicalToOriginal.putIfAbsent(canonicalKey, e.getKey());
-            if (priorOriginal != null && !priorOriginal.equals(e.getKey())) {
-                throw new ConstraintViolation("two distinct keys canonicalize to the same key"
-                        + " crossing into the domain: " + priorOriginal + " and " + e.getKey());
-            }
-            out.set(canonicalKey, valueFn.apply(e.getValue()));
-        }
-        return out.build();
-    }
-
-    /** {@link #canonicalizeWith}, the map last: a nested {@code Map} — one inside a list, a set or
-     *  an option — is canonicalized by a single element function reused for every occurrence, which
-     *  therefore has to capture {@code keyFn}/{@code valueFn} and receive the map per call, the same
-     *  reason {@link #mapKeysWith} takes its function first. */
-    public static Map<Object, Object> canonicalizeWithCaptured(
-            Function<Object, Object> keyFn,
-            Function<Object, Object> valueFn, Map<Object, Object> m) {
-        return canonicalizeWith(m, keyFn, valueFn);
-    }
-
-    /** {@link #canonicalizeWithCaptured(Function, Function,
-     *  Map)}, passing {@code checkpoint} as {@link #canonicalizeWith} does. */
-    public static Map<Object, Object> canonicalizeWithCaptured(
-            Function<Object, Object> keyFn,
-            Function<Object, Object> valueFn, Map<Object, Object> m,
-            WorkCheckpoint checkpoint) {
-        return canonicalizeWith(m, keyFn, valueFn, checkpoint);
     }
 }

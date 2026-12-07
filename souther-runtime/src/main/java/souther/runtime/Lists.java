@@ -5,7 +5,6 @@ import java.math.BigInteger;
 import java.util.Comparator;
 import java.util.List;
 import java.util.ListIterator;
-import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
 
@@ -87,6 +86,20 @@ public final class Lists {
         return new PersistentVector.Builder<>();
     }
 
+    /**
+     * A list a decoder read, held as the runtime holds a list. Each element is already a value of
+     * the domain — the element's own decoder made it one — so the elements are copied and nothing
+     * is asked of them.
+     */
+    public static <T> List<T> held(List<T> decoded) {
+        return held(decoded, WorkCheckpoint.NONE);
+    }
+
+    /** {@link #held(List)}, passing {@code checkpoint} once for each element. */
+    public static <T> List<T> held(List<T> decoded, WorkCheckpoint checkpoint) {
+        return PersistentVector.from(decoded, checkpoint);
+    }
+
     /** The list a walk built, sealed: nothing may be added to the builder after this. */
     public static <T> List<T> sealed(List<T> acc) {
         return ((PersistentVector.Builder<T>) acc).build();
@@ -141,27 +154,6 @@ public final class Lists {
             builder.add(elements.get(i));
         }
         return acc;
-    }
-
-    /** Every element through {@code f}, in order — not the self-hosted {@code List.map} a Souther
-     *  body writes (which folds over a first-class {@code Fn}), but the codegen-internal one a
-     *  crossing's canonicalization composes recursively for a nested container
-     *  ({@code CanonicalizeAtCrossing}): a plain {@link Function} the compiler
-     *  builds and binds at the crossing, not a value the domain can construct. */
-    public static <T> List<Object> map(Function<? super T, Object> f, List<T> xs) {
-        return map(f, xs, WorkCheckpoint.NONE);
-    }
-
-    /** {@link #map(Function, List)}, passing {@code checkpoint} once for each
-     *  element. */
-    public static <T> List<Object> map(Function<? super T, Object> f, List<T> xs,
-                                       WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<Object> out = new PersistentVector.Builder<>();
-        for (T x : xs) {
-            checkpoint.pass();
-            out.add(f.apply(x));
-        }
-        return out.build();
     }
 
     /** The list in reverse order (Elm {@code List.reverse}). A native primitive rather than a fold:

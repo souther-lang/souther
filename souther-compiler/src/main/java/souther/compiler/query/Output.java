@@ -141,6 +141,7 @@ public final class Output {
                         in.standingCalls(), new TheTextsThisCompileHolds(db), in.linkage());
                 emitted.copied(copies.value());
                 publishDeclarations(db, emitted);
+                Backend.nest(emitted, in.lowered());
                 return Answer.of(emitted.seal());
             } catch (CompileException e) {
                 return Answer.absent(e);
@@ -570,6 +571,7 @@ public final class Output {
                         instrumentation);
                 // The classes, what they implement and whose numbers a run through them leaves,
                 // from the one emission that decided all three.
+                Backend.nest(emitted, in.lowered());
                 return Answer.of(new EvaluationArtifact(emitted.seal(), emitted.implemented(),
                         emitted.probes()));
             } catch (CompileException e) {
@@ -607,14 +609,16 @@ public final class Output {
                     return Answer.absent();
                 }
                 try {
-                    linked.putAll(Backend.generate(
+                    Emissions emitted = Backend.generate(
                             in.lowered(), in.scope(), in.published(), in.kinds(),
                             in.scope().library().kernelSignatures(),
                             in.typePackages(), in.sigs(),
                             in.requirements(), in.checked(), in.compositions(),
                             in.shapes(), in.checks(),
                             in.standingCalls(), new TheTextsThisCompileHolds(db), in.linkage(),
-                            Instrumentation.NONE.sayingWhereRunsStop()).seal());
+                            Instrumentation.NONE.sayingWhereRunsStop());
+                    Backend.nest(emitted, in.lowered());
+                    linked.putAll(emitted.seal());
                 } catch (CompileException e) {
                     return Answer.absent(e);
                 }

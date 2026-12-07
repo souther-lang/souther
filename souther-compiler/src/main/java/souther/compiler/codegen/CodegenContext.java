@@ -212,6 +212,54 @@ final class CodegenContext {
                         + " none"));
     }
 
+    /** The name of the entry a value is built through by a class of its own module. */
+    static final String CONSTRUCTION_INSIDE = "__construct$inside";
+
+    /**
+     * The entry a class of this module builds {@code type} through. Where {@code type} is this
+     * module's, the one it keeps to the classes of its nest, which takes the fields as values the
+     * domain holds and does not let them in again; another module's type is built through the entry
+     * it offers ({@link #construction}), which lets in whatever it is handed.
+     */
+    LinkageProjection.Invocation constructionInside(TypeSymbol.AtModule type) {
+        LinkageProjection.Invocation offered = construction(type);
+        if (!isOwn(type)) {
+            return offered;
+        }
+        return LinkageProjection.Invocation.of(LinkageProjection.Opcode.STATIC, offered.ownerClass(),
+                CONSTRUCTION_INSIDE, offered.methodType());
+    }
+
+    /** The name of the entry a behavior's implementation is called through by a class of its own
+     *  module. */
+    static final String APPLY_INSIDE = "apply$inside";
+
+    /**
+     * The entry a class of this module calls {@code callee}'s implementation {@code built} through
+     * where the callee is this module's: the private {@code apply$inside} of its implementation,
+     * which takes its inputs as values the domain holds and does not let them in again. A behavior
+     * of another module is called through {@code offered}, an entry it lets its inputs in at.
+     *
+     * <p>{@code invokevirtual}: the entry is a private instance method of another class of the nest,
+     * which a class reaches by that instruction and not by the {@code invokespecial} a class uses on
+     * its own.
+     */
+    LinkageProjection.Invocation applyInside(ValueName.Behavior callee,
+                                             LinkageProjection.Construction built,
+                                             LinkageProjection.Invocation offered) {
+        if (!callee.module().equals(module())) {
+            return offered;
+        }
+        return LinkageProjection.Invocation.of(LinkageProjection.Opcode.VIRTUAL,
+                built.implementationClass(), APPLY_INSIDE, built.erasedApply().methodType());
+    }
+
+    /** Whether {@code type} is declared by the module being generated, so that its classes are in
+     *  this module's nest. */
+    boolean isOwn(TypeSymbol.AtModule type) {
+        return type.key().module().equals(module());
+    }
+
     /** Emits the instruction {@code invocation} describes. */
     static void invoke(CodeBuilder code, LinkageProjection.Invocation invocation) {
         switch (invocation.opcode()) {

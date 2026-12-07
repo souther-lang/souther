@@ -127,9 +127,10 @@ class AClassFileSaysWhatEveryMemberTypeItNamesIsTest {
                 }
             }
         }
+        // Quoted's answer is let in as soon as it is handed back, and what is let in is held as an
+        // Object, so no class of desk names Quoted.Result.
         assertEquals(Set.of(
                         "public abstract static rates.$Behavior.Quoted",
-                        "public abstract static interface rates.$Behavior.Quoted.Result",
                         "public abstract static interface rates.$Behavior.Settled",
                         "public abstract static interface rates.$Behavior.Settled.Result"),
                 Set.copyOf(named));

@@ -493,7 +493,7 @@ final class BodyGen {
                     SequencedMap<String, Type> flds = fieldTypes((Hir.Data) symbols.declaredNode(nd.typeName()));
                     emitFieldValues(flds, nd.values());
                     emitLine(nd);   // re-pin: a field init may have moved the line off the construction
-                    invoke(ctx.construction(nd.typeName()));
+                    invoke(ctx.constructionInside(nd.typeName()));
                     refusedAt(nd);
                     returnValue();
                 }
@@ -1284,7 +1284,7 @@ final class BodyGen {
                 // ConstraintViolation. orThrow returns Object, so narrow it back to the value type.
                 emitFieldValues(flds, nd.values());
                 emitLine(nd);   // re-pin: a field init may have moved the line off the construction
-                invoke(ctx.construction(built));
+                invoke(ctx.constructionInside(built));
                 refusedAt(nd);
                 code.checkcast(cdType);
                 return;
@@ -1350,7 +1350,7 @@ final class BodyGen {
             ClassDesc cdType = cd(nd.typeName());
             emitFieldValues(flds, nd.values());
             emitLine(ic);   // re-pin: a field init may have moved the line off the construction
-            invoke(ctx.construction(nd.typeName()));
+            invoke(ctx.constructionInside(nd.typeName()));
 
             int rSlot = slot(Type.STRING);   // a reference slot, as the codecs take for the same Result
             code.astore(rSlot);
@@ -2041,8 +2041,11 @@ final class BodyGen {
          * the same way, because {@link CodegenContext#cdBehaviorImpl} resolves the declaring
          * module's package.
          *
-         * <p>A single-input behavior's interface extends {@code Behavior}, so the erased
-         * {@code apply} links; one with any other arity declares a typed {@code apply} of its own.
+         * <p>A behavior of this module is called through {@code apply$inside}, which takes the
+         * arguments as the values the domain holds ({@link CodegenContext#applyInside}). Another
+         * module's is called through its interface: a single-input behavior's interface extends
+         * {@code Behavior}, so the erased {@code apply} links; one with any other arity declares a
+         * typed {@code apply} of its own.
          */
         private void behaviorCall(Core.Call call) {
             ValueName.Behavior callee = behaviorOf(call);
@@ -2063,7 +2066,7 @@ final class BodyGen {
                 box(code, at);
             }
             boolean entered = entering(call);
-            invoke(linked.apply());
+            invoke(ctx.applyInside(callee, built, linked.apply()));
             left(entered);
             project(linked);
             castFromObject(code, linked.answers());
@@ -2115,10 +2118,10 @@ final class BodyGen {
             // handed to the check, so they are put in slots first — the call consumes what it is
             // pushed.
             //
-            // project, then canonicalize, then the ensures check, then the cast a caller reads: not
-            // project-check-canonicalize-cast, which would hold `ensures` to a value the carrier
-            // invariant has not established yet. CanonicalizeAtCrossing.emit runs on the Souther
-            // value project leaves, before checkAtCrossing hands anything to `Ensures.check`.
+            // project, then admit, then the ensures check, then the cast a caller reads: not
+            // project-check-admit-cast, which would hold `ensures` to a value that is not yet a value
+            // of its type. Admission runs on the Souther value project leaves, before
+            // checkAtCrossing hands anything to `Ensures.check`.
             //
             // Whether it is checked is the callee's projection's answer, which is the same in every
             // module that calls it: an answer Java supplies enters the program at this call whether
@@ -2140,7 +2143,7 @@ final class BodyGen {
             invoke(linked.apply());
             left(entered);
             project(linked);
-            CanonicalizeAtCrossing.emit(ctx, code, success);
+            Admission.emit(ctx, code, success, CD_Object);
             checkAtCrossing(linked, saved);
             castFromObject(code, success);
         }

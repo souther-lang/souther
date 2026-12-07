@@ -13,6 +13,8 @@ import souther.compiler.types.TemporalRule;
 import souther.compiler.types.TextRule;
 import souther.compiler.types.TypeSymbol;
 import souther.runtime.BoundaryScalars;
+import souther.runtime.Lists;
+import souther.runtime.Maps;
 import souther.runtime.Representations;
 import souther.runtime.Sets;
 import souther.runtime.Strings;
@@ -102,7 +104,8 @@ public final class JsonBoundary {
             case BoundaryInput.Scalar s -> leafDecoder(s.scalar());
             case BoundaryInput.Nominal n ->
                     codecOf(loader, n.name(), SoutherJvmAbi.CodecFactory.JSON_DECODER);
-            case BoundaryInput.ListOf l -> JsonDecoders.list(decoderFor(loader, l.element()));
+            case BoundaryInput.ListOf l -> JsonDecoders.list(decoderFor(loader, l.element()))
+                    .map(elements -> Lists.held(new ArrayList<Object>(elements), EvaluationContext.checkpoint()));
             case BoundaryInput.SetOf s -> JsonDecoders.list(decoderFor(loader, s.element()))
                     .map(elements -> Sets.fromList(new ArrayList<Object>(elements), EvaluationContext.checkpoint()));
             case BoundaryInput.MapOf m -> {
@@ -183,7 +186,9 @@ public final class JsonBoundary {
      */
     private static Result<Map<Object, Object>> rekey(Decoder<Object, ?> key, Map<String, ?> entries,
                                                      net.unit8.raoh.Path path) {
-        Map<Object, Object> out = new LinkedHashMap<>();
+        // The runtime's builder, which decides whether two keys are one by the equality the map it
+        // seals stores them by.
+        Map<Object, Object> out = Maps.builder(EvaluationContext.checkpoint());
         Issues issues = Issues.EMPTY;
         for (Map.Entry<String, ?> entry : entries.entrySet()) {
             net.unit8.raoh.Path at = path.append(entry.getKey());
@@ -192,15 +197,12 @@ public final class JsonBoundary {
                 issues = issues.merge(err.issues());
                 continue;
             }
-            Object rekeyed = ((Ok<?>) decoded).value();
-            if (out.containsKey(rekeyed)) {
+            if (!Maps.added(out, ((Ok<?>) decoded).value(), entry.getValue())) {
                 issues = issues.merge(((Err<?>) Result.fail(at, DUPLICATE_KEY, DUPLICATE_KEY_MESSAGE))
                         .issues());
-            } else {
-                out.put(rekeyed, entry.getValue());
             }
         }
-        return issues.isEmpty() ? new Ok<>(out) : new Err<>(issues);
+        return issues.isEmpty() ? new Ok<>(Maps.sealed(out)) : new Err<>(issues);
     }
 
     /** What a key colliding with one already read is reported as — the code and the wording the

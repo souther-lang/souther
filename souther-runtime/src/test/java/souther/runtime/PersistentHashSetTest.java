@@ -107,13 +107,20 @@ class PersistentHashSetTest {
             Set<Integer> expectedDifference = new HashSet<>(a);
             expectedDifference.removeAll(b);
 
-            assertEquals(expectedUnion, PersistentHashSet.union(a, b));
-            assertEquals(expectedIntersect, PersistentHashSet.intersect(a, b));
-            assertEquals(expectedDifference, PersistentHashSet.difference(a, b));
+            // The operations are asked of sets the runtime built, which is every set the domain
+            // holds; the JDK's sets are only the answer they are held to.
+            Set<Integer> ours = PersistentHashSet.from(a);
+            Set<Integer> theirs = PersistentHashSet.from(b);
+            assertEquals(expectedUnion, PersistentHashSet.union(ours, theirs));
+            assertEquals(expectedIntersect, PersistentHashSet.intersect(ours, theirs));
+            assertEquals(expectedDifference, PersistentHashSet.difference(ours, theirs));
         }
-        assertEquals(PersistentHashSet.EMPTY, PersistentHashSet.intersect(Set.of(1), Set.of(2)));
-        assertEquals(PersistentHashSet.EMPTY, PersistentHashSet.difference(Set.of(1), Set.of(1)));
-        assertEquals(Set.of(1), PersistentHashSet.union(Set.of(1), Set.of()));
+        assertEquals(PersistentHashSet.EMPTY, PersistentHashSet.intersect(
+                PersistentHashSet.from(Set.of(1)), PersistentHashSet.from(Set.of(2))));
+        assertEquals(PersistentHashSet.EMPTY, PersistentHashSet.difference(
+                PersistentHashSet.from(Set.of(1)), PersistentHashSet.from(Set.of(1))));
+        assertEquals(Set.of(1), PersistentHashSet.union(
+                PersistentHashSet.from(Set.of(1)), PersistentHashSet.from(Set.<Integer>of())));
     }
 
     /** A bulk-built set must be an ordinary persistent one afterwards: adding to it may not disturb
