@@ -717,6 +717,18 @@ public final class Backend {
         return CodegenContext.helperMethod(helper);
     }
 
+    /** The {@code $Ensures} method checking an answer, and with {@code byCase} the one checking a
+     * case, for a caller outside this package: a row validating a fixture runs it. */
+    public static String ensuresCheck(boolean byCase) {
+        return byCase ? EnsuresGen.CHECK_CASE : EnsuresGen.CHECK;
+    }
+
+    /** The {@code $Ctfe} method checking the whole invariant, for a caller outside this package: the
+     * compile-time check of a constant construction. */
+    public static String invariantCheck() {
+        return ValueClassGen.CTFE_CHECK;
+    }
+
     /** The {@code $Ctfe} method checking the clause declared {@code i}th, for a caller outside this
      * package: the compile-time check of a constant construction asks one clause at a time, so that a
      * constant the compiler rejects names the rule it broke. */
@@ -756,12 +768,16 @@ public final class Backend {
                 // a fixture's helper, or from another helper in its group. The body's name holds
                 // `$$`, which the name of no definition comes to: a qualified name's dots are
                 // each one `$` between two parts, so `X$$body` is not the `X.body` of anything.
+                // The body set aside is called by its wrapper alone, so it is private. What callers
+                // reach is the module's own: a helper another module uses is carried into that
+                // module's `$Fns`, so no caller is in another package.
                 String emitted = ctx.counting() ? called + "$$body" : called;
                 if (ctx.counting()) {
-                    cb.withMethodBody(called, desc, ClassFile.ACC_STATIC,
+                    cb.withMethodBody(called, desc, ClassFile.ACC_SYNTHETIC | ClassFile.ACC_STATIC,
                             code -> emitDepthCounted(code, cdFns, emitted, desc, n));
                 }
-                cb.withMethodBody(emitted, desc, ClassFile.ACC_STATIC,
+                cb.withMethodBody(emitted, desc, ClassFile.ACC_STATIC
+                        | (ctx.counting() ? ClassFile.ACC_PRIVATE : ClassFile.ACC_SYNTHETIC),
                         code -> {
                     BodyGen gen = new BodyGen(ctx, code, null, cdFns, n,
                             switch (definition.onARun()) {
@@ -877,7 +893,8 @@ public final class Backend {
         for (InjectionSlots.Slot slot : held.all()) {
             // a multi-input required behavior is stored as its own base class (invokevirtual), not the
             // unary Behavior — see CodegenContext.requiredFieldType
-            cb.withField(slot.fieldName(), slot.type(), ClassFile.ACC_FINAL);
+            // Read by this class alone: a lambda it builds is handed the dependency and keeps it.
+            cb.withField(slot.fieldName(), slot.type(), ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
         }
         cb.withMethodBody("<init>", ctorDesc, ClassFile.ACC_PUBLIC, code -> {
             code.aload(0);
@@ -1554,11 +1571,11 @@ public final class Backend {
      * private, and generated code, a module's own or another's, builds a value and calls a
      * behavior's implementation through the domain's entries {@code new:inside},
      * {@code __construct:inside} and {@code apply:inside}, which no Java source can name and which
-     * do not let in again what the domain built. A class emitted under 42 calls a data's
-     * package-private constructor, which a class emitted under 43 does not have, and one emitted
-     * under 43 calls entries no class emitted under 42 has. What Java hands over at a public entry
-     * is let in as the
-     * runtime holds its type, a {@code Set} or a {@code Map} built again as the runtime's own, so a
+     * do not let in again what the domain built; what a behavior ensures is checked through
+     * {@code check:inside}. A class emitted under 42 calls a data's package-private constructor,
+     * which a class emitted under 43 does not have, and one emitted under 43 calls entries no class
+     * emitted under 42 has. What Java hands over at a public entry is let in as the runtime holds
+     * its type, a {@code Set} or a {@code Map} built again as the runtime's own, so a
      * module built under 42, whose decoders hand on JDK maps, hands another module a collection its
      * classes refuse to read.
      *
@@ -1758,7 +1775,7 @@ public final class Backend {
                 code.aload(i + 1);
             }
             code.aload(carrier);
-            code.invokestatic(cdEnsures, "check", mtdCheck);
+            code.invokestatic(cdEnsures, EnsuresGen.CHECK, mtdCheck);
             code.aload(answered);
             code.areturn();
         });

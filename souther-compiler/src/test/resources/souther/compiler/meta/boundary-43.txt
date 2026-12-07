@@ -89,7 +89,7 @@ providedLinkages shared.money.quote
   declared as = PUBLIC STATIC ABSTRACT Quote of Lshared/money/$Behavior;
   held as = Lsouther/runtime/Behavior;
   applied by = invokeinterface Lsouther/runtime/Behavior;.apply(Ljava/lang/Object;)Ljava/lang/Object;
-  checked where called by = invokestatic Lshared/money/$Behavior$Quote$Ensures;.check(Ljava/lang/Object;Ljava/lang/Object;)V
+  checked where called by = invokestatic Lshared/money/$Behavior$Quote$Ensures;.check:inside(Ljava/lang/Object;Ljava/lang/Object;)V
 providedLinkages shared.money.settle
   realized as = implemented
   exposed = true

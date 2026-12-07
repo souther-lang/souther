@@ -1,5 +1,6 @@
 package souther.compiler;
 
+import souther.compiler.codegen.Backend;
 import souther.compiler.diag.msg.ModuleMessage.ACarriedHelperBuildsWhatIsKept;
 import souther.compiler.diag.msg.ParseMessage;
 import souther.compiler.diag.CompileException;
@@ -280,7 +281,8 @@ class CompilePublishedHelperTest {
 
         Class<?> fns = new BytesClassLoader(classes, getClass().getClassLoader())
                 .loadClass(Emitted.helpers("top"));
-        assertEquals(List.of("low$summed"), java.util.Arrays.stream(fns.getDeclaredMethods())
+        assertEquals(List.of(Backend.helperMethod("low.summed")),
+                java.util.Arrays.stream(fns.getDeclaredMethods())
                 .map(java.lang.reflect.Method::getName).sorted().toList());
     }
 
@@ -340,7 +342,8 @@ class CompilePublishedHelperTest {
                 .loadClass(Emitted.helpers("order"));
         List<String> methods = java.util.Arrays.stream(fns.getDeclaredMethods())
                 .map(java.lang.reflect.Method::getName).sorted().toList();
-        assertEquals(List.of("up$a$step", "up$b$step"), methods);
+        assertEquals(List.of(Backend.helperMethod("up.a.step"),
+                Backend.helperMethod("up.b.step")), methods);
     }
 
     /** The method goes on the compiling module's own `$Fns`, which stays package-private. A helper's

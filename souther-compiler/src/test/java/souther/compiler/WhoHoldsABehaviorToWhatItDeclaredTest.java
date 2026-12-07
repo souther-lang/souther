@@ -1,5 +1,6 @@
 package souther.compiler;
 
+import souther.compiler.codegen.Backend;
 import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,7 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
         ClassFile.of().parse(classBytes).methods()
                 .forEach(m -> m.code().ifPresent(code -> code.forEach(e -> {
                     if (e instanceof InvokeInstruction inv
-                            && inv.name().stringValue().equals("check")
+                            && inv.name().stringValue().equals(Backend.ensuresCheck(false))
                             && inv.owner().name().stringValue().equals(owner)) {
                         found.add(inv.owner().name().stringValue());
                     }
@@ -61,7 +62,7 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
                 .filter(m -> m.methodName().stringValue().equals(method))
                 .forEach(m -> m.code().ifPresent(code -> code.forEach(e -> {
                     if (e instanceof InvokeInstruction inv
-                            && inv.name().stringValue().equals("check")
+                            && inv.name().stringValue().equals(Backend.ensuresCheck(false))
                             && inv.owner().name().stringValue().equals(owner)) {
                         found.add(inv.owner().name().stringValue());
                     }

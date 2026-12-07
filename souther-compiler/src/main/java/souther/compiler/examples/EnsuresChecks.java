@@ -1,5 +1,6 @@
 package souther.compiler.examples;
 
+import souther.compiler.codegen.Backend;
 import souther.compiler.core.Contract;
 import souther.compiler.core.EnsuresEnforcement;
 import souther.compiler.execute.DeclaredEnsures;
@@ -261,16 +262,16 @@ final class EnsuresChecks {
         }
     }
 
-    /** {@code <module>.<behavior>$Ensures.check}, opened. */
+    /** {@code <module>.<behavior>$Ensures}'s check of an answer, opened. */
     private Method check(ValueName.Behavior behavior, Contract contract)
             throws ReflectiveOperationException {
-        return opened(found, behavior, "check", Object.class, contract);
+        return opened(found, behavior, Backend.ensuresCheck(false), Object.class, contract);
     }
 
-    /** {@code …$Ensures.checkCase}, opened. */
+    /** {@code …$Ensures}'s check of a case, opened. */
     private Method checkForCase(ValueName.Behavior behavior, Contract contract)
             throws ReflectiveOperationException {
-        return opened(foundForCase, behavior, "checkCase", String.class, contract);
+        return opened(foundForCase, behavior, Backend.ensuresCheck(true), String.class, contract);
     }
 
     /**

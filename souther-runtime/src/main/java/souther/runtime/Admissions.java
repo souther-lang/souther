@@ -19,7 +19,9 @@ import org.jspecify.annotations.Nullable;
  * handed — or refuses it with a {@link ConstraintViolation}. A {@code null} is refused everywhere:
  * no value of any type is one.
  *
- * <p>Every part asks for its own carrier before anything else. That is what lets a union be a chain
+ * <p>Every part asks for its own carrier before anything else: a part that keeps the value asks
+ * that its class is one no host can have made ({@link #carrier}), and one that rebuilds it asks only
+ * what kind of thing it is, since nothing of it is kept. That is what lets a union be a chain
  * of members tried in turn ({@link #either}): the last member's part refuses what no member is, and
  * nothing has to stand at the end of the chain to say so.
  *
@@ -31,16 +33,42 @@ public final class Admissions {
 
     private Admissions() {}
 
-    /** {@code value} where it is a {@code carrier} — a value whose class says all there is to its
-     *  type: a number, a decimal, a date, an instant, a value of a declared type. */
+    /**
+     * {@code value} where it is a {@code carrier} — a value whose class says all there is to its
+     * type, kept as the host made it: a number, a decimal, a date, an instant, a value of a declared
+     * type.
+     *
+     * <p>Kept as it is, so its class has to be one no host can have made: the carrier itself, or a
+     * class a sealed carrier permits. A subclass of an open carrier — a {@code BigDecimal} whose
+     * {@code compareTo} answers what the host likes, and changes its answer later — is a value of
+     * another type wearing the carrier's name, and is refused. A sealed carrier the compiler hands
+     * here is closed all the way down: the classes it permits are final, or sealed and closed in
+     * turn.
+     */
     public static Object carrier(Class<?> carrier, @Nullable Object value) {
+        Object held = present(carrier, value);
+        if (held.getClass() != carrier && !(carrier.isSealed() && carrier.isInstance(held))) {
+            throw new ConstraintViolation("a " + held.getClass().getName()
+                    + " crossed into the domain where a " + carrier.getName() + " was owed");
+        }
+        return held;
+    }
+
+    /** {@code value} where it is any {@code kind} at all, for a part that rebuilds what it is
+     *  handed into a value of the runtime's and keeps nothing of the host's. */
+    private static Object rebuiltFrom(Class<?> kind, @Nullable Object value) {
+        Object held = present(kind, value);
+        if (!kind.isInstance(held)) {
+            throw new ConstraintViolation("a " + held.getClass().getName()
+                    + " crossed into the domain where a " + kind.getName() + " was owed");
+        }
+        return held;
+    }
+
+    private static Object present(Class<?> owed, @Nullable Object value) {
         if (value == null) {
             throw new ConstraintViolation("a null crossed into the domain where a "
-                    + carrier.getName() + " was owed");
-        }
-        if (!carrier.isInstance(value)) {
-            throw new ConstraintViolation("a " + value.getClass().getName()
-                    + " crossed into the domain where a " + carrier.getName() + " was owed");
+                    + owed.getName() + " was owed");
         }
         return value;
     }
@@ -76,7 +104,7 @@ public final class Admissions {
     public static Object list(Function<Object, Object> element, @Nullable Object value,
                               WorkCheckpoint checkpoint) {
         PersistentVector.Builder<Object> out = new PersistentVector.Builder<>();
-        for (Object each : (Collection<?>) carrier(List.class, value)) {
+        for (Object each : (Collection<?>) rebuiltFrom(List.class, value)) {
             checkpoint.pass();
             out.add(element.apply(each));
         }
@@ -95,7 +123,7 @@ public final class Admissions {
     public static Object set(Function<Object, Object> element, @Nullable Object value,
                              WorkCheckpoint checkpoint) {
         PersistentHashMap.Builder<Object, Object> out = new PersistentHashMap.Builder<>(checkpoint);
-        for (Object each : (Set<?>) carrier(Set.class, value)) {
+        for (Object each : (Set<?>) rebuiltFrom(Set.class, value)) {
             checkpoint.pass();
             out.set(element.apply(each), PersistentHashSet.PRESENT);
         }
@@ -119,7 +147,7 @@ public final class Admissions {
     public static Object map(Function<Object, Object> key, Function<Object, Object> value,
                              @Nullable Object map, WorkCheckpoint checkpoint) {
         PersistentHashMap.Builder<Object, Object> out = new PersistentHashMap.Builder<>(checkpoint);
-        for (Map.Entry<?, ?> entry : ((Map<?, ?>) carrier(Map.class, map)).entrySet()) {
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>) rebuiltFrom(Map.class, map)).entrySet()) {
             checkpoint.pass();
             Object admitted = key.apply(entry.getKey());
             if (!out.add(admitted, value.apply(entry.getValue()))) {
@@ -132,7 +160,7 @@ public final class Admissions {
 
     /** An optional: a {@code Some}'s value through {@code element}; a {@code None} as it is. */
     public static Object option(Function<Object, Object> element, @Nullable Object value) {
-        return carrier(Option.class, value) instanceof Option.Some<?> some
+        return rebuiltFrom(Option.class, value) instanceof Option.Some<?> some
                 ? Option.some(element.apply(some.value()))
                 : Option.none();
     }

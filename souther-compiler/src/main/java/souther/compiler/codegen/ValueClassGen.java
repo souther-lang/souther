@@ -195,7 +195,7 @@ final class ValueClassGen {
         List<ValueShape.Invariant> clauses = shapeOf(data).invariants();
         out.put(new GeneratedClass.Ctfe(valueOf(data)), ctx.build(cdCtfe, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
-            emitClauseCheck(cb, "check", cdName, data, fields, clauses);
+            emitClauseCheck(cb, CTFE_CHECK, cdName, data, fields, clauses);
             for (int i = 0; i < clauses.size(); i++) {
                 emitClauseCheck(cb, ctfeClauseCheck(i), cdName, data, fields,
                         List.of(clauses.get(i)));
@@ -203,15 +203,23 @@ final class ValueClassGen {
         }));
     }
 
+    /**
+     * The name of the {@code $Ctfe} method checking the whole invariant. Each of its methods is a
+     * domain's entry ({@link CodegenContext#inside(String)}): the invariant is run over what the
+     * compiler or a decoder hands it, and a host is to name no way to run the model's code over
+     * anything else.
+     */
+    static final String CTFE_CHECK = CodegenContext.inside("check");
+
     /** The name of the {@code $Ctfe} method checking the clause declared {@code i}th. */
     static String ctfeClauseCheck(int index) {
-        return "check$" + index;
+        return CodegenContext.inside("check$" + index);
     }
 
     private void emitClauseCheck(ClassBuilder cb, String method, ClassDesc cdName, Hir.Data data,
                                  SequencedMap<String, Type> fields, List<ValueShape.Invariant> clauses) {
         cb.withMethodBody(method, MethodTypeDesc.of(ConstantDescs.CD_boolean, fieldDescs(fields)),
-                ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC, code -> {
+                CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
                     BodyGen gen = new BodyGen(ctx, code, data, cdName, 0, Places.NUMBERED_NOWHERE);
                     bindFields(gen, data);
                     for (ValueShape.Invariant clause : clauses) {

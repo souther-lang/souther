@@ -364,9 +364,11 @@ public final class Emissions {
             // generations that emitted the same classes in either order answer the same thing, and
             // a mapping keyed by name cannot tell them apart. So nothing here hands out the one
             // and lets a reader take the other off it.
+            // Each class checks what it runs on before it runs, as the last thing written into it:
+            // what it names is settled only once nothing rewrites it any more.
             Map<String, ClassFileImage> out = new TreeMap<>();
-            byName.forEach((name, emission) ->
-                    out.put(name.binaryName(), ClassFileImage.of(emission.bytes())));
+            byName.forEach((name, emission) -> out.put(name.binaryName(),
+                    ClassFileImage.of(WhatItRunsOn.checkedBeforeItRuns(emission.bytes()))));
             sealed = Collections.unmodifiableMap(out);
         }
         return sealed;

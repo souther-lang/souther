@@ -103,6 +103,13 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- What Kotlin source can name of generated classes is asked of Kotlin's own compiler. -->
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-compiler-embeddable</artifactId>
+            <version>${kotlin.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -128,6 +135,24 @@
                                     <includes>
                                         <include>specification.adoc</include>
                                     </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                    <!-- The versions of the libraries generated classes are generated for, which they
+                         refuse any other of before they run: the root pom is where each is written. -->
+                    <execution>
+                        <id>say-what-generated-code-runs-on</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/src/main/filtered</directory>
+                                    <filtering>true</filtering>
                                 </resource>
                             </resources>
                         </configuration>

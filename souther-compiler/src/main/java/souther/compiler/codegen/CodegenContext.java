@@ -780,12 +780,14 @@ final class CodegenContext {
         return JvmClassNames.bridgedMembers(pkg, out, kinds, sums);
     }
 
-    /** The {@code $Fns} method name for a definition the module emits. A module-own helper keeps its
-     * bare name; one reached under a qualified name ({@code List.foldFrom}) has the dot mangled to
-     * {@code $}, since a JVM method name cannot contain a dot. Public because an {@code example} run
-     * looks its operand's method up by this name, and the name is decided here. */
+    /** The {@code $Fns} method name for a definition the module emits: the domain's entry for it
+     * ({@link #inside(String)}), since what it takes is what generated code hands it and a host is
+     * to name no way to hand it anything. A module-own helper is entered by its bare name; one
+     * reached under a qualified name ({@code List.foldFrom}) has the dot mangled to {@code $}, since
+     * a JVM method name cannot contain a dot. Public because an {@code example} run looks its
+     * operand's method up by this name, and the name is decided here. */
     public static String helperMethod(String name) {
-        return name.replace('.', '$');
+        return inside(name.replace('.', '$'));
     }
 
     /** The JVM class of an output case. The built-in {@code DivisionByZero}/{@code NotANumber} need

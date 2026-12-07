@@ -70,7 +70,9 @@ public final class Emitted {
         return name(new GeneratedClass.Ensures(new GeneratedClass.BehaviorInterface(module, name)));
     }
 
-    private static String inJava(GeneratedClass generated) {
+    /** {@code generated} as Java source names it: through the class it is a member of, where it is
+     *  one. */
+    public static String inJava(GeneratedClass generated) {
         SoutherJvmAbi.Member member = SoutherJvmAbi.memberOf(generated);
         if (member == null) {
             return name(generated);
@@ -146,7 +148,8 @@ public final class Emitted {
         return new GeneratedClass.Value(TypeSymbols.declared(new TypeKey(module, type)));
     }
 
-    private static String name(GeneratedClass generated) {
+    /** The binary name {@code generated} is emitted under. */
+    public static String name(GeneratedClass generated) {
         return SoutherJvmAbi.nameOf(generated).binaryName();
     }
 }

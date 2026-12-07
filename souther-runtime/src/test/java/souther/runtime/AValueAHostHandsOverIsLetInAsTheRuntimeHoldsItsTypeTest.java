@@ -100,6 +100,36 @@ class AValueAHostHandsOverIsLetInAsTheRuntimeHoldsItsTypeTest {
                 () -> Admissions.either(Long.class, A_WHOLE_NUMBER, A_TEXT, null));
     }
 
+    /** A decimal a host can make, whose arithmetic and equality are its own to say. */
+    private static final class AHostsDecimal extends BigDecimal {
+        private static final long serialVersionUID = 1L;
+
+        AHostsDecimal(String value) {
+            super(value);
+        }
+    }
+
+    sealed interface AShape permits ACircle, ASquare {}
+
+    record ACircle() implements AShape {}
+
+    record ASquare() implements AShape {}
+
+    @Test
+    void aValueOfAClassAHostMadeIsRefusedWhereTheValueIsKept() {
+        assertEquals(new BigDecimal("1.5"), aDecimal(new BigDecimal("1.5")));
+        assertThrows(ConstraintViolation.class, () -> aDecimal(new AHostsDecimal("1.5")));
+        assertThrows(ConstraintViolation.class,
+                () -> Admissions.list(A_DECIMAL, List.of(new AHostsDecimal("1.5"))));
+    }
+
+    @Test
+    void aSealedTypesValueIsLetInAsAnyOfTheClassesItPermits() {
+        assertInstanceOf(ACircle.class, Admissions.carrier(AShape.class, new ACircle()));
+        assertInstanceOf(ASquare.class, Admissions.carrier(AShape.class, new ASquare()));
+        assertThrows(ConstraintViolation.class, () -> Admissions.carrier(AShape.class, "x"));
+    }
+
     @Test
     void anElementOfAnotherTypeIsRefused() {
         assertThrows(ConstraintViolation.class, () -> Admissions.list(A_WHOLE_NUMBER, List.of("not a number")));

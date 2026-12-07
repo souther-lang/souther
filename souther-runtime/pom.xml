@@ -76,6 +76,32 @@
          tree. -->
     <build>
         <plugins>
+            <!-- Which artifact and version this runtime is, written beside its classes, where
+                 souther.runtime.Contract reads it from the location its own class was loaded from.
+                 A file of its own rather than the pom.properties the jar plugin writes, which is in
+                 the jar alone and not beside the classes a build in this tree runs on. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>say-which-runtime-this-is</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/src/main/filtered</directory>
+                                    <filtering>true</filtering>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

@@ -47,6 +47,7 @@ import souther.compiler.types.ValueName;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -364,8 +365,11 @@ final class BodyGen {
                 for (InjectionSlots.Slot slot : carried.all()) {
                     ctor.add(slot.type());
                 }
-                cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, ctor.toArray(new ClassDesc[0])),
-                        ClassFile.ACC_PUBLIC, code -> {
+                ClassDesc[] held = ctor.toArray(new ClassDesc[0]);
+                // Private, and built through the domain's entry: what a lambda holds and is applied
+                // to is what the domain handed it, and no host names a way to hand it anything.
+                cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held),
+                        ClassFile.ACC_PRIVATE, code -> {
                     code.aload(0);
                     code.invokespecial(CD_Object, "<init>", MTD_void);
                     int slot = 1;
@@ -384,13 +388,30 @@ final class BodyGen {
                     }
                     code.return_();
                 });
-                if (captures.isEmpty() && injectedNames.isEmpty()) {
+                boolean stateless = captures.isEmpty() && injectedNames.isEmpty();
+                if (stateless) {
                     // Captures are this class's only fields, so capturing nothing makes it stateless
                     // and one instance per lambda site is enough. Two sites never share one, and
-                    // Souther has no function equality, so this is unobservable. Package-private:
-                    // every use site is in the module's own package.
-                    emitSharedInstance(cb, cd, 0);
+                    // Souther has no function equality, so this is unobservable.
+                    emitSharedInstance(cb, cd, ClassFile.ACC_PRIVATE);
                 }
+                cb.withMethodBody(CodegenContext.NEW_INSIDE, MethodTypeDesc.of(cd, held),
+                        CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
+                    if (stateless) {
+                        loadSharedInstance(code, cd);
+                        code.areturn();
+                        return;
+                    }
+                    code.new_(cd);
+                    code.dup();
+                    int slot = 0;
+                    for (ClassDesc each : held) {
+                        code.loadLocal(TypeKind.from(each), slot);
+                        slot += TypeKind.from(each).slotSize();
+                    }
+                    code.invokespecial(cd, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held));
+                    code.areturn();
+                });
                 cb.withMethodBody("apply", MTD_Fn_apply, ClassFile.ACC_PUBLIC, code -> {
                     // Slot 0 is this, slot 1 the Object[] args. A lambda lifted out of a body is
                     // still that body's forks.
@@ -2680,8 +2701,8 @@ final class BodyGen {
             }
         }
 
-        /** Compiles a lambda to a synthetic {@code Fn} class and emits {@code new} of it, passing the
-         * captured free variables (and any injected behaviors it calls) to its constructor. Its
+        /** Compiles a lambda to a synthetic {@code Fn} class and emits the call of its domain's entry,
+         * passing the captured free variables (and any injected behaviors it calls). Its
          * parameter and result types are the ones the checker put on the block (issue #81). */
         private void emitLambda(Core.Block block, List<Type> paramTypes) {
             BlockReaches reaches = BlockReaches.of(block, reqNames);
@@ -2692,14 +2713,6 @@ final class BodyGen {
             ctx.addSynth(lambda, generateLambdaClass(cd, block.params(), block.body(), paramTypes,
                     captures, injectedNames));
 
-            // the same condition generateLambdaClass interned on — it must stay the same one
-            if (captures.isEmpty() && injectedNames.isEmpty()) {
-                loadSharedInstance(code, cd);
-                return;
-            }
-
-            code.new_(cd);
-            code.dup();
             List<ClassDesc> ctorDescs = new ArrayList<>();
             for (Core.Read c : captures) {
                 Var local = locals.get(c.binding());
@@ -2716,8 +2729,7 @@ final class BodyGen {
                 code.getfield(cdName, slot.fieldName(), slot.type());   // its injected field
                 ctorDescs.add(slot.type());
             }
-            code.invokespecial(cd, "<init>",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctorDescs.toArray(new ClassDesc[0])));
+            CodegenContext.newInside(code, cd, ctorDescs.toArray(new ClassDesc[0]));
         }
 
         /** Applies a first-class function value: {@code f.apply(new Object[]{args...})}, then casts

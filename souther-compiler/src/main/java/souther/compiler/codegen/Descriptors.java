@@ -7,6 +7,8 @@ import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.SourceFileAttribute;
 import java.lang.constant.ClassDesc;
@@ -38,6 +40,16 @@ final class Descriptors {
                         ? info
                         : ClassHierarchyResolver.ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object);
             }));
+
+    /** The class {@code bytes} hold, read with what built it. */
+    static ClassModel parse(byte[] bytes) {
+        return CF.parse(bytes);
+    }
+
+    /** {@code model} written again through {@code transform}, by what built it. */
+    static byte[] transform(ClassModel model, ClassTransform transform) {
+        return CF.transformClass(model, transform);
+    }
 
     /**
      * Builds a class targeting Java 25 (spec §target-jdk), carrying JSpecify's {@code @NullMarked}.

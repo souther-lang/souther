@@ -2,6 +2,7 @@ package souther.compiler.query;
 
 import souther.compiler.Compiler;
 import souther.compiler.Emitted;
+import souther.compiler.codegen.Backend;
 import souther.compiler.core.EnsuresEnforcement;
 import souther.compiler.diag.CompileException;
 import souther.compiler.jvm.ClassFileImage;
@@ -70,7 +71,7 @@ class AnAnswerJavaSuppliesIsCheckedWhereverItEntersTheProgramTest {
         ClassFile.of().parse(image.bytes()).methods()
                 .forEach(m -> m.code().ifPresent(code -> code.forEach(e -> {
                     if (e instanceof InvokeInstruction inv
-                            && inv.name().stringValue().equals("check")
+                            && inv.name().stringValue().equals(Backend.ensuresCheck(false))
                             && inv.owner().name().stringValue().equals(owner)) {
                         found[0]++;
                     }
