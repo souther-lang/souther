@@ -103,11 +103,13 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
     void aBodiedBehaviorChecksItselfOnceWhereItAnswers() {
         Map<String, ClassFileImage> classes = Compiler.compile(BODIED);
 
-        assertEquals(1, checksIn(classes.get(Emitted.impl("demo", "twice")).bytes(), "apply",
-                ensuresOf("twice")),
-                "its own `apply` is the door every application goes through");
-        assertEquals(0, checksIn(classes.get(Emitted.impl("demo", "twice")).bytes(), "apply$body",
-                ensuresOf("twice")),
+        byte[] twice = classes.get(Emitted.impl("demo", "twice")).bytes();
+        assertEquals(1, checksIn(twice, "apply$inside", ensuresOf("twice")),
+                "`apply$inside` is the door every application goes through: the public `apply`"
+                        + " after letting its arguments in, and a call of the module's own directly");
+        assertEquals(0, checksIn(twice, "apply", ensuresOf("twice")),
+                "the public `apply` lets the arguments in and leaves the holding to the door it opens");
+        assertEquals(0, checksIn(twice, "apply$body", ensuresOf("twice")),
                 "and the body is what is being held, not where the holding is written");
     }
 

@@ -48,6 +48,7 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
             data NotFound = { id: TodoId }
 
             behavior findTodo : (id: TodoId) -> Todo | NotFound
+                constructs Todo, Title, NotFound
             """;
 
     /** The rows, written where the language says they may be written and not beside the module. */
@@ -65,11 +66,14 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
             import example.ids.TodoId;
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
-                    // Another module's newtype arrives and is passed on: its constructor is not
-                    // this package's to call, which is the position a real implementation is in.
+                    // Another module's newtype arrives and is passed on, and what the behavior
+                    // answers is built by the factories its base has for what it constructs: no
+                    // data's constructor is Java's to call, which is the position a real
+                    // implementation is in.
                     return id.value() == 1L
-                            ? new Todo(id, new Title("write the SQL"), false)
-                            : new NotFound(id);
+                            ? $construct$Declared$example$app$Todo(id,
+                                    $construct$Declared$example$app$Title("write the SQL"), false)
+                            : $construct$Declared$example$app$NotFound(id);
                 }
             }
             """;
