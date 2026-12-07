@@ -47,8 +47,9 @@ holds is one the runtime built. A collection Java hands over is built again as t
 where it enters — at a behavior's public `apply`, at `__construct`, and where an injected behavior
 answers — with its members let in by their own types. A decoder builds the runtime's collections as
 it reads, and decides whether two keys are one in the builder of the map they would be one key of.
-Inside a module, the code hands values to its own behaviors and constructors through private entries
-that do not build them again, because what they are handed is what the module made.
+Generated code, of the same module or another, hands values to behaviors and constructors through
+entries that do not build them again, because what they are handed is what the domain made; their
+names hold a `:`, which no Java or Kotlin source can write.
 
 A probe that meets a `java.util.Set` or `Map` therefore refuses it as a fault of the code that let it
 through, rather than answering by Java's index. Answering would be a second definition of
@@ -81,7 +82,7 @@ has no index, so nothing reads it any other way. Which route a value arrived by 
 model can see.
 
 Letting a collection in costs a walk over it where Java hands it over, once per crossing and not per
-lookup, and nothing inside a module pays it again. What the walk buys is that the domain has one
+lookup, and no generated code pays it again, in the module or in another. What the walk buys is that the domain has one
 representation of a set and a map, so no reader of one has to ask which it was handed.
 
 The definition is asked once per comparison, which put it on the hot path of every map and set

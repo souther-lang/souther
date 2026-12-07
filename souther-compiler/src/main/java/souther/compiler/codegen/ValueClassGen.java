@@ -392,19 +392,16 @@ final class ValueClassGen {
             // able to answer with this member. A bridge case carries no invariant of its own, so
             // what is left to hold of the value Java hands it is that it is a value of the member's
             // type, and it is let in here.
-            emitCtor(cb, cdB, held, ClassFile.ACC_PUBLIC, true);
-            // A behavior of this module answering with the member is handing over a value the
-            // domain holds, so it builds the case through one that stores it as it is.
             ClassDesc value = jvmType(held.get("value"));
-            cb.withMethodBody("<init>", ResultBoundary.insideConstructor(value), ClassFile.ACC_PRIVATE,
-                    code -> {
-                        code.aload(0);
-                        code.invokespecial(CD_Record, "<init>", MTD_void);
-                        code.aload(0);
-                        load(code, 1, held.get("value"));
-                        code.putfield(cdB, member("value"), value);
-                        code.return_();
-                    });
+            emitCtor(cb, cdB, held, MethodTypeDesc.of(ConstantDescs.CD_void, value),
+                    ClassFile.ACC_PUBLIC, true);
+            // Generated code answering with the member is handing over a value the domain holds,
+            // so it builds the case through one that stores it as it is. A record has one
+            // canonical constructor, so this one takes a second argument that only tells the two
+            // apart.
+            MethodTypeDesc stores = MethodTypeDesc.of(ConstantDescs.CD_void, value, ConstantDescs.CD_Void);
+            emitCtor(cb, cdB, held, stores, ClassFile.ACC_PRIVATE, false);
+            emitNewInside(cb, cdB, held, stores);
             emitValueEquality(cb, cdB, held);
             emitToString(cb, cdB, cdB.displayName(), held);
             emitAccessors(cb, cdB, held);
@@ -780,32 +777,34 @@ final class ValueClassGen {
     }
 
     /**
-     * Emits the canonical constructor: the components in declaration order, private, so a value is
-     * built only by the classes of its own module — which share one nest — or through the
-     * invariant-checking {@code __construct}, and not by Java writing {@code new}, from this package
-     * or any other (spec §jvm-construction-privacy). What a nestmate hands it is a value the domain
-     * built or one {@code __construct} or a factory has already let in, so it stores what it is
-     * handed.
+     * Emits the canonical constructor: the components in declaration order, private, so Java does
+     * not build a value by writing {@code new}, from this package or any other (spec
+     * §jvm-construction-privacy). Generated code builds one through the domain's entry beside it
+     * ({@link #emitNewInside}), with values the domain holds, and Java through the
+     * invariant-checking {@code __construct}, which lets in what it is handed first; so the
+     * constructor stores what it is handed.
      */
     private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields) {
-        emitCtor(cb, cdName, fields, ClassFile.ACC_PRIVATE, false);
+        MethodTypeDesc stores = MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(fields));
+        emitCtor(cb, cdName, fields, stores, ClassFile.ACC_PRIVATE, false);
+        emitNewInside(cb, cdName, fields, stores);
     }
 
     /**
-     * Emits a canonical constructor with {@code flags}, letting each field in ({@link Admission})
-     * where {@code fromOutside}: where a class outside the module's nest can call it, what it is
-     * handed is whatever that caller holds.
+     * Emits a constructor of type {@code type} with {@code flags}, storing the fields, which it
+     * takes first, and letting each in ({@link Admission}) where {@code admits}: where Java can
+     * call it, what it is handed is whatever Java holds.
      */
-    private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields, int flags,
-                          boolean fromOutside) {
-        cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(fields)), flags, code -> {
+    private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields,
+                          MethodTypeDesc type, int flags, boolean admits) {
+        cb.withMethodBody("<init>", type, flags, code -> {
             code.aload(0);
             code.invokespecial(CD_Record, "<init>", MTD_void);
             int slot = 1;
             for (Map.Entry<String, Type> f : fields.entrySet()) {
                 code.aload(0);
                 load(code, slot, f.getValue());
-                if (fromOutside) {
+                if (admits) {
                     Admission.emit(ctx, code, f.getValue(), jvmType(f.getValue()));
                 }
                 code.putfield(cdName, member(f.getKey()), jvmType(f.getValue()));
@@ -813,6 +812,32 @@ final class ValueClassGen {
             }
             code.return_();
         });
+    }
+
+    /**
+     * Emits {@code new:inside} ({@link CodegenContext#NEW_INSIDE}): a static taking the
+     * fields and answering the value {@code stores}, a constructor that does not let them in,
+     * builds of them. Its name is none Java source can write, so it is generated code's way to build
+     * a value of the type, whichever module the code is in. A constructor that takes more than the
+     * fields is handed {@code null} for the rest.
+     */
+    private void emitNewInside(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields,
+                               MethodTypeDesc stores) {
+        cb.withMethodBody(CodegenContext.NEW_INSIDE, MethodTypeDesc.of(cdName, fieldDescs(fields)),
+                CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
+                    code.new_(cdName);
+                    code.dup();
+                    int slot = 0;
+                    for (Type t : fields.values()) {
+                        load(code, slot, t);
+                        slot += width(t);
+                    }
+                    for (int i = fields.size(); i < stores.parameterCount(); i++) {
+                        code.aconst_null();
+                    }
+                    code.invokespecial(cdName, "<init>", stores);
+                    code.areturn();
+                });
     }
 
     private void emitConstructMethod(ClassBuilder cb, ClassDesc cdName, Hir.Data data,
@@ -828,8 +853,9 @@ final class ValueClassGen {
             throw new IllegalStateException("`" + data.declaredKey() + "` declares __construct"
                     + declared.descriptorString() + ", and it offers " + offered.descriptor());
         }
-        // Java and another module's code call __construct with what they hold, so it lets each field
-        // in and goes on as the entry the module's own classes call with values the domain holds.
+        // Java calls __construct with what it holds, so it lets each field in and goes on as the
+        // domain's entry beside it, which generated code calls with values the domain holds.
+        String inside = CodegenContext.inside(offered.method());
         cb.withMethod(offered.method(), offered.methodType(),
                 ClassFile.ACC_STATIC | ctx.pub(data.name()), mb -> {
                     mb.with(SignatureAttribute.of(
@@ -841,12 +867,11 @@ final class ValueClassGen {
                             Admission.emit(ctx, code, t, jvmType(t));
                             argSlot += width(t);
                         }
-                        code.invokestatic(cdName, CodegenContext.CONSTRUCTION_INSIDE, offered.methodType());
+                        code.invokestatic(cdName, inside, offered.methodType());
                         code.areturn();
                     });
                 });
-        cb.withMethod(CodegenContext.CONSTRUCTION_INSIDE, offered.methodType(),
-                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC, mb -> {
+        cb.withMethod(inside, offered.methodType(), CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, mb -> {
                     mb.withCode(code -> {
                         BodyGen gen = new BodyGen(ctx, code, data, cdName, 0,
                                 Places.NUMBERED_NOWHERE);

@@ -11,17 +11,8 @@ import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
 import souther.compiler.jvm.SoutherJvmAbi;
 
-import java.lang.classfile.Attributes;
-import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassModel;
-import java.lang.classfile.ClassTransform;
-import java.lang.classfile.attribute.InnerClassInfo;
-import java.lang.classfile.attribute.InnerClassesAttribute;
-import java.lang.classfile.attribute.NestHostAttribute;
-import java.lang.classfile.attribute.NestMembersAttribute;
 import java.lang.constant.ClassDesc;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -29,11 +20,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
-import java.util.function.UnaryOperator;
 
 /**
  * What a module emits: one class under one JVM name, held beside the Souther identity it was emitted
@@ -84,8 +73,6 @@ public final class Emissions {
     private CopyContract copies;
     /** What was handed out, once there is such a thing. */
     private Map<String, ClassFileImage> sealed;
-    /** The classes of the module's nest, other than its host, once they are written as one. */
-    private List<ClassDesc> nest;
 
     /**
      * Not public. What these classes record a run in is the generation's answer, and the way to say
@@ -118,11 +105,6 @@ public final class Emissions {
 
     public void put(GeneratedClass generated, byte[] bytes) {
         stillOpen("emitting another class");
-        if (nest != null) {
-            throw new IllegalStateException(generated + " was emitted after the nest of " + module
-                    + " was written, and would be outside it: no class of the module could build a"
-                    + " value through it");
-        }
         JvmClassName name = SoutherJvmAbi.nameOf(generated);
         Emission held = byName.get(name);
         if (held != null) {
@@ -170,9 +152,8 @@ public final class Emissions {
     }
 
     /**
-     * Emits the class the module's behaviors are members of, once every other class is emitted.
-     * Every module has one, behaviors or none: it is also the host of the module's nest
-     * ({@link #nest}).
+     * Emits the class the module's behaviors are members of where it has any, once every other
+     * class is emitted.
      *
      * <p>Every class said what each member class it names is as it was built, from what the
      * module offers of its own declarations ({@link LinkageReader#memberClasses}). So what is
@@ -186,6 +167,9 @@ public final class Emissions {
         stillOpen("emitting the class the module's behaviors are members of");
         List<LinkageProjection.MemberClass> offered = linkage.provided().stream()
                 .flatMap(each -> LinkageReader.membersOf(each).stream()).toList();
+        if (offered.isEmpty()) {
+            return;
+        }
         Map<String, Emission> emitted = new HashMap<>();
         byName.forEach((name, emission) ->
                 emitted.put(name.classDesc().descriptorString(), emission));
@@ -207,103 +191,6 @@ public final class Emissions {
         put(new GeneratedClass.Behaviors(module), Descriptors.build(behaviors,
                 linkage.memberClasses(behaviors), cb -> cb.withFlags(
                         ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)));
-    }
-
-    /**
-     * Writes the module's classes as one JVM nest, hosted by the class its behaviors are members of:
-     * each class says which class hosts it, and the host lists every class it hosts. Called once,
-     * when the last class is written and before {@link #seal}, and no class is emitted afterwards.
-     *
-     * <p>The nest is what lets a class of the module build a value through a constructor no class
-     * outside the module can call, so it is made of exactly the classes this emission holds — the
-     * ones the module generated, and none it read from elsewhere. Which classes those are is read off
-     * what was emitted, and not off which classes are members of which: a member class is a
-     * relation of names, and the nest is a relation of access.
-     *
-     * <p>A nest is in one package. A class emitted into another is refused here rather than left
-     * for the JVM to find when a nestmate first reaches into it.
-     *
-     * @throws IllegalArgumentException where the host cannot hold the list, as the class file writer
-     *         refuses it ({@code JvmLimits})
-     */
-    void nest() {
-        stillOpen("writing the module's nest");
-        if (nest != null) {
-            throw new IllegalStateException("the nest of " + module + " is written once");
-        }
-        JvmClassName host = SoutherJvmAbi.nameOf(new GeneratedClass.Behaviors(module));
-        if (!byName.containsKey(host)) {
-            throw new IllegalStateException(module + " emitted no " + host + " to host its nest");
-        }
-        ClassDesc hostDesc = host.classDesc();
-        List<JvmClassName> hosted = new ArrayList<>();
-        List<ClassDesc> members = new ArrayList<>();
-        for (Map.Entry<JvmClassName, Emission> each : byName.entrySet()) {
-            ClassDesc member = each.getKey().classDesc();
-            if (member.equals(hostDesc)) {
-                continue;
-            }
-            if (!member.packageName().equals(hostDesc.packageName())) {
-                throw new IllegalStateException(each.getValue().generated() + " is emitted as "
-                        + each.getKey() + ", outside the package " + hostDesc.packageName()
-                        + " its module's nest is in");
-            }
-            hosted.add(each.getKey());
-            members.add(member);
-        }
-        // The host names every class it hosts, and a class file says what each member class it
-        // names is a member of. What one is, each says of itself in its own file.
-        Map<String, InnerClassInfo> named = new TreeMap<>();
-        for (JvmClassName name : hosted) {
-            ownEntry(byName.get(name).bytes(), name.classDesc())
-                    .ifPresent(said -> named.put(said.innerClass().asInternalName(), said));
-        }
-        for (JvmClassName name : hosted) {
-            replaced(name, bytes -> nestAttribute(bytes, List.of(NestHostAttribute.of(hostDesc)), false));
-        }
-        replaced(host, bytes -> {
-            ClassModel hosting = ClassFile.of().parse(bytes);
-            Map<String, InnerClassInfo> said = new TreeMap<>(named);
-            hosting.findAttribute(Attributes.innerClasses()).ifPresent(already -> already.classes()
-                    .forEach(each -> said.put(each.innerClass().asInternalName(), each)));
-            List<ClassElement> written = new ArrayList<>();
-            written.add(NestMembersAttribute.ofSymbols(members));
-            if (!said.isEmpty()) {
-                written.add(InnerClassesAttribute.of(List.copyOf(said.values())));
-            }
-            return nestAttribute(bytes, written, true);
-        });
-        nest = List.copyOf(members);
-    }
-
-    /** What the class file of {@code cls} says of {@code cls} as a member class, if it is one. */
-    private static Optional<InnerClassInfo> ownEntry(byte[] bytes, ClassDesc cls) {
-        return ClassFile.of().parse(bytes).findAttribute(Attributes.innerClasses())
-                .flatMap(said -> said.classes().stream()
-                        .filter(each -> each.innerClass().asSymbol().equals(cls))
-                        .findFirst());
-    }
-
-    /**
-     * {@code bytes} with the class's nest said by {@code said} and by nothing else, and, where
-     * {@code membersToo}, its member classes as well: what the host names grows by every class it
-     * lists.
-     */
-    private static byte[] nestAttribute(byte[] bytes, List<ClassElement> said, boolean membersToo) {
-        ClassFile files = ClassFile.of();
-        return files.transformClass(files.parse(bytes),
-                ClassTransform.dropping(element -> element instanceof NestHostAttribute
-                                || element instanceof NestMembersAttribute
-                                || (membersToo && element instanceof InnerClassesAttribute))
-                        .andThen(ClassTransform.endHandler(cb -> said.forEach(cb::with))));
-    }
-
-    /** The class held under {@code name} through {@code rewriting}, keeping what it was emitted for. */
-    private void replaced(JvmClassName name, UnaryOperator<byte[]> rewriting) {
-        Emission held = byName.get(name);
-        byte[] rewritten = rewriting.apply(held.bytes());
-        declares(held.generated(), name, rewritten);
-        byName.put(name, new Emission(held.generated(), rewritten));
     }
 
     /**
@@ -469,18 +356,9 @@ public final class Emissions {
      * than reading the arrays again, so what a reader was handed cannot come to differ from what
      * the next reader is handed — and an array still reachable from somewhere inside cannot reach
      * either of them.
-     *
-     * <p>Not before the nest ({@link #nest}) where the classes are a module's, which is where they
-     * hold the class that hosts it: a class of the module would otherwise reach a constructor
-     * of another as a stranger, and the JVM refuses that only when the code runs.
      */
     public Map<String, ClassFileImage> seal() {
         if (sealed == null) {
-            JvmClassName host = SoutherJvmAbi.nameOf(new GeneratedClass.Behaviors(module));
-            if (nest == null && byName.containsKey(host)) {
-                throw new IllegalStateException("the classes of " + module
-                        + " are sealed before they are written as one nest");
-            }
             // Under the binary name, and walked in it. What order the classes were emitted in is a
             // fact about how the generation ran and not about what it answered with — two
             // generations that emitted the same classes in either order answer the same thing, and

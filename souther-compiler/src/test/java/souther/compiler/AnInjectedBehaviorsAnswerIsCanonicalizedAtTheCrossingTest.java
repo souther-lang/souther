@@ -277,7 +277,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
             """;
 
     /**
-     * A generated behavior's own {@code ensures} is checked in {@code apply$inside}, which is handed
+     * A generated behavior's own {@code ensures} is checked in {@code apply:inside}, which is handed
      * the arguments the public {@code apply} let in, so the check reads the same canonical text the
      * body does. The body here computes something unrelated to {@code s}'s length, so the checker
      * cannot prove the relation statically and has to check it at run time.
@@ -450,8 +450,9 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
     /**
      * A data's canonical constructor is private, so Java sharing the module's package cannot write
      * {@code new Name(...)} and skip both {@code __construct} (which runs the invariant and lets the
-     * fields in) and the {@code protected} factory. Only the classes of the module's nest reach it,
-     * with values the domain built (spec §jvm-construction-privacy).
+     * fields in) and the {@code protected} factory. Generated code builds one through
+     * {@code new:inside} and {@code __construct:inside}, with values the domain built (spec
+     * §jvm-construction-privacy).
      */
     @Test
     void aSamePackageJavaCannotConstructADataRaw() throws Exception {
@@ -475,7 +476,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
     /**
      * {@code __construct} is public whenever another module may call it directly (ADR-0002), so it
-     * is a crossing in its own right: it lets each field in before {@code __construct$inside} binds
+     * is a crossing in its own right: it lets each field in before {@code __construct:inside} binds
      * them, and the {@code invariant} counts the canonical text's length and not the decomposed
      * one's.
      */

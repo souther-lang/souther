@@ -536,8 +536,6 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 Reading.STRUCTURE, CHOICES_AND_CALLS);
         row(out, c + "codegen/BodyGen", "emitted","(" + core + "L" + c + "types/Type;)L" + c
                 + "types/Type;", Reading.THE_TREE_THAT_RUNS, RUNS);
-        row(out, c + "codegen/BodyGen", "walksInside", "(" + core + ")Z",
-                Reading.THE_TREE_THAT_RUNS, RUNS);
         row(out, c + "check/RecordRules", "readFrom",
                 "(" + core + "Ljava/util/Map;Ljava/util/Set;)V", Reading.STRUCTURE,
                 "collects which fields a clause reads, a set: a projection hands over its base as"

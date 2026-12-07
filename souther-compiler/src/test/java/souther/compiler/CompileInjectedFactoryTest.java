@@ -103,10 +103,9 @@ class CompileInjectedFactoryTest {
 
     @Test
     void theFieldBearingFactoryBuildsThroughConstructNotTheRawConstructor() throws Exception {
-        // The factory must route through the entry that checks the invariant and orThrow (which
-        // aborts on a violation), not the raw non-checking constructor. For a type of its own module
-        // that entry is the one the module's classes build through, the fields having been let in
-        // by the factory itself. Verify the emitted bytecode.
+        // The factory must route through the entry that lets the fields in and checks the invariant,
+        // and orThrow (which aborts on a violation), not the raw non-checking constructor. Verify
+        // the emitted bytecode.
         Map<String, ClassFileImage> classes = Compiler.compile("""
                 module demo
                 data OrderId = String
@@ -115,8 +114,8 @@ class CompileInjectedFactoryTest {
                 behavior mk : (i: In) -> OrderId constructs OrderId
                 """);
         Set<String> invoked = invokedIn(classes.get(Emitted.behaviorInterface("demo", "mk")).bytes(), factoryOf("OrderId"));
-        assertTrue(invoked.contains("__construct$inside"),
-                "the factory runs the invariant through the module's own entry: " + invoked);
+        assertTrue(invoked.contains("__construct"),
+                "the factory runs the invariant through the entry Java builds through: " + invoked);
         assertFalse(invoked.contains("<init>"), "and not through the raw constructor: " + invoked);
         assertTrue(invoked.contains("orThrow"), "a violation aborts via orThrow");
     }

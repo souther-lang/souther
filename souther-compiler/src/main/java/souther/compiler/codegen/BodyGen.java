@@ -1275,11 +1275,12 @@ final class BodyGen {
             SequencedMap<String, Type> flds = fieldTypes(owner);
             ClassDesc cdType = cd(nd.typeName());
             TypeSymbol.AtModule built = nd.typeName();
-            // A type of another module is built through its checked entry: `new` reaches a constructor
-            // that is not public, and the checked entry is the declared path either way.
+            // A type of another module is built through its checked entry: what it holds is what its
+            // module says when the code runs, and that may be an invariant this module was not built
+            // against.
             if (DataChecker.isInvariantBearing(built, symbols) || symbols.scope().isForeign(built)) {
                 // In value position (a match arm, a non-tail let, a call argument, ...) the checked
-                // construction goes through __construct just as it does in tail (see emitTail): the
+                // construction goes through __construct:inside just as it does in tail (see emitTail): the
                 // invariant runs and orThrow either yields the value or aborts with a
                 // ConstraintViolation. orThrow returns Object, so narrow it back to the value type.
                 emitFieldValues(flds, nd.values());
@@ -1289,47 +1290,10 @@ final class BodyGen {
                 code.checkcast(cdType);
                 return;
             }
-            MethodTypeDesc ctor = MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(flds));
-            if (!walksInside(nd)) {
-                code.new_(cdType);
-                code.dup();
-                emitFieldValues(flds, nd.values());
-                code.invokespecial(cdType, "<init>", ctor);
-                return;
-            }
-            // A field built by a walk is built through a loop, and a value under construction may not
-            // be live across a backwards branch: the reference `new` leaves is uninitialised until
-            // `<init>`, and the verifier will not carry one over a jump. So the fields are built first
-            // and held in slots, exactly as a newtype's single field already is, and the construction
-            // itself is the straight line at the end.
+            // Built through a static that takes the fields, so no value under construction is on the
+            // stack while they are built, and a field built through a loop needs nothing of its own.
             emitFieldValues(flds, nd.values());
-            List<Type> fieldTypes = new ArrayList<>(flds.values());
-            int[] held = new int[fieldTypes.size()];
-            for (int i = fieldTypes.size() - 1; i >= 0; i--) {
-                held[i] = slot(fieldTypes.get(i));
-                store(code, held[i], fieldTypes.get(i));
-            }
-            code.new_(cdType);
-            code.dup();
-            for (int i = 0; i < fieldTypes.size(); i++) {
-                load(code, held[i], fieldTypes.get(i));
-            }
-            code.invokespecial(cdType, "<init>", ctor);
-        }
-
-        /** Whether emitting {@code e} emits a loop — a fold, or the walk a fold that grows a collection
-         *  became. What it decides is whether a value being constructed can stay on the stack while its
-         *  fields are built. */
-        private boolean walksInside(Core e) {
-            if (e instanceof Core.Call c
-                    && ((c.fn() instanceof Core.Reached r
-                            && ctx.symbols.theWalk().operation().equals(r.denotes()))
-                    || c.fn() == Core.Emitted.BUILD_LIST || c.fn() == Core.Emitted.BUILD_MAP)) {
-                return true;
-            }
-            boolean[] found = {false};
-            Core.forEachChild(e, child -> found[0] |= walksInside(child));
-            return found[0];
+            CodegenContext.newInside(code, cdType, fieldDescs(flds));
         }
 
         /** Where an attempt's failing side continues, and the slot holding the value its success side
@@ -2041,11 +2005,9 @@ final class BodyGen {
          * the same way, because {@link CodegenContext#cdBehaviorImpl} resolves the declaring
          * module's package.
          *
-         * <p>A behavior of this module is called through {@code apply$inside}, which takes the
-         * arguments as the values the domain holds ({@link CodegenContext#applyInside}). Another
-         * module's is called through its interface: a single-input behavior's interface extends
-         * {@code Behavior}, so the erased {@code apply} links; one with any other arity declares a
-         * typed {@code apply} of its own.
+         * <p>It is called through the domain's entry on its implementation, which takes the
+         * arguments as the values the domain holds, erased to {@code Object}
+         * ({@link CodegenContext#inside(LinkageProjection.Invocation)}).
          */
         private void behaviorCall(Core.Call call) {
             ValueName.Behavior callee = behaviorOf(call);
@@ -2066,7 +2028,7 @@ final class BodyGen {
                 box(code, at);
             }
             boolean entered = entering(call);
-            invoke(ctx.applyInside(callee, built, linked.apply()));
+            invoke(CodegenContext.inside(built.erasedApply()));
             left(entered);
             project(linked);
             castFromObject(code, linked.answers());

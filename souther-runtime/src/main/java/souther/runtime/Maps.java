@@ -183,11 +183,14 @@ public final class Maps {
      *  filling compares under the checkpoint of the operation filling it, and its own lookup is the
      *  one asked, since it remembers where the key was for the write that follows. */
     public static <V> Option<V> get(Map<?, V> map, Object key, WorkCheckpoint checkpoint) {
-        @Nullable V value = switch (map) {
-            case PersistentHashMap<?, V> ours -> ours.get(key, checkpoint);
-            case PersistentHashMap.Builder<?, V> filling -> filling.get(key);
-            default -> throw notBuiltHere(map);
-        };
+        @Nullable V value;
+        if (map instanceof PersistentHashMap<?, V> ours) {
+            value = ours.get(key, checkpoint);
+        } else if (map instanceof PersistentHashMap.Builder<?, V> filling) {
+            value = filling.get(key);
+        } else {
+            throw notBuiltHere(map);
+        }
         return value != null ? Option.some(value) : Option.none();
     }
 
@@ -209,11 +212,13 @@ public final class Maps {
     /** {@link #containsKey(Map, Object)}, comparing keys under {@code checkpoint} as
      *  {@link #get(Map, Object, WorkCheckpoint)} does. */
     public static boolean containsKey(Map<?, ?> map, Object key, WorkCheckpoint checkpoint) {
-        return switch (map) {
-            case PersistentHashMap<?, ?> ours -> ours.containsKey(key, checkpoint);
-            case PersistentHashMap.Builder<?, ?> filling -> filling.containsKey(key);
-            default -> throw notBuiltHere(map);
-        };
+        if (map instanceof PersistentHashMap<?, ?> ours) {
+            return ours.containsKey(key, checkpoint);
+        }
+        if (map instanceof PersistentHashMap.Builder<?, ?> filling) {
+            return filling.containsKey(key);
+        }
+        throw notBuiltHere(map);
     }
 
     public static List<Object> keys(Map<?, ?> map) {

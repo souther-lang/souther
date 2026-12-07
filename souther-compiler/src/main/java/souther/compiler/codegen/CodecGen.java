@@ -1472,7 +1472,7 @@ final class CodecGen {
             emitListHeld(code);
         } else {
             // Anything else is a plain Decoder, on which a clause is checked as itself (and again
-            // by __construct$inside).
+            // by __construct:inside).
             emitDecoderObject(code, dec.inner(), src);                // Y's decoder (for this source)
             emitInvariantConstraints(code, bindType(dec.inner()), Carrier.PLAIN, invariants);
         }
@@ -1725,7 +1725,7 @@ final class CodecGen {
     /**
      * The list decoder on the stack, what it reads held as the runtime holds a list. The elements
      * are values of the domain already, their own decoders having made them so, and what reads the
-     * list afterwards — a clause, {@code __construct$inside}, a body — is handed the runtime's list
+     * list afterwards — a clause, {@code __construct:inside}, a body — is handed the runtime's list
      * and not the one Raoh built.
      */
     private void emitListHeld(CodeBuilder code) {

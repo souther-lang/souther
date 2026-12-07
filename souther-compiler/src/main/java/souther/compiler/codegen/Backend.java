@@ -696,19 +696,6 @@ public final class Backend {
         return exceeded == null ? e : JvmLimits.tooLarge(exceeded, written);
     }
 
-    /**
-     * Writes {@code module}'s classes as its one nest ({@link Emissions#nest}), once the last of
-     * them is written — what a compilation does right before it seals them. The host lists every
-     * class of the module, so a list it cannot hold is the module's to be told about.
-     */
-    public static void nest(Emissions classes, Hir.Module module) {
-        try {
-            classes.nest();
-        } catch (IllegalArgumentException e) {
-            throw asLimit(e, WrittenName.synthetic(module.name(), module.pos()));
-        }
-    }
-
     /** The helper emitted as {@code method} on {@code $Fns}, or null if the name is not one of
      *  theirs. */
     private static Hir.FnDef helperNamed(Map<String, Hir.FnDef> helpers, String method) {
@@ -1036,9 +1023,8 @@ public final class Backend {
      *
      * <p>{@code protected}, so it is not only in-domain: an injected behavior's Java implementation
      * subclasses the behavior base class this is generated onto, and calls it directly with
-     * whatever field values its own Java code holds. A field arriving that way is a crossing, and it
-     * is let in ({@link Admission}) once: here for a type of this module, and by {@code __construct}
-     * for another module's. */
+     * whatever field values its own Java code holds. A field arriving that way is a crossing, and
+     * {@code __construct} lets it in ({@link Admission}). */
     private void emitDataFactory(ClassBuilder cb, TypeSymbol construct) {
         // The type as the `constructs` clause resolved it: an entry there may name a type another
         // module declares, and the class of one is that module's.
@@ -1051,18 +1037,12 @@ public final class Backend {
                 ClassFile.ACC_PROTECTED | ClassFile.ACC_FINAL, mb -> {
                     if (sig != null) mb.with(SignatureAttribute.of(MethodSignature.parseFrom(sig)));
                     mb.withCode(code -> {
-                        // Another module's type lets the fields in at the entry it offers; this
-                        // module's is built through the entry its own classes use, which does not.
-                        boolean own = ctx.isOwn(data.declares());
                         int slot = 1;   // slot 0 is `this`
                         for (Type t : fields.values()) {
                             load(code, slot, t);
-                            if (own) {
-                                Admission.emit(ctx, code, t, JvmTypes.jvmType(t, ctx));
-                            }
                             slot += width(t);
                         }
-                        CodegenContext.invoke(code, ctx.constructionInside(data.declares()));
+                        CodegenContext.invoke(code, ctx.construction(data.declares()));
                         code.invokestatic(CD_ConstraintViolation, "orThrow", MTD_orThrow);
                         code.checkcast(cdType);
                         code.areturn();
@@ -1570,12 +1550,14 @@ public final class Backend {
      * class or an accessor of that word with {@code $} after it
      * ({@link SoutherJvmAbi#packageOf}, {@link SoutherJvmAbi#typeName}), where 41 wrote the word.
      *
-     * <p>Version 43 changes how a module's classes hand each other values. They are one nest whose
-     * host is {@code $Behavior}, emitted for every module; a data's constructor is private, and a
-     * behavior and a construction of the module's own are called through the private entries
-     * {@code apply$inside} and {@code __construct$inside}, which do not let in again what the
-     * module built. A class emitted under 42 calls a data's package-private constructor, which a
-     * class emitted under 43 does not have. What Java hands over at a public entry is let in as the
+     * <p>Version 43 changes how generated classes hand each other values. A data's constructor is
+     * private, and generated code, a module's own or another's, builds a value and calls a
+     * behavior's implementation through the domain's entries {@code new:inside},
+     * {@code __construct:inside} and {@code apply:inside}, which no Java source can name and which
+     * do not let in again what the domain built. A class emitted under 42 calls a data's
+     * package-private constructor, which a class emitted under 43 does not have, and one emitted
+     * under 43 calls entries no class emitted under 42 has. What Java hands over at a public entry
+     * is let in as the
      * runtime holds its type, a {@code Set} or a {@code Map} built again as the runtime's own, so a
      * module built under 42, whose decoders hand on JDK maps, hands another module a collection its
      * classes refuse to read.
@@ -1659,8 +1641,7 @@ public final class Backend {
         // that runs it and then holds its answer to the contract — so every way in goes through the
         // check, including the typed bridge a multi-input interface is satisfied by.
         EnsuresEnforcement where = checkOf(new ValueName.Behavior(ctx.pkg, spec.name()));
-        String bodyMethod = where instanceof EnsuresEnforcement.AtTheCallee
-                ? "apply$body" : CodegenContext.APPLY_INSIDE;
+        boolean heldHere = where instanceof EnsuresEnforcement.AtTheCallee;
         return ctx.build(cdB, cb -> {
             cb.withFlags(pub(spec.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             // implements its public interface (which itself extends Behavior for a single-input one)
@@ -1674,7 +1655,8 @@ public final class Backend {
             if (where instanceof EnsuresEnforcement.AtTheCallee(Contract _)) {
                 emitCheckingApply(cb, cdB, spec, mtdApply, n);
             }
-            cb.withMethodBody(bodyMethod, mtdApply, ClassFile.ACC_PRIVATE, code -> {
+            cb.withMethodBody(heldHere ? "apply$body" : APPLY_INSIDE, mtdApply,
+                    heldHere ? ClassFile.ACC_PRIVATE : CodegenContext.INSIDE_ACCESS, code -> {
                 // A body the coverage plan is made from, so a body whose places are counted.
                 BodyGen gen = new BodyGen(ctx, code, null, cdB, n + 1, Places.COUNTED);
                 gen.injectsInto(successType(spec.ret()));
@@ -1707,13 +1689,18 @@ public final class Backend {
     }
 
 
+    /** The domain's entry beside a behavior implementation's {@code apply}
+     *  ({@link CodegenContext#inside(String)}). */
+    private static final String APPLY_INSIDE = CodegenContext.inside("apply");
+
     /**
-     * The public {@code apply}: every input let in ({@link Admission}), then {@code apply$inside}.
+     * The {@code apply} a host calls: every input let in ({@link Admission}), then
+     * {@code apply:inside}.
      *
-     * <p>Public, so Java and another module's code call it with what they hold. A class of this
-     * module calls {@code apply$inside} instead ({@link CodegenContext#applyInside}), with values the
-     * domain holds, and what each of the two goes on to run — the contract where it is held here,
-     * and the body — is one method for both.
+     * <p>Generated code calls {@code apply:inside} instead, with values the domain holds, whichever
+     * module it is in ({@link CodegenContext#inside(LinkageProjection.Invocation)}); what each of
+     * the two goes on to run — the contract where it is held here, and the body — is one method for
+     * both.
      */
     private void emitAdmittingApply(ClassBuilder cb, ClassDesc cdB, List<Type> inputs,
                                     MethodTypeDesc mtdApply) {
@@ -1723,13 +1710,13 @@ public final class Backend {
                 code.aload(i + 1);
                 Admission.emit(ctx, code, inputs.get(i), mtdApply.parameterType(i));
             }
-            code.invokevirtual(cdB, CodegenContext.APPLY_INSIDE, mtdApply);
+            code.invokevirtual(cdB, APPLY_INSIDE, mtdApply);
             code.areturn();
         });
     }
 
     /**
-     * {@code apply$inside}, where the behavior's own body is what has to be held to its declaration.
+     * {@code apply:inside}, where the behavior's own body is what has to be held to its declaration.
      *
      * <p>The body keeps its own method and this one calls it. Woven into the body instead, the check
      * would go at each of the places a body returns by — and a body returns from inside a
@@ -1754,7 +1741,7 @@ public final class Backend {
         ClassDesc cdEnsures = ctx.cd(new GeneratedClass.Ensures(
                 new GeneratedClass.BehaviorInterface(ctx.pkg, spec.name())));
         MethodTypeDesc mtdCheck = EnsuresGen.checkType(n);
-        cb.withMethodBody(CodegenContext.APPLY_INSIDE, mtdApply, ClassFile.ACC_PRIVATE, code -> {
+        cb.withMethodBody(APPLY_INSIDE, mtdApply, CodegenContext.INSIDE_ACCESS, code -> {
             int answered = n + 1;    // this=0, the arguments are 1..n
             int carrier = n + 2;
             code.aload(0);
@@ -1910,7 +1897,7 @@ public final class Backend {
             emitInjection(cb, cdP, own(pipe.name()), reqStages);
 
             emitAdmittingApply(cb, cdP, declared.inputTypes(), mtdApply);
-            cb.withMethodBody(CodegenContext.APPLY_INSIDE, mtdApply, ClassFile.ACC_PRIVATE, code -> {
+            cb.withMethodBody(APPLY_INSIDE, mtdApply, CodegenContext.INSIDE_ACCESS, code -> {
                 // slot 1 always holds the running value (an output case, as an Object).
                 List<Composition.Stage> stages = composed.stages();
                 // stage 0 consumes the pipeline's arguments unconditionally
@@ -1973,10 +1960,8 @@ public final class Backend {
         pushStage(code, cdP, linked, held);
         // What a stage Java supplies is applied by is its typed apply, so the arguments are cast
         // from the erased apply(Object,…) this body lives on; one built here is applied by the
-        // erased apply on its implementation, and takes them as they are.
-        LinkageProjection.Invocation apply = stageEntry(stage, linked,
-                linked.realization() == LinkageProjection.Realization.IMPLEMENTED
-                        ? linked.construction().orElseThrow().erasedApply() : linked.apply());
+        // erased entry on its implementation, and takes them as they are.
+        LinkageProjection.Invocation apply = stageEntry(linked);
         for (int i = 0; i < arity; i++) {
             code.aload(i + 1);
             ClassDesc param = apply.methodType().parameterType(i);
@@ -1992,17 +1977,15 @@ public final class Backend {
     }
 
     /**
-     * The entry {@code stage} is applied through, given the one it {@code offered}: one Java supplies
-     * through that, and one this compiler built through the entry its own module's classes use
-     * where it is this module's ({@link CodegenContext#applyInside}).
+     * The entry a stage is applied through: the typed {@code apply} of one Java supplies, and the
+     * domain's entry on the implementation of one this compiler built, whichever module built it
+     * ({@link CodegenContext#inside(LinkageProjection.Invocation)}).
      */
-    private LinkageProjection.Invocation stageEntry(ValueName.Behavior stage,
-                                                    LinkageProjection.Behavior linked,
-                                                    LinkageProjection.Invocation offered) {
+    private static LinkageProjection.Invocation stageEntry(LinkageProjection.Behavior linked) {
         return switch (linked.realization()) {
-            case IMPLEMENTED -> ctx.applyInside(stage, linked.construction().orElseThrow(), offered);
-            case SUPPLIED_BY_JAVA -> offered;
-            case UNWRITTEN -> throw unwrittenStage(stage);
+            case IMPLEMENTED -> CodegenContext.inside(linked.construction().orElseThrow().erasedApply());
+            case SUPPLIED_BY_JAVA -> linked.apply();
+            case UNWRITTEN -> throw unwrittenStage(linked.behavior());
         };
     }
 
@@ -2025,7 +2008,7 @@ public final class Backend {
         LinkageProjection.Behavior linked = ctx.behavior(stage);
         pushStage(code, cdP, linked, held);
         code.aload(1);
-        CodegenContext.invoke(code, stageEntry(stage, linked, linked.apply()));
+        CodegenContext.invoke(code, stageEntry(linked));
         projectStage(code, linked, slot);
         admitStageAnswer(code, linked, stageOut);
         checkStageAtCrossing(code, linked, 1, slot + 1);

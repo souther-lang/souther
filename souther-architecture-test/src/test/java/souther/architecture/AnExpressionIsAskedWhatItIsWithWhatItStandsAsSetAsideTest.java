@@ -596,7 +596,6 @@ class AnExpressionIsAskedWhatItIsWithWhatItStandsAsSetAsideTest {
                 "(" + core + "L" + c + "types/Type;)L" + c + "types/Type;", 1,
                 "asks whether the node just emitted was an unreachable, to say which shape it left;"
                         + " a Widen is emitted by its own case, as what it holds");
-        row(out, c + "codegen/BodyGen", "walksInside", "(" + core + ")Z", 1, GOES_ON_INTO_IT);
         row(out, c + "core/Core", "rebased", "(" + core + "L" + CORE + "$FieldProjection;)L" + CORE
                 + "$FieldProjection;", 1, ONE_PROJECTION);
         row(out, c + "core/Core", "subexpressionsAt", "(" + core + ")Ljava/lang/Iterable;", 1,

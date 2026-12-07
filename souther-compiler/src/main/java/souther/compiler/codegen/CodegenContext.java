@@ -212,52 +212,46 @@ final class CodegenContext {
                         + " none"));
     }
 
-    /** The name of the entry a value is built through by a class of its own module. */
-    static final String CONSTRUCTION_INSIDE = "__construct$inside";
-
     /**
-     * The entry a class of this module builds {@code type} through. Where {@code type} is this
-     * module's, the one it keeps to the classes of its nest, which takes the fields as values the
-     * domain holds and does not let them in again; another module's type is built through the entry
-     * it offers ({@link #construction}), which lets in whatever it is handed.
-     */
-    LinkageProjection.Invocation constructionInside(TypeSymbol.AtModule type) {
-        LinkageProjection.Invocation offered = construction(type);
-        if (!isOwn(type)) {
-            return offered;
-        }
-        return LinkageProjection.Invocation.of(LinkageProjection.Opcode.STATIC, offered.ownerClass(),
-                CONSTRUCTION_INSIDE, offered.methodType());
-    }
-
-    /** The name of the entry a behavior's implementation is called through by a class of its own
-     *  module. */
-    static final String APPLY_INSIDE = "apply$inside";
-
-    /**
-     * The entry a class of this module calls {@code callee}'s implementation {@code built} through
-     * where the callee is this module's: the private {@code apply$inside} of its implementation,
-     * which takes its inputs as values the domain holds and does not let them in again. A behavior
-     * of another module is called through {@code offered}, an entry it lets its inputs in at.
+     * The name of the domain's entry beside the entry called {@code offered}, which a host calls.
      *
-     * <p>{@code invokevirtual}: the entry is a private instance method of another class of the nest,
-     * which a class reaches by that instruction and not by the {@code invokespecial} a class uses on
-     * its own.
+     * <p>The two take the same values and keep the same clauses; the domain's does not let what it
+     * is handed in, since generated code hands it only values the domain built. Its name holds a
+     * {@code :}, which the JVM takes in a method's name and neither Java nor Kotlin source can write,
+     * so no host can call it or override it (spec
+     * {@code [#the-domains-entry-is-no-name-a-host-can-write]}).
      */
-    LinkageProjection.Invocation applyInside(ValueName.Behavior callee,
-                                             LinkageProjection.Construction built,
-                                             LinkageProjection.Invocation offered) {
-        if (!callee.module().equals(module())) {
-            return offered;
-        }
-        return LinkageProjection.Invocation.of(LinkageProjection.Opcode.VIRTUAL,
-                built.implementationClass(), APPLY_INSIDE, built.erasedApply().methodType());
+    static String inside(String offered) {
+        return offered + ":inside";
     }
 
-    /** Whether {@code type} is declared by the module being generated, so that its classes are in
-     *  this module's nest. */
-    boolean isOwn(TypeSymbol.AtModule type) {
-        return type.key().module().equals(module());
+    /** The access of a domain's entry: public, so generated code of any module reaches it, and
+     *  synthetic, since no source declares it — which is also what keeps it out of what a reader of
+     *  the Java API is shown. */
+    static final int INSIDE_ACCESS = ClassFile.ACC_PUBLIC | ClassFile.ACC_SYNTHETIC;
+
+    /** The domain's entry beside a value class's constructor: a static taking the fields and
+     *  answering the value built of them as they are handed. */
+    static final String NEW_INSIDE = inside("new");
+
+    /** Builds a {@code value} of the fields on the stack, typed {@code fields}, through the domain's
+     *  entry beside its constructor ({@link #NEW_INSIDE}). */
+    static void newInside(CodeBuilder code, ClassDesc value, ClassDesc... fields) {
+        code.invokestatic(value, NEW_INSIDE, MethodTypeDesc.of(value, fields));
+    }
+
+    /** The entry generated code builds {@code type} through: the domain's entry beside the one the
+     *  type offers ({@link #construction}). */
+    LinkageProjection.Invocation constructionInside(TypeSymbol.AtModule type) {
+        return inside(construction(type));
+    }
+
+    /** The domain's entry beside {@code offered}: the same class, the same values, the name
+     *  {@link #inside(String)} gives. Generated code builds a value and calls a behavior's
+     *  implementation through it, whichever module declares them. */
+    static LinkageProjection.Invocation inside(LinkageProjection.Invocation offered) {
+        return new LinkageProjection.Invocation(offered.opcode(), offered.owner(),
+                inside(offered.method()), offered.descriptor());
     }
 
     /** Emits the instruction {@code invocation} describes. */
