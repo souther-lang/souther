@@ -93,7 +93,8 @@ final class CodecGen {
      * {@link Descriptors#build} of a class that is a decoder: one that reads a string carries the
      * {@code __text} its string leaf calls, and one that reads a temporal or an {@code Int} from a
      * bare value carries the helper for it, so a leaf is never emitted into a class that lacks what
-     * it calls.
+     * it calls. Each of these steps is private: the class that carries it is the one class whose
+     * code reaches it, through a method handle that class resolves.
      */
     private byte[] buildDecoder(ClassDesc cdDec, Consumer<ClassBuilder> body) {
         textLeafOwner = cdDec;
@@ -265,7 +266,7 @@ final class CodecGen {
      */
     private void emitTextHelper(ClassBuilder cb) {
         cb.withMethodBody("__text", MTD_textOfAdmission,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label notAdmitted = code.newLabel();
             Label notHalfAPair = code.newLabel();
             code.aload(0);
@@ -503,7 +504,7 @@ final class CodecGen {
             // The reader is a constant of the class, built once when it is first used: `oneOf`
             // sorts the names and words its message when it is made, which a decode is not to
             // pay for every time.
-            cb.withMethodBody(READER, MTD_reader, ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
+            cb.withMethodBody(READER, MTD_reader, ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
                     code -> {
                 emitStringLeaf(code, srcLeafOwner(src));
                 code.loadConstant(cases.size());
@@ -541,7 +542,7 @@ final class CodecGen {
      */
     private void emitFromNameHelper(ClassBuilder cb, List<Boundary.WireCase> cases) {
         cb.withMethodBody("__fromName", MTD_fromName,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             for (Boundary.WireCase c : cases) {
                 code.loadConstant(c.tag());
                 code.aload(0);
@@ -901,7 +902,7 @@ final class CodecGen {
      * once, by the map they would be one key of.
      */
     private void emitRekeyHelper(ClassBuilder cb, MapKeyRepresentation key) {
-        cb.withMethodBody(rekeyMethod(key), MTD_rekey, ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
+        cb.withMethodBody(rekeyMethod(key), MTD_rekey, ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
                 code -> {
             // locals: src=0, path=1, keyDec=2, out=3, issues=4, it=5, entry=6, key=7, kr=8, decoded=9
             emitKeyDecoder(code, key);
@@ -1185,7 +1186,7 @@ final class CodecGen {
      */
     private void emitTemporalTextHelper(ClassBuilder cb, Type.Prim temporal) {
         cb.withMethodBody(temporalTextHelper(temporal), MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label admitted = emitTemporalRefusal(code, temporal);
             code.labelBinding(admitted);
             code.aload(0);
@@ -1206,7 +1207,7 @@ final class CodecGen {
      */
     private void emitBareTemporalHelper(ClassBuilder cb, Type.Prim temporal) {
         cb.withMethodBody(bareTemporalHelper(temporal), MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label admitted = emitTemporalRefusal(code, temporal);
             code.labelBinding(admitted);
             code.invokestatic(CD_ObjectDecoders, rawFactory(temporal), MTD_leafTemporal);
@@ -1327,7 +1328,7 @@ final class CodecGen {
      *  {@code Int} and {@code Decimal} decode with. */
     private void emitBareScalarHelper(ClassBuilder cb, BareScalar scalar) {
         cb.withMethodBody(scalar.helper, MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             // Which carrier arrived, and a scale read off it: nothing that grows.
             Label admitted = emitRefusal(code, CD_BoundaryScalars, scalar.question,
                     ErrorCodes.TYPE_MISMATCH,
@@ -1358,7 +1359,7 @@ final class CodecGen {
      */
     private void emitJsonDecimalHelper(ClassBuilder cb) {
         cb.withMethodBody(JSON_DECIMAL_HELPER, MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label admitted = code.newLabel();
             code.aload(0);
             code.instanceOf(CD_JsonNode);
@@ -1950,7 +1951,7 @@ final class CodecGen {
      */
     private void emitPatternFailureHelper(ClassBuilder cb) {
         cb.withMethodBody("__patternFailure", MTD_invariantFailureNamed,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             code.aload(2);                                            // path
             code.loadConstant("invalid_format");
             code.loadConstant("invalid format");
@@ -1974,7 +1975,7 @@ final class CodecGen {
      */
     private void emitInvariantFailureHelper(ClassBuilder cb, String typeName) {
         cb.withMethodBody("__invariantFailure", MTD_invariantFailureOfAClause,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             code.new_(CD_InvariantFailure);
             code.dup();
             code.loadConstant(ctx.module());

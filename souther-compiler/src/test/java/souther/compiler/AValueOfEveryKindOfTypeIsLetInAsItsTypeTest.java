@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
  */
 class AValueOfEveryKindOfTypeIsLetInAsItsTypeTest {
 
-    private static final String MODULE = """
+    static final String MODULE = """
             module kinds exposing ( All, Circle, Square, Shape, give, took )
 
             data Circle = { r: Int }

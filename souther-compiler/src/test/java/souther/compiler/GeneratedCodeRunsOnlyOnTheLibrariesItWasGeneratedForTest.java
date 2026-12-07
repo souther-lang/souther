@@ -1,23 +1,28 @@
 package souther.compiler;
 
 import souther.compiler.jvm.ClassFileImage;
-import souther.compiler.jvm.DecoderKind;
-import souther.compiler.jvm.GeneratedClass;
-import souther.compiler.types.TypeKey;
-import souther.compiler.types.TypeSymbols;
-import souther.runtime.Contract;
+import souther.compiler.jvm.Library;
 import souther.runtime.IncompatibleLibraryError;
 
-import net.unit8.raoh.Result;
-import net.unit8.raoh.json.JsonDecoders;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.MethodTypeEntry;
+import java.lang.classfile.constantpool.NameAndTypeEntry;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -26,111 +31,173 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * A generated class begins no computation on a runtime or a Raoh other than the one it was
- * generated for, nor on one whose version cannot be told; and a library a class does not use is
- * not one it asks for. Each case loads the classes the compiler emitted in a loader of its own,
- * over the class path this test runs on with one artifact replaced by a copy whose version
- * metadata says something else, or nothing.
+ * A generated class begins no computation on a library other than the one it was generated for,
+ * nor on one whose version cannot be told or that is not there; and a library a class names no
+ * class of is not one it asks for. Each pinned library of {@link Library} is asked the same: the
+ * classes the compiler emitted are loaded in a loader of their own, over the class path this test
+ * runs on with that library's artifact replaced by a copy whose version metadata says something
+ * else, or nothing, or left out; and every class that names a class of that library is refused,
+ * while every other initializes.
+ *
+ * <p>Which library a class is of is said by {@link Library}, and the first test holds that table to
+ * what each class generated code names is: loaded where this test runs, every one is the JDK's, a
+ * generated one, or one the artifact it was loaded from says is of the library the table says.
  */
 class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
-
-    private static final String RUNTIME_METADATA = "META-INF/souther/runtime.properties";
-    private static final String RAOH_METADATA = "META-INF/maven/net.unit8.raoh/raoh/pom.properties";
 
     @TempDir
     Path temp;
 
-    private static final Map<String, ClassFileImage> CLASSES =
-            EveryMemberAHostCanNameIsOneOfFiveKindsTest.CLASSES;
+    /** Every kind of class the compiler emits, and a value of every kind of type. */
+    private static final Map<String, ClassFileImage> CLASSES = classes();
 
-    private static final String BEHAVIOR = Emitted.name(
-            new GeneratedClass.BehaviorImpl("demo", "twice"));
-    private static final String DECODER = Emitted.name(new GeneratedClass.Decoder(
-            new GeneratedClass.Value(TypeSymbols.declared(new TypeKey("demo", "Circle"))),
-            DecoderKind.VALUE));
-    private static final String VALUE = Emitted.name(
-            new GeneratedClass.Value(TypeSymbols.declared(new TypeKey("demo", "Circle"))));
+    private static Map<String, ClassFileImage> classes() {
+        Map<String, ClassFileImage> out = new TreeMap<>(EveryMemberAHostCanNameIsOneOfFiveKindsTest.CLASSES);
+        out.putAll(Compiler.compile(AValueOfEveryKindOfTypeIsLetInAsItsTypeTest.MODULE));
+        return out;
+    }
+
+    /** Each class a generated class names, by the generated class. */
+    private static final Map<String, Set<ClassDesc>> NAMED = named();
+
+    private static Map<String, Set<ClassDesc>> named() {
+        Map<String, Set<ClassDesc>> out = new TreeMap<>();
+        CLASSES.forEach((name, image) -> {
+            ClassModel model = ClassFile.of().parse(image.bytes());
+            Set<ClassDesc> named = new TreeSet<>((a, b) -> a.descriptorString()
+                    .compareTo(b.descriptorString()));
+            for (PoolEntry entry : model.constantPool()) {
+                switch (entry) {
+                    case ClassEntry c -> named.add(c.asSymbol());
+                    case NameAndTypeEntry n -> namedIn(n.type().stringValue(), named);
+                    case MethodTypeEntry m -> namedIn(m.descriptor().stringValue(), named);
+                    default -> { }
+                }
+            }
+            for (MethodModel method : model.methods()) {
+                namedIn(method.methodType().stringValue(), named);
+            }
+            for (FieldModel field : model.fields()) {
+                namedIn(field.fieldType().stringValue(), named);
+            }
+            named.removeIf(each -> !each.isClassOrInterface());
+            out.put(name, named);
+        });
+        return out;
+    }
+
+    private static void namedIn(String descriptor, Set<ClassDesc> named) {
+        List<ClassDesc> types = new ArrayList<>();
+        if (descriptor.startsWith("(")) {
+            MethodTypeDesc type = MethodTypeDesc.ofDescriptor(descriptor);
+            types.add(type.returnType());
+            types.addAll(type.parameterList());
+        } else {
+            types.add(ClassDesc.ofDescriptor(descriptor));
+        }
+        for (ClassDesc each : types) {
+            while (each.isArray()) {
+                each = each.componentType();
+            }
+            named.add(each);
+        }
+    }
+
+    private static String binaryName(ClassDesc cls) {
+        String descriptor = cls.descriptorString();
+        return descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
+    }
+
+    private static boolean names(String generated, Library library) {
+        return NAMED.get(generated).stream()
+                .anyMatch(each -> Library.of(each).equals(Optional.of(library)));
+    }
 
     private static Path artifactOf(Class<?> loaded) throws URISyntaxException {
         return Path.of(loaded.getProtectionDomain().getCodeSource().getLocation().toURI());
     }
 
-    /**
-     * A jar holding what {@code artifact} — a directory or a jar — holds, with {@code entry}
-     * replaced by {@code content}, or left out where that is null.
-     */
-    private Path rewritten(Path artifact, String entry, @Nullable String content) throws IOException {
-        Path jar = Files.createTempFile(temp, "artifact", ".jar");
-        try (OutputStream out = Files.newOutputStream(jar);
-             ZipOutputStream archive = new ZipOutputStream(out)) {
-            if (Files.isDirectory(artifact)) {
-                try (Stream<Path> files = Files.walk(artifact)) {
-                    for (Path file : files.filter(Files::isRegularFile).toList()) {
-                        String name = artifact.relativize(file).toString().replace('\\', '/');
-                        if (!name.equals(entry)) {
-                            archive.putNextEntry(new ZipEntry(name));
-                            Files.copy(file, archive);
-                            archive.closeEntry();
-                        }
-                    }
+    /** The artifact this test's own class path loads {@code library}'s classes from. */
+    private static Path artifactOf(Library library) throws Exception {
+        for (Set<ClassDesc> named : NAMED.values()) {
+            for (ClassDesc each : named) {
+                if (Library.of(each).equals(Optional.of(library))) {
+                    return artifactOf(Class.forName(binaryName(each)));
                 }
-            } else {
-                try (ZipFile from = new ZipFile(artifact.toFile())) {
-                    Enumeration<? extends ZipEntry> entries = from.entries();
-                    while (entries.hasMoreElements()) {
-                        ZipEntry each = entries.nextElement();
-                        if (!each.isDirectory() && !each.getName().equals(entry)) {
-                            archive.putNextEntry(new ZipEntry(each.getName()));
-                            try (InputStream in = from.getInputStream(each)) {
-                                in.transferTo(archive);
-                            }
-                            archive.closeEntry();
+            }
+        }
+        throw new AssertionError("no generated class names a class of " + library);
+    }
+
+    private static String metadata(Library library) {
+        return "META-INF/maven/" + library.groupId() + "/" + library.artifactId()
+                + "/pom.properties";
+    }
+
+    /** Every entry {@code artifact} — a directory or a jar — holds, by its name in it. */
+    private static Map<String, byte[]> entries(Path artifact) throws IOException {
+        Map<String, byte[]> out = new HashMap<>();
+        if (Files.isDirectory(artifact)) {
+            try (Stream<Path> files = Files.walk(artifact)) {
+                for (Path file : files.filter(Files::isRegularFile).toList()) {
+                    out.put(artifact.relativize(file).toString().replace('\\', '/'),
+                            Files.readAllBytes(file));
+                }
+            }
+        } else {
+            try (ZipFile from = new ZipFile(artifact.toFile())) {
+                Enumeration<? extends ZipEntry> each = from.entries();
+                while (each.hasMoreElements()) {
+                    ZipEntry entry = each.nextElement();
+                    if (!entry.isDirectory()) {
+                        try (InputStream in = from.getInputStream(entry)) {
+                            out.put(entry.getName(), in.readAllBytes());
                         }
                     }
                 }
             }
-            if (content != null) {
-                archive.putNextEntry(new ZipEntry(entry));
-                archive.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+        return out;
+    }
+
+    /** A jar holding {@code entries}. */
+    private Path jar(Map<String, byte[]> entries) throws IOException {
+        Path jar = Files.createTempFile(temp, "artifact", ".jar");
+        try (OutputStream out = Files.newOutputStream(jar);
+             ZipOutputStream archive = new ZipOutputStream(out)) {
+            for (Map.Entry<String, byte[]> each : entries.entrySet()) {
+                archive.putNextEntry(new ZipEntry(each.getKey()));
+                archive.write(each.getValue());
                 archive.closeEntry();
             }
         }
         return jar;
     }
 
-    /** What {@code artifact}'s metadata says, with its version replaced by {@code version}. */
-    private static String withVersion(Path artifact, String entry, String version) throws IOException {
-        String said;
-        if (Files.isDirectory(artifact)) {
-            said = Files.readString(artifact.resolve(entry));
-        } else {
-            try (ZipFile from = new ZipFile(artifact.toFile());
-                 InputStream in = from.getInputStream(from.getEntry(entry))) {
-                said = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            }
-        }
-        assertTrue(said.contains("\nversion="), said);
-        return said.replaceAll("(?m)^version=.*$", "version=" + version);
-    }
-
     /**
-     * A loader over the generated classes and the class path this test runs on, with each artifact
-     * in {@code replaced} swapped for the one it maps to, or left out where that maps to itself.
+     * A loader over the generated classes and the class path this test runs on, with each
+     * artifact {@code instead} names swapped for the ones it maps to, in their order.
      */
-    private URLClassLoader loader(Map<Path, Path> replaced) throws IOException {
-        Path generated = Files.createDirectories(temp.resolve("generated"));
+    private URLClassLoader loader(Map<Path, List<Path>> instead) throws IOException {
+        Path generated = Files.createTempDirectory(temp, "generated");
         for (Map.Entry<String, ClassFileImage> each : CLASSES.entrySet()) {
             Path file = generated.resolve(each.getKey().replace('.', '/') + ".class");
             Files.createDirectories(file.getParent());
@@ -141,17 +208,17 @@ class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
         int swapped = 0;
         for (String each : System.getProperty("java.class.path").split(File.pathSeparator)) {
             Path entry = Path.of(each).toAbsolutePath();
-            Path instead = replaced.get(entry);
-            if (instead == null) {
+            List<Path> by = instead.get(entry);
+            if (by == null) {
                 urls.add(entry.toUri().toURL());
             } else {
                 swapped++;
-                if (!instead.equals(entry)) {
-                    urls.add(instead.toUri().toURL());
+                for (Path one : by) {
+                    urls.add(one.toUri().toURL());
                 }
             }
         }
-        assertEquals(replaced.size(), swapped, "an artifact to replace is not on the class path");
+        assertEquals(instead.size(), swapped, "an artifact to replace is not on the class path");
         return new URLClassLoader(urls.toArray(new URL[0]), ClassLoader.getPlatformClassLoader());
     }
 
@@ -166,12 +233,80 @@ class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
         }
     }
 
-    private static void refused(Throwable e, String startsWith) {
-        if (e == null) {
-            fail("a generated class began on a library it was not generated for");
+    /**
+     * Every class that names a class of {@code library} is refused, with an error that starts as
+     * {@code refusal} does where that is not null, in a loader where {@code library} is
+     * {@code instead}; every other initializes.
+     */
+    private void eachClassNamingItIsRefused(Library library, @Nullable Path instead,
+                                            @Nullable String refusal) throws Exception {
+        Map<Path, List<Path>> swapped = Map.of(artifactOf(library),
+                instead == null ? List.of() : List.of(instead));
+        int refused = 0;
+        try (URLClassLoader loader = loader(swapped)) {
+            for (String each : CLASSES.keySet()) {
+                Throwable e = initializing(loader, each);
+                if (names(each, library)) {
+                    refused++;
+                    assertTrue(e != null, each + " began on another " + library);
+                    if (refusal != null) {
+                        assertEquals(IncompatibleLibraryError.class.getName(),
+                                e.getClass().getName(), each + ": " + e);
+                        assertTrue(String.valueOf(e.getMessage()).startsWith(refusal),
+                                each + ": " + e.getMessage());
+                    }
+                } else if (e != null) {
+                    throw new AssertionError(each + " names no class of " + library
+                            + " and does not begin without it", e);
+                }
+            }
         }
-        assertEquals(IncompatibleLibraryError.class.getName(), e.getClass().getName(), e.toString());
-        assertTrue(String.valueOf(e.getMessage()).startsWith(startsWith), e.getMessage());
+        assertTrue(refused > 0, "no generated class names " + library);
+    }
+
+    private static String coordinate(Library library) {
+        return library.groupId() + ":" + library.artifactId();
+    }
+
+    @Test
+    void everyClassGeneratedCodeNamesIsOfTheLibraryTheTableSays() throws Exception {
+        Map<Library, Path> artifacts = new TreeMap<>();
+        for (Map.Entry<String, Set<ClassDesc>> generated : NAMED.entrySet()) {
+            for (ClassDesc each : generated.getValue()) {
+                if (CLASSES.containsKey(binaryName(each))) {
+                    continue;
+                }
+                Class<?> loaded = Class.forName(binaryName(each), false, getClass().getClassLoader());
+                ClassLoader by = loaded.getClassLoader();
+                Optional<Library> said = Library.of(each);
+                if (by == null || by == ClassLoader.getPlatformClassLoader()) {
+                    assertEquals(Optional.empty(), said, each + " is the JDK's");
+                    continue;
+                }
+                assertTrue(said.isPresent(), generated.getKey() + " names " + binaryName(each)
+                        + ", whose package the table gives no library");
+                Path artifact = artifactOf(loaded);
+                byte[] metadata = entries(artifact).get(metadata(said.get()));
+                assertTrue(metadata != null, binaryName(each) + " is loaded from " + artifact
+                        + ", which says nothing of " + coordinate(said.get()));
+                Properties pom = new Properties();
+                pom.load(new ByteArrayInputStream(metadata));
+                assertEquals(coordinate(said.get()),
+                        pom.getProperty("groupId") + ":" + pom.getProperty("artifactId"));
+                artifacts.put(said.get(), artifact);
+            }
+        }
+        for (Library library : Library.values()) {
+            Path artifact = artifacts.get(library);
+            assertTrue(artifact != null, "no generated class names a class of " + library);
+            Set<String> names = entries(artifact).keySet();
+            for (String in : library.packages()) {
+                String dir = in.replace('.', '/') + "/";
+                assertTrue(names.stream().anyMatch(each -> each.startsWith(dir)
+                                && each.indexOf('/', dir.length()) < 0),
+                        coordinate(library) + " at " + artifact + " holds no package " + in);
+            }
+        }
     }
 
     @Test
@@ -187,43 +322,88 @@ class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
     }
 
     @Test
-    void noGeneratedClassBeginsOnAnotherRuntime() throws Exception {
-        Path runtime = artifactOf(Contract.class);
-        Path other = rewritten(runtime, RUNTIME_METADATA,
-                withVersion(runtime, RUNTIME_METADATA, "0.0.1"));
-        for (String each : CLASSES.keySet()) {
-            try (URLClassLoader loader = loader(Map.of(runtime, other))) {
-                refused(initializing(loader, each),
-                        "Incompatible org.souther-lang:souther-runtime version:");
+    void noClassBeginsOnAnotherVersionOfALibraryItNames() throws Exception {
+        for (Library library : Library.values()) {
+            if (library.pinned()) {
+                Map<String, byte[]> entries = entries(artifactOf(library));
+                String said = new String(entries.get(metadata(library)), StandardCharsets.UTF_8);
+                assertTrue(said.contains("\nversion="), said);
+                entries.put(metadata(library), said.replaceAll("(?m)^version=.*$",
+                        "version=" + library.version() + ".1").getBytes(StandardCharsets.UTF_8));
+                eachClassNamingItIsRefused(library, jar(entries),
+                        "Incompatible " + coordinate(library) + " version:");
             }
         }
     }
 
     @Test
-    void aDecoderBeginsOnNoRaohOtherThanItsOwnAndOnNoneThatSaysNothing() throws Exception {
-        Path raoh = artifactOf(Result.class);
-        Path patch = rewritten(raoh, RAOH_METADATA, withVersion(raoh, RAOH_METADATA, "0.9.1-x"));
-        try (URLClassLoader loader = loader(Map.of(raoh, patch))) {
-            refused(initializing(loader, DECODER), "Incompatible net.unit8.raoh:raoh version:");
-            assertEquals(null, initializing(loader, BEHAVIOR),
-                    "a behavior that names no Raoh class asks for Raoh");
-        }
-        Path silent = rewritten(raoh, RAOH_METADATA, null);
-        try (URLClassLoader loader = loader(Map.of(raoh, silent))) {
-            refused(initializing(loader, DECODER),
-                    "Cannot determine the version of the loaded net.unit8.raoh:raoh library:");
+    void noClassBeginsOnALibraryItNamesThatSaysNothingOfItsVersion() throws Exception {
+        for (Library library : Library.values()) {
+            if (library.pinned()) {
+                Map<String, byte[]> entries = entries(artifactOf(library));
+                assertFalse(entries.remove(metadata(library)) == null, library.toString());
+                eachClassNamingItIsRefused(library, jar(entries),
+                        "Cannot determine the version of the loaded " + coordinate(library));
+            }
         }
     }
 
+    /**
+     * A library whose classes are loaded from two artifacts is asked of each class where it was
+     * loaded: Raoh as it is, but for one class a copy of another version is loaded instead of.
+     * Every class that names that one is refused, and one that names Raoh but not that class
+     * initializes, so no class of the right version spoke for it.
+     */
     @Test
-    void aLibraryNoClassUsesIsNotAskedFor() throws Exception {
-        Path json = artifactOf(JsonDecoders.class);
-        try (URLClassLoader loader = loader(Map.of(json, json))) {
-            for (String each : List.of(VALUE, BEHAVIOR, DECODER)) {
+    void aClassLoadedFromAnotherArtifactIsAskedThereAndNotOfItsLibrary() throws Exception {
+        Library library = Library.RAOH;
+        Map<ClassDesc, Integer> namedBy = new HashMap<>();
+        NAMED.values().forEach(named -> named.stream()
+                .filter(each -> Library.of(each).equals(Optional.of(library)))
+                .forEach(each -> namedBy.merge(each, 1, Integer::sum)));
+        ClassDesc split = namedBy.entrySet().stream().min(Map.Entry.comparingByValue())
+                .orElseThrow().getKey();
+        String file = binaryName(split).replace('.', '/') + ".class";
+
+        Map<String, byte[]> rest = entries(artifactOf(library));
+        byte[] alone = rest.remove(file);
+        String said = new String(rest.get(metadata(library)), StandardCharsets.UTF_8);
+        Path other = jar(Map.of(file, alone, metadata(library), said.replaceAll(
+                "(?m)^version=.*$", "version=" + library.version() + ".1")
+                .getBytes(StandardCharsets.UTF_8)));
+        Path artifact = artifactOf(library);
+        Path kept = jar(rest);
+        Map<Path, List<Path>> instead = Map.of(artifact, List.of(kept, other));
+        int refused = 0;
+        int began = 0;
+        try (URLClassLoader loader = loader(instead)) {
+            for (String each : CLASSES.keySet()) {
                 Throwable e = initializing(loader, each);
-                if (e != null) {
-                    throw new AssertionError(each + " asks for raoh-json", e);
+                if (NAMED.get(each).contains(split)) {
+                    refused++;
+                    assertTrue(e != null && e.getClass().getName()
+                            .equals(IncompatibleLibraryError.class.getName()), each + ": " + e);
+                } else if (e != null) {
+                    throw new AssertionError(each + " does not name " + split, e);
+                } else if (names(each, library)) {
+                    began++;
                 }
+            }
+        }
+        assertTrue(refused > 0 && began > 0, refused + " refused, " + began + " began");
+    }
+
+    /**
+     * A library that is not there stops only the classes that name it. What stops them is the JVM:
+     * a class whose code the verifier cannot type without that library fails to link before its
+     * initializer, and so before the check, can run. The runtime is named by every class, whose
+     * check is a class of it.
+     */
+    @Test
+    void aLibraryThatIsNotThereStopsOnlyTheClassesThatNameIt() throws Exception {
+        for (Library library : Library.values()) {
+            if (library.pinned() && library != Library.RUNTIME) {
+                eachClassNamingItIsRefused(library, null, null);
             }
         }
     }

@@ -3,7 +3,11 @@ package souther.compiler;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.DecoderKind;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.SoutherJvmAbi;
+import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Compilation;
+import souther.compiler.query.Linkages;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
@@ -17,6 +21,7 @@ import java.lang.classfile.FieldModel;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.attribute.PermittedSubclassesAttribute;
 import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.constant.ClassDesc;
 import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -130,9 +135,9 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
             return method && descriptor.startsWith("()");
         }
 
-        /** A method of the class's own, as against what every object or class has. */
-        boolean own() {
-            return !OBJECT_METHODS.test(this) && !CLASS_INIT.test(this);
+        /** The member as a record of the compiler names it: its class, name and descriptor. */
+        String key() {
+            return owner + "." + name + descriptor;
         }
 
         @Override
@@ -159,6 +164,82 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
             && Set.of("equals(Ljava/lang/Object;)Z", "hashCode()I", "toString()Ljava/lang/String;")
             .contains(m.name() + m.descriptor());
 
+    /**
+     * What this compiler records of the two modules' declarations: what another module's classes
+     * call each member by, so a row names the members its record says there are and no member is
+     * of a kind for its shape alone.
+     */
+    private record Recorded(Set<String> constructions, Set<String> fields, Set<String> ordered,
+                            Set<String> units, Set<String> factories, Set<String> applies,
+                            Set<String> implementations, Set<String> bridgeValues,
+                            Set<String> published) {
+
+        static Recorded of(List<String> sources, List<String> modules) {
+            Compilation compiled = ACompiledModel.compiles(
+                    Compilation.ofSources(sources, ModulePath.of(Map.of())));
+            Recorded out = new Recorded(new TreeSet<>(), new TreeSet<>(), new TreeSet<>(),
+                    new TreeSet<>(), new TreeSet<>(), new TreeSet<>(), new TreeSet<>(),
+                    new TreeSet<>(), new TreeSet<>());
+            for (String module : modules) {
+                for (LinkageProjection each : compiled.db().ask(new Linkages.Provided(module))
+                        .value().provides().values()) {
+                    out.add(each);
+                }
+            }
+            return out;
+        }
+
+        private void add(LinkageProjection projection) {
+            switch (projection) {
+                case LinkageProjection.Data data -> {
+                    TypeSymbol type = TypeSymbols.declared(data.key());
+                    String owner = SoutherJvmAbi.nameOf(new GeneratedClass.Value(type)).binaryName();
+                    data.construction().ifPresent(entry -> constructions.add(key(entry)));
+                    for (LinkageProjection.Field field : data.fields()) {
+                        fields.add(owner + "." + SoutherJvmAbi.fieldName(field.name()) + "()");
+                    }
+                    data.order().ifPresent(_ -> ordered.add(owner));
+                    if (data.form() == LinkageProjection.Form.UNIT) {
+                        units.add(owner);
+                    }
+                    factories.add(SoutherJvmAbi.factoryOf(type));
+                }
+                case LinkageProjection.Behavior behavior -> {
+                    applies.add(key(behavior.apply()));
+                    behavior.construction().ifPresent(built -> {
+                        String implementation = binary(built.implementationClass());
+                        implementations.add(implementation + ".<init>" + built.constructor());
+                        implementations.add(key(built.erasedApply()));
+                        implementations.add(implementation + "." + behavior.apply().method()
+                                + behavior.apply().descriptor());
+                    });
+                    for (LinkageProjection.Bridged bridged : behavior.answeredThrough()) {
+                        bridgeValues.add(binary(bridged.bridgeClass()) + ".value"
+                                + bridged.value());
+                    }
+                }
+                case LinkageProjection.Value value -> published.add(key(value.entry()));
+                default -> { }
+            }
+        }
+
+        private static String key(LinkageProjection.Invocation entry) {
+            return binary(entry.ownerClass()) + "." + entry.method() + entry.descriptor();
+        }
+
+        private static String binary(ClassDesc cls) {
+            String descriptor = cls.descriptorString();
+            return descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
+        }
+    }
+
+    private static final Recorded RECORDED = Recorded.of(List.of(SHARED, DEMO),
+            List.of("shared", "demo"));
+
+    private static final Set<String> CODEC_FACTORIES = Arrays.stream(
+            SoutherJvmAbi.CodecFactory.values()).map(SoutherJvmAbi.CodecFactory::method)
+            .collect(Collectors.toSet());
+
     private static final List<Row> ROWS = List.of(
             // Every class.
             new Row(GeneratedClass.class, CLASS_INIT, Kind.INFRASTRUCTURE,
@@ -166,48 +247,54 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
             new Row(GeneratedClass.class, INSIDE, Kind.INTERNAL,
                     "a domain's entry, which no host source can name"),
             // A declared type and a bridge case.
-            new Row(GeneratedClass.Value.class, named("__construct").and(Member::isStatic),
+            new Row(GeneratedClass.Value.class, m -> RECORDED.constructions().contains(m.key()),
                     Kind.TYPED_INGRESS, "lets in each field and runs the invariants"),
-            new Row(GeneratedClass.Value.class, OBJECT_METHODS.or(named("compareTo")),
-                    Kind.OBSERVATION, "compares or prints the value"),
-            new Row(GeneratedClass.Value.class, m -> m.own() && m.takesNothing() && !m.isStatic(),
+            new Row(GeneratedClass.Value.class, OBJECT_METHODS, Kind.OBSERVATION,
+                    "compares or prints the value"),
+            new Row(GeneratedClass.Value.class,
+                    named("compareTo").and(m -> RECORDED.ordered().contains(m.owner())),
+                    Kind.OBSERVATION, "orders the value as its type is ordered"),
+            new Row(GeneratedClass.Value.class, m -> m.takesNothing() && !m.isStatic()
+                    && RECORDED.fields().contains(m.owner() + "." + m.name() + "()"),
                     Kind.OBSERVATION, "reads a field"),
-            new Row(GeneratedClass.Value.class, named("INSTANCE").and(Member::isStatic),
+            new Row(GeneratedClass.Value.class,
+                    named("INSTANCE").and(m -> RECORDED.units().contains(m.owner())),
                     Kind.INFRASTRUCTURE, "a unit's one value"),
             new Row(GeneratedClass.BridgeCase.class, named("<init>"), Kind.TYPED_INGRESS,
                     "lets in the member it holds"),
             new Row(GeneratedClass.BridgeCase.class,
-                    OBJECT_METHODS.or(m -> m.takesNothing() && !m.isStatic()), Kind.OBSERVATION,
-                    "compares, prints or reads the member"),
+                    OBJECT_METHODS.or(m -> RECORDED.bridgeValues().contains(m.key())),
+                    Kind.OBSERVATION, "compares, prints or reads the member"),
             // A behavior.
             new Row(GeneratedClass.BehaviorInterface.class,
                     named("of").or(named("bind")).and(Member::isStatic), Kind.INFRASTRUCTURE,
                     "builds the implementation of the behaviors it is handed, whose answers are"
                             + " let in where they are called"),
-            new Row(GeneratedClass.BehaviorInterface.class, named("apply").and(m -> !m.isStatic()),
-                    Kind.TYPED_INGRESS, "an implementation lets in what it is handed; what Java"
-                            + " answers an injected behavior with is let in where it is called"),
+            new Row(GeneratedClass.BehaviorInterface.class,
+                    m -> RECORDED.applies().contains(m.key()), Kind.TYPED_INGRESS,
+                    "an implementation lets in what it is handed; what Java answers an injected"
+                            + " behavior with is let in where it is called"),
             new Row(GeneratedClass.BehaviorInterface.class, named("<init>"), Kind.INFRASTRUCTURE,
                     "the constructor a Java implementation of an injected behavior calls"),
             new Row(GeneratedClass.BehaviorInterface.class,
-                    m -> m.name().startsWith("$construct$") && !m.takesNothing(),
+                    m -> RECORDED.factories().contains(m.name()) && !m.takesNothing(),
                     Kind.TYPED_INGRESS, "builds a declared output through its __construct"),
             new Row(GeneratedClass.BehaviorInterface.class,
-                    m -> m.name().startsWith("$construct$") && m.takesNothing(),
+                    m -> RECORDED.factories().contains(m.name()) && m.takesNothing(),
                     Kind.INFRASTRUCTURE, "hands out a unit's one value"),
-            new Row(GeneratedClass.BehaviorImpl.class, named("<init>"), Kind.INFRASTRUCTURE,
-                    "takes the behaviors it depends on, whose answers are let in where they are"
-                            + " called"),
-            new Row(GeneratedClass.BehaviorImpl.class, named("apply"), Kind.TYPED_INGRESS,
-                    "lets in what it is handed"),
+            new Row(GeneratedClass.BehaviorImpl.class,
+                    m -> m.name().equals("<init>") && RECORDED.implementations().contains(m.key()),
+                    Kind.INFRASTRUCTURE, "takes the behaviors it depends on, whose answers are let"
+                            + " in where they are called"),
+            new Row(GeneratedClass.BehaviorImpl.class,
+                    m -> m.name().equals("apply") && RECORDED.implementations().contains(m.key()),
+                    Kind.TYPED_INGRESS, "lets in what it is handed"),
             // Codecs.
-            new Row(GeneratedClass.Codec.class, m -> m.own() && m.isStatic(), Kind.INFRASTRUCTURE,
+            new Row(GeneratedClass.Codec.class, m -> m.isStatic() && m.takesNothing()
+                    && CODEC_FACTORIES.contains(m.name()), Kind.INFRASTRUCTURE,
                     "hands out a codec"),
             new Row(GeneratedClass.Decoder.class, named("decode"), Kind.UNTYPED_INGRESS,
                     "reads through Raoh"),
-            new Row(GeneratedClass.Decoder.class,
-                    m -> m.isStatic() && m.flags().contains(AccessFlag.SYNTHETIC) && m.method(),
-                    Kind.UNTYPED_INGRESS, "a step of the reading, which no host source can name"),
             new Row(GeneratedClass.Decoder.class, named("INSTANCE"), Kind.INFRASTRUCTURE,
                     "the decoder's one instance"),
             new Row(GeneratedClass.Encoder.class, named("encode"), Kind.OBSERVATION,
@@ -215,7 +302,7 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
             new Row(GeneratedClass.Encoder.class, named("INSTANCE"), Kind.INFRASTRUCTURE,
                     "the encoder's one instance"),
             // What a module publishes.
-            new Row(GeneratedClass.Values.class, m -> m.own() && m.isStatic() && m.takesNothing(),
+            new Row(GeneratedClass.Values.class, m -> RECORDED.published().contains(m.key()),
                     Kind.OBSERVATION, "answers a published value"),
             // A lambda is applied by its own instance, which no host can get.
             new Row(GeneratedClass.Lambda.class, named("apply").and(m -> !m.isStatic()),

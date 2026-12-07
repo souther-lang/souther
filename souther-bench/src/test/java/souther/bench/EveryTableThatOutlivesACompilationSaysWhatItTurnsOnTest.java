@@ -103,7 +103,7 @@ class EveryTableThatOutlivesACompilationSaysWhatItTurnsOnTest {
             Map.entry("souther.compiler.fmt.Spacing#FACES", READ_ONLY),
             Map.entry("souther.compiler.check.WhatALibraryLeavesAsShipped$Shipped#READS",
                     READ_ONLY),
-            Map.entry("souther.compiler.codegen.WhatItRunsOn#VERSIONS", READ_ONLY),
+            Map.entry("souther.compiler.jvm.Library$Versions#SAID", READ_ONLY),
             Map.entry("souther.compiler.revision.RevisionWorkDone#DONE",
                     "a count of the work done, which no answer is worked out of"));
 

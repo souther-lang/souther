@@ -126,10 +126,10 @@ class EveryOperationSaysWhetherItsWorkGrowsWithWhatItIsHandedTest {
         FIXED.put("InvariantFailure.of(String, String, String, String, String, int)", abort);
         FIXED.put("InvariantFailure.unnamed(String, String, String, String, int)", abort);
         FIXED.put("UnreachableReached.reached(String, String, int, int)", abort);
-        String version = "a library's version, read once from the artifact a class came from and"
-                + " kept for that class, compared with the one it must be";
-        FIXED.put("Contract.requireLibrary(Class, String, String, String)", version);
-        FIXED.put("Contract.requireRuntime(String)", version);
+        FIXED.put("Contract.require(Class, String, String, String, String[])",
+                "the version of each library class a generated class names, a list its compiler"
+                        + " wrote, read once for each artifact they were loaded from and compared"
+                        + " with the one it must be");
         FIXED.put("Patterns.read(Lookup, String, Class, String[])",
                 "a pattern's machine made once for a class, from the image the compiler wrote into it");
 

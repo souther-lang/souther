@@ -1,8 +1,5 @@
 package souther.compiler.codegen;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
@@ -21,101 +18,46 @@ import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
-import java.util.Comparator;
-import java.util.List;
+import java.util.EnumMap;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Properties;
-import java.util.SequencedMap;
-import java.util.TreeMap;
+import java.util.NavigableSet;
+import java.util.TreeSet;
+
+import souther.compiler.jvm.Library;
 
 /**
  * Puts in front of everything a generated class does the check that the libraries it runs on are
  * the ones it was generated for ({@code [#generated-classes-run-on-their-compilers-runtime]}).
  *
- * <p>Which libraries those are is read off the class itself: every class it names, in its constant
- * pool and in the types its members take and answer, is a class of some library, and a library it
- * names no class of is one it does not run on. So a class that decodes JSON asks for raoh-json and
- * one that does not never does, and a library a later generator starts using is asked for by the
- * classes that use it without a list here to keep up. The class of each library the check is
- * handed is one the generated class names, so the version read is that of the artifact the class
- * it runs was loaded from.
+ * <p>What is checked is read off the class itself: every class it names, in its constant pool and
+ * in the types its members take and answer, that is of a library {@link Library} pins to a
+ * version, each class by its own name. So a class that decodes JSON asks for raoh-json and one
+ * that does not never does, a library a later generator starts using is asked for by the classes
+ * that use it without a list here to keep up, and no class a class runs on goes unasked because
+ * another of its library was asked instead. The runtime is one of these libraries, and the
+ * check's own class is one of its classes every class names.
  *
  * <p>The check is the first thing the class's static initializer does, and every class gets one.
  * Generated code runs in a method of a generated class: a static method or a constructor, which
  * initializes the class first, or an instance method of an object a constructor made. So no
- * generated code begins a computation before the class it is in has checked. Every class checks
- * the runtime, since each calls into it to check at all.
+ * generated code begins a computation before the class it is in has checked.
  */
 final class WhatItRunsOn {
 
     private WhatItRunsOn() {}
 
-    private record Library(String groupId, String artifactId) {
-
-        String coordinate() {
-            return groupId + ":" + artifactId;
-        }
-    }
-
-    private static final Library RUNTIME = new Library("org.souther-lang", "souther-runtime");
-
-    /**
-     * Each package a generated class may name a class of, longest first, and the library it is of.
-     * Empty where the library's version is not held: the JDK, which the class file's version
-     * already pins, and a representation the host hands in — a JSON tree, a jOOQ record — whose
-     * library is the host's to choose and is read only through Raoh, which is held. A package
-     * outside this list is a Souther module's.
-     */
-    private static final List<Map.Entry<String, Optional<Library>>> BY_PACKAGE = List.of(
-            Map.entry("java/", Optional.empty()),
-            Map.entry("souther/runtime/", Optional.of(RUNTIME)),
-            Map.entry("net/unit8/raoh/json/", Optional.of(new Library("net.unit8.raoh", "raoh-json"))),
-            Map.entry("net/unit8/raoh/jooq/", Optional.of(new Library("net.unit8.raoh", "raoh-jooq"))),
-            Map.entry("net/unit8/raoh/", Optional.of(new Library("net.unit8.raoh", "raoh"))),
-            Map.entry("tools/jackson/", Optional.empty()),
-            Map.entry("org/jooq/", Optional.empty()));
-
-    /** The version of each library generated code is generated for, as the build wrote them. */
-    private static final Properties VERSIONS = versions();
-
-    private static Properties versions() {
-        Properties out = new Properties();
-        try (InputStream in = WhatItRunsOn.class.getResourceAsStream("libraries.properties")) {
-            if (in == null) {
-                throw new IllegalStateException("the compiler carries no libraries.properties;"
-                        + " its build writes one beside this class");
-            }
-            out.load(in);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return out;
-    }
-
-    private static String versionOf(Library library) {
-        String version = VERSIONS.getProperty(library.coordinate());
-        if (version == null || version.isEmpty() || version.startsWith("${")) {
-            throw new IllegalStateException("the compiler was built saying no version of "
-                    + library.coordinate());
-        }
-        return version;
-    }
-
     private static final ClassDesc CD_Contract = ClassDesc.of("souther.runtime.Contract");
 
-    private static final MethodTypeDesc MTD_requireRuntime =
-            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String);
-
-    private static final MethodTypeDesc MTD_requireLibrary = MethodTypeDesc.of(ConstantDescs.CD_void,
+    private static final MethodTypeDesc MTD_require = MethodTypeDesc.of(ConstantDescs.CD_void,
             ConstantDescs.CD_Class, ConstantDescs.CD_String, ConstantDescs.CD_String,
-            ConstantDescs.CD_String);
+            ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType());
 
     /** {@code bytes} with the check in front of its static initializer, which it gains if it has
      *  none. */
     static byte[] checkedBeforeItRuns(byte[] bytes) {
         ClassModel model = Descriptors.parse(bytes);
-        SequencedMap<Library, ClassDesc> held = libraries(model);
+        Map<Library, NavigableSet<String>> named = named(model);
+        ClassDesc self = model.thisClass().asSymbol();
         CodeTransform first = new CodeTransform() {
             @Override
             public void accept(CodeBuilder code, CodeElement element) {
@@ -124,7 +66,7 @@ final class WhatItRunsOn {
 
             @Override
             public void atStart(CodeBuilder code) {
-                check(code, held);
+                check(code, self, named);
             }
         };
         ClassTransform everyClass = new ClassTransform() {
@@ -146,7 +88,7 @@ final class WhatItRunsOn {
                 if (!initializes) {
                     cb.withMethodBody(ConstantDescs.CLASS_INIT_NAME, Descriptors.MTD_void,
                             ClassFile.ACC_STATIC, code -> {
-                                check(code, held);
+                                check(code, self, named);
                                 code.return_();
                             });
                 }
@@ -155,13 +97,10 @@ final class WhatItRunsOn {
         return Descriptors.transform(model, everyClass);
     }
 
-    /**
-     * The libraries other than the runtime that {@code model} names a class of, each by its
-     * coordinate and with the first such class by name, which the check reads the library's
-     * version beside.
-     */
-    private static SequencedMap<Library, ClassDesc> libraries(ClassModel model) {
-        SequencedMap<Library, ClassDesc> out = new TreeMap<>(Comparator.comparing(Library::coordinate));
+    /** Each class of a pinned library {@code model} names, by library, the runtime first. */
+    private static Map<Library, NavigableSet<String>> named(ClassModel model) {
+        Map<Library, NavigableSet<String>> out = new EnumMap<>(Library.class);
+        named(CD_Contract, out);
         for (PoolEntry entry : model.constantPool()) {
             switch (entry) {
                 case ClassEntry c -> named(c.asSymbol(), out);
@@ -179,7 +118,7 @@ final class WhatItRunsOn {
         return out;
     }
 
-    private static void namedIn(String descriptor, SequencedMap<Library, ClassDesc> out) {
+    private static void namedIn(String descriptor, Map<Library, NavigableSet<String>> out) {
         if (descriptor.startsWith("(")) {
             MethodTypeDesc type = MethodTypeDesc.ofDescriptor(descriptor);
             named(type.returnType(), out);
@@ -189,37 +128,37 @@ final class WhatItRunsOn {
         }
     }
 
-    private static void named(ClassDesc named, SequencedMap<Library, ClassDesc> out) {
+    private static void named(ClassDesc named, Map<Library, NavigableSet<String>> out) {
         ClassDesc type = named;
         while (type.isArray()) {
             type = type.componentType();
         }
-        if (type.isPrimitive()) {
-            return;
-        }
-        String internal = type.descriptorString().substring(1, type.descriptorString().length() - 1);
-        for (Map.Entry<String, Optional<Library>> each : BY_PACKAGE) {
-            if (internal.startsWith(each.getKey())) {
-                ClassDesc of = type;
-                each.getValue()
-                        .filter(library -> !library.equals(RUNTIME))
-                        .ifPresent(library -> out.merge(library, of,
-                                (kept, other) -> kept.descriptorString()
-                                        .compareTo(other.descriptorString()) <= 0 ? kept : other));
-                return;
-            }
+        if (type.isClassOrInterface()) {
+            String binary = type.descriptorString()
+                    .substring(1, type.descriptorString().length() - 1).replace('/', '.');
+            Library.of(type).filter(Library::pinned)
+                    .ifPresent(library -> out.computeIfAbsent(library, _ -> new TreeSet<>())
+                            .add(binary));
         }
     }
 
-    private static void check(CodeBuilder code, SequencedMap<Library, ClassDesc> held) {
-        code.loadConstant(versionOf(RUNTIME));
-        code.invokestatic(CD_Contract, "requireRuntime", MTD_requireRuntime);
-        held.forEach((library, of) -> {
-            code.loadConstant(of);
+    private static void check(CodeBuilder code, ClassDesc self,
+                              Map<Library, NavigableSet<String>> named) {
+        named.forEach((library, classes) -> {
+            code.loadConstant(self);
             code.loadConstant(library.groupId());
             code.loadConstant(library.artifactId());
-            code.loadConstant(versionOf(library));
-            code.invokestatic(CD_Contract, "requireLibrary", MTD_requireLibrary);
+            code.loadConstant(library.version());
+            code.loadConstant(classes.size());
+            code.anewarray(ConstantDescs.CD_String);
+            int at = 0;
+            for (String each : classes) {
+                code.dup();
+                code.loadConstant(at++);
+                code.loadConstant(each);
+                code.aastore();
+            }
+            code.invokestatic(CD_Contract, "require", MTD_require);
         });
     }
 }

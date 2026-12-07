@@ -228,6 +228,23 @@ public final class JvmClassNames {
     }
 
     /**
+     * Refuses {@code module} where its package is one a library its classes run on has
+     * ({@link Library}): a package is of one artifact, and the JVM would take a class of either
+     * for the other's.
+     *
+     * @throws CompileException at the module's declaration
+     */
+    public static void rejectALibrarysPackage(Hir.Module module) {
+        String own = SoutherJvmAbi.packageOf(module.name());
+        Library.ofPackage(own).ifPresent(library -> {
+            throw CompileException.of(Diagnostic.at(module.pos())
+                    .say(new ModuleMessage.AModuleIsInALibrarysPackage(module.name(), own,
+                            library.groupId() + ":" + library.artifactId()))
+                    .build());
+        });
+    }
+
+    /**
      * Refuses {@code module} for {@code found}, a finding of {@link #aClassNamedAsAPackage} about
      * it.
      *
