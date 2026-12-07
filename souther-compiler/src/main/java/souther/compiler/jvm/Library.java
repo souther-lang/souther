@@ -14,10 +14,16 @@ import java.util.Properties;
  * Each library generated code names a class of, other than the JDK, and the packages it names
  * them in ({@code [#generated-classes-run-on-their-compilers-runtime]}).
  *
- * <p>A class is a library's by its package, matched whole: a package is of one artifact, so a
- * package a library has is not a module's ({@code [#no-module-is-in-a-package-of-a-library]}),
- * and a package under one of its packages is no package of it. What each artifact holds is read
- * off the artifact itself by the test that holds this table to the classes the compiler emits.
+ * <p>The packages are the ones generated code names a class in, and no other package of the
+ * artifact: what a package of a library is for is that generated code may reach it, and what the
+ * artifact holds besides is the library's own. The test that holds this table to the classes the
+ * compiler emits asks both, and which artifact each named class was loaded from.
+ *
+ * <p>A class is a library's by its package, matched whole, and a package under one of these is no
+ * package of it. That is this compiler's rule and not the JVM's, which lets two artifacts hold
+ * classes of one package: so no module is in one of these packages
+ * ({@code [#no-module-is-in-a-package-of-a-library]}), and the package of a class is enough to
+ * tell whose it is.
  *
  * <p>A library is pinned to a version, the one this compiler was built against, or is the host's:
  * a representation the host hands in — a JSON tree — whose version the host chooses and which
@@ -26,8 +32,7 @@ import java.util.Properties;
  */
 public enum Library {
 
-    RUNTIME("org.souther-lang", "souther-runtime", true,
-            "souther.exact", "souther.runtime", "souther.runtime.meta", "souther.temporal"),
+    RUNTIME("org.souther-lang", "souther-runtime", true, "souther.runtime"),
     RAOH("net.unit8.raoh", "raoh", true, "net.unit8.raoh", "net.unit8.raoh.decode",
             "net.unit8.raoh.decode.builtin", "net.unit8.raoh.decode.combinator",
             "net.unit8.raoh.decode.map", "net.unit8.raoh.encode"),
@@ -95,7 +100,8 @@ public enum Library {
             for (Library each : values()) {
                 for (String in : each.packages) {
                     if (out.put(in, each) != null) {
-                        throw new IllegalStateException("the package " + in + " is of one artifact");
+                        throw new IllegalStateException("the package " + in
+                                + " is listed for two libraries, and tells neither apart");
                     }
                 }
             }

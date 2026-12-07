@@ -189,6 +189,25 @@ class ALibraryIsTheVersionItsArtifactSaysItIsTest {
         assertTrue(said(missing).contains(OTHER + " is not found"), said(missing));
     }
 
+    /**
+     * What was read is kept for the class it was read of, and not for the place it was read at: a
+     * jar put where another was, loaded by a loader of its own, is read again, and what the first
+     * loader's class was found to be stays its own.
+     */
+    @Test
+    void aClassLoadedAgainFromTheSamePlaceIsReadAgain() throws Exception {
+        Path at = jar("replaced", ANCHOR, Map.of(METADATA, pom(GROUP, ARTIFACT, "1.2.3")), "1.2.3");
+        Class<?> before = loadedFrom(at);
+        require(before, "1.2.3", ANCHOR);
+        Files.delete(at);
+        assertEquals(at, jar("replaced", ANCHOR, Map.of(METADATA, pom(GROUP, ARTIFACT, "1.2.4")),
+                "1.2.4"));
+        Class<?> after = loadedFrom(at);
+        require(after, "1.2.4", ANCHOR);
+        assertThrows(IncompatibleLibraryError.class, () -> require(after, "1.2.3", ANCHOR));
+        require(before, "1.2.3", ANCHOR);
+    }
+
     @Test
     void whatIsReadIsBesideTheClassAndNotTheFirstCopyOnTheClassPath() throws Exception {
         Path first = directory("first", ANCHOR, Map.of(METADATA, pom(GROUP, ARTIFACT, "1.2.3")));

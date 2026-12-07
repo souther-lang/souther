@@ -268,9 +268,16 @@ class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
         return library.groupId() + ":" + library.artifactId();
     }
 
+    /**
+     * Each class generated code names is the JDK's, generated, or of the library the table says
+     * by the artifact it was loaded from; and the packages the table lists are the ones generated
+     * code names a class in, no more. A package of a library's artifact that generated code is
+     * not to reach, such as the runtime's own arithmetic, is no row, so a class that reached it
+     * would fail here.
+     */
     @Test
     void everyClassGeneratedCodeNamesIsOfTheLibraryTheTableSays() throws Exception {
-        Map<Library, Path> artifacts = new TreeMap<>();
+        Map<Library, Set<String>> packages = new TreeMap<>();
         for (Map.Entry<String, Set<ClassDesc>> generated : NAMED.entrySet()) {
             for (ClassDesc each : generated.getValue()) {
                 if (CLASSES.containsKey(binaryName(each))) {
@@ -293,19 +300,12 @@ class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
                 pom.load(new ByteArrayInputStream(metadata));
                 assertEquals(coordinate(said.get()),
                         pom.getProperty("groupId") + ":" + pom.getProperty("artifactId"));
-                artifacts.put(said.get(), artifact);
+                packages.computeIfAbsent(said.get(), _ -> new TreeSet<>()).add(each.packageName());
             }
         }
         for (Library library : Library.values()) {
-            Path artifact = artifacts.get(library);
-            assertTrue(artifact != null, "no generated class names a class of " + library);
-            Set<String> names = entries(artifact).keySet();
-            for (String in : library.packages()) {
-                String dir = in.replace('.', '/') + "/";
-                assertTrue(names.stream().anyMatch(each -> each.startsWith(dir)
-                                && each.indexOf('/', dir.length()) < 0),
-                        coordinate(library) + " at " + artifact + " holds no package " + in);
-            }
+            assertEquals(Set.copyOf(library.packages()), packages.getOrDefault(library, Set.of()),
+                    "the packages generated code names a class of " + coordinate(library) + " in");
         }
     }
 

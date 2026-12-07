@@ -229,8 +229,9 @@ public final class JvmClassNames {
 
     /**
      * Refuses {@code module} where its package is one a library its classes run on has
-     * ({@link Library}): a package is of one artifact, and the JVM would take a class of either
-     * for the other's.
+     * ({@link Library}). The JVM would load both; it is the check of what a generated class runs
+     * on that tells a library's class by its package alone, and a module's class there would be
+     * taken for the library's.
      *
      * @throws CompileException at the module's declaration
      */

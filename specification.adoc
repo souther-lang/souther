@@ -5236,7 +5236,7 @@ Two more come from names rather than sizes:
 
 One more comes from the libraries the classes run on:
 
-* [[no-module-is-in-a-package-of-a-library]]no module's package may be a package of a library its classes run on — the souther-runtime, Raoh, and the libraries whose values a decoder reads (<<e2112>>). A package is of one artifact, so the JVM would take a class of either for the other's, and the check of what a class runs on (<<generated-classes-run-on-their-compilers-runtime>>) tells a library's class by its package. Only those packages are refused, matched whole: `+module net.unit8.raoh.demo+` is in a package no library has, and no namespace of a library is reserved beyond the packages it has.
+* [[no-module-is-in-a-package-of-a-library]]no module's package may be a package generated code names a class of a library in — the souther-runtime's, Raoh's, and those of the libraries whose values a decoder reads (<<e2112>>). The JVM would load a module's classes there beside the library's; the rule is the compiler's, because the check of what a class runs on (<<generated-classes-run-on-their-compilers-runtime>>) tells a library's class by its package alone, and would take a module's class there for the library's. Only those packages are refused, matched whole: `+module net.unit8.raoh.demo+` is in a package no library has, and no namespace of a library is reserved beyond the packages it has.
 
 Of the three sizes, the first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met. The rules of names and of a library's packages are decided by the check of the module, before anything is emitted.
 
@@ -7963,8 +7963,9 @@ Reported at the type where the module is one this compilation declares or reads;
 [,text]
 ----
 The classes of module `net.unit8.raoh` are in the package `net.unit8.raoh`, which is a package of
-`net.unit8.raoh:raoh`, a library the generated classes run on. A package belongs to one artifact, so
-the JVM would take the module's classes and the library's for one another. Rename the module.
+`net.unit8.raoh:raoh`, a library the generated classes run on. The generated classes are checked
+against the version of each library they use, and a class is told to be the library's by its
+package, so the module's classes would be checked as Raoh's. Rename the module.
 ----
 
 Reported at the `+module+` line (<<no-module-is-in-a-package-of-a-library>>).

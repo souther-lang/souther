@@ -43,8 +43,17 @@ public final class Contract {
 
     private Contract() {}
 
-    /** What each artifact was found to say it is, by its location and the artifact asked of it. */
-    private static final ConcurrentMap<String, Found> FOUND = new ConcurrentHashMap<>();
+    /**
+     * What the artifact each loaded class came from was found to say, by the artifact asked of it.
+     * Kept by the class itself, which is what was checked: a class of another loader is asked
+     * again, even from a file at the same path, and what is kept goes with its loader.
+     */
+    private static final ClassValue<ConcurrentMap<String, Found>> FOUND = new ClassValue<>() {
+        @Override
+        protected ConcurrentMap<String, Found> computeValue(Class<?> type) {
+            return new ConcurrentHashMap<>();
+        }
+    };
 
     /**
      * Refuses to go on unless every one of {@code classes}, found as {@code asking} finds them,
@@ -77,7 +86,7 @@ public final class Contract {
         record Undetermined(String reason) implements Found {}
     }
 
-    /** What the artifact the class {@code named} is loaded from, as {@code asking} finds it, says. */
+    /** What the artifact the class {@code named}, as {@code asking} finds it, was loaded from says. */
     private static Found found(Class<?> asking, String named, String groupId, String artifactId) {
         Class<?> loaded;
         try {
@@ -86,17 +95,17 @@ public final class Contract {
             return new Found.Undetermined(named + " is not found where " + asking.getName()
                     + " finds its classes");
         }
+        return FOUND.get(loaded).computeIfAbsent(groupId + ":" + artifactId,
+                _ -> read(loaded, groupId, artifactId));
+    }
+
+    /** What the artifact {@code loaded} came from says {@code groupId:artifactId} is. */
+    private static Found read(Class<?> loaded, String groupId, String artifactId) {
         CodeSource source = loaded.getProtectionDomain().getCodeSource();
         URL location = source == null ? null : source.getLocation();
         if (location == null) {
-            return new Found.Undetermined(named + " was loaded from no location");
+            return new Found.Undetermined(loaded.getName() + " was loaded from no location");
         }
-        return FOUND.computeIfAbsent(location + " " + groupId + ":" + artifactId,
-                at -> read(location, groupId, artifactId));
-    }
-
-    /** What the artifact at {@code location} says {@code groupId:artifactId} is. */
-    private static Found read(URL location, String groupId, String artifactId) {
         Properties said = new Properties();
         String metadata = "META-INF/maven/" + groupId + "/" + artifactId + "/pom.properties";
         try (InputStream in = open(location, metadata)) {
