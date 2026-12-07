@@ -26,9 +26,19 @@ import org.junit.jupiter.api.Test;
  */
 class AValueAHostHandsOverIsLetInAsTheRuntimeHoldsItsTypeTest {
 
-    private static final Function<Object, Object> A_DECIMAL = v -> Admissions.carrier(BigDecimal.class, v);
-    private static final Function<Object, Object> A_WHOLE_NUMBER = v -> Admissions.carrier(Long.class, v);
+    private static final Function<Object, Object> A_DECIMAL =
+            AValueAHostHandsOverIsLetInAsTheRuntimeHoldsItsTypeTest::aDecimal;
+    private static final Function<Object, Object> A_WHOLE_NUMBER =
+            AValueAHostHandsOverIsLetInAsTheRuntimeHoldsItsTypeTest::aWholeNumber;
     private static final Function<Object, Object> A_TEXT = Admissions::text;
+
+    private static Object aDecimal(Object value) {
+        return Admissions.carrier(BigDecimal.class, value);
+    }
+
+    private static Object aWholeNumber(Object value) {
+        return Admissions.carrier(Long.class, value);
+    }
 
     @Test
     void aBuilderAddsAKeyOnlyWhereTheLanguageHoldsNoneEqualToIt() {
