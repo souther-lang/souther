@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -47,6 +48,56 @@ class WhatThisCommandCannotDecideItRefusesTest {
             assertEquals(2, run.code(), written + " was read as a coordinate");
             assertTrue(run.err().contains(written), run.err());
         }
+    }
+
+    /**
+     * A half that is no part of a coordinate is refused: nothing is written outside the directory
+     * this runs in.
+     */
+    @Test
+    void aHalfThatIsNoPartOfACoordinateIsRefusedAndNothingIsWritten(@TempDir Path directory)
+            throws IOException {
+        for (String written : List.of("com.acme:../x", "com.acme:a/b", "com.acme:.x", "../x:y")) {
+            Run run = run(directory, written, "--module", "m");
+
+            assertEquals(2, run.code(), written + " was taken");
+            try (Stream<Path> wrote = Files.list(directory)) {
+                assertEquals(List.of(), wrote.toList(), written);
+            }
+            assertFalse(Files.exists(directory.resolveSibling("x")), written);
+        }
+    }
+
+    /**
+     * Every name this command derives that reaches a disk is one every disk keeps: the directory
+     * it makes for the artifactId, the model's file named after the module, and the package the
+     * module's classes are compiled into. Where one is not, nothing is written, and what was
+     * refused is named. A directory given with {@code --dir} is the author's, and the artifactId
+     * is then only a coordinate's.
+     */
+    @Test
+    void aNameThisCommandDerivesIsOneEveryDiskKeepsOrNothingIsWritten(@TempDir Path directory)
+            throws IOException {
+        Map<List<String>, String> refused = Map.of(
+                List.of("com.acme:aux", "--module", "m"), "aux/",
+                List.of("com.acme:Con.app", "--module", "m"), "Con.app/",
+                List.of("com.acme:demo", "--module", "aux"), "src/main/souther/aux.sou",
+                List.of("com.acme:demo", "--module", "acme.con"), "acme/con/",
+                List.of("aux:demo"), "aux/demo/",
+                List.of("com.acme:aux", "--dir", "demo"), "com/acme/aux/",
+                List.of("--build", "none", "--module", "nul"), "src/main/souther/nul.sou");
+        for (Map.Entry<List<String>, String> each : refused.entrySet()) {
+            Run run = run(directory, each.getKey().toArray(String[]::new));
+
+            assertEquals(2, run.code(), each.getKey() + " was taken");
+            assertTrue(run.err().contains(each.getValue()), each.getKey() + ": " + run.err());
+            try (Stream<Path> wrote = Files.list(directory)) {
+                assertEquals(List.of(), wrote.toList(), each.getKey().toString());
+            }
+        }
+        Run there = run(directory, "com.acme:aux", "--module", "m", "--dir", "elsewhere");
+
+        assertEquals(0, there.code(), there.err());
     }
 
     /**

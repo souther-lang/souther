@@ -9,6 +9,7 @@ import souther.compiler.diag.HumanRenderer;
 import souther.compiler.diag.Located;
 import souther.compiler.diag.Messages;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.JvmClassName;
 import souther.compiler.Compiler;
 import souther.compiler.query.Compilation;
 import souther.compiler.meta.ModulePath;
@@ -190,7 +191,8 @@ public final class SoutherProcessor extends AbstractProcessor {
             String simple = binaryName.substring(lastDot + 1) + ".class";
             try (InputStream in = filer.getResource(StandardLocation.CLASS_PATH, pkg, simple)
                     .openInputStream()) {
-                return BoundedRead.bytes(in, BoundedRead.CLASS_FILE_BYTES);
+                byte[] bytes = BoundedRead.bytes(in, BoundedRead.CLASS_FILE_BYTES);
+                return JvmClassName.declaredBy(bytes, binaryName) ? bytes : null;
             } catch (IOException | IllegalArgumentException | UnsupportedOperationException _) {
                 return null;
             }

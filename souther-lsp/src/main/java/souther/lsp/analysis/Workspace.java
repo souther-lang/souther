@@ -10,6 +10,7 @@ import souther.compiler.io.ConfinedTree;
 import souther.compiler.io.LimitExceededException;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Abandonment;
+import souther.lsp.protocol.DocumentUri;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -292,7 +293,7 @@ public final class Workspace {
                         switch (entry) {
                             case ConfinedTree.Reached.RegularFile file -> {
                                 if (file.relative().endsWith(SUFFIX)) {
-                                    sources.put(tree.root().resolve(file.relative()).toUri().toString(),
+                                    sources.put(DocumentUri.of(tree.root().resolve(file.relative())),
                                             readOrEmpty(tree, file.relative()));
                                 }
                             }
