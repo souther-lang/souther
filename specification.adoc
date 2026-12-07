@@ -7965,7 +7965,7 @@ Reported at the type where the module is one this compilation declares or reads;
 The classes of module `net.unit8.raoh` are in the package `net.unit8.raoh`, which is a package of
 `net.unit8.raoh:raoh`, a library the generated classes run on. The generated classes are checked
 against the version of each library they use, and a class is told to be the library's by its
-package, so the module's classes would be checked as Raoh's. Rename the module.
+package, so the module's classes would be checked as `net.unit8.raoh:raoh`'s. Rename the module.
 ----
 
 Reported at the `+module+` line (<<no-module-is-in-a-package-of-a-library>>).
