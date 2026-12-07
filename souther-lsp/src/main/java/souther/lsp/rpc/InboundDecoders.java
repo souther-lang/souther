@@ -3,6 +3,7 @@ package souther.lsp.rpc;
 import net.unit8.raoh.Ok;
 import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
+import souther.lsp.protocol.DocumentUri;
 import souther.lsp.protocol.Position;
 import souther.lsp.protocol.Range;
 import tools.jackson.databind.JsonNode;
@@ -33,27 +34,31 @@ public final class InboundDecoders {
     private InboundDecoders() {
     }
 
+    /** A {@code uri}, as the document it names is held: {@link DocumentUri#canonical}. */
+    private static final Decoder<JsonNode, String> URI_OF_A_FILE =
+            string().map(DocumentUri::canonical);
+
     /** {@code { textDocument: { uri, text } }} */
     public static final Decoder<JsonNode, Params.DidOpen> DID_OPEN =
             field("textDocument",
-                    combine(field("uri", string()), field("text", string())).map(Params.DidOpen::new))
+                    combine(field("uri", URI_OF_A_FILE), field("text", string())).map(Params.DidOpen::new))
                     .asDecoder();
 
     /** {@code { textDocument: { uri }, contentChanges: [ { text }, ... ] }} — full sync, so the last
      * change carries the whole document. */
     public static final Decoder<JsonNode, Params.DidChange> DID_CHANGE =
-            combine(field("textDocument", field("uri", string()).asDecoder()),
+            combine(field("textDocument", field("uri", URI_OF_A_FILE).asDecoder()),
                     field("contentChanges", list(field("text", string()).asDecoder())))
                     .map((uri, texts) -> new Params.DidChange(uri, texts.get(texts.size() - 1)));
 
     /** {@code { changes: [ { uri, type }, ... ] }} — which way a file changed is not read. */
     public static final Decoder<JsonNode, Params.WatchedFiles> WATCHED_FILES =
-            field("changes", list(field("uri", string()).asDecoder())).asDecoder()
+            field("changes", list(field("uri", URI_OF_A_FILE).asDecoder())).asDecoder()
                     .map(Params.WatchedFiles::new);
 
     /** {@code [ { uri, name }, ... ]} — the name is the client's label for a folder and not read. */
     private static final Decoder<JsonNode, List<String>> FOLDER_URIS =
-            list(field("uri", string()).asDecoder());
+            list(field("uri", URI_OF_A_FILE).asDecoder());
 
     /** {@code { event: { added: [ { uri, name } ], removed: [ { uri, name } ] } }} */
     public static final Decoder<JsonNode, Params.WorkspaceFoldersChange> WORKSPACE_FOLDERS_CHANGE =
@@ -63,7 +68,7 @@ public final class InboundDecoders {
 
     /** {@code { textDocument: { uri } }} */
     public static final Decoder<JsonNode, Params.DocRef> DOC_REF =
-            field("textDocument", field("uri", string()).asDecoder()).asDecoder().map(Params.DocRef::new);
+            field("textDocument", field("uri", URI_OF_A_FILE).asDecoder()).asDecoder().map(Params.DocRef::new);
 
     /** A {@code { line, character }} position object. */
     private static final Decoder<JsonNode, Position> POSITION =
@@ -71,7 +76,7 @@ public final class InboundDecoders {
 
     /** {@code { textDocument: { uri }, position: { line, character } }} */
     public static final Decoder<JsonNode, Params.PositionParams> POSITION_PARAMS =
-            combine(field("textDocument", field("uri", string()).asDecoder()), field("position", POSITION))
+            combine(field("textDocument", field("uri", URI_OF_A_FILE).asDecoder()), field("position", POSITION))
                     .map(Params.PositionParams::new);
 
     /** {@code { query }} */
@@ -80,7 +85,7 @@ public final class InboundDecoders {
 
     /** {@code { textDocument: { uri }, positions: [ { line, character }, ... ] }} */
     public static final Decoder<JsonNode, Params.PositionsParams> POSITIONS_PARAMS =
-            combine(field("textDocument", field("uri", string()).asDecoder()),
+            combine(field("textDocument", field("uri", URI_OF_A_FILE).asDecoder()),
                     field("positions", list(POSITION)))
                     .map(Params.PositionsParams::new);
 
@@ -92,7 +97,7 @@ public final class InboundDecoders {
 
     /** {@code { textDocument: { uri }, range: { start, end } }} — the codeAction context is ignored. */
     public static final Decoder<JsonNode, Params.RangeParams> DOC_RANGE =
-            combine(field("textDocument", field("uri", string()).asDecoder()),
+            combine(field("textDocument", field("uri", URI_OF_A_FILE).asDecoder()),
                     field("range", combine(field("start", POSITION), field("end", POSITION)).map(Range::new)))
                     .map(Params.RangeParams::new);
 

@@ -84,7 +84,9 @@ public interface ModulePath {
     /**
      * The class file of {@code binaryName} from the first of {@code entries} that has it and does
      * not withhold it, or null when none does. The one walk of a class path, with or without
-     * something withheld.
+     * something withheld. What an entry holds where the class would be is the class only where it
+     * says it is ({@link JvmClassName#declaredBy}); another class there is passed over for the
+     * entries after it.
      */
     private static byte[] found(List<Path> entries, String binaryName,
                                 BiPredicate<Path, String> withheld) {
@@ -94,7 +96,7 @@ public interface ModulePath {
                 continue;
             }
             byte[] bytes = read(entry, resource);
-            if (bytes != null) {
+            if (bytes != null && JvmClassName.declaredBy(bytes, binaryName)) {
                 return bytes;
             }
         }
@@ -152,10 +154,10 @@ public interface ModulePath {
                 // The resource is a name a source file chose, and the directory may be a project's
                 // class output that somebody else wrote; neither is allowed to reach past it.
                 ConfinedTree classes = ConfinedTree.at(entry);
-                // A directory answers for a class under the name the class has, as a jar does. A
-                // disk that does not tell case apart hands over demo/Order.class for demo/order,
-                // which is another class and, to a loader, none. Which file it is comes before
-                // what it holds: another class is none whatever its size and whoever may read it.
+                // A disk that does not tell case apart hands over demo/Order.class for
+                // demo/order.class. That file is passed over before it is read, so one larger than
+                // a class may be is not read to find out it is another class's; what is read is
+                // still held to what it says it is, by the walk that asked.
                 Path file;
                 try {
                     file = classes.resolve(resource).toRealPath();

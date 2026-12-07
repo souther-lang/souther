@@ -8,6 +8,9 @@ import souther.compiler.io.BoundedRead;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -96,6 +99,26 @@ class ModulePathTest {
                 jar(dir.resolve("second.jar"), second)));
 
         assertArrayEquals(CLASS, path.bytes("shared.billing.Amount"));
+    }
+
+    /**
+     * What an entry holds where the class would be is the class only where it says it is: a jar's
+     * entry may be named anything, and one holding another class is passed over for the entry
+     * after it, as a loader would hold it to its name.
+     */
+    @Test
+    void anEntryHoldingAnotherClassUnderTheNameIsPassedOver(@TempDir Path dir) throws IOException {
+        byte[] other = ClassFile.of().build(ClassDesc.of("shared.billing.amount"),
+                build -> build.withSuperclass(ConstantDescs.CD_Object));
+        byte[] amount = ClassFile.of().build(ClassDesc.of("shared.billing.Amount"),
+                build -> build.withSuperclass(ConstantDescs.CD_Object));
+        ModulePath path = ModulePath.ofClassPath(List.of(
+                jar(dir.resolve("misnamed.jar"), other),
+                classesDir(Files.createDirectories(dir.resolve("named")), amount)));
+
+        assertArrayEquals(amount, path.bytes("shared.billing.Amount"));
+        assertNull(ModulePath.ofClassPath(List.of(jar(dir.resolve("alone.jar"), other)))
+                .bytes("shared.billing.Amount"));
     }
 
     @Test

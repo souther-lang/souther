@@ -80,16 +80,16 @@ public final class Central implements BackendFetch.Source {
      * be built from it: letters, digits, dots, dashes and underscores, starting with a letter or a
      * digit. Nothing a path or an address reads otherwise can be one.
      */
-    record Coordinate(String value) {
+    public record Coordinate(String value) {
 
-        Coordinate {
+        public Coordinate {
             if (!valid(value)) {
                 throw new IllegalArgumentException("not a coordinate: " + value);
             }
         }
 
         /** The coordinate {@code value} is, where it is one. */
-        static Optional<Coordinate> read(String value) {
+        public static Optional<Coordinate> read(String value) {
             return valid(value) ? Optional.of(new Coordinate(value)) : Optional.empty();
         }
 
