@@ -39,13 +39,15 @@ class CompileGrowingMapFoldTest {
         return (Map<?, ?>) ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("m");
     }
 
-    /** How many times the compiled module calls {@code method} on the runtime's map helpers. */
+    /** How many times the compiled module calls {@code method} on the runtime's map helpers, apart
+     *  from a decoder's rekeying of a map it reads, which builds that map in a builder of its own
+     *  and is no part of a walk. */
     private int callsTo(String src, String method) {
         int calls = 0;
         for (ClassFileImage emitted : Compiler.compile(src).values()) {
             for (java.lang.classfile.MethodModel m : java.lang.classfile.ClassFile.of()
                     .parse(emitted.bytes()).methods()) {
-                if (m.code().isEmpty()) {
+                if (m.code().isEmpty() || m.methodName().stringValue().startsWith("__rekey$")) {
                     continue;
                 }
                 for (java.lang.classfile.CodeElement element : m.code().get()) {

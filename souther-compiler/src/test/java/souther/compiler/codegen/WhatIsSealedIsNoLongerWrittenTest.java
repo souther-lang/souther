@@ -54,8 +54,9 @@ class WhatIsSealedIsNoLongerWrittenTest {
         Emissions out = written();
         out.rewrite(QUOTE, _ -> EmittedBytes.of(QUOTE, "rewritten"));
 
-        assertEquals(Map.of(Emitted.value("demo", "Quote"),
-                        ClassFileImage.of(EmittedBytes.of(QUOTE, "rewritten"))),
+        // As written, with the check of what it runs on that sealing puts before it runs.
+        assertEquals(Map.of(Emitted.value("demo", "Quote"), ClassFileImage.of(
+                        WhatItRunsOn.checkedBeforeItRuns(EmittedBytes.of(QUOTE, "rewritten")))),
                 out.seal());
     }
 

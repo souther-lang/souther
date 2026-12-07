@@ -428,6 +428,21 @@ is free to change it. A program holding classes of two versions holds two contra
 runtime, and is not supported: it is rebuilt with one compiler, as a module of another version is
 refused where it is compiled against.
 
+A generated class MUST be checked against the libraries it runs on before it begins a computation:
+the souther-runtime, and of Raoh each of `+raoh+`, `+raoh-json+` and `+raoh-jooq+` that the class names,
+each at exactly the version the compiler was built with. What a class is checked against is decided
+from the classes it names: each class of those libraries it names is checked, so a program that uses
+no class of `+raoh-json+` or `+raoh-jooq+` does not need them, and no class it runs on goes unchecked
+because another of its library was. A class is a library's by its package, matched whole, and no
+module is in a package of one (<<no-module-is-in-a-package-of-a-library>>). Each class's version is
+read from the artifact it was loaded from — the `+pom.properties+` at the path of that library's
+group and id, which Maven writes into every artifact and which an archive holding several artifacts
+holds one of for each — and not looked up by name on the class path. A version that differs in any
+part is refused; so is one that cannot be determined — a class that is not there, no location, no
+metadata, or metadata naming another artifact — and the refusal says which of the two it is. A refusal is an
+`+IncompatibleLibraryError+` and not a broken constraint (<<jvm-abort>>), and nothing turns the check
+off. It tells a mismatched library from the right one; it says nothing of where either came from.
+
 A module on the class path needs another when what it declares names it — in a field's type, a
 spread, an invariant, a helper an invariant calls, or the output an `+exposing+` clause declares for a
 composition. A `+let+` body
@@ -5219,7 +5234,11 @@ Two more come from names rather than sizes:
 * [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A name the compiler makes up is no declaration's (<<a-generated-name-is-no-declarations-name>>), so the one pair that comes to one class is two behaviors whose names differ in the case of their first letter alone, both capitalizing into one class name (<<jvm-behavior>>). Two class names that differ only in case are refused as one class as well, and so are two modules of one compilation where a name of one, or a name it is under, differs only in case from one of the other, at the later of the two — `+shop+` and `+Shop+`, and `+shop.order+` and `+Shop.customer+` too, which are under `+shop+` and `+Shop+`: a class is a file and each part of a module's name a directory wherever classes are written out, a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, and what a module compiles to is not to depend on the disk it is written to. The names compared are the ones written, a class's and a package's as <<a-word-java-keeps-is-written-with-a-dollar>> spells them, and not the model's: `+shop.int+` is written under `+shop/int$+`, which no disk takes for `+shop/INT+`, so the two modules stand together, while `+shop.record+` and `+shop.Record+`, written as they are, do not. So a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here. The rule is the language's own and the table of no file system: it says which names a module may hold together on any machine, and not that two names it keeps apart are two files on every disk.
 * [[no-class-is-named-as-a-package]]no class a type is emitted as may be called what a module's package is called, or what a package that one is under is called (<<e2111>>). The Java Language Specification holds a class and a package of one name to be one name declared twice (§7.1), so beside a `+data Order+` of `+module demo+` there is no `+module demo.Order+` and no `+module demo.Order.shipping+`: the JVM holds the class and the package together, and Java source then names neither. The name is not changed to make room, since a type called `+Order+` that Java reads as `+Order$+` because of a module written elsewhere would be a name decided by what else is compiled. It is asked of every module the compilation declares or reads off the class path, and of the class path by name: whether it holds a class called what a package of this module is called, which is one question for each part of the module's name. A class path lists nothing, and asking it after every type would be a question to each of its entries for each type, so a package of Java's own classes there, and a Souther module there that this compilation imports nothing of, are outside what is asked. A directory classes are written to is asked as well, because two compiles into one directory are where a module the second imports nothing of still comes to stand beside its classes: a compile MUST NOT write a class beside a package of its name, or a class into a package of the name of a class, that another source is recorded as having written there, and writes nothing where it would.
 
-Of the three sizes, the first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met. Both rules of names are decided by the check of the module, before anything is emitted.
+One more comes from the libraries the classes run on:
+
+* [[no-module-is-in-a-package-of-a-library]]no module's package may be a package generated code names a class of a library in — the souther-runtime's, Raoh's, and those of the libraries whose values a decoder reads (<<e2112>>). The JVM would load a module's classes there beside the library's; the rule is the compiler's, because the check of what a class runs on (<<generated-classes-run-on-their-compilers-runtime>>) tells a library's class by its package alone, and would take a module's class there for the library's. Only those packages are refused, matched whole: `+module net.unit8.raoh.demo+` is in a package no library has, and no namespace of a library is reserved beyond the packages it has.
+
+Of the three sizes, the first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met. The rules of names and of a library's packages are decided by the check of the module, before anything is emitted.
 
 [[a-pattern-runs-as-a-machine-a-class-holds]]A pattern (<<string-patterns>>) is run as a machine the compiler builds from what the pattern means and writes into the class, and that machine, written out, MUST be within the characters a generated class is given for one pattern (<<e2109>>). No text decides a match: a class runs the machine and hands no pattern text to an engine. The text the author wrote may be kept beside it, as what a decoder's failure quotes (<<decoder-error>>), and is never read to decide one. So whether a string is one of a pattern's strings is answered by walking the machine over the string once: for a given pattern the time is proportional to the string's length and no stack grows with it. Where the compiler can afford to make the machine deterministic a character costs one step, and where it cannot the class runs the machine the pattern's shape builds instead, which answers the same. Which of the two a class holds is not a limit. Every admitted pattern has a machine (<<a-pattern-is-admitted-within-three-limits>>), so what can put one past this is how many characters its machine takes written out, which turns on how large the sets the pattern writes are and not on its states alone.
 
@@ -5245,7 +5264,7 @@ The class-file version of the generated `+.class+` is fixed at Java 25 (major 69
 [#jvm-nullness]
 === Nullness
 
-No generated value is ever null. Absence is `+Option+` (<<optional>>), a failure is a case of the output union (<<unmarked-sum>>), and a collection holds neither a null key nor a null value — so no accessor, factory, codec or `+apply+` hands one back.
+No generated value is ever null. Absence is `+Option+` (<<optional>>), a failure is a case of the output union (<<unmarked-sum>>), and a collection holds neither a null key nor a null value — so no accessor, factory, codec or `+apply+` hands one back. A null a host hands over is refused where it would enter, at whatever depth it stands (<<a-value-java-hands-over-is-let-in-as-its-type>>).
 
 Every generated class carries JSpecify's `+@NullMarked+`, and souther-runtime carries it on its own packages, so a consumer's compiler knows that too. It matters most where a compiler acts on it: Kotlin reads the annotation off the class file and types what it names as non-null, where without it the type is a platform type and a null check is neither required nor possible. The annotation is read by name, so the JSpecify jar need not be on the consumer's classpath.
 
@@ -5270,7 +5289,8 @@ public final class Submitted extends java.lang.Record {
     // ...
     private final LocalDateTime submittedAt;
 
-    Submitted(...) { ... }                    // canonical, package-private
+    private Submitted(...) { ... }            // canonical, private
+    public static synthetic Submitted new:inside(...)    // what generated code builds through
 
     public Employee applicant() { ... }       // one accessor per component
     public String toString() { ... }          // Submitted[applicant=..., ...]
@@ -5298,7 +5318,7 @@ A generated data, a newtype and a tuple compare with their own kind and nothing 
 
 A `+List+`, a `+Set+` and a `+Map+` implement the JDK interfaces of those names, and a foreign implementation may be on the other side of an `+equals+`. A `+List+` therefore keeps the `+List+` contract — elements compared by their own `+equals+` — because a list that compared them by value equality would be equal to a JDK list that was not equal back. The language's question is answered by a separate pair of methods the runtime calls.
 
-Reading one is not comparing two. `+Map.get+`, `+Map.containsKey+` and `+Set.member+` read the collection they are given by the index it carries: every collection Souther builds is indexed by value equality, and so is the `+Set+` a field decodes into. A `+Map+` a field decodes into is a JDK map, and a boundary map's key is a `+String+`, a temporal, an enumeration or a newtype over one of those (<<collections>>) — for each of those the two agree. A `+java.util.Map+` handed in from Java with some other key is answered by its own index. Comparing two collections normalizes both first, since Java's equality is finer and a foreign collection may hold two elements the language calls one.
+Reading one is not comparing two. `+Map.get+`, `+Map.containsKey+` and `+Set.member+` read the collection they are given by the index it carries, and every `+Set+` and `+Map+` the domain holds is one the runtime built, indexed by value equality: one Java hands over is built again as it is let in (<<a-value-java-hands-over-is-let-in-as-its-type>>), and a decoder builds one as it reads. A `+java.util.Set+` or `+Map+` reaching a read is a fault of the code that let it through, and is refused rather than answered by Java's index. Comparing two collections normalizes both first, since Java's equality is finer and a foreign collection may hold two elements the language calls one — a value compared with one Java holds is a question Java can still ask.
 
 A `+Set+` and a `+Map+` cannot do both. Which element a set holds and which key a map finds is decided by the hash the trie is indexed by, and there is one index, not two: `+contains+` and `+get+` answer the language's question, and `+equals+` and `+hashCode+` follow them rather than the elements' own. Against a foreign `+java.util.Set+` holding the same `+Decimal+` at another scale, `+equals+` is therefore not symmetric. Only Java interop can build that pair — a set Souther built is compared with a set Souther built — and the alternative would be a set whose `+contains+` found an element and whose hash said it was not there.
 
@@ -5350,7 +5370,11 @@ An injected behavior (a `+behavior+` with no `+let+`) is instead an abstract cla
 [#jvm-construction-privacy]
 === Preventing exposure of construction authority
 
-A data's constructor is non-public (package-private): nothing reaches the fields without the invariant. The checked entry `+__construct+` is public for an exposed data and non-public otherwise, so a construction declared in another module (<<closed-construction>>) has the path its declaration names, and a data a module keeps to itself has none. The Java implementation of a behavior with no implementation extends the generated abstract base class (<<java-base-class>>) and constructs failure cases via the base's `+protected+` factories; it may be placed outside the generated package.
+A data's constructor is private: nothing reaches the fields without the invariant. [[the-domains-entry-is-no-name-a-host-can-write]]Generated code builds a value and calls a behavior's implementation through the domain's entries, which MUST be named so that no Java or Kotlin source can write the name: each is the name of the entry a host calls with `+:inside+` after it — `+new:inside+` beside a value class's constructor, `+__construct:inside+` beside `+__construct+`, `+apply:inside+` beside a behavior implementation's `+apply+`. A member a host has no business calling at all is named the same way or is not reachable from a host's source: the check of what a behavior ensures and of a newtype's invariant, a module's helpers, and the factory of a lambda's class, whose constructor and shared instance are private. A step of a decoder's reading is reached from that decoder's class alone, and is private to it. The JVM takes a `+:+` in a method's name and the Java and Kotlin grammars do not, so a host can neither call one nor override it, and they are public and synthetic, which lets the generated code of any module reach them and keeps them out of what a host reads as API. Every other member a host can name lets in what it is handed (<<a-value-java-hands-over-is-let-in-as-its-type>>), reads it through a derived decoder, reads or writes out a value the domain holds, or builds what holds nothing of the host's. The boundary is what the language can write, not the JVM's access control: reflection, method handles, `+Unsafe+` and code written as bytecode reach these entries, as they reach a private constructor, and are outside what this guards. The checked entry `+__construct+` is public for an exposed data and non-public otherwise, so a construction declared in another module (<<closed-construction>>) has the path its declaration names, and a data a module keeps to itself has none. The Java implementation of a behavior with no implementation extends the generated abstract base class (<<java-base-class>>) and constructs failure cases via the base's `+protected+` factories; it may be placed outside the generated package.
+
+[[a-value-java-hands-over-is-let-in-as-its-type]]A value a host hands to the domain MUST be let in as the value of its type the runtime holds, or refused. That is an argument of a behavior's public `+apply+`, a field handed to `+__construct+`, to a bridge case's public constructor or to an injected behavior's base-class factory, and what an injected behavior answers. A `+null+` is refused at every position. A value the domain keeps as it was handed is one of a class no host can make: its carrier class itself, or a member of a sealed hierarchy this compiler closed. So a value of a subclass of its carrier is refused, as a `+BigDecimal+` a host extended would bring its own arithmetic and equality in. Text is let in as a `+String+` is (<<string-canonical>>), and a `+List+`, `+Set+` or `+Map+` is built again as the runtime's own collection, its members let in by their own types — so nothing the host still holds reaches into the domain, and a set or map Java built by its own equality holds what the language's equality says it holds. A refusal aborts (<<jvm-abort>>). A type that appears at a host boundary is one whose concrete representation of a value at that boundary is settled, so a function, a tuple, a `+Rational+` or a type still being inferred reaching one is a fault of the compiler and not of the model.
+
+[[what-the-domain-built-is-not-let-in-again]]A value the domain built MUST NOT be let in again. Generated code, a module's own or another's, calls a behavior and builds a value through the domain's entries (<<the-domains-entry-is-no-name-a-host-can-write>>), which hold the declaration's clauses — `+requires+`, `+ensures+`, the invariant — and skip the letting in, since what they are handed is what generated code made. A value of another module's type is built through its `+__construct:inside+` even where it declares no invariant, so an invariant its module comes to declare is held without the caller being built again. A derived decoder builds the runtime's own collections as it reads, so what it hands on is already what the domain holds. Every `+Set+` and `+Map+` the domain holds is therefore one the runtime built, and reading one asks the language's equality (<<jvm-collection-equality>>).
 
 What is guaranteed to Java is that no unvalidated value can be created — not that no value can be created. `+$Codec.decoder()+` is public API (<<jvm-codec>>) and `+__construct+` is public for an exposed data, so Java may build one at any time; the invariant is checked on both paths (<<invariant-on-construct>>), a decode violation becoming a `+Result+` failure. A unit data ignores input and decodes (<<codec-generation>>), so its `+decoder()+` lets anyone construct it — but a unit data has nothing to validate.
 
@@ -7932,6 +7956,19 @@ so Java code cannot refer to both. Rename the type or the module.
 ----
 
 Reported at the type where the module is one this compilation declares or reads; and at the `+module+` line, naming the class, where the class path holds a class called what a package of the module is called (<<no-class-is-named-as-a-package>>).
+
+[#e2112]
+=== A module is in a package of a library
+
+[,text]
+----
+The classes of module `net.unit8.raoh` are in the package `net.unit8.raoh`, which is a package of
+`net.unit8.raoh:raoh`, a library the generated classes run on. The generated classes are checked
+against the version of each library they use, and a class is told to be the library's by its
+package, so the module's classes would be checked as `net.unit8.raoh:raoh`'s. Rename the module.
+----
+
+Reported at the `+module+` line (<<no-module-is-in-a-package-of-a-library>>).
 
 [#e2301]
 === A declaration is not written in its form

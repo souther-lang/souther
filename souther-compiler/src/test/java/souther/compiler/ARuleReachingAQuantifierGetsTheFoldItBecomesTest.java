@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
 import java.util.List;
+import souther.compiler.codegen.Backend;
 import souther.compiler.jvm.ClassFileImage;
 
 import java.util.Map;
@@ -64,7 +65,7 @@ class ARuleReachingAQuantifierGetsTheFoldItBecomesTest {
         Map<String, ClassFileImage> classes = Compiler.compile(ONLY_FROM_A_RULE);
         Class<?> fns = loadingAll(classes, "quantified.$Fns");
 
-        Method fold = fns.getDeclaredMethod("List$foldFrom",
+        Method fold = fns.getDeclaredMethod(Backend.helperMethod("List.foldFrom"),
                 Object.class, Object.class, Object.class, Object.class);
         assertNotNull(fold);
         fold.setAccessible(true);

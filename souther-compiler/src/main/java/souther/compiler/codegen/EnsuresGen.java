@@ -36,12 +36,12 @@ import static souther.compiler.codegen.JvmTypes.unbox;
 /**
  * The class a behavior's declared relation is checked by.
  *
- * <p>{@code check(Object p0, …, Object pn, Object value)} runs every rule the answer satisfies and
+ * <p>{@code check:inside(Object p0, …, Object pn, Object value)} runs every rule the answer satisfies and
  * aborts at the first that does not hold. Three callers reach it — the behavior's own {@code apply},
  * the crossing an injected answer enters generated code by, and a row validating a fixture — so it
  * is a class of its own with one address they all name the same way.
  *
- * <p>{@code checkCase(Object p0, …, Object pn, String case)} is the same declaration asked of
+ * <p>{@code checkCase:inside(Object p0, …, Object pn, String case)} is the same declaration asked of
  * weaker evidence: the case the answer is, where no value was written. An {@code example} row
  * writing a bare case name has stated that much — an arm is a reference to the answer — so the
  * rules that case decides on its own are run and the rest stay undecided. Two entry points and one
@@ -61,6 +61,16 @@ import static souther.compiler.codegen.JvmTypes.unbox;
  * answer may satisfy several guards — a data may be a case of two sums its module declares.
  */
 final class EnsuresGen {
+
+    /**
+     * The entry checking an answer, and the one checking a case. Each is a domain's entry
+     * ({@link CodegenContext#inside(String)}): what a rule is run over is what generated code
+     * hands it — a value the domain built, or one a crossing has let in — and a host is to name no
+     * way to run the model's code over anything else.
+     */
+    static final String CHECK = CodegenContext.inside("check");
+
+    static final String CHECK_CASE = CodegenContext.inside("checkCase");
 
     private final CodegenContext ctx;
 
@@ -91,9 +101,10 @@ final class EnsuresGen {
                 byCase.toArray(new ClassDesc[0]));
         return ctx.build(cd, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
-            cb.withMethodBody("check", check, ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC,
+            cb.withMethodBody(CHECK, check, CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC,
                     code -> emitCheck(code, cd, contract));
-            cb.withMethodBody("checkCase", checkCase, ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC,
+            cb.withMethodBody(CHECK_CASE, checkCase,
+                    CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC,
                     code -> emitCheckByCase(code, cd, contract));
         });
     }

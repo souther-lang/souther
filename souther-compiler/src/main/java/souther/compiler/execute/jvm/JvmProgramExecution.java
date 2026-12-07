@@ -178,7 +178,7 @@ public final class JvmProgramExecution implements ProgramExecution {
         try {
             ctfe = Class.forName(SoutherJvmAbi.nameOf(new GeneratedClass.Ctfe(
                     new GeneratedClass.Value(written.type()))).binaryName(), true, loader);
-            if ((boolean) ctfe.getMethod("check", parameterOf(written.value()))
+            if ((boolean) ctfe.getMethod(Backend.invariantCheck(), parameterOf(written.value()))
                     .invoke(null, argumentOf(written.value()))) {
                 return new ConstantOutcome.Holds();
             }

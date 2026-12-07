@@ -37,6 +37,7 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
             data NotFound = { id: TodoId }
 
             behavior findTodo : (id: TodoId) -> Todo | NotFound
+                constructs Todo, Title, NotFound
 
             fake findTodo
                 | (TodoId(1)) -> Todo { id = TodoId(1), title = Title("write the SQL"), done = false }
@@ -62,9 +63,10 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
             package example.moved;
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
-                    return id.equals(new TodoId(1L))
-                            ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
-                            : new NotFound(id);
+                    return id.value() == 1L
+                            ? $construct$Declared$example$moved$Todo(id,
+                                    $construct$Declared$example$moved$Title("write the SQL"), false)
+                            : $construct$Declared$example$moved$NotFound(id);
                 }
             }
             """;
@@ -74,9 +76,10 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
             package example.moved;
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
-                    return id.equals(new TodoId(1L))
-                            ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
-                            : new NotFound(id);
+                    return id.value() == 1L
+                            ? $construct$Declared$example$moved$Todo(id,
+                                    $construct$Declared$example$moved$Title("write the SQL"), false)
+                            : $construct$Declared$example$moved$NotFound(id);
                 }
 
                 public String apply(String debug) {
@@ -97,9 +100,10 @@ class AnEntryIsHandedOverOnTheTermsARowIsTest {
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
                     System.setProperty("%s", Thread.currentThread().getName());
-                    return id.equals(new TodoId(1L))
-                            ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
-                            : new NotFound(id);
+                    return id.value() == 1L
+                            ? $construct$Declared$example$moved$Todo(id,
+                                    $construct$Declared$example$moved$Title("write the SQL"), false)
+                            : $construct$Declared$example$moved$NotFound(id);
                 }
             }
             """.formatted(RAN_ON);

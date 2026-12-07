@@ -8,8 +8,6 @@ import souther.compiler.types.TypeSymbol;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
 import java.lang.constant.ClassDesc;
-import java.lang.constant.ConstantDescs;
-import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 
 /**
@@ -49,12 +47,9 @@ final class ResultBoundary {
             code.ifeq(next);
             ClassDesc bridge = ctx.bridgeCaseClass(member);
             Type held = TypeOps.caseBindType(member);
-            code.new_(bridge);
-            code.dup();
             code.aload(slot);
             JvmTypes.castFromObject(code, held, ctx);
-            code.invokespecial(bridge, "<init>",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, JvmTypes.jvmType(held, ctx)));
+            CodegenContext.newInside(code, bridge, JvmTypes.jvmType(held, ctx));
             code.areturn();
             code.labelBinding(next);
         }

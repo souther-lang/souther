@@ -45,7 +45,7 @@ import static souther.compiler.codegen.Descriptors.*;
 import static souther.compiler.codegen.JvmTypes.*;
 
 /**
- * Generates a data/sum/unit value class: its fields, package-private constructor, accessors, value
+ * Generates a data/sum/unit value class: its fields, private constructor, accessors, value
  * equality/hashCode, and the invariant-checking {@code __construct} (spec §builtin-types, §jvm-output). Each
  * type's codecs are emitted by the {@link CodecGen} it holds; body expressions through a {@link BodyGen}
  * built per method.
@@ -195,7 +195,7 @@ final class ValueClassGen {
         List<ValueShape.Invariant> clauses = shapeOf(data).invariants();
         out.put(new GeneratedClass.Ctfe(valueOf(data)), ctx.build(cdCtfe, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
-            emitClauseCheck(cb, "check", cdName, data, fields, clauses);
+            emitClauseCheck(cb, CTFE_CHECK, cdName, data, fields, clauses);
             for (int i = 0; i < clauses.size(); i++) {
                 emitClauseCheck(cb, ctfeClauseCheck(i), cdName, data, fields,
                         List.of(clauses.get(i)));
@@ -203,15 +203,23 @@ final class ValueClassGen {
         }));
     }
 
+    /**
+     * The name of the {@code $Ctfe} method checking the whole invariant. Each of its methods is a
+     * domain's entry ({@link CodegenContext#inside(String)}): the invariant is run over what the
+     * compiler or a decoder hands it, and a host is to name no way to run the model's code over
+     * anything else.
+     */
+    static final String CTFE_CHECK = CodegenContext.inside("check");
+
     /** The name of the {@code $Ctfe} method checking the clause declared {@code i}th. */
     static String ctfeClauseCheck(int index) {
-        return "check$" + index;
+        return CodegenContext.inside("check$" + index);
     }
 
     private void emitClauseCheck(ClassBuilder cb, String method, ClassDesc cdName, Hir.Data data,
                                  SequencedMap<String, Type> fields, List<ValueShape.Invariant> clauses) {
         cb.withMethodBody(method, MethodTypeDesc.of(ConstantDescs.CD_boolean, fieldDescs(fields)),
-                ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC, code -> {
+                CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
                     BodyGen gen = new BodyGen(ctx, code, data, cdName, 0, Places.NUMBERED_NOWHERE);
                     bindFields(gen, data);
                     for (ValueShape.Invariant clause : clauses) {
@@ -388,11 +396,20 @@ final class ValueClassGen {
             cb.with(recordComponents(held));
             cb.withInterfaceSymbols(ifaces);
             emitField(cb, "value", held.get("value"));
-            // Public, unlike a case class's: a bridge case carries no invariant of its own and the
-            // value it holds was already built through that type's own checking path, so there is
-            // nothing here for a non-public constructor to guard. A Java implementation of an
-            // injected behavior has to be able to answer with this member.
-            emitCtor(cb, cdB, held, ClassFile.ACC_PUBLIC);
+            // Public, unlike a case class's: a Java implementation of an injected behavior has to be
+            // able to answer with this member. A bridge case carries no invariant of its own, so
+            // what is left to hold of the value Java hands it is that it is a value of the member's
+            // type, and it is let in here.
+            ClassDesc value = jvmType(held.get("value"));
+            emitCtor(cb, cdB, held, MethodTypeDesc.of(ConstantDescs.CD_void, value),
+                    ClassFile.ACC_PUBLIC, true);
+            // Generated code answering with the member is handing over a value the domain holds,
+            // so it builds the case through one that stores it as it is. A record has one
+            // canonical constructor, so this one takes a second argument that only tells the two
+            // apart.
+            MethodTypeDesc stores = MethodTypeDesc.of(ConstantDescs.CD_void, value, ConstantDescs.CD_Void);
+            emitCtor(cb, cdB, held, stores, ClassFile.ACC_PRIVATE, false);
+            emitNewInside(cb, cdB, held, stores);
             emitValueEquality(cb, cdB, held);
             emitToString(cb, cdB, cdB.displayName(), held);
             emitAccessors(cb, cdB, held);
@@ -768,34 +785,67 @@ final class ValueClassGen {
     }
 
     /**
-     * Emits the canonical constructor: the components in declaration order, package-private, so a
-     * value is built inside the module or through the invariant-checking {@code __construct} and not
-     * by a Java caller writing {@code new} (spec §field-visibility). Package-private is not foreign
-     * closed off, though — an injected behavior's Java implementation shares this package and can
-     * write {@code new} directly, exactly as it can call the {@code protected} factory
-     * ({@code Backend.emitDataFactory}) or the record's own accessor. This is that construction's
-     * one choke point regardless of which of those three a caller used, so each field is
-     * canonicalized here, once, rather than trusted to have been canonicalized by whichever door the
-     * caller happened to take.
+     * Emits the canonical constructor: the components in declaration order, private, so Java does
+     * not build a value by writing {@code new}, from this package or any other (spec
+     * §jvm-construction-privacy). Generated code builds one through the domain's entry beside it
+     * ({@link #emitNewInside}), with values the domain holds, and Java through the
+     * invariant-checking {@code __construct}, which lets in what it is handed first; so the
+     * constructor stores what it is handed.
      */
     private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields) {
-        emitCtor(cb, cdName, fields, 0);
+        MethodTypeDesc stores = MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(fields));
+        emitCtor(cb, cdName, fields, stores, ClassFile.ACC_PRIVATE, false);
+        emitNewInside(cb, cdName, fields, stores);
     }
 
-    private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields, int flags) {
-        cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(fields)), flags, code -> {
+    /**
+     * Emits a constructor of type {@code type} with {@code flags}, storing the fields, which it
+     * takes first, and letting each in ({@link Admission}) where {@code admits}: where Java can
+     * call it, what it is handed is whatever Java holds.
+     */
+    private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields,
+                          MethodTypeDesc type, int flags, boolean admits) {
+        cb.withMethodBody("<init>", type, flags, code -> {
             code.aload(0);
             code.invokespecial(CD_Record, "<init>", MTD_void);
             int slot = 1;
             for (Map.Entry<String, Type> f : fields.entrySet()) {
                 code.aload(0);
                 load(code, slot, f.getValue());
-                CanonicalizeAtCrossing.emit(ctx, code, f.getValue());
+                if (admits) {
+                    Admission.emit(ctx, code, f.getValue(), jvmType(f.getValue()));
+                }
                 code.putfield(cdName, member(f.getKey()), jvmType(f.getValue()));
                 slot += width(f.getValue());
             }
             code.return_();
         });
+    }
+
+    /**
+     * Emits {@code new:inside} ({@link CodegenContext#NEW_INSIDE}): a static taking the
+     * fields and answering the value {@code stores}, a constructor that does not let them in,
+     * builds of them. Its name is none Java source can write, so it is generated code's way to build
+     * a value of the type, whichever module the code is in. A constructor that takes more than the
+     * fields is handed {@code null} for the rest.
+     */
+    private void emitNewInside(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields,
+                               MethodTypeDesc stores) {
+        cb.withMethodBody(CodegenContext.NEW_INSIDE, MethodTypeDesc.of(cdName, fieldDescs(fields)),
+                CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
+                    code.new_(cdName);
+                    code.dup();
+                    int slot = 0;
+                    for (Type t : fields.values()) {
+                        load(code, slot, t);
+                        slot += width(t);
+                    }
+                    for (int i = fields.size(); i < stores.parameterCount(); i++) {
+                        code.aconst_null();
+                    }
+                    code.invokespecial(cdName, "<init>", stores);
+                    code.areturn();
+                });
     }
 
     private void emitConstructMethod(ClassBuilder cb, ClassDesc cdName, Hir.Data data,
@@ -811,29 +861,28 @@ final class ValueClassGen {
             throw new IllegalStateException("`" + data.declaredKey() + "` declares __construct"
                     + declared.descriptorString() + ", and it offers " + offered.descriptor());
         }
+        // Java calls __construct with what it holds, so it lets each field in and goes on as the
+        // domain's entry beside it, which generated code calls with values the domain holds.
+        String inside = CodegenContext.inside(offered.method());
         cb.withMethod(offered.method(), offered.methodType(),
                 ClassFile.ACC_STATIC | ctx.pub(data.name()), mb -> {
                     mb.with(SignatureAttribute.of(
                             MethodSignature.parseFrom(constructSignature(fields, cdName))));
                     mb.withCode(code -> {
-                        BodyGen gen = new BodyGen(ctx, code, data, cdName, 0,
-                                Places.NUMBERED_NOWHERE);
-
-                        // Canonicalized in the argument slots themselves, before a clause below reads
-                        // any of them by the binding bindFields is about to install: a public
-                        // __construct is a crossing in its own right (ADR-0002 lets another module
-                        // call it directly, not only through the canonicalizing factory this module's
-                        // own behaviors go through), and a clause reading a slot this skipped would
-                        // check the invariant against a value the constructor is about to replace.
                         int argSlot = 0;
                         for (Type t : fields.values()) {
-                            if (CanonicalizeAtCrossing.reachesString(t)) {
-                                load(code, argSlot, t);
-                                CanonicalizeAtCrossing.emit(ctx, code, t);
-                                store(code, argSlot, t);
-                            }
+                            load(code, argSlot, t);
+                            Admission.emit(ctx, code, t, jvmType(t));
                             argSlot += width(t);
                         }
+                        code.invokestatic(cdName, inside, offered.methodType());
+                        code.areturn();
+                    });
+                });
+        cb.withMethod(inside, offered.methodType(), CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, mb -> {
+                    mb.withCode(code -> {
+                        BodyGen gen = new BodyGen(ctx, code, data, cdName, 0,
+                                Places.NUMBERED_NOWHERE);
 
                         bindFields(gen, data);
 

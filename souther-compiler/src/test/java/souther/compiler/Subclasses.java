@@ -2,6 +2,8 @@ package souther.compiler;
 
 import souther.compiler.jvm.ClassFileImage;
 
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
@@ -15,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -50,9 +53,39 @@ public final class Subclasses {
 
     /** A directory holding {@code generated} and, compiled against it from {@code source},
      * {@code className}: what a loader of its own is made over. */
-    public static synchronized Path beside(Map<String, ClassFileImage> generated,
-                                           String className, String source) throws Exception {
+    public static Path beside(Map<String, ClassFileImage> generated,
+                              String className, String source) throws Exception {
+        DiagnosticCollector<JavaFileObject> said = new DiagnosticCollector<>();
         Path classesDir = Files.createTempDirectory("souther-gen");
+        if (!javac(generated, classesDir, Map.of(className, source), said)) {
+            throw new IllegalStateException("javac failed for " + className + ": "
+                    + errorsOf(said));
+        }
+        return classesDir;
+    }
+
+    /** The errors javac reports compiling {@code sources}, each a class by its binary name, beside
+     *  {@code generated} in one run: none where they compile. */
+    public static List<Diagnostic<? extends JavaFileObject>> refusals(
+            Map<String, ClassFileImage> generated, Map<String, String> sources) throws Exception {
+        DiagnosticCollector<JavaFileObject> said = new DiagnosticCollector<>();
+        javac(generated, Files.createTempDirectory("souther-gen"), sources, said);
+        return said.getDiagnostics().stream()
+                .filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
+                .toList();
+    }
+
+    private static List<String> errorsOf(DiagnosticCollector<JavaFileObject> said) {
+        return said.getDiagnostics().stream()
+                .filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
+                .map(d -> d.getMessage(Locale.ROOT))
+                .toList();
+    }
+
+    private static synchronized boolean javac(Map<String, ClassFileImage> generated,
+                                              Path classesDir, Map<String, String> sources,
+                                              DiagnosticCollector<JavaFileObject> said)
+            throws Exception {
         for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
             Path p = classesDir.resolve(e.getKey().replace('.', '/') + ".class");
             Files.createDirectories(p.getParent());
@@ -63,17 +96,15 @@ public final class Subclasses {
         classPath.addAll(CLASS_PATH);
         FILES.setLocationFromPaths(StandardLocation.CLASS_PATH, classPath);
         FILES.setLocationFromPaths(StandardLocation.CLASS_OUTPUT, List.of(classesDir));
-        JavaFileObject written = new SimpleJavaFileObject(
+        List<JavaFileObject> written = new ArrayList<>();
+        sources.forEach((className, source) -> written.add(new SimpleJavaFileObject(
                 URI.create("string:///" + className.replace('.', '/') + ".java"),
                 JavaFileObject.Kind.SOURCE) {
             @Override
             public CharSequence getCharContent(boolean ignoreEncodingErrors) {
                 return source;
             }
-        };
-        if (!JAVAC.getTask(null, FILES, null, List.of(), null, List.of(written)).call()) {
-            throw new IllegalStateException("javac failed for " + className);
-        }
-        return classesDir;
+        }));
+        return JAVAC.getTask(null, FILES, said, List.of(), null, written).call();
     }
 }

@@ -42,6 +42,7 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
             data Page = { tags: List<Tag> }
 
             behavior pick : (query: Query) -> Page
+                constructs Page, Tag
                 ensures carries(query, value)
 
             let carries (query: Query, page: Page): Bool =
@@ -55,9 +56,11 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
 
     private static final String ANSWERS = """
             package probe.opt;
+            import java.util.List;
             public final class PickImpl extends $Behavior.Pick {
                 @Override public Page apply(Query query) {
-                    return new Page(java.util.List.of(new Tag("dragons")));
+                    return $construct$Declared$probe$opt$Page(
+                            List.of($construct$Declared$probe$opt$Tag("dragons")));
                 }
             }
             """;
@@ -65,9 +68,10 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
     /** An answer that carries the tag it was asked for: both oracles admit it. */
     private static final String DROPS_THE_TAG = """
             package probe.opt;
+            import java.util.List;
             public final class PickImpl extends $Behavior.Pick {
                 @Override public Page apply(Query query) {
-                    return new Page(java.util.List.of());
+                    return $construct$Declared$probe$opt$Page(List.of());
                 }
             }
             """;

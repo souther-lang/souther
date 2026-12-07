@@ -270,6 +270,14 @@ uses the generated classes needs Java 25 as well, whatever runs the compiler: th
 classes, `souther-runtime` and the `raoh` library the generated decoders call are compiled for
 Java 25.
 
+A generated class also refuses to start on any `souther-runtime`, `raoh`, `raoh-json` or
+`raoh-jooq` other than the exact versions its compiler was built with, and on one whose version it
+cannot read. It reads the version from the jar each library class it uses was loaded from — the
+`META-INF/maven/<groupId>/<artifactId>/pom.properties` Maven writes into every jar — so a fat or
+shaded jar runs as long as it keeps those files, as Maven Shade does by default. The
+refusal is an `IncompatibleLibraryError` thrown before the class runs anything, and it says which
+library, which version was required, and what was loaded or why its version could not be read.
+
 ## Start a project
 
 ```sh

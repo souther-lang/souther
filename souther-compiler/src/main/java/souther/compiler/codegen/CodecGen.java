@@ -93,7 +93,8 @@ final class CodecGen {
      * {@link Descriptors#build} of a class that is a decoder: one that reads a string carries the
      * {@code __text} its string leaf calls, and one that reads a temporal or an {@code Int} from a
      * bare value carries the helper for it, so a leaf is never emitted into a class that lacks what
-     * it calls.
+     * it calls. Each of these steps is private: the class that carries it is the one class whose
+     * code reaches it, through a method handle that class resolves.
      */
     private byte[] buildDecoder(ClassDesc cdDec, Consumer<ClassBuilder> body) {
         textLeafOwner = cdDec;
@@ -265,7 +266,7 @@ final class CodecGen {
      */
     private void emitTextHelper(ClassBuilder cb) {
         cb.withMethodBody("__text", MTD_textOfAdmission,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label notAdmitted = code.newLabel();
             Label notHalfAPair = code.newLabel();
             code.aload(0);
@@ -503,7 +504,7 @@ final class CodecGen {
             // The reader is a constant of the class, built once when it is first used: `oneOf`
             // sorts the names and words its message when it is made, which a decode is not to
             // pay for every time.
-            cb.withMethodBody(READER, MTD_reader, ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
+            cb.withMethodBody(READER, MTD_reader, ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
                     code -> {
                 emitStringLeaf(code, srcLeafOwner(src));
                 code.loadConstant(cases.size());
@@ -541,7 +542,7 @@ final class CodecGen {
      */
     private void emitFromNameHelper(ClassBuilder cb, List<Boundary.WireCase> cases) {
         cb.withMethodBody("__fromName", MTD_fromName,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             for (Boundary.WireCase c : cases) {
                 code.loadConstant(c.tag());
                 code.aload(0);
@@ -893,18 +894,21 @@ final class CodecGen {
      * {@code Map<String, V>}'s keys into the key type {@code K}, running {@code K}'s own decoder
      * (which applies K's invariant, and that of anything K wraps) on each key. Key issues accumulate
      * across the whole map (spec §case-propagation) and a failure lands at the key's path; on
-     * success it returns a {@code Map<K, V>} in iteration order. Materialised as a {@code BiFunction} for {@code Decoder.flatMapWithPath}.
+     * success it returns the map as the runtime holds one. Materialised as a {@code BiFunction} for
+     * {@code Decoder.flatMapWithPath}.
+     *
+     * <p>Built in the runtime's builder, which asks whether a key is one it holds by the language's
+     * equality — the one the map it seals stores its keys by — so whether two keys are one is decided
+     * once, by the map they would be one key of.
      */
     private void emitRekeyHelper(ClassBuilder cb, MapKeyRepresentation key) {
-        cb.withMethodBody(rekeyMethod(key), MTD_rekey, ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
+        cb.withMethodBody(rekeyMethod(key), MTD_rekey, ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
                 code -> {
             // locals: src=0, path=1, keyDec=2, out=3, issues=4, it=5, entry=6, key=7, kr=8, decoded=9
             emitKeyDecoder(code, key);
             code.astore(2);                                              // keyDec = K's decoder
-            code.new_(CD_LinkedHashMap);
-            code.dup();
-            code.invokespecial(CD_LinkedHashMap, "<init>", MTD_void);
-            code.astore(3);                                             // out = new LinkedHashMap()
+            ctx.callRuntime(code, CD_Maps, "builder", MethodTypeDesc.of(CD_Map), Work.CHECKPOINTED);
+            code.astore(3);                                             // out = Maps.builder()
             code.getstatic(CD_RIssues, "EMPTY", CD_RIssues);
             code.astore(4);                                            // issues = Issues.EMPTY
             code.aload(0);
@@ -956,11 +960,15 @@ final class CodecGen {
             // two ways into one text, and a newtype key's invariant can map two spellings together.
             // A Set may collapse them — equivalent text is one element — but a map would lose the
             // first key's value to the second with nothing said, so it is a failure at the key.
+            // Maps.added(out, decoded, entry.getValue()) writes the entry where the key is new.
             code.aload(3);
             code.aload(9);
-            code.invokeinterface(CD_Map, "containsKey", MTD_Map_containsKey);
+            code.aload(6);
+            code.invokeinterface(CD_MapEntry, "getValue", MTD_getKeyValue);
+            code.invokestatic(CD_Maps, "added",
+                    MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_Map, CD_Object, CD_Object));
             Label fresh = code.newLabel();
-            code.ifeq(fresh);
+            code.ifne(fresh);
             code.aload(4);
             code.aload(1);
             code.aload(7);
@@ -976,13 +984,6 @@ final class CodecGen {
             ctx.countOneStep(code);
             code.goto_(loop);
             code.labelBinding(fresh);
-            // out.put(decoded, entry.getValue())
-            code.aload(3);
-            code.aload(9);
-            code.aload(6);
-            code.invokeinterface(CD_MapEntry, "getValue", MTD_getKeyValue);
-            code.invokeinterface(CD_Map, "put", MTD_Map_put);
-            code.pop();
             ctx.countOneStep(code);
             code.goto_(loop);
 
@@ -992,7 +993,8 @@ final class CodecGen {
             Label fail = code.newLabel();
             code.ifeq(fail);
             code.aload(3);
-            code.invokestatic(CD_RResult, "ok", MTD_Rok, true);       // Result.ok(out)
+            code.invokestatic(CD_Maps, "sealed", MethodTypeDesc.of(CD_Map, CD_Map));
+            code.invokestatic(CD_RResult, "ok", MTD_Rok, true);       // Result.ok(Maps.sealed(out))
             code.areturn();
             code.labelBinding(fail);
             code.aload(4);
@@ -1184,7 +1186,7 @@ final class CodecGen {
      */
     private void emitTemporalTextHelper(ClassBuilder cb, Type.Prim temporal) {
         cb.withMethodBody(temporalTextHelper(temporal), MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label admitted = emitTemporalRefusal(code, temporal);
             code.labelBinding(admitted);
             code.aload(0);
@@ -1205,7 +1207,7 @@ final class CodecGen {
      */
     private void emitBareTemporalHelper(ClassBuilder cb, Type.Prim temporal) {
         cb.withMethodBody(bareTemporalHelper(temporal), MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label admitted = emitTemporalRefusal(code, temporal);
             code.labelBinding(admitted);
             code.invokestatic(CD_ObjectDecoders, rawFactory(temporal), MTD_leafTemporal);
@@ -1326,7 +1328,7 @@ final class CodecGen {
      *  {@code Int} and {@code Decimal} decode with. */
     private void emitBareScalarHelper(ClassBuilder cb, BareScalar scalar) {
         cb.withMethodBody(scalar.helper, MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             // Which carrier arrived, and a scale read off it: nothing that grows.
             Label admitted = emitRefusal(code, CD_BoundaryScalars, scalar.question,
                     ErrorCodes.TYPE_MISMATCH,
@@ -1357,7 +1359,7 @@ final class CodecGen {
      */
     private void emitJsonDecimalHelper(ClassBuilder cb) {
         cb.withMethodBody(JSON_DECIMAL_HELPER, MTD_Rdecode,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             Label admitted = code.newLabel();
             code.aload(0);
             code.instanceOf(CD_JsonNode);
@@ -1463,13 +1465,17 @@ final class CodecGen {
             code.invokedynamic(rekeyCallSite(decoderClass, mp.key()));
             code.invokeinterface(CD_RDecoder, "flatMapWithPath", MTD_flatMapWithPath);
             emitInvariantConstraints(code, bindType(dec.inner()), Carrier.MAP, invariants);
-        } else {
-            emitDecoderObject(code, dec.inner(), src);                // Y's decoder (for this source)
+        } else if (dec.inner() instanceof Hir.ListDecRef list) {
             // A list is decoded by Raoh's list decoder, whose constraints a clause can be stated
-            // as. Anything else is a plain Decoder, on which a clause is checked as itself (and
-            // again by __construct).
-            Carrier carrier = dec.inner() instanceof Hir.ListDecRef ? Carrier.LIST : Carrier.PLAIN;
-            emitInvariantConstraints(code, bindType(dec.inner()), carrier, invariants);
+            // as, so they are chained onto it before what it reads is held.
+            emitListDecoder(code, list, src);
+            emitInvariantConstraints(code, bindType(dec.inner()), Carrier.LIST, invariants);
+            emitListHeld(code);
+        } else {
+            // Anything else is a plain Decoder, on which a clause is checked as itself (and again
+            // by __construct:inside).
+            emitDecoderObject(code, dec.inner(), src);                // Y's decoder (for this source)
+            emitInvariantConstraints(code, bindType(dec.inner()), Carrier.PLAIN, invariants);
         }
         code.aload(1);                                               // in
         code.aload(2);                                               // path
@@ -1678,8 +1684,8 @@ final class CodecGen {
             case Hir.PrimDecRef p -> emitLeafDecoder(code, p.kind(), src);
             case Hir.DataDecRef d -> emitUnderAKeyDecoder(code, d.typeName(), src);
             case Hir.ListDecRef l -> {
-                emitDecoderObject(code, l.element(), src);
-                code.invokestatic(srcListOwner(src), "list", MTD_listDec);
+                emitListDecoder(code, l, src);
+                emitListHeld(code);
             }
             case Hir.SetDecRef s -> {
                 emitDecoderObject(code, s.element(), src);
@@ -1708,6 +1714,26 @@ final class CodecGen {
                 }
             }
         }
+    }
+
+    /** Raoh's list decoder over {@code l}'s element, typed, so that a list's constraints can be
+     *  chained onto it before what it reads is held ({@link #emitListHeld}). */
+    private void emitListDecoder(CodeBuilder code, Hir.ListDecRef l, Src src) {
+        emitDecoderObject(code, l.element(), src);
+        code.invokestatic(srcListOwner(src), "list", MTD_listDec);
+    }
+
+    /**
+     * The list decoder on the stack, what it reads held as the runtime holds a list. The elements
+     * are values of the domain already, their own decoders having made them so, and what reads the
+     * list afterwards — a clause, {@code __construct:inside}, a body — is handed the runtime's list
+     * and not the one Raoh built.
+     */
+    private void emitListHeld(CodeBuilder code) {
+        code.invokedynamic(Lambdas.callSite(Lambdas.Sam.FUNCTION,
+                ctx.boundRuntime(CD_Lists, "held", MethodTypeDesc.of(CD_List, CD_List), Work.CHECKPOINTED),
+                MethodTypeDesc.of(CD_List, CD_List)));
+        code.invokeinterface(CD_RDecoder, "map", MTD_Rdecoder_map);
     }
 
     /**
@@ -1925,7 +1951,7 @@ final class CodecGen {
      */
     private void emitPatternFailureHelper(ClassBuilder cb) {
         cb.withMethodBody("__patternFailure", MTD_invariantFailureNamed,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             code.aload(2);                                            // path
             code.loadConstant("invalid_format");
             code.loadConstant("invalid format");
@@ -1949,7 +1975,7 @@ final class CodecGen {
      */
     private void emitInvariantFailureHelper(ClassBuilder cb, String typeName) {
         cb.withMethodBody("__invariantFailure", MTD_invariantFailureOfAClause,
-                ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
             code.new_(CD_InvariantFailure);
             code.dup();
             code.loadConstant(ctx.module());
@@ -2001,7 +2027,7 @@ final class CodecGen {
 
 
     /**
-     * Emits the {@code __construct} call for a decoded value and maps an invariant failure to a Raoh
+     * Emits the construction of a decoded value and maps an invariant failure to a Raoh
      * failure at the value's path. Must be emitted inside a {@code decode(Object, RPath)} body: it
      * reads the path from local slot 2 (the {@code RPath} parameter). Its three callers —
      * {@code emitPrimDecode}, {@code emitNewtypeDecode}, {@code emitObjectDecode} — are all such
@@ -2029,7 +2055,10 @@ final class CodecGen {
             throw new IllegalStateException("a decoder builds `" + construct.typeName()
                     + "`, which no module declares");
         }
-        CodegenContext.invoke(code, ctx.construction(built));
+        // Every field is what a decoder made of it — a leaf admitted, a collection held as the
+        // runtime holds one — so the value is built through the entry that does not let its fields
+        // in again.
+        CodegenContext.invoke(code, ctx.constructionInside(built));
         // Souther construction Result -> Raoh boundary Result. An invariant failure becomes a
         // Raoh failure (spec §violation-destination, §decoder-role); success wraps the constructed value.
         //

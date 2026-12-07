@@ -212,6 +212,48 @@ final class CodegenContext {
                         + " none"));
     }
 
+    /**
+     * The name of the domain's entry beside the entry called {@code offered}, which a host calls.
+     *
+     * <p>The two take the same values and keep the same clauses; the domain's does not let what it
+     * is handed in, since generated code hands it only values the domain built. Its name holds a
+     * {@code :}, which the JVM takes in a method's name and neither Java nor Kotlin source can write,
+     * so no host can call it or override it (spec
+     * {@code [#the-domains-entry-is-no-name-a-host-can-write]}).
+     */
+    static String inside(String offered) {
+        return offered + ":inside";
+    }
+
+    /** The access of a domain's entry: public, so generated code of any module reaches it, and
+     *  synthetic, since no source declares it — which is also what keeps it out of what a reader of
+     *  the Java API is shown. */
+    static final int INSIDE_ACCESS = ClassFile.ACC_PUBLIC | ClassFile.ACC_SYNTHETIC;
+
+    /** The domain's entry beside a value class's constructor: a static taking the fields and
+     *  answering the value built of them as they are handed. */
+    static final String NEW_INSIDE = inside("new");
+
+    /** Builds a {@code value} of the fields on the stack, typed {@code fields}, through the domain's
+     *  entry beside its constructor ({@link #NEW_INSIDE}). */
+    static void newInside(CodeBuilder code, ClassDesc value, ClassDesc... fields) {
+        code.invokestatic(value, NEW_INSIDE, MethodTypeDesc.of(value, fields));
+    }
+
+    /** The entry generated code builds {@code type} through: the domain's entry beside the one the
+     *  type offers ({@link #construction}). */
+    LinkageProjection.Invocation constructionInside(TypeSymbol.AtModule type) {
+        return inside(construction(type));
+    }
+
+    /** The domain's entry beside {@code offered}: the same class, the same values, the name
+     *  {@link #inside(String)} gives. Generated code builds a value and calls a behavior's
+     *  implementation through it, whichever module declares them. */
+    static LinkageProjection.Invocation inside(LinkageProjection.Invocation offered) {
+        return new LinkageProjection.Invocation(offered.opcode(), offered.owner(),
+                inside(offered.method()), offered.descriptor());
+    }
+
     /** Emits the instruction {@code invocation} describes. */
     static void invoke(CodeBuilder code, LinkageProjection.Invocation invocation) {
         switch (invocation.opcode()) {
@@ -738,12 +780,14 @@ final class CodegenContext {
         return JvmClassNames.bridgedMembers(pkg, out, kinds, sums);
     }
 
-    /** The {@code $Fns} method name for a definition the module emits. A module-own helper keeps its
-     * bare name; one reached under a qualified name ({@code List.foldFrom}) has the dot mangled to
-     * {@code $}, since a JVM method name cannot contain a dot. Public because an {@code example} run
-     * looks its operand's method up by this name, and the name is decided here. */
+    /** The {@code $Fns} method name for a definition the module emits: the domain's entry for it
+     * ({@link #inside(String)}), since what it takes is what generated code hands it and a host is
+     * to name no way to hand it anything. A module-own helper is entered by its bare name; one
+     * reached under a qualified name ({@code List.foldFrom}) has the dot mangled to {@code $}, since
+     * a JVM method name cannot contain a dot. Public because an {@code example} run looks its
+     * operand's method up by this name, and the name is decided here. */
     public static String helperMethod(String name) {
-        return name.replace('.', '$');
+        return inside(name.replace('.', '$'));
     }
 
     /** The JVM class of an output case. The built-in {@code DivisionByZero}/{@code NotANumber} need

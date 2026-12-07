@@ -77,7 +77,8 @@ class AClassFileSaysWhatEveryMemberTypeItNamesIsTest {
             behavior allocateAndShip = allocate >-> instruct
             """;
 
-    /** A behavior of two inputs that Java supplies and one Souther writes, each answering a union. */
+    /** A behavior of two inputs that Java supplies and one Souther writes on it, each answering a
+     *  union. */
     private static final String RATES = """
             module rates exposing ( Rate, NoRate, quoted, settled )
             data Rate = { n: Int }
@@ -85,18 +86,20 @@ class AClassFileSaysWhatEveryMemberTypeItNamesIsTest {
             behavior quoted : (a: Int, b: Int) -> Rate | NoRate
             behavior settled : (a: Int, b: Int) -> Rate | NoRate
                 constructs Rate
-            let settled (a, b) = if a > b then Rate { n = a } else NoRate
+                depends on quoted
+            let settled (a, b, quoted) = if a > b then Rate { n = a } else quoted(a, b)
             """;
 
-    /** Which holds both as their own classes, and calls each on the union it answers. */
+    /** Which holds both, the one as the base Java extends and the other as its interface, and
+     *  matches on the union each answers. */
     private static final String DESK = """
             module desk exposing ( Priced, price )
             import rates ( Rate, NoRate, quoted, settled )
             data Priced = { n: Int }
             behavior price : (a: Int) -> Priced
                 constructs Priced
-                depends on quoted
-            let price (a, quoted) = {
+                depends on quoted, settled
+            let price (a, quoted, settled) = {
                 let q = quoted(a, 1)
                 let s = settled(a, 2)
                 let first = match q with
@@ -127,11 +130,12 @@ class AClassFileSaysWhatEveryMemberTypeItNamesIsTest {
                 }
             }
         }
+        // Each is held in a field as what Java may hand over for it. An answer is let in as soon as
+        // it is handed back, and what is let in is held as an Object, so no class of desk names a
+        // union either answers.
         assertEquals(Set.of(
                         "public abstract static rates.$Behavior.Quoted",
-                        "public abstract static interface rates.$Behavior.Quoted.Result",
-                        "public abstract static interface rates.$Behavior.Settled",
-                        "public abstract static interface rates.$Behavior.Settled.Result"),
+                        "public abstract static interface rates.$Behavior.Settled"),
                 Set.copyOf(named));
     }
 

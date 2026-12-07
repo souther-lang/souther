@@ -8,6 +8,7 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Located;
 import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.Library;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
@@ -383,6 +384,29 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
             ACompiledModel.refusedWith(List.of(),
                     Compilation.ofDocuments(sources, Set.of(), ModulePath.EMPTY)
                             .writtenOn(TestDay.DATE));
+        }
+    }
+
+    /**
+     * A module is not compiled into a package of a library its classes run on, each library's
+     * asked by one of its packages; and a package above or under one is no package of it. The
+     * runtime's packages are under the reserved {@code souther} namespace, which no module outside
+     * the core takes in the first place.
+     */
+    @Test
+    void aModuleInAPackageOfALibraryIsRefusedAndOneBesideItIsNot() {
+        for (Library library : Library.values()) {
+            if (library == Library.RUNTIME) {
+                continue;
+            }
+            ACompiledModel.refusedWith(List.of("E2112"), Compilation.ofSource(
+                    "module " + library.packages().getFirst() + "\n\ndata Parcel = { n: Int }\n",
+                    "Main").writtenOn(TestDay.DATE));
+        }
+        for (String beside : List.of("net.unit8.raoh.demo", "net.unit8")) {
+            ACompiledModel.refusedWith(List.of(), Compilation.ofSource(
+                    "module " + beside + "\n\ndata Parcel = { n: Int }\n", "Main")
+                    .writtenOn(TestDay.DATE));
         }
     }
 

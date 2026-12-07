@@ -39,7 +39,7 @@ import java.util.Set;
  */
 public final class PersistentHashSet<E> extends AbstractSet<E> implements ValueSemantics {
 
-    private static final Object PRESENT = new Object();
+    static final Object PRESENT = new Object();
 
     public static final PersistentHashSet<?> EMPTY =
             new PersistentHashSet<>(PersistentHashMap.empty());
@@ -94,7 +94,7 @@ public final class PersistentHashSet<E> extends AbstractSet<E> implements ValueS
     }
 
     /** The set a builder was filled with, the shared empty set when it holds nothing. */
-    private static <E> PersistentHashSet<E> sealed(PersistentHashMap.Builder<E, Object> filled) {
+    static <E> PersistentHashSet<E> sealed(PersistentHashMap.Builder<E, Object> filled) {
         PersistentHashMap<E, Object> m = filled.build();
         return m.isEmpty() ? empty() : new PersistentHashSet<>(m);
     }
@@ -260,9 +260,21 @@ public final class PersistentHashSet<E> extends AbstractSet<E> implements ValueS
         return sealed(kept);
     }
 
-    /** Whether {@code set} holds {@code e}, asked of the set as it is: one of these compares under
-     *  {@code checkpoint}, and any other set answers by its own {@code contains}. */
+    /** Whether {@code set} holds {@code e}, comparing under {@code checkpoint}. */
     private static boolean holds(Set<?> set, Object e, WorkCheckpoint checkpoint) {
-        return set instanceof PersistentHashSet<?> ours ? ours.contains(e, checkpoint) : set.contains(e);
+        return held(set).contains(e, checkpoint);
+    }
+
+    /**
+     * {@code set} as the set this runtime built it as. Every set the domain holds is one: a set Java
+     * hands over is let in as one ({@code Admissions}), and a decoder builds one. Another reaching
+     * here came in by a way that skipped both, which is a fault of what emitted the code.
+     */
+    static PersistentHashSet<?> held(Set<?> set) {
+        if (set instanceof PersistentHashSet<?> ours) {
+            return ours;
+        }
+        throw new IllegalStateException("a set the runtime did not build reached the domain: "
+                + set.getClass().getName());
     }
 }

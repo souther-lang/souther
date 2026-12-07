@@ -1,5 +1,6 @@
 package souther.compiler;
 
+import souther.compiler.codegen.Backend;
 import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,7 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
         ClassFile.of().parse(classBytes).methods()
                 .forEach(m -> m.code().ifPresent(code -> code.forEach(e -> {
                     if (e instanceof InvokeInstruction inv
-                            && inv.name().stringValue().equals("check")
+                            && inv.name().stringValue().equals(Backend.ensuresCheck(false))
                             && inv.owner().name().stringValue().equals(owner)) {
                         found.add(inv.owner().name().stringValue());
                     }
@@ -61,7 +62,7 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
                 .filter(m -> m.methodName().stringValue().equals(method))
                 .forEach(m -> m.code().ifPresent(code -> code.forEach(e -> {
                     if (e instanceof InvokeInstruction inv
-                            && inv.name().stringValue().equals("check")
+                            && inv.name().stringValue().equals(Backend.ensuresCheck(false))
                             && inv.owner().name().stringValue().equals(owner)) {
                         found.add(inv.owner().name().stringValue());
                     }
@@ -99,32 +100,33 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
             let use (a, fetch) = fetch(a)
             """;
 
+    private static final Map<String, ClassFileImage> BODIED_CLASSES = Compiler.compile(BODIED);
+    private static final Map<String, ClassFileImage> INJECTED_CLASSES = Compiler.compile(INJECTED);
+
     @Test
     void aBodiedBehaviorChecksItselfOnceWhereItAnswers() {
-        Map<String, ClassFileImage> classes = Compiler.compile(BODIED);
-
-        assertEquals(1, checksIn(classes.get(Emitted.impl("demo", "twice")).bytes(), "apply",
-                ensuresOf("twice")),
-                "its own `apply` is the door every application goes through");
-        assertEquals(0, checksIn(classes.get(Emitted.impl("demo", "twice")).bytes(), "apply$body",
-                ensuresOf("twice")),
+        byte[] twice = BODIED_CLASSES.get(Emitted.impl("demo", "twice")).bytes();
+        assertEquals(1, checksIn(twice, "apply:inside", ensuresOf("twice")),
+                "`apply:inside` is the door every application goes through: the public `apply`"
+                        + " after letting its arguments in, and generated code directly");
+        assertEquals(0, checksIn(twice, "apply", ensuresOf("twice")),
+                "the public `apply` lets the arguments in and leaves the holding to the door it opens");
+        assertEquals(0, checksIn(twice, "apply$body", ensuresOf("twice")),
                 "and the body is what is being held, not where the holding is written");
     }
 
     /** A caller emits nothing: what it calls holds itself, whatever door the caller came in by. */
     @Test
     void acallerOfABodiedBehaviorEmitsNoCheck() {
-        Map<String, ClassFileImage> classes = Compiler.compile(BODIED);
-
-        assertEquals(0, checksOf(classes.get(Emitted.impl("demo", "twiceOver")).bytes(), ensuresOf("twice")),
+        assertEquals(0, checksOf(BODIED_CLASSES.get(Emitted.impl("demo", "twiceOver")).bytes(),
+                        ensuresOf("twice")),
                 "`twice` is checked by `twice`, in none of this class's methods");
     }
 
     @Test
     void anInjectedBehaviorIsCheckedAtTheCrossingByWhoeverCallsIt() {
-        Map<String, ClassFileImage> classes = Compiler.compile(INJECTED);
-
-        assertEquals(1, checksOf(classes.get(Emitted.impl("demo", "use")).bytes(), ensuresOf("fetch")),
+        assertEquals(1, checksOf(INJECTED_CLASSES.get(Emitted.impl("demo", "use")).bytes(),
+                        ensuresOf("fetch")),
                 "the answer enters the domain here, so this is where it is held");
     }
 
@@ -134,9 +136,9 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
      */
     @Test
     void theRuleHasOneHome() {
-        assertTrue(Compiler.compile(INJECTED).containsKey(Emitted.ensures("demo", "fetch")),
+        assertTrue(INJECTED_CLASSES.containsKey(Emitted.ensures("demo", "fetch")),
                 "the module declaring the clause carries it");
-        assertFalse(Compiler.compile(INJECTED).containsKey(Emitted.ensures("demo", "use")),
+        assertFalse(INJECTED_CLASSES.containsKey(Emitted.ensures("demo", "use")),
                 "the module calling it declares no clause of its own");
     }
 

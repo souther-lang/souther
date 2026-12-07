@@ -47,6 +47,7 @@ import souther.compiler.types.ValueName;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -364,8 +365,11 @@ final class BodyGen {
                 for (InjectionSlots.Slot slot : carried.all()) {
                     ctor.add(slot.type());
                 }
-                cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, ctor.toArray(new ClassDesc[0])),
-                        ClassFile.ACC_PUBLIC, code -> {
+                ClassDesc[] held = ctor.toArray(new ClassDesc[0]);
+                // Private, and built through the domain's entry: what a lambda holds and is applied
+                // to is what the domain handed it, and no host names a way to hand it anything.
+                cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held),
+                        ClassFile.ACC_PRIVATE, code -> {
                     code.aload(0);
                     code.invokespecial(CD_Object, "<init>", MTD_void);
                     int slot = 1;
@@ -384,13 +388,30 @@ final class BodyGen {
                     }
                     code.return_();
                 });
-                if (captures.isEmpty() && injectedNames.isEmpty()) {
+                boolean stateless = captures.isEmpty() && injectedNames.isEmpty();
+                if (stateless) {
                     // Captures are this class's only fields, so capturing nothing makes it stateless
                     // and one instance per lambda site is enough. Two sites never share one, and
-                    // Souther has no function equality, so this is unobservable. Package-private:
-                    // every use site is in the module's own package.
-                    emitSharedInstance(cb, cd, 0);
+                    // Souther has no function equality, so this is unobservable.
+                    emitSharedInstance(cb, cd, ClassFile.ACC_PRIVATE);
                 }
+                cb.withMethodBody(CodegenContext.NEW_INSIDE, MethodTypeDesc.of(cd, held),
+                        CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
+                    if (stateless) {
+                        loadSharedInstance(code, cd);
+                        code.areturn();
+                        return;
+                    }
+                    code.new_(cd);
+                    code.dup();
+                    int slot = 0;
+                    for (ClassDesc each : held) {
+                        code.loadLocal(TypeKind.from(each), slot);
+                        slot += TypeKind.from(each).slotSize();
+                    }
+                    code.invokespecial(cd, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held));
+                    code.areturn();
+                });
                 cb.withMethodBody("apply", MTD_Fn_apply, ClassFile.ACC_PUBLIC, code -> {
                     // Slot 0 is this, slot 1 the Object[] args. A lambda lifted out of a body is
                     // still that body's forks.
@@ -493,7 +514,7 @@ final class BodyGen {
                     SequencedMap<String, Type> flds = fieldTypes((Hir.Data) symbols.declaredNode(nd.typeName()));
                     emitFieldValues(flds, nd.values());
                     emitLine(nd);   // re-pin: a field init may have moved the line off the construction
-                    invoke(ctx.construction(nd.typeName()));
+                    invoke(ctx.constructionInside(nd.typeName()));
                     refusedAt(nd);
                     returnValue();
                 }
@@ -1275,61 +1296,25 @@ final class BodyGen {
             SequencedMap<String, Type> flds = fieldTypes(owner);
             ClassDesc cdType = cd(nd.typeName());
             TypeSymbol.AtModule built = nd.typeName();
-            // A type of another module is built through its checked entry: `new` reaches a constructor
-            // that is not public, and the checked entry is the declared path either way.
+            // A type of another module is built through its checked entry: what it holds is what its
+            // module says when the code runs, and that may be an invariant this module was not built
+            // against.
             if (DataChecker.isInvariantBearing(built, symbols) || symbols.scope().isForeign(built)) {
                 // In value position (a match arm, a non-tail let, a call argument, ...) the checked
-                // construction goes through __construct just as it does in tail (see emitTail): the
+                // construction goes through __construct:inside just as it does in tail (see emitTail): the
                 // invariant runs and orThrow either yields the value or aborts with a
                 // ConstraintViolation. orThrow returns Object, so narrow it back to the value type.
                 emitFieldValues(flds, nd.values());
                 emitLine(nd);   // re-pin: a field init may have moved the line off the construction
-                invoke(ctx.construction(built));
+                invoke(ctx.constructionInside(built));
                 refusedAt(nd);
                 code.checkcast(cdType);
                 return;
             }
-            MethodTypeDesc ctor = MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(flds));
-            if (!walksInside(nd)) {
-                code.new_(cdType);
-                code.dup();
-                emitFieldValues(flds, nd.values());
-                code.invokespecial(cdType, "<init>", ctor);
-                return;
-            }
-            // A field built by a walk is built through a loop, and a value under construction may not
-            // be live across a backwards branch: the reference `new` leaves is uninitialised until
-            // `<init>`, and the verifier will not carry one over a jump. So the fields are built first
-            // and held in slots, exactly as a newtype's single field already is, and the construction
-            // itself is the straight line at the end.
+            // Built through a static that takes the fields, so no value under construction is on the
+            // stack while they are built, and a field built through a loop needs nothing of its own.
             emitFieldValues(flds, nd.values());
-            List<Type> fieldTypes = new ArrayList<>(flds.values());
-            int[] held = new int[fieldTypes.size()];
-            for (int i = fieldTypes.size() - 1; i >= 0; i--) {
-                held[i] = slot(fieldTypes.get(i));
-                store(code, held[i], fieldTypes.get(i));
-            }
-            code.new_(cdType);
-            code.dup();
-            for (int i = 0; i < fieldTypes.size(); i++) {
-                load(code, held[i], fieldTypes.get(i));
-            }
-            code.invokespecial(cdType, "<init>", ctor);
-        }
-
-        /** Whether emitting {@code e} emits a loop — a fold, or the walk a fold that grows a collection
-         *  became. What it decides is whether a value being constructed can stay on the stack while its
-         *  fields are built. */
-        private boolean walksInside(Core e) {
-            if (e instanceof Core.Call c
-                    && ((c.fn() instanceof Core.Reached r
-                            && ctx.symbols.theWalk().operation().equals(r.denotes()))
-                    || c.fn() == Core.Emitted.BUILD_LIST || c.fn() == Core.Emitted.BUILD_MAP)) {
-                return true;
-            }
-            boolean[] found = {false};
-            Core.forEachChild(e, child -> found[0] |= walksInside(child));
-            return found[0];
+            CodegenContext.newInside(code, cdType, fieldDescs(flds));
         }
 
         /** Where an attempt's failing side continues, and the slot holding the value its success side
@@ -1350,7 +1335,7 @@ final class BodyGen {
             ClassDesc cdType = cd(nd.typeName());
             emitFieldValues(flds, nd.values());
             emitLine(ic);   // re-pin: a field init may have moved the line off the construction
-            invoke(ctx.construction(nd.typeName()));
+            invoke(ctx.constructionInside(nd.typeName()));
 
             int rSlot = slot(Type.STRING);   // a reference slot, as the codecs take for the same Result
             code.astore(rSlot);
@@ -2041,8 +2026,9 @@ final class BodyGen {
          * the same way, because {@link CodegenContext#cdBehaviorImpl} resolves the declaring
          * module's package.
          *
-         * <p>A single-input behavior's interface extends {@code Behavior}, so the erased
-         * {@code apply} links; one with any other arity declares a typed {@code apply} of its own.
+         * <p>It is called through the domain's entry on its implementation, which takes the
+         * arguments as the values the domain holds, erased to {@code Object}
+         * ({@link CodegenContext#inside(LinkageProjection.Invocation)}).
          */
         private void behaviorCall(Core.Call call) {
             ValueName.Behavior callee = behaviorOf(call);
@@ -2063,7 +2049,7 @@ final class BodyGen {
                 box(code, at);
             }
             boolean entered = entering(call);
-            invoke(linked.apply());
+            invoke(CodegenContext.inside(built.erasedApply()));
             left(entered);
             project(linked);
             castFromObject(code, linked.answers());
@@ -2115,10 +2101,10 @@ final class BodyGen {
             // handed to the check, so they are put in slots first — the call consumes what it is
             // pushed.
             //
-            // project, then canonicalize, then the ensures check, then the cast a caller reads: not
-            // project-check-canonicalize-cast, which would hold `ensures` to a value the carrier
-            // invariant has not established yet. CanonicalizeAtCrossing.emit runs on the Souther
-            // value project leaves, before checkAtCrossing hands anything to `Ensures.check`.
+            // project, then admit, then the ensures check, then the cast a caller reads: not
+            // project-check-admit-cast, which would hold `ensures` to a value that is not yet a value
+            // of its type. Admission runs on the Souther value project leaves, before
+            // checkAtCrossing hands anything to `Ensures.check`.
             //
             // Whether it is checked is the callee's projection's answer, which is the same in every
             // module that calls it: an answer Java supplies enters the program at this call whether
@@ -2140,7 +2126,7 @@ final class BodyGen {
             invoke(linked.apply());
             left(entered);
             project(linked);
-            CanonicalizeAtCrossing.emit(ctx, code, success);
+            Admission.emit(ctx, code, success, CD_Object);
             checkAtCrossing(linked, saved);
             castFromObject(code, success);
         }
@@ -2715,8 +2701,8 @@ final class BodyGen {
             }
         }
 
-        /** Compiles a lambda to a synthetic {@code Fn} class and emits {@code new} of it, passing the
-         * captured free variables (and any injected behaviors it calls) to its constructor. Its
+        /** Compiles a lambda to a synthetic {@code Fn} class and emits the call of its domain's entry,
+         * passing the captured free variables (and any injected behaviors it calls). Its
          * parameter and result types are the ones the checker put on the block (issue #81). */
         private void emitLambda(Core.Block block, List<Type> paramTypes) {
             BlockReaches reaches = BlockReaches.of(block, reqNames);
@@ -2727,14 +2713,6 @@ final class BodyGen {
             ctx.addSynth(lambda, generateLambdaClass(cd, block.params(), block.body(), paramTypes,
                     captures, injectedNames));
 
-            // the same condition generateLambdaClass interned on — it must stay the same one
-            if (captures.isEmpty() && injectedNames.isEmpty()) {
-                loadSharedInstance(code, cd);
-                return;
-            }
-
-            code.new_(cd);
-            code.dup();
             List<ClassDesc> ctorDescs = new ArrayList<>();
             for (Core.Read c : captures) {
                 Var local = locals.get(c.binding());
@@ -2751,8 +2729,7 @@ final class BodyGen {
                 code.getfield(cdName, slot.fieldName(), slot.type());   // its injected field
                 ctorDescs.add(slot.type());
             }
-            code.invokespecial(cd, "<init>",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctorDescs.toArray(new ClassDesc[0])));
+            CodegenContext.newInside(code, cd, ctorDescs.toArray(new ClassDesc[0]));
         }
 
         /** Applies a first-class function value: {@code f.apply(new Object[]{args...})}, then casts

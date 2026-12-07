@@ -69,6 +69,7 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
             data NotFound = { id: TodoId }
 
             behavior findTodo : (id: TodoId) -> Todo | NotFound
+                constructs Todo, Title, NotFound, TodoId
 
             example findTodo
                 | "a todo that is stored" : (TodoId(1))
@@ -82,9 +83,10 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
             package example.todo;
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
-                    return id.equals(new TodoId(1L))
-                            ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
-                            : new NotFound(id);
+                    return id.value() == 1L
+                            ? $construct$Declared$example$todo$Todo(id,
+                                    $construct$Declared$example$todo$Title("write the SQL"), false)
+                            : $construct$Declared$example$todo$NotFound(id);
                 }
             }
             """;
@@ -95,9 +97,10 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
             package example.todo;
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
-                    return id.equals(new TodoId(1L))
-                            ? new Todo(new TodoId(1L), new Title("read the SQL"), false)
-                            : new NotFound(id);
+                    return id.value() == 1L
+                            ? $construct$Declared$example$todo$Todo(id,
+                                    $construct$Declared$example$todo$Title("read the SQL"), false)
+                            : $construct$Declared$example$todo$NotFound(id);
                 }
             }
             """;
@@ -122,9 +125,11 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
             package example.todo;
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
-                    return id.equals(new TodoId(1L))
-                            ? new Todo(new TodoId(7L), new Title("write the SQL"), false)
-                            : new NotFound(id);
+                    return id.value() == 1L
+                            ? $construct$Declared$example$todo$Todo(
+                                    $construct$Declared$example$todo$TodoId(7L),
+                                    $construct$Declared$example$todo$Title("write the SQL"), false)
+                            : $construct$Declared$example$todo$NotFound(id);
                 }
             }
             """;

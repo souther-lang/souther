@@ -223,6 +223,7 @@ public enum DiagnosticCode {
     E2109("a-pattern-runs-as-a-machine-a-class-holds", "e2109.title"),
     E2110("a-pattern-is-admitted-within-three-limits", "e2110.title"),
     E2111("no-class-is-named-as-a-package", "e2111.title"),
+    E2112("no-module-is-in-a-package-of-a-library", "e2112.title"),
 
     // --- the text as written ---
     E2301("declaration-syntax", "parse.title"),

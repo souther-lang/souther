@@ -20,6 +20,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -102,8 +103,9 @@ class CompileInjectedFactoryTest {
 
     @Test
     void theFieldBearingFactoryBuildsThroughConstructNotTheRawConstructor() throws Exception {
-        // The factory must route through __construct (which checks the invariant) and orThrow (which
-        // aborts on a violation), not the raw non-checking constructor. Verify the emitted bytecode.
+        // The factory must route through the entry that lets the fields in and checks the invariant,
+        // and orThrow (which aborts on a violation), not the raw non-checking constructor. Verify
+        // the emitted bytecode.
         Map<String, ClassFileImage> classes = Compiler.compile("""
                 module demo
                 data OrderId = String
@@ -112,7 +114,9 @@ class CompileInjectedFactoryTest {
                 behavior mk : (i: In) -> OrderId constructs OrderId
                 """);
         Set<String> invoked = invokedIn(classes.get(Emitted.behaviorInterface("demo", "mk")).bytes(), factoryOf("OrderId"));
-        assertTrue(invoked.contains("__construct"), "the factory runs the invariant through __construct");
+        assertTrue(invoked.contains("__construct"),
+                "the factory runs the invariant through the entry Java builds through: " + invoked);
+        assertFalse(invoked.contains("<init>"), "and not through the raw constructor: " + invoked);
         assertTrue(invoked.contains("orThrow"), "a violation aborts via orThrow");
     }
 

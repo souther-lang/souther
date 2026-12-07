@@ -3744,6 +3744,7 @@ public final class Bodies {
             // neither a measure nor the backend.
             boolean namesKept = true;
             try {
+                JvmClassNames.rejectALibrarysPackage(lowering.value().settled());
                 JvmClassNames.rejectAModuleApartOnlyInCase(lowering.value().settled(),
                         db.ask(new ModulesApartOnlyInCase()).value().get(name));
                 JvmClassNames.rejectCollisions(lowering.value().settled(),

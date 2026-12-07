@@ -24,6 +24,9 @@ public sealed interface ModuleMessage extends Message {
     @Code(DiagnosticCode.E2111)
     record AModulesPackageIsNamedAsAClass(String module, String jvmClass) implements ModuleMessage, Reported {}
 
+    @Code(DiagnosticCode.E2112)
+    record AModuleIsInALibrarysPackage(String module, String packageName, String library) implements ModuleMessage, Reported {}
+
     @Code(DiagnosticCode.E1610)
     record ExposingIsTypeGranular(String write, String notThis) implements ModuleMessage, Reported {}
 

@@ -4,13 +4,15 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -130,21 +132,22 @@ class DecimalInContainersTest {
     }
 
     /**
-     * A probe reads the container it was given, by the index that container carries. Every set
-     * Souther builds — including the one a {@code Set} field decodes into — is indexed by the
-     * language, so the amount is found at either scale. A {@code java.util.Set} handed in from Java
-     * carries Java's index, and rebuilding it to ask would cost the whole set on every membership
-     * test while buying nothing at the boundary, where a key or element is a String, a temporal or
-     * an enumeration and the two indexes agree.
+     * A probe compares by the language's equality, so the amount is found at either scale. Every
+     * set the domain holds is one the runtime built — a set Java hands over is let in as one — so a
+     * {@code java.util.Set} reaching a probe came in by a way that skipped that, and is refused
+     * rather than answered by Java's index.
      */
     @Test
-    void aProbeReadsTheIndexTheContainerCarries() {
+    void aProbeComparesByTheLanguageAndReadsOnlyASetTheRuntimeBuilt() {
         Set<BigDecimal> owned = Sets.fromList(List.of(ONE_SCALED));
         assertTrue(Sets.contains(ONE, owned));
         assertEquals(0, Sets.remove(ONE, owned).size());
 
         Set<BigDecimal> foreign = new HashSet<>(List.of(ONE_SCALED));
-        assertFalse(Sets.contains(ONE, foreign));
+        assertThrows(IllegalStateException.class, () -> Sets.contains(ONE, foreign));
+        Map<BigDecimal, String> foreignMap = new HashMap<>(Map.of(ONE_SCALED, "one"));
+        assertThrows(IllegalStateException.class, () -> Maps.get(foreignMap, ONE));
+        assertThrows(IllegalStateException.class, () -> Maps.containsKey(foreignMap, ONE));
     }
 
     /** Comparing two containers is a different question from probing one, and there both sides are

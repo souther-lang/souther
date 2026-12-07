@@ -2,6 +2,7 @@ package souther.cli;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import souther.lsp.ToolingMetadata;
 
 import java.io.IOException;
@@ -79,6 +80,28 @@ class TheShippedJarAnswersFromWhatItCarriesIT {
 
         assertEquals(0, answer.code(), answer.err());
         assertEquals(carried, answer.out());
+    }
+
+    /**
+     * A behavior runs from the shaded jar, its input read by a decoder: every generated class it
+     * loads checks the runtime and Raoh it runs on, and in this jar both are classes of one archive
+     * whose manifest says the jar's own version. Each is read by the metadata the shade kept at its
+     * own group and id, so the run goes on.
+     */
+    @Test
+    void aBehaviorRunsOnTheLibrariesTheShadedJarCarries(@TempDir Path dir) throws Exception {
+        Path model = dir.resolve("shipped.sou");
+        Files.writeString(model, """
+                data Circle = { r: Int }
+                behavior grow : (c: Circle) -> Circle
+                let grow (c) = Circle { r = c.r + 1 }
+                """);
+
+        Answer answer = souther("run", model.toString(), "--behavior", "grow", "--input",
+                "{\"r\": 2}");
+
+        assertEquals(0, answer.code(), answer.err());
+        assertEquals("{\"r\":3}", answer.out().strip().replace(" ", ""));
     }
 
     @Test

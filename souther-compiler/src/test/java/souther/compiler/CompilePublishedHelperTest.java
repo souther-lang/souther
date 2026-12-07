@@ -1,5 +1,6 @@
 package souther.compiler;
 
+import souther.compiler.codegen.Backend;
 import souther.compiler.diag.msg.ModuleMessage.ACarriedHelperBuildsWhatIsKept;
 import souther.compiler.diag.msg.ParseMessage;
 import souther.compiler.diag.CompileException;
@@ -8,7 +9,9 @@ import souther.compiler.meta.ModulePath;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -280,8 +283,8 @@ class CompilePublishedHelperTest {
 
         Class<?> fns = new BytesClassLoader(classes, getClass().getClassLoader())
                 .loadClass(Emitted.helpers("top"));
-        assertEquals(List.of("low$summed"), java.util.Arrays.stream(fns.getDeclaredMethods())
-                .map(java.lang.reflect.Method::getName).sorted().toList());
+        assertEquals(List.of(Backend.helperMethod("low.summed")),
+                Arrays.stream(fns.getDeclaredMethods()).map(Method::getName).sorted().toList());
     }
 
     /** A helper folds, and folding reaches `List.foldFrom`, the one recursive prelude helper. The
@@ -338,9 +341,10 @@ class CompilePublishedHelperTest {
         assertTrue(classes.containsKey(Emitted.helpers("order")), classes.keySet().toString());
         Class<?> fns = new BytesClassLoader(classes, getClass().getClassLoader())
                 .loadClass(Emitted.helpers("order"));
-        List<String> methods = java.util.Arrays.stream(fns.getDeclaredMethods())
-                .map(java.lang.reflect.Method::getName).sorted().toList();
-        assertEquals(List.of("up$a$step", "up$b$step"), methods);
+        List<String> methods = Arrays.stream(fns.getDeclaredMethods())
+                .map(Method::getName).sorted().toList();
+        assertEquals(List.of(Backend.helperMethod("up.a.step"),
+                Backend.helperMethod("up.b.step")), methods);
     }
 
     /** The method goes on the compiling module's own `$Fns`, which stays package-private. A helper's
@@ -369,7 +373,7 @@ class CompilePublishedHelperTest {
         Class<?> fns = new BytesClassLoader(classes, getClass().getClassLoader())
                 .loadClass(Emitted.helpers("order"));
         assertFalse(Modifier.isPublic(fns.getModifiers()), "$Fns is package-private");
-        for (java.lang.reflect.Method m : fns.getDeclaredMethods()) {
+        for (Method m : fns.getDeclaredMethods()) {
             assertFalse(Modifier.isPublic(m.getModifiers()),
                     m.getName() + " is reachable from another package");
         }

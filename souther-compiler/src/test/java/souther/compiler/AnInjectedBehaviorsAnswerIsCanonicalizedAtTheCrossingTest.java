@@ -5,6 +5,8 @@ import souther.runtime.ConstraintViolation;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -275,12 +277,10 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
             """;
 
     /**
-     * A generated behavior's own {@code ensures} runs against the same argument slots
-     * {@code apply$body} reads, but {@code emitCheckingApply}'s wrapper used to reload the raw,
-     * pre-canonicalization argument for the check while the body's own binding loop (already fixed)
-     * saw the canonical one — the same asymmetry the output side had, now on the input side. The
-     * body here computes something unrelated to {@code s}'s length, so the checker cannot prove the
-     * relation statically and has to check it at the crossing.
+     * A generated behavior's own {@code ensures} is checked in {@code apply:inside}, which is handed
+     * the arguments the public {@code apply} let in, so the check reads the same canonical text the
+     * body does. The body here computes something unrelated to {@code s}'s length, so the checker
+     * cannot prove the relation statically and has to check it at run time.
      */
     @Test
     void theRuntimeEnsuresCheckSeesTheCanonicalArgumentNotTheRawOne() throws Exception {
@@ -441,35 +441,31 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
             public final class SourceImpl extends $Behavior.Source {
                 public Name apply() {
                     // Same-package Java calling the canonical constructor directly, not through
-                    // __construct or the protected factory — ADR-0065 lets raw record construction
-                    // exist, and the package-private constructor does not refuse a same-package
-                    // caller for having skipped either of those two doors.
+                    // __construct or the protected factory.
                     return new Name("a" + java.lang.Character.toString(0x0302));
                 }
             }
             """;
 
     /**
-     * A data's canonical constructor is package-private, not sealed off from Java: an injected
-     * behavior's implementation shares the package and can write {@code new Name(...)} directly,
-     * bypassing both {@code __construct} (which runs the invariant) and the {@code protected}
-     * factory ({@code Backend.emitDataFactory}, which already canonicalized before this fix). Before
-     * {@code emitCtor} canonicalized each field itself, this was a real hole in the carrier
-     * invariant: a decomposed field value could reach Souther code with no crossing having read it.
+     * A data's canonical constructor is private, so Java sharing the module's package cannot write
+     * {@code new Name(...)} and skip both {@code __construct} (which runs the invariant and lets the
+     * fields in) and the {@code protected} factory. Generated code builds one through
+     * {@code new:inside} and {@code __construct:inside}, with values the domain built (spec
+     * §jvm-construction-privacy).
      */
     @Test
-    void aSamePackageJavasRawConstructionOfADataArrivesComposed() throws Exception {
+    void aSamePackageJavaCannotConstructADataRaw() throws Exception {
         Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(RAW_CONSTRUCTION_MODULE));
-        classes.put("demo.SourceImpl", Subclasses.compile(classes, "demo.SourceImpl", RAW_CONSTRUCTION_IMPL_SRC));
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Subclasses.compile(classes, "demo.SourceImpl", RAW_CONSTRUCTION_IMPL_SRC));
+        assertTrue(refused.getMessage().contains("javac failed"), refused.getMessage());
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> source = Emitted.behaviorInterface(loader, "demo", "source");
-        Object impl = loader.loadClass("demo.SourceImpl").getConstructor().newInstance();
-        Object run = Emitted.behaviorInterface(loader, "demo", "run").getMethod("bind", source).invoke(null, impl);
-
-        Object out = Codecs.apply(run, true);
-
-        assertEquals(A_CIRCUMFLEX, ((Map<?, ?>) Codecs.encode(loader, "demo.Name", out)).get("text"));
+        for (Constructor<?> each : loader.loadClass("demo.Name").getDeclaredConstructors()) {
+            assertTrue(Modifier.isPrivate(each.getModifiers()), each.toString());
+        }
     }
 
     private static final String CONSTRUCT_CROSSING_MODULE = """
@@ -480,10 +476,9 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
     /**
      * {@code __construct} is public whenever another module may call it directly (ADR-0002), so it
-     * is a crossing in its own right, not only reachable through the canonicalizing factory this
-     * module's own behaviors go through. Before the invariant's own argument slots were
-     * canonicalized ahead of {@code bindFields}, a decomposed argument here would fail the
-     * {@code invariant} clause on a length the carrier invariant already says is wrong to count.
+     * is a crossing in its own right: it lets each field in before {@code __construct:inside} binds
+     * them, and the {@code invariant} counts the canonical text's length and not the decomposed
+     * one's.
      */
     @Test
     void constructSeesTheCanonicalArgumentWhenCalledDirectlyAcrossAModule() throws Exception {

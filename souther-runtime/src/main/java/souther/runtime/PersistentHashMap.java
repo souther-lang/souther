@@ -219,7 +219,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
     /** {@link #assoc(Object, Object)}, comparing keys and values under {@code checkpoint}. */
     public PersistentHashMap<K, V> assoc(K key, V val, WorkCheckpoint checkpoint) {
         Box added = new Box();
-        Node newRoot = root.put(key, hashOf(key, checkpoint), val, 0, added, false, checkpoint);
+        Node newRoot = root.put(key, hashOf(key, checkpoint), val, 0, added, false, true, checkpoint);
         if (newRoot == root) {
             return this;   // key present with an equal value: unchanged
         }
@@ -311,9 +311,14 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
          *
          * <p>An ordinary persistent put passes {@code false} and clones every node on the path, as it
          * must.
+         *
+         * <p>{@code replacing} says what a key already held does: {@code true} gives it {@code val},
+         * {@code false} leaves the node as it is. Whether the key was new is {@code addedLeaf} either
+         * way, so a caller that refuses a key twice learns it from the one descent that would have
+         * added it.
          */
         Node put(Object key, int keyHash, Object val, int shift, Box addedLeaf, boolean owned,
-                 WorkCheckpoint checkpoint);
+                 boolean replacing, WorkCheckpoint checkpoint);
 
         Node remove(Object key, int keyHash, int shift, WorkCheckpoint checkpoint);
 
@@ -433,13 +438,13 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
 
         @Override
         public Node put(Object key, int keyHash, Object val, int shift, Box addedLeaf, boolean owned,
-                        WorkCheckpoint checkpoint) {
+                        boolean replacing, WorkCheckpoint checkpoint) {
             int bitpos = 1 << ((keyHash >>> shift) & MASK);
             if ((dataMap & bitpos) != 0) {
                 int i = dataIndex(bitpos);
                 Object currentKey = keyAt(i);
                 if (Values.equal(currentKey, key, checkpoint)) {
-                    if (Values.equal(valAt(i), val, checkpoint)) {
+                    if (!replacing || Values.equal(valAt(i), val, checkpoint)) {
                         return this;
                     }
                     // Keeping currentKey and replacing only the value is this runtime's choice, not
@@ -454,7 +459,8 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
             if ((nodeMap & bitpos) != 0) {
                 int i = nodeIndex(bitpos);
                 Node sub = nodeAt(i);
-                Node newSub = sub.put(key, keyHash, val, shift + BITS, addedLeaf, owned, checkpoint);
+                Node newSub = sub.put(key, keyHash, val, shift + BITS, addedLeaf, owned, replacing,
+                        checkpoint);
                 return newSub == sub ? this : copyAndSetNode(bitpos, newSub, owned);
             }
             addedLeaf.value = true;
@@ -675,17 +681,17 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
 
         @Override
         public Node put(Object key, int keyHash, Object val, int shift, Box addedLeaf, boolean owned,
-                        WorkCheckpoint checkpoint) {
+                        boolean replacing, WorkCheckpoint checkpoint) {
             if (keyHash != hash) {
                 // A key that reaches this node with a different hash: wrap the bucket in a bitmap node
                 // at this level, then insert into that.
                 Node wrapper = new BitmapIndexedNode(0, 1 << ((hash >>> shift) & MASK),
                         new Object[]{this});
-                return wrapper.put(key, keyHash, val, shift, addedLeaf, owned, checkpoint);
+                return wrapper.put(key, keyHash, val, shift, addedLeaf, owned, replacing, checkpoint);
             }
             int at = indexOf(key, checkpoint);
             if (at >= 0) {
-                if (Values.equal(given(values.get(at)), val, checkpoint)) {
+                if (!replacing || Values.equal(given(values.get(at)), val, checkpoint)) {
                     return this;
                 }
                 // As above: keys is kept as-is and only values changes. An implementation invariant,
@@ -891,12 +897,32 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
             }
             probe.holder = null;
             probe.key = null;
+            putting(key, val, true);
+        }
+
+        /**
+         * Adds {@code key} with {@code val} where no key equal to it is held, and answers whether it
+         * did. A key already held keeps its value. Equal is the language's equality, the one the map
+         * is indexed by, so a caller that refuses a key given twice asks the index it is filling
+         * rather than an index of its own.
+         */
+        boolean add(K key, V val) {
+            if (built) {
+                throw new IllegalStateException("this builder has already been built");
+            }
+            probe.holder = null;
+            probe.key = null;
+            return putting(key, val, false);
+        }
+
+        private boolean putting(K key, V val, boolean replacing) {
             added.value = false;
-            root = root.put(key, hashOf(key, checkpoint), val, 0, added, true, checkpoint);
+            root = root.put(key, hashOf(key, checkpoint), val, 0, added, true, replacing, checkpoint);
             if (added.value) {
                 Capacity.oneMore(size, "Map or Set");
                 size++;
             }
+            return added.value;
         }
 
         @Override

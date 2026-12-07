@@ -190,7 +190,7 @@ public final class LinkageProjections {
                                 LinkageProjection.Opcode.STATIC,
                                 classOf(new GeneratedClass.Ensures(new GeneratedClass
                                         .BehaviorInterface(settled.module(), name)), foreign),
-                                "check", EnsuresGen.checkType(takes.size())))
+                                EnsuresGen.CHECK, EnsuresGen.checkType(takes.size())))
                         : Optional.empty();
         return new LinkageProjection.Behavior(behavior, realization, settled.exposes(name), takes,
                 answers, BehaviorAbi.heldAs(behavior, takes).descriptorString(), apply,

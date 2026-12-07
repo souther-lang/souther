@@ -41,6 +41,7 @@ class TheLoopOverBoundRowsBelongsToWhoeverOwnsTheWorldTest {
             data NotFound = { id: TodoId }
 
             behavior findTodo : (id: TodoId) -> Todo | NotFound
+                constructs Todo, Title, NotFound
 
             example findTodo
                 | "a todo that is stored" : (TodoId(1))
@@ -54,9 +55,10 @@ class TheLoopOverBoundRowsBelongsToWhoeverOwnsTheWorldTest {
             public final class FindTodoImpl extends $Behavior.FindTodo {
                 public $Behavior.FindTodo.Result apply(TodoId id) {
                     boolean stored = "yes".equals(System.getProperty("%s"));
-                    return stored && id.equals(new TodoId(1L))
-                            ? new Todo(new TodoId(1L), new Title("write the SQL"), false)
-                            : new NotFound(id);
+                    return stored && id.value() == 1L
+                            ? $construct$Declared$example$stored$Todo(id,
+                                    $construct$Declared$example$stored$Title("write the SQL"), false)
+                            : $construct$Declared$example$stored$NotFound(id);
                 }
             }
             """.formatted(STORED);

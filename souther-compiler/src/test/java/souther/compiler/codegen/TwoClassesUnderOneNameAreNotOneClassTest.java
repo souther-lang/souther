@@ -58,7 +58,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
                 "and the two identities that wanted it: " + refused.getMessage());
         assertEquals(Set.of(BEHAVIOR_CLASS), out.seal().keySet(),
                 "the class already written stays the one that is written");
-        assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_BEHAVIOR, "first")),
+        assertEquals(sealed(EmittedBytes.of(QUOTE_BEHAVIOR, "first")),
                 out.seal().get(BEHAVIOR_CLASS),
                 "and it is not replaced on the way out");
     }
@@ -102,9 +102,15 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
         assertTrue(refused.getMessage().contains("behavior=Quote")
                         && refused.getMessage().contains("behavior=quote"),
                 "the refusal names what was emitted and what asked: " + refused.getMessage());
-        assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_BEHAVIOR, "first")),
+        assertEquals(sealed(EmittedBytes.of(QUOTE_BEHAVIOR, "first")),
                 out.seal().get(BEHAVIOR_CLASS),
                 "and the class is not rewritten");
+    }
+
+    /** {@code written} as sealing answers with it: with the check of what it runs on put before
+     *  it runs. */
+    private static ClassFileImage sealed(byte[] written) {
+        return ClassFileImage.of(WhatItRunsOn.checkedBeforeItRuns(written));
     }
 
     /** The control: the identity that was emitted may rewrite what it holds, and stays what it is. */
@@ -119,7 +125,7 @@ class TwoClassesUnderOneNameAreNotOneClassTest {
                 "and a rewrite is not a second emission: " + refused.getMessage());
         // Read last: sealing ends the writing, so what the refusal above is about has to be asked
         // before it.
-        assertEquals(ClassFileImage.of(EmittedBytes.of(QUOTE_DATA, "rewritten")),
+        assertEquals(sealed(EmittedBytes.of(QUOTE_DATA, "rewritten")),
                 out.seal().get(Emitted.value("demo", "Quote")));
     }
 
