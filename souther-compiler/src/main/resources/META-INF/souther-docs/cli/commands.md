@@ -223,8 +223,8 @@ command is not held to `.souther-version`: what it fetches is for the Souther th
 
 A file of this name holds one line: an exact Souther version, compared as text, with no range and no
 alias. It says which Souther a project's direct use of this command line requires, and chooses none:
-under one naming another version, `compile` (whatever its target), `run`, `fmt` and `examples` are
-refused with both versions named, and exit status 2. The file is looked for from the working directory
+under one naming another version, `compile` (whatever its target), `run`, `fmt`, `examples` and
+`query` are refused with both versions named, and exit status 2. The file is looked for from the working directory
 upwards, and the nearest one wins. `init`, `backend`, `doc`, `api`, `japi`, `tooling`, `help` and `version` are
 not held to it, nor are `lsp` and `mcp` for now, since an editor or an agent starts those and a
 refusal at start-up would show its reader nothing. A `--help` or `--version` this command line reads
@@ -624,6 +624,36 @@ How many rows are waiting for a `let` is reported and never gated on:
 waiting is the normal state of a model being written, and an injected behavior's recorded row is the
 record of what that behavior owes.
 
+<!-- souther-section: query -->
+## query
+
+```
+souther query calls <file.sou>... [-cp|--class-path <path>] [--module <name>] [--behavior <name>]
+```
+
+Answers one question about the model as a JSON document on the output, for a tool to read. Nothing
+else is written there: diagnostics go to the error stream, and a model with an error is answered
+nothing and exits non-zero. No row is run and nothing is measured, so a model with no `example` is
+answered the same.
+
+`calls` is the question it answers: for each behavior, which behaviors its `let` calls, in what
+order, and under which of its own choices. The answer is a structure of five kinds of node —
+`sequence`, `choice`, `call`, `answer` and `undetermined` — that a tool folds: adding along a
+`sequence` and taking the largest across a `choice` gives an upper bound on the number of calls a
+run makes, or on the total of whatever cost the tool gives each call.
+
+What the structure promises is one-sided. The calls a run makes are the start of a sequence the
+structure spells, so a total over it is an upper bound where no cost is negative. A sequence it
+spells may be one no run makes, so the bound may not be met, and what every run calls cannot be read
+off it. A `call` is a call this body makes and is not opened: what an implemented behavior calls in
+turn is that behavior's own entry. An `undetermined` node is calls the compiler does not place — a
+function that calls a behavior, handed to `List.map` or held in a list that is handed to a helper —
+and a tool has no bound through one unless it supplies its own.
+
+`--module` and `--behavior` narrow what is answered for, and a name that names nothing is refused.
+The document carries `schemaVersion`; its schema ships beside the compiler as
+`souther/calls-schema-1.json`. `souther doc query-calls` has the whole of what the document means.
+
 <!-- souther-section: doc -->
 ## doc
 
@@ -764,9 +794,9 @@ code said the line was wrong. Reading it meant writing a line you knew would be 
 it anywhere gave you an empty pipe.
 
 A section lists the options the compiler will resolve against that command, so an option two
-commands take is written under both. `--behavior` is `run`'s and `examples`', and what it selects is
-not the same question in the two of them: it chooses which behavior `run` drives, and narrows what
-`examples` reports on. Each section says the one that holds there.
+commands take is written under both. `--behavior` is `run`'s, `examples`' and `query`'s, and what it
+selects is not the same question in each: it chooses which behavior `run` drives, and narrows what
+`examples` reports on and what `query` answers for. Each section says the one that holds there.
 
 `--help` outranks what is wrong with the line. `souther compile --nonsense --help` writes compile's
 section and exits zero rather than refusing the option, because a line asking what a command takes is
@@ -805,8 +835,8 @@ The same reading is what `lsp` tells an editor and what `mcp` tells an agent har
 
 `--help` and `-h` are taken by every command, including `help` itself. So is `--version`, which
 answers and runs nothing else, and answers ahead of whatever is wrong with the line: which compiler
-read it is not a question about it. `--format` and `--color` apply to `compile`, `run` and
-`examples`; `--lang` to those and to `init`, which writes what it did in the language the line asks
+read it is not a question about it. `--format` and `--color` apply to `compile`, `run`,
+`examples` and `query`; `--lang` to those and to `init`, which writes what it did in the language the line asks
 for. Passing one of them to a command that does not take it is an error.
 
 Because every command takes `-h`, no command reads that token as a file name. A single dash is

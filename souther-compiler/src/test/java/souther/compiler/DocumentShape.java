@@ -95,6 +95,13 @@ public final class DocumentShape {
         return new Read(walk.objects, walk.conditions, walk.wrong);
     }
 
+    /** {@code document} read against {@code schema}, for a document another schema describes. */
+    public static Read of(JsonNode document, JsonNode schema) {
+        Walk walk = new Walk(schema);
+        walk.of(document, "");
+        return new Read(walk.objects, walk.conditions, walk.wrong);
+    }
+
     /** The same, for a caller that wants the document held to the schema and nothing else. */
     public static void assertShapedLikeTheSchema(JsonNode document) {
         assertEquals(List.of(), of(document).wrong(),

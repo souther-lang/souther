@@ -56,6 +56,15 @@ enum CliCommand {
                             + "--generate offers, and of any compile error, as a tag such as ja "
                             + "or en; overrides SOUTHER_LANG, and with neither, en. A JSON report "
                             + "is the same in every language")),
+    QUERY("query", "calls <file.sou>...",
+            "what this compiler reads off the model, as JSON for a tool to read",
+            Scope.PROJECT,
+            Map.of(CliOption.MODULE, "answer only for this module",
+                    CliOption.BEHAVIOR, "answer only for this behavior"),
+            new Also(List.of(),
+                    List.of("`calls` answers the calls each behavior's `let` makes: which"
+                            + " behaviors it calls, in what order, and under which of its own"
+                            + " choices (`souther doc query-calls`)."))),
     DOC("doc", "[<anchor> | <error-code> | <set>/<topic>[/<section>]]",
             "read the language specification", Scope.INDEPENDENT),
     API("api", "[<Module>[.<name>]]", "the stdlib surface and its signatures",

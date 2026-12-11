@@ -4144,6 +4144,51 @@ This is what makes the reasons above reportable. All but one of them arrive with
 
 A reader that took an empty stdout for a refused command reads the exit status instead: a failing invocation may write a report and a non-zero status together.
 
+[#query]
+== Questions a tool asks of a model
+
+`+souther examples+` reports on a model's rows. What a tool outside this compiler needs of a model is often not that: it is something the compiler read off the bodies, which the tool then does its own arithmetic over. `+souther query <question>+` answers one such question as a JSON document on its output and writes nothing else there.
+
+A question is answered from what the compile settled. No row is run and nothing is measured, so a model with no `+example+` in it is answered the same. A model with an error is answered nothing: the diagnostics are written as any command writes them and the exit status is non-zero. `+--module+` and `+--behavior+` narrow what is answered for, and a name that resolves to no subject is a usage error, as it is for `+souther examples+` (<<example-adequacy>>).
+
+Each document carries a `+schemaVersion+` and is described by a schema shipped beside the compiler. The version is open until a release first ships it and frozen from then on, under the rule the report's document is held to: once frozen, every later schema of that version accepts every document any release of it accepted, and a change that removes, renames or requires anything raises the number. Every object is closed.
+
+[#query-calls]
+=== The calls a behavior makes
+
+`+souther query calls+` answers, for each behavior, which behaviors its `+let+` calls, in what order, and under which of its own choices. A behavior calls another by naming it (<<depends-on>>), and which of those calls a run makes depends on the way it takes through the body. The body already holds that, so a count of calls written anywhere else is a copy of it.
+
+The answer is a structure and not a list of paths. It has five kinds of node:
+
+* `+sequence+`: its parts one after another;
+* `+choice+`: one of its arms, as a choice the body writes falls — an `+if+`, a `+match+`, an attempted construction (<<attempted-construction>>), or the right operand of `+&&+` or `+||+` (<<a-condition-stops-when-its-answer-is-settled>>);
+* `+call+`: a behavior called, after its arguments;
+* `+answer+`: the behavior answers here;
+* `+undetermined+`: calls this compiler does not place.
+
+A tool folds it. Adding along a `+sequence+` and taking the largest across a `+choice+` gives an upper bound on the number of calls a run makes, or on the total of the costs a tool assigns those calls, without listing a path. Listing them is the same walk, taking each arm in turn.
+
+[[a-bound-over-the-structure-holds-for-costs-that-are-not-negative]]*The bound holds for costs that are not negative.* A run may end before the sequence it started does, so what it spent is the total of a start of that sequence, and a cost below zero further on would bring the whole below what that run spent. Where the bound is to hold for what a run really spends, the cost a tool assigns a call is itself an upper bound on that call. A `+call+` of a behavior the model implements costs what that behavior's own structure comes to, which a tool adds for itself, and an `+undetermined+` node has no cost here at all, so a tool supplies one or has no bound.
+
+[[the-calls-a-run-makes-start-a-sequence-the-structure-spells]]*What the structure promises is one-sided.* Read as the set of sequences of calls it spells, the calls a run makes, in the order it makes them, MUST be the start of one of those sequences, and all of one where the run answers, with the `+answer+` that sequence ends in. A run that ends early — at an operation that answers nothing, at a construction its type refuses — has made the calls before where it ended and none after, which is a start of a sequence. So nothing here says where a run may end; that is what `+stops+` reports (<<a-stop-is-said-at-the-step-a-run-stops-at>>).
+
+The other direction is not promised. An arm is in the structure because the body writes it, whether or not any input takes it, and two choices that one condition decides are two choices: in `+if a(x) && b(x) then c(x) else d(x)+` the structure spells a sequence that calls `+a+`, not `+b+`, and then `+c+`, which no run makes. A total added up over the structure is therefore an upper bound that may not be met. What every run calls cannot be read off it.
+
+[[a-call-is-direct-and-is-not-opened]]*A `+call+` is a call this body makes, and is not opened.* It names the behavior and says where that behavior's body comes from — `+implemented+`, `+injected+` or `+unimplemented+`. What an implemented behavior calls in turn is that behavior's own answer, and a tool that wants it asks for it. Only a behavior's own `+let+` calls a behavior (<<a-helper-does-not-call-a-behavior>>), and a helper stands in the structure as its body where it is applied, so no call is behind a helper.
+
+[[an-answer-is-the-behaviors-own]]*An `+answer+` is where the behavior answers, and nowhere else.* A value worked out on the way — an argument, what a name is bound to — is no answer. Its `+result+` is the case, where the body builds the value there, and `+unknown+` where the value was made elsewhere: a name, a field, what a call answered. Not knowing the result says nothing about the calls, every one of which is still before it.
+
+[[calls-not-placed-are-said]]*Calls this compiler does not place are said, and are not left out.* A function that calls a behavior and is handed to something else is applied as many times as that applies it — `+List.map+` over the elements of a list, a helper that recurs — and a function chosen between several and then applied is one whose body is not read. Either is an `+undetermined+` node where it stands, with which of the two it is. It means some number of calls, of behaviors not named; what is before and after it in a `+sequence+` is still before and after. A tool adding up a cost has no bound through one unless it supplies a bound of its own.
+
+[[what-a-function-may-be-reached-through-is-handed-over-as-a-function-is]]What is handed over is asked what using it may call, which is not what working it out calls: writing a function calls nothing, whatever applying it does. So a value a function may be reached through is handed over as a function is — a list, a tuple or a map that holds one, and a function that answers with one. A data holds none (<<blocks>>). Nothing is left undetermined only where that is read off the body: by a value no function is reached through, and by a function written where it is handed over whose body calls nothing and answers with a value of which the same holds. Any other is `+undetermined+` whatever it calls — a list of functions held under a name is, though each of them calls nothing.
+
+A behavior with no `+let+` is still an entry of the document, with no structure: one supplied from outside, one not written yet, and a `+>->+` composition, whose stages are in its declaration (<<composition>>).
+
+[,text]
+----
+souther query calls --behavior processRow model.sou
+----
+
 [#control-flow]
 == Control structures
 
