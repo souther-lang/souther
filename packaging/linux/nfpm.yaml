@@ -15,7 +15,7 @@ version_schema: none
 release: 1
 section: devel
 priority: optional
-maintainer: kawasima <https://github.com/kawasima>
+maintainer: kawasima <kawasima1016@gmail.com>
 description: |-
   Small JVM language for building closed, executable business models.
   The `souther` command compiles, runs and documents Souther models, and serves the
@@ -56,4 +56,4 @@ overrides:
       - jdk25-openjdk
 
 archlinux:
-  packager: kawasima <https://github.com/kawasima>
+  packager: kawasima <kawasima1016@gmail.com>
