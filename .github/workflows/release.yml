@@ -3,21 +3,34 @@ name: Release
 # Builds the release artifacts on a `v*` tag and attaches them to the matching GitHub Release.
 # The VS Code extension (souther-lang/souther-vscode) fetches souther-lsp.jar and
 # souther.tmLanguage.json from here, so it can be packaged without building the compiler.
+#
+# The compiler is built once, by `release`. The Windows distributions and the Linux packages are
+# written around what that job built and verified, by jobs that build nothing, so every asset
+# carries the same jar.
 
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
-  # Nothing else runs on Windows, so a change to what is packaged there would otherwise first be
-  # run at release time. The job below that packages runs on such a change; the one that publishes
-  # has nothing to publish and does not.
+  # Nothing else runs on Windows or installs a Linux package, so a change to what is packaged for
+  # either would otherwise first be run at release time. Every job but the one that publishes runs
+  # on such a change. What is listed is every file the packaging reads, and every file the checks of
+  # what was packaged read, besides what the build writes: the poms fill in the launchers and the
+  # tooling metadata the packaging reads the Java and the JVM arguments from, and the license and
+  # the model the checks compile go into the packages or through them.
   pull_request:
     paths:
       - '.github/workflows/release.yml'
       - 'bin/package-windows.ps1'
+      - 'bin/package-linux.sh'
       - 'install.ps1'
+      - 'packaging/**'
       - 'souther-cli/src/main/launcher/**'
+      - '**/pom.xml'
+      - 'LICENSE'
+      - 'souther-lsp/src/main/resources/META-INF/souther/tooling.json'
+      - 'souther-test-support/src/main/resources/souther/corpus/catalog/catalog.sou'
 
 # Writing is the publishing job's alone, and it asks for it there. A job that builds from a pull
 # request's own code runs with a token that can only read.
@@ -54,12 +67,23 @@ jobs:
           name: souther-release-notes
           path: notes/release-notes.md
 
-  # jpackage builds an image for the platform it runs on, so the Windows distributions are built on
-  # a Windows runner and handed to the job that publishes. The tests are the CI workflow's and the
-  # publishing job's; what this job checks is that the images it wrote run.
-  windows:
+  # The one build. On a tag, under the release profile, which is what holds a build to the commit
+  # tagged for its version: that HEAD is tagged `v<version>` for the version the poms hold, that
+  # nothing HEAD does not record is read, and that no dependency is a snapshot. What is attached here
+  # is built from the same commit as what goes to Central, so it is held to the same. The profile
+  # also signs what it builds, for Central; nothing here is signed, since the key is the publisher's
+  # and is not in this workflow, and these artifacts are attested instead. On a pull request the
+  # tests are the CI workflow's, so the build only packages. Anywhere else there is no tag for the
+  # profile to find, and the build is the plain one.
+  release:
     needs: notes
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # As in `notes`: a pipe below ends the step with the status of whatever failed in it.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -70,13 +94,75 @@ jobs:
           java-version: '25'
           cache: maven
 
-      # A native command that fails does not stop a PowerShell script, and the step is judged by
-      # the last command alone, so the build's own status is asked before packaging what it left.
+      - name: Build and test
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            mvn -B --no-transfer-progress -DskipTests package
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            mvn -B --no-transfer-progress verify -DrunOrder=filesystem -Prelease -Dgpg.skip=true
+          else
+            mvn -B --no-transfer-progress verify -DrunOrder=filesystem
+          fi
+
+      # The CLI's really-executable launcher and the shaded language server are build outputs of the
+      # reactor; the grammar is a committed resource that `verify` has just checked is not stale.
+      # The server is shaded under a final name of its own so the plain jar stays the module's
+      # artifact and the one `souther-cli` depends on, and is published here under the name an
+      # editor downloads it by.
+      - name: Collect the artifacts
+        run: |
+          mkdir -p artifacts
+          cp souther-cli/target/souther artifacts/
+          cp souther-cli/target/souther.jar artifacts/
+          cp souther-lsp/target/souther-lsp-all.jar artifacts/souther-lsp.jar
+          cp souther-compiler/src/main/resources/souther/compiler/highlight/souther.tmLanguage.json artifacts/
+
+      - name: Upload the artifacts to the workflow run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: souther-built
+          path: artifacts/*
+
+      # Filled in by the build like the launcher prepended to the jar, and packaged on Windows
+      # rather than attached, so it is handed over apart from the assets.
+      - name: Upload the Windows launcher to the workflow run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: souther-windows-launcher
+          path: souther-cli/target/launcher/souther.cmd
+
+  # jpackage builds an image for the platform it runs on, so the Windows distributions are written
+  # on a Windows runner, around the jar `release` built. The tests are the CI workflow's and the
+  # build's; what this job checks is that the images it wrote run.
+  windows:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # For jpackage and jlink, which write the image; nothing here compiles.
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      # Where the build leaves them, which is where the packaging reads them from.
+      - name: Fetch the jar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: souther-built
+          path: souther-cli/target/
+
+      - name: Fetch the Windows launcher
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: souther-windows-launcher
+          path: souther-cli/target/launcher/
+
       - name: Package the distributions
         run: |
           $ErrorActionPreference = 'Stop'
-          mvn -B --no-transfer-progress -DskipTests package
-          if ($LASTEXITCODE -ne 0) { throw "the build ended with $LASTEXITCODE" }
           bin/package-windows.ps1
           if ($LASTEXITCODE -ne 0) { throw "packaging ended with $LASTEXITCODE" }
 
@@ -113,6 +199,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $souther = 'souther-cli/target/dist/nojdk-run/souther/souther.cmd'
+          # The Java the launcher refuses below is the root pom's, which the build filled into it.
+          $minimum = ([xml](Get-Content pom.xml)).project.properties.'souther.java.minimum'
+          if (-not $minimum) { throw "the root pom states no souther.java.minimum" }
+          $refusal = "souther needs Java $minimum"
+          $runnersJava = $env:JAVA_HOME
           foreach ($image in @(
               @{ states = 'JAVA_VERSION="21.0.1"'; refused = $true },
               @{ states = 'JAVA_VERSION="ea"'; refused = $false },
@@ -138,15 +229,15 @@ jobs:
                   throw "the launcher did not parse against an image stating $($image.states): $said"
               }
               if ($image.refused) {
-                  if ($said -notmatch 'souther needs Java 25') {
+                  if (-not $said.Contains($refusal)) {
                       throw "the launcher did not refuse an image stating $($image.states): $said"
                   }
                   if ($ended -ne 1) { throw "a refusal ended with $ended rather than 1" }
-              } elseif ($said -match 'souther needs Java 25') {
+              } elseif ($said.Contains($refusal)) {
                   throw "the launcher refused an image whose version it could not read: $said"
               }
           }
-          $env:JAVA_HOME = $env:JAVA_HOME_25_X64
+          $env:JAVA_HOME = $runnersJava
 
           # Every reading above that is not a refusal ends by running a java that is an empty file,
           # so the last thing run here is meant to fail and leaves its code behind for the step to be
@@ -220,60 +311,112 @@ jobs:
           name: souther-windows
           path: souther-cli/target/dist/*.zip
 
-  release:
-    needs: windows
-    if: github.event_name != 'pull_request'
+  # The Debian and Arch Linux packages, written around the launcher and jar `release` built. The
+  # launcher is the asset attached as `souther`, so the packages carry the same file.
+  linux:
+    needs: release
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    # As in `notes`: a pipe below ends the step with the status of whatever failed in it.
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      # The release's own archive, held to the checksum its release published for it.
+      - name: Install nfpm
+        env:
+          NFPM_VERSION: 2.49.1
+          NFPM_SHA256: 381db5efc5b65219f14b91aae0493577191ac399d1108abd5d1387a6ff900dd6
+        run: |
+          archive="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/$archive"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/nfpm"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/nfpm" nfpm
+          echo "$RUNNER_TEMP/nfpm" >> "$GITHUB_PATH"
+
+      # Where the build leaves them, which is where the packaging reads them from.
+      - name: Fetch the launcher and the jar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
+          name: souther-built
+          path: souther-cli/target/
 
-      # On a tag, under the release profile, which is what holds a build to the commit tagged for
-      # its version: that HEAD is tagged `v<version>` for the version the poms hold, that nothing
-      # HEAD does not record is read, and that no dependency is a snapshot. What is attached here
-      # is built from the same commit as what goes to Central, so it is held to the same. The
-      # profile also signs what it builds, for Central; nothing here is signed, since the key is
-      # the publisher's and is not in this workflow, and these artifacts are attested instead.
-      # Anywhere else there is no tag for the profile to find, and the build is the plain one.
-      - name: Build and test
-        run: |
-          release=()
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            release=(-Prelease -Dgpg.skip=true)
-          fi
-          mvn -B --no-transfer-progress verify -DrunOrder=filesystem "${release[@]}"
+      - name: Package the distributions
+        run: bin/package-linux.sh
 
-      # The CLI's really-executable launcher and the shaded language server are build outputs of the
-      # reactor; the grammar is a committed resource that `verify` has just checked is not stale.
-      # The server is shaded under a final name of its own so the plain jar stays the module's
-      # artifact and the one `souther-cli` depends on, and is published here under the name an
-      # editor downloads it by.
-      - name: Collect the artifacts
-        run: |
-          mkdir -p artifacts
-          cp souther-cli/target/souther artifacts/
-          cp souther-cli/target/souther.jar artifacts/
-          cp souther-lsp/target/souther-lsp-all.jar artifacts/souther-lsp.jar
-          cp souther-compiler/src/main/resources/souther/compiler/highlight/souther.tmLanguage.json artifacts/
+      - name: Upload the distributions to the workflow run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: souther-linux
+          path: |
+            souther-cli/target/linux/*.deb
+            souther-cli/target/linux/*.pkg.tar.zst
 
-      # The Windows distributions are built on a runner of their own, and the checksums below cover
-      # whatever this directory holds, so they are fetched into it before those are written.
+  # Each package installed on a distribution it is written for, from the package `linux` wrote, and
+  # run there with a default Java and a JAVA_HOME older than the JDK the package depends on: the
+  # machine the script each package puts on PATH is written for. The Debian package is installed on
+  # every Ubuntu LTS and Debian stable the README names, and on arm64 as well as x86-64, since its
+  # script finds the JDK under a directory named for the architecture. Arch Linux is installed from
+  # the current image rather than a pinned one, because a rolling distribution's packages are
+  # fetched from where it is now, and on x86-64 alone, the one architecture it publishes.
+  linux-smoke:
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, image: 'ubuntu:22.04' }
+          - { runner: ubuntu-latest, image: 'ubuntu:24.04' }
+          - { runner: ubuntu-latest, image: 'ubuntu:26.04' }
+          - { runner: ubuntu-latest, image: 'debian:stable' }
+          - { runner: ubuntu-24.04-arm, image: 'ubuntu:24.04' }
+          - { runner: ubuntu-24.04-arm, image: 'debian:stable' }
+          - { runner: ubuntu-latest, image: 'archlinux:latest' }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Fetch the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: souther-linux
+          path: souther-cli/target/linux/
+
+      - name: Install the package, run it and remove it
+        run: docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" /src/packaging/linux/smoke.sh /src
+
+  # Every asset in one place, with the checksums over them, for the publishing job to attach and for
+  # a run that publishes nothing to be looked at. It runs only after every check of what was
+  # packaged has passed.
+  collect:
+    needs: [release, windows, linux, linux-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Collect the built artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: souther-built
+          path: artifacts/
+
+      # The checksums below cover whatever this directory holds, so everything is fetched into it
+      # before those are written.
       - name: Collect the Windows distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: souther-windows
+          path: artifacts/
+
+      - name: Collect the Linux packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: souther-linux
           path: artifacts/
 
       # Over whatever the steps above collected, rather than a second list of the same names, and
@@ -291,11 +434,11 @@ jobs:
           name: souther-release
           path: artifacts/*
 
-  # The only job holding a write token. It runs no repository code: it takes what `release` built
+  # The only job holding a write token. It runs no repository code: it takes what `collect` gathered
   # and attaches it, so a branch run of this workflow cannot publish and a build step cannot use
   # the token.
   publish:
-    needs: release
+    needs: collect
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:

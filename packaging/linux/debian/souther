@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs the launcher under the JDK this package depends on, whatever JAVA_HOME the caller has and
+# whichever Java the alternatives system makes the default. The JDK is installed under a directory
+# named for the machine's architecture, and the package is the same on every one, so the
+# architecture is asked here. The Java is the one the jar states it needs, filled in when the
+# package is written.
+JAVA_HOME="/usr/lib/jvm/java-@souther.java.minimum@-openjdk-$(dpkg --print-architecture)"
+export JAVA_HOME
+exec /usr/lib/souther/souther "$@"

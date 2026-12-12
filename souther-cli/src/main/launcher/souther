@@ -47,6 +47,14 @@
 archive="${XDG_CACHE_HOME:-$HOME/.cache}/souther/@project.version@.jsa"
 cache="${archive%/*}"
 
+# The Java is the one JAVA_HOME names, and the one on PATH only when it names none, as in
+# `souther.cmd`. A machine can hold several JDKs with an older one as its default, and a package
+# that depends on a JDK of the right version reaches it by setting JAVA_HOME for this script.
+java=java
+if [ -n "$JAVA_HOME" ]; then
+    java="$JAVA_HOME/bin/java"
+fi
+
 write=no
 case "$1" in
     compile|run|examples|lsp) write=yes ;;
@@ -58,14 +66,14 @@ for word in "$@"; do
 done
 
 if [ "$write" = yes ] && mkdir -p "$cache" 2>/dev/null && [ -w "$cache" ]; then
-    exec java -Xss@souther.jvm.stack@ @souther.jvm.layout@ "-Xlog:cds*=off" \
+    exec "$java" -Xss@souther.jvm.stack@ @souther.jvm.layout@ "-Xlog:cds*=off" \
         -XX:+AutoCreateSharedArchive "-XX:SharedArchiveFile=$archive" \
         -jar "$0" "$@"
 fi
 
 if [ -r "$archive" ]; then
-    exec java -Xss@souther.jvm.stack@ @souther.jvm.layout@ "-Xlog:cds*=off" -Xshare:auto "-XX:SharedArchiveFile=$archive" \
+    exec "$java" -Xss@souther.jvm.stack@ @souther.jvm.layout@ "-Xlog:cds*=off" -Xshare:auto "-XX:SharedArchiveFile=$archive" \
         -jar "$0" "$@"
 fi
 
-exec java -Xss@souther.jvm.stack@ @souther.jvm.layout@ -jar "$0" "$@"
+exec "$java" -Xss@souther.jvm.stack@ @souther.jvm.layout@ -jar "$0" "$@"

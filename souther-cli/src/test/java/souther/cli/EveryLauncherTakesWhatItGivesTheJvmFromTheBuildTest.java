@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * packaged, so what is asked of them is that every place they hand the value over names the
  * property, and that the root pom states it. The Windows packaging runs outside the build, so it
  * reads the JVM arguments out of the jar it packages, from the tooling metadata every client reads.
+ * The Linux packaging reads the Java it needs from the same metadata.
  *
  * <p>What a comment says about the flag is not the flag, so comments are dropped before anything is
  * read out.
@@ -40,6 +42,13 @@ class EveryLauncherTakesWhatItGivesTheJvmFromTheBuildTest {
     private static final Pattern MINIMUM = Pattern.compile("LSS (\\S+)");
     /** A Java named by a number where the launcher says what it needs, as in "a JDK 25". */
     private static final Pattern A_JAVA_BY_NUMBER = Pattern.compile("(?:Java|JDK) (\\d+)");
+    /**
+     * A Java named by a number the way a distribution names it as well: a package such as
+     * {@code openjdk-25-jdk-headless} or {@code jdk25-openjdk}, or a directory such as
+     * {@code java-25-openjdk}.
+     */
+    private static final Pattern A_JAVA_BY_NAME =
+            Pattern.compile("(?:Java |JDK |java-|jdk|openjdk-)(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern COMMENT = Pattern.compile("^\\s*(#|rem\\s|rem$).*", Pattern.CASE_INSENSITIVE);
 
     private static final RepositoryLayout LAYOUT = RepositoryLayout.ofWorkingDirectory();
@@ -97,6 +106,41 @@ class EveryLauncherTakesWhatItGivesTheJvmFromTheBuildTest {
         assertEquals(List.of(), read(packaging, STACK), "the packaging states a stack of its own");
         assertTrue(script.contains(ToolingMetadata.RESOURCE) && script.contains("requiredJvmArgs"),
                 "the packaging reads the JVM arguments from " + ToolingMetadata.RESOURCE);
+    }
+
+    /**
+     * The Linux packages depend on a JDK, and run under it, by its feature release. That release is
+     * the one the jar states in its tooling metadata, read by the packaging script and filled into
+     * every file it packages from. Every file under {@code packaging/} is read rather than a list of
+     * them, so a file added there is held to this without being named here. The smoke test is the
+     * one file left out: it installs an older JDK beside the one the package depends on, and names
+     * that one by its number.
+     */
+    @Test
+    void theLinuxPackagingTakesTheJavaFromTheJar() throws Exception {
+        Path script = LAYOUT.root().resolve("bin/package-linux.sh");
+        String packaging = Files.readString(script);
+        assertTrue(packaging.contains(ToolingMetadata.RESOURCE) && packaging.contains("minimumFeature"),
+                "the packaging reads the Java it needs from " + ToolingMetadata.RESOURCE);
+        assertEquals(List.of(), read(script, A_JAVA_BY_NAME), "the packaging names a Java of its own");
+
+        Path linux = LAYOUT.root().resolve("packaging/linux");
+        List<Path> files;
+        try (Stream<Path> walk = Files.walk(linux)) {
+            files = walk.filter(Files::isRegularFile)
+                    .filter(file -> !file.getFileName().toString().equals("smoke.sh"))
+                    .sorted()
+                    .toList();
+        }
+        assertFalse(files.isEmpty(), linux + " holds what the Linux packages are written from");
+        for (Path file : files) {
+            assertEquals(List.of(), read(file, A_JAVA_BY_NAME), file + " names a Java of its own");
+        }
+        for (String packager : List.of("debian", "archlinux")) {
+            assertTrue(Files.readString(linux.resolve(packager).resolve("souther"))
+                            .contains("@souther.java.minimum@"),
+                    "the " + packager + " script on PATH runs under the Java the jar states");
+        }
     }
 
     private static Path launcher(String name) {
