@@ -9,14 +9,16 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-  # Nothing else runs on Windows, so a change to what is packaged there would otherwise first be
-  # run at release time. The job below that packages runs on such a change; the one that publishes
-  # has nothing to publish and does not.
+  # Nothing else runs on Windows or installs a Linux package, so a change to what is packaged for
+  # either would otherwise first be run at release time. The jobs below that package run on such a
+  # change; the one that publishes has nothing to publish and does not.
   pull_request:
     paths:
       - '.github/workflows/release.yml'
       - 'bin/package-windows.ps1'
+      - 'bin/package-linux.sh'
       - 'install.ps1'
+      - 'packaging/**'
       - 'souther-cli/src/main/launcher/**'
 
 # Writing is the publishing job's alone, and it asks for it there. A job that builds from a pull
@@ -220,8 +222,95 @@ jobs:
           name: souther-windows
           path: souther-cli/target/dist/*.zip
 
+  # The Debian and Arch Linux packages, each installed on its own distribution and run with a
+  # default Java and a JAVA_HOME older than the JDK the package depends on. That machine is the one
+  # the script each package puts on PATH is written for.
+  linux:
+    needs: notes
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # The release's own archive, held to the checksum its release published for it.
+      - name: Install nfpm
+        env:
+          NFPM_VERSION: 2.49.1
+          NFPM_SHA256: 381db5efc5b65219f14b91aae0493577191ac399d1108abd5d1387a6ff900dd6
+        run: |
+          archive="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/$archive"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/nfpm"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/nfpm" nfpm
+          echo "$RUNNER_TEMP/nfpm" >> "$GITHUB_PATH"
+
+      - name: Package the distributions
+        run: |
+          mvn -B --no-transfer-progress -DskipTests package
+          bin/package-linux.sh
+
+      # The commands that need most of what the package depends on: a compile writes bytecode, and
+      # `japi` reads javadoc out of a library's sources through a compiler. The runner's JDK 21 is
+      # put first on PATH and named by JAVA_HOME, so a run that reached anything but the JDK the
+      # package depends on is refused for the version of the classes in the jar.
+      - name: Install the Debian package and run it
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ./souther-cli/target/linux/souther_*_all.deb
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          souther --version
+          souther compile souther-test-support/src/main/resources/souther/corpus/catalog/catalog.sou \
+            -d "$RUNNER_TEMP/classes"
+          souther japi net.unit8.raoh.Result > /dev/null
+          sudo apt-get remove -y -qq souther
+          if [ -e /usr/lib/souther ] || [ -e /usr/bin/souther ]; then
+            echo "the package left files behind after its removal" >&2
+            exit 1
+          fi
+
+      # The same over Arch Linux, in a container of its own, with its JDK 21 made the default
+      # `archlinux-java` gives. The image is the current one rather than a pinned one, because a
+      # rolling distribution's packages are fetched from where it is now.
+      - name: Install the Arch Linux package and run it
+        run: |
+          docker run --rm -e LANG=C.UTF-8 -v "$PWD:/src:ro" archlinux:latest bash -euo pipefail -c '
+            pacman -Syu --noconfirm --quiet jdk21-openjdk
+            pacman -U --noconfirm /src/souther-cli/target/linux/souther-*-any.pkg.tar.zst
+            archlinux-java set java-21-openjdk
+            export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+            souther --version
+            souther compile /src/souther-test-support/src/main/resources/souther/corpus/catalog/catalog.sou \
+              -d /tmp/classes
+            souther japi net.unit8.raoh.Result > /dev/null
+            pacman -R --noconfirm souther
+            if [ -e /usr/lib/souther ] || [ -e /usr/bin/souther ]; then
+              echo "the package left files behind after its removal" >&2
+              exit 1
+            fi
+          '
+
+      - name: Upload the distributions to the workflow run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: souther-linux
+          path: |
+            souther-cli/target/linux/*.deb
+            souther-cli/target/linux/*.pkg.tar.zst
+
   release:
-    needs: windows
+    needs: [windows, linux]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -268,12 +357,19 @@ jobs:
           cp souther-lsp/target/souther-lsp-all.jar artifacts/souther-lsp.jar
           cp souther-compiler/src/main/resources/souther/compiler/highlight/souther.tmLanguage.json artifacts/
 
-      # The Windows distributions are built on a runner of their own, and the checksums below cover
-      # whatever this directory holds, so they are fetched into it before those are written.
+      # The Windows distributions and the Linux packages are built in jobs of their own, and the
+      # checksums below cover whatever this directory holds, so they are fetched into it before
+      # those are written.
       - name: Collect the Windows distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: souther-windows
+          path: artifacts/
+
+      - name: Collect the Linux packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: souther-linux
           path: artifacts/
 
       # Over whatever the steps above collected, rather than a second list of the same names, and

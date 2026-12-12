@@ -1,0 +1,59 @@
+# The Debian and Arch Linux packages of the command line, written by bin/package-linux.sh.
+#
+# Both carry the launcher with the shaded jar behind it, the same single file a release attaches as
+# `souther`, under /usr/lib/souther. What goes on PATH is a script of each packager's own that runs
+# it under the JDK the package depends on, by its path, because the `java` a machine runs by default
+# is whichever its administrator chose and can be older than the classes in the jar.
+#
+# The version is the jar's, spelled by the script for the packager it is writing for, and taken
+# here as it is given.
+name: souther
+arch: all
+platform: linux
+version: ${SOUTHER_VERSION}
+version_schema: none
+release: 1
+section: devel
+priority: optional
+maintainer: kawasima <https://github.com/kawasima>
+description: |-
+  Small JVM language for building closed, executable business models.
+  The `souther` command compiles, runs and documents Souther models, and serves the
+  language to an editor.
+homepage: https://github.com/souther-lang/souther
+license: EPL-2.0
+
+contents:
+  - src: souther-cli/target/souther
+    dst: /usr/lib/souther/souther
+    file_info:
+      mode: 0755
+  - src: packaging/linux/debian/souther
+    dst: /usr/bin/souther
+    packager: deb
+    file_info:
+      mode: 0755
+  - src: packaging/linux/archlinux/souther
+    dst: /usr/bin/souther
+    packager: archlinux
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/licenses/souther/LICENSE
+    packager: archlinux
+  - src: LICENSE
+    dst: /usr/share/doc/souther/copyright
+    packager: deb
+
+# A JDK rather than a JRE, because `souther japi` reads javadoc out of a library's sources through
+# a compiler.
+overrides:
+  deb:
+    depends:
+      - openjdk-25-jdk-headless
+  archlinux:
+    depends:
+      - jdk25-openjdk
+
+archlinux:
+  packager: kawasima <https://github.com/kawasima>
