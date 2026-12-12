@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs the launcher under the JDK this package depends on, whatever JAVA_HOME the caller has and
-# whichever Java `archlinux-java` makes the default.
-JAVA_HOME=/usr/lib/jvm/java-25-openjdk
+# whichever Java `archlinux-java` makes the default. The Java is the one the jar states it needs,
+# filled in when the package is written.
+JAVA_HOME=/usr/lib/jvm/java-@souther.java.minimum@-openjdk
 export JAVA_HOME
 exec /usr/lib/souther/souther "$@"

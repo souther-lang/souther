@@ -5,8 +5,15 @@
 # it under the JDK the package depends on, by its path, because the `java` a machine runs by default
 # is whichever its administrator chose and can be older than the classes in the jar.
 #
-# The version is the jar's, spelled by the script for the packager it is writing for, and taken
-# here as it is given.
+# What varies is handed over by the script, read out of the jar being packaged: SOUTHER_VERSION is
+# the jar's version, spelled for the packager being written for, and SOUTHER_JAVA is the Java
+# feature release the jar states it needs. The scripts on PATH are the templates beside this file
+# with that Java filled in, written by the script under souther-cli/target/linux/stage.
+#
+# A distribution names a JDK by its feature release only for some releases: Arch Linux names the
+# newest one `jdk-openjdk` and the ones before it `jdk<N>-openjdk`. A Java that a distribution does
+# not offer under the name below is refused where the package is installed, which the release
+# workflow does on each distribution before anything is published.
 name: souther
 arch: all
 platform: linux
@@ -28,12 +35,12 @@ contents:
     dst: /usr/lib/souther/souther
     file_info:
       mode: 0755
-  - src: packaging/linux/debian/souther
+  - src: souther-cli/target/linux/stage/debian/souther
     dst: /usr/bin/souther
     packager: deb
     file_info:
       mode: 0755
-  - src: packaging/linux/archlinux/souther
+  - src: souther-cli/target/linux/stage/archlinux/souther
     dst: /usr/bin/souther
     packager: archlinux
     file_info:
@@ -50,10 +57,10 @@ contents:
 overrides:
   deb:
     depends:
-      - openjdk-25-jdk-headless
+      - openjdk-${SOUTHER_JAVA}-jdk-headless
   archlinux:
     depends:
-      - jdk25-openjdk
+      - jdk${SOUTHER_JAVA}-openjdk
 
 archlinux:
   packager: kawasima <kawasima1016@gmail.com>

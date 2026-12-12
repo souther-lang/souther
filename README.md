@@ -237,7 +237,10 @@ brew install souther-lang/souther/souther
 
 On Debian and Ubuntu, or on Arch Linux, from the package attached to each
 [GitHub Release](https://github.com/souther-lang/souther/releases). Each package depends on the
-distribution's JDK 25 and runs on it whatever Java the machine uses by default:
+distribution's JDK 25 and runs on it whatever Java the machine uses by default. Each release
+installs the Debian package on Debian stable and on Ubuntu 22.04, 24.04 and 26.04 for x86-64, and
+on Debian stable and Ubuntu 24.04 for arm64, and the Arch Linux package on Arch Linux for x86-64,
+before it is published:
 
 ```sh
 sudo apt install ./souther_<version>-1_all.deb           # Debian, Ubuntu
