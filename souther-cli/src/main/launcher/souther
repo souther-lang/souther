@@ -57,6 +57,22 @@ for word in "$@"; do
     esac
 done
 
+# Outside macOS, the JVM encodes file names in the character set of the locale, and with no locale
+# variable set that is ASCII: a class named in Japanese cannot be written. So when LC_ALL, LC_CTYPE
+# and LANG are all unset, LC_CTYPE is set to a UTF-8 locale the machine has, C.UTF-8 or else
+# en_US.UTF-8, and to nothing when it has neither. A locale the user set, even one that is not
+# UTF-8, is left as it is, and the compiler names the locale when a name cannot be written in it.
+# macOS is left out because its JVM encodes file names in UTF-8 whatever the locale says.
+if [ -z "${LC_ALL+x}" ] && [ -z "${LC_CTYPE+x}" ] && [ -z "${LANG+x}" ] && [ "$(uname)" != Darwin ]; then
+    for utf8 in C.UTF-8 en_US.UTF-8; do
+        if [ "$(LC_CTYPE="$utf8" locale charmap 2>/dev/null)" = UTF-8 ]; then
+            LC_CTYPE="$utf8"
+            export LC_CTYPE
+            break
+        fi
+    done
+fi
+
 if [ "$write" = yes ] && mkdir -p "$cache" 2>/dev/null && [ -w "$cache" ]; then
     exec java -Xss@souther.jvm.stack@ @souther.jvm.layout@ "-Xlog:cds*=off" \
         -XX:+AutoCreateSharedArchive "-XX:SharedArchiveFile=$archive" \
