@@ -3,6 +3,8 @@ package souther.compiler.io;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitOption;
@@ -487,7 +489,8 @@ public final class ConfinedTree {
         try {
             path = Path.of(relative);
         } catch (InvalidPathException _) {
-            throw new ConfinementException("not a path: `" + relative + "`");
+            throw new ConfinementException(
+                    notAPath(relative, System.getProperty("sun.jnu.encoding")));
         }
         if (path.isAbsolute() || path.getRoot() != null) {
             throw new ConfinementException("`" + relative + "` is not relative to the tree");
@@ -501,5 +504,31 @@ public final class ConfinedTree {
             names.add(text);
         }
         return names;
+    }
+
+    /**
+     * Why the file system refused {@code relative} as a path. Outside macOS the JVM encodes file
+     * names in the character set of the locale it was started under, which it states as
+     * {@code sun.jnu.encoding}; under a locale such as {@code C} that set is ASCII, and a class
+     * named in Japanese cannot be written. When that set cannot hold the name, the message names
+     * the set and the locale to run under instead.
+     */
+    static String notAPath(String relative, String fileNameEncoding) {
+        Optional<Charset> charset = Optional.ofNullable(fileNameEncoding)
+                .flatMap(ConfinedTree::supported);
+        if (charset.isPresent() && !charset.get().newEncoder().canEncode(relative)) {
+            return "`" + relative + "` cannot be a file name here: Java writes file names in "
+                    + fileNameEncoding + ", the character set of the locale it was started under."
+                    + " Run it under a UTF-8 locale, for example with LC_ALL=C.UTF-8 set.";
+        }
+        return "not a path: `" + relative + "`";
+    }
+
+    private static Optional<Charset> supported(String name) {
+        try {
+            return Charset.isSupported(name) ? Optional.of(Charset.forName(name)) : Optional.empty();
+        } catch (IllegalCharsetNameException _) {
+            return Optional.empty();
+        }
     }
 }
