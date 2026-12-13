@@ -292,10 +292,8 @@ public final class Workspace {
                     public void reached(ConfinedTree.Reached entry) {
                         switch (entry) {
                             case ConfinedTree.Reached.RegularFile file -> {
-                                Path path = file.relative().endsWith(SUFFIX)
-                                        ? pathOrNull(tree, file.relative()) : null;
-                                if (path != null) {
-                                    sources.put(DocumentUri.of(path),
+                                if (file.relative().endsWith(SUFFIX)) {
+                                    sources.put(DocumentUri.of(tree.root().resolve(file.relative())),
                                             readOrEmpty(tree, file.relative()));
                                 }
                             }
@@ -321,19 +319,6 @@ public final class Workspace {
             }
         }
         return sources;
-    }
-
-    /**
-     * The file a walk found, or null where the tree refuses its name: one this JVM cannot spell
-     * comes back from the walk with its characters replaced, and names no file to open, as a link
-     * names none to follow.
-     */
-    private static Path pathOrNull(ConfinedTree tree, String relative) {
-        try {
-            return tree.resolve(relative);
-        } catch (IOException _) {
-            return null;
-        }
     }
 
     private static String readOrEmpty(ConfinedTree tree, String relative) {

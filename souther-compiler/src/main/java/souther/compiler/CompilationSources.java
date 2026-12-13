@@ -16,10 +16,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * The sources one compile is handed, in order, and what a lone one with no {@code module} header is
@@ -65,8 +65,8 @@ public final class CompilationSources {
      * @throws java.nio.file.NoSuchFileException when the root is not there, or is a link to nothing
      * @throws java.nio.file.NotDirectoryException when the root is not a directory
      * @throws ConfinementException when a {@code .sou} under the root is a link or not a file
-     * @throws UnspellableNameException when this JVM cannot spell the name of a
-     *         {@code .sou} under the root
+     * @throws UnspellableNameException when the name of an entry under the root does not read back
+     *         as that entry, so whether it is a source cannot be told
      * @throws LimitExceededException when the tree holds more entries than are looked at
      */
     public static List<SourceFile> readTree(Path root) throws IOException {
@@ -80,16 +80,10 @@ public final class CompilationSources {
                 found.add(entry.relative());
             }
         });
-        // Each name is made a path by the tree, which refuses one this JVM cannot spell with the
-        // locale to run under: a walk under such a locale hands back a name with its characters
-        // replaced, and made a path here it would be refused as no path at all.
-        // Ordered as paths, and named as the root the caller gave is spelled.
-        Map<Path, String> inOrder = new TreeMap<>();
-        for (String relative : found) {
-            inOrder.put(tree.resolve(relative), relative);
-        }
+        // Every name the walk reached reads back as the file it found, so each is a path of its own.
+        found.sort(Comparator.comparing(Path::of));
         List<SourceFile> sources = new ArrayList<>();
-        for (String relative : inOrder.values()) {
+        for (String relative : found) {
             sources.add(new SourceFile(root.resolve(relative).toString(),
                     tree.readString(relative, BoundedRead.SOURCE_FILE_BYTES)));
         }

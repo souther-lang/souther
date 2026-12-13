@@ -26,10 +26,17 @@ public final class Listing {
         void accept(Path entry) throws IOException;
     }
 
-    /** Hands each entry of {@code directory} to {@code each}, in the order the directory gives. */
+    /**
+     * Hands each entry of {@code directory} to {@code each}, in the order the directory gives.
+     *
+     * @throws UnspellableNameException at an entry whose name as text does not read back as that
+     *         entry, before it is handed over: a caller takes a name as text and joins it onto a
+     *         directory again, and that text names another file or none
+     */
     public static void each(Path directory, Each each) throws IOException {
         try (DirectoryStream<Path> held = Files.newDirectoryStream(directory)) {
             for (Path entry : held) {
+                UnspellableNameException.requireReadBack(entry.getFileName());
                 each.accept(entry);
             }
         } catch (DirectoryIteratorException e) {

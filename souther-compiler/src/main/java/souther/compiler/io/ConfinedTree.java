@@ -296,6 +296,11 @@ public final class ConfinedTree {
          * An entry the walk could not look at or into, or a directory it stopped reading part way
          * through, so whatever is below it was not all seen. The root itself is {@code ""}. Throws
          * {@code cause} unless overridden; returning goes on with the rest of the tree.
+         *
+         * <p>An entry whose name as text does not read back as the path it was found at is one of
+         * these too, with an {@link UnspellableNameException}, and a directory so named is not gone
+         * into: its name is text that names another file or none, so it is never handed to
+         * {@link #reached}, and every name that is reads back as the entry it was found as.
          */
         default void unreadable(String relative, IOException cause) throws IOException {
             throw cause;
@@ -362,6 +367,9 @@ public final class ConfinedTree {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
             }
+            if (!readsBack(dir)) {
+                return FileVisitResult.SKIP_SUBTREE;
+            }
             entries.reached(new Reached.Directory(spelled(start, dir)));
             return FileVisitResult.CONTINUE;
         }
@@ -370,6 +378,9 @@ public final class ConfinedTree {
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
+            }
+            if (!readsBack(file)) {
+                return FileVisitResult.CONTINUE;
             }
             String relative = spelled(start, file);
             entries.reached(attrs.isSymbolicLink() ? new Reached.Link(relative)
@@ -399,6 +410,21 @@ public final class ConfinedTree {
                         new IOException("could not read all of " + dir + ": " + e, e));
             }
             return FileVisitResult.CONTINUE;
+        }
+
+        /**
+         * Whether what was found under the start reads back from its text as itself; where it does
+         * not, it is reported as unreadable, and is neither reached nor gone into. The start is the
+         * caller's own and is not asked.
+         */
+        private boolean readsBack(Path found) throws IOException {
+            try {
+                UnspellableNameException.requireReadBack(start.relativize(found));
+                return true;
+            } catch (UnspellableNameException e) {
+                entries.unreadable(spelled(start, found), e);
+                return false;
+            }
         }
 
         private boolean reach() throws IOException {
@@ -490,8 +516,7 @@ public final class ConfinedTree {
         try {
             path = Path.of(relative);
         } catch (InvalidPathException _) {
-            Optional<UnspellableNameException> unspellable =
-                    UnspellableNameException.of(relative, FILE_NAME_ENCODING);
+            Optional<UnspellableNameException> unspellable = UnspellableNameException.of(relative);
             if (unspellable.isPresent()) {
                 throw unspellable.get();
             }
@@ -510,11 +535,4 @@ public final class ConfinedTree {
         }
         return names;
     }
-
-    /**
-     * The character set this JVM writes file names in. Not a term of a compile: it is fixed when the
-     * JVM starts, and is what {@link Path#of} itself encodes in, so it is read from the JVM that
-     * refused the name rather than from what a run says.
-     */
-    private static final String FILE_NAME_ENCODING = System.getProperty("sun.jnu.encoding");
 }

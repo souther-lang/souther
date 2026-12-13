@@ -42,6 +42,17 @@ class AClassNamedInJapaneseIsWrittenWithNoLocaleSetIT {
                 "and it wrote the class under its own name: " + run.said());
     }
 
+    /** A variable set to nothing names no locale, as the C library reads it, and is taken as
+     *  unset: a service manager or a container can set LANG to nothing. */
+    @Test
+    void withLangSetToNothingTheClassIsWritten(@TempDir Path work) throws Exception {
+        Compile run = compile(work, "");
+
+        assertEquals(0, run.status(), "the compile is what the run is judged by: " + run.said());
+        assertTrue(Files.isRegularFile(run.out().resolve("trip").resolve("下書き.class")),
+                "and it wrote the class under its own name: " + run.said());
+    }
+
     @Test
     void underALocaleTheUserSetTheRefusalNamesTheLocale(@TempDir Path work) throws Exception {
         assumeFalse(System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac"),
