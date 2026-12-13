@@ -270,8 +270,9 @@ a manual download, with `SHA256SUMS` covering all of them:
 - `souther`: the command line for macOS and Linux, a single executable file that runs on the Java
   25 that `JAVA_HOME` names, or the one found on `PATH` when `JAVA_HOME` is not set.
 - `souther_<version>-1_all.deb` and `souther-<version>-1-any.pkg.tar.zst`: the same file as Debian
-  and Arch Linux packages. A version that is not a final release is spelled `0.6.0~rc.1` in the
-  Debian package's name and `0.6.0rc.1` in the Arch Linux one's.
+  and Arch Linux packages. A release candidate such as `0.6.0-rc1` is spelled `0.6.0~rc1` in the
+  Debian package's name and `0.6.0rc1` in the Arch Linux one's, so either packager sorts it below
+  the release.
 - `souther-<version>-windows-x64.zip`: the command line for Windows with its own Java runtime.
   The command is `souther\souther.exe`.
 - `souther-<version>-windows-x64-nojdk.zip`: the same without the runtime, for a machine or a CI

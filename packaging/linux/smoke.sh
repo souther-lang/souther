@@ -11,9 +11,11 @@
 # version of the classes in the jar.
 #
 # It also holds the spelling of versions in packaging/linux/versions.sh to this packager's own
-# comparison: a release candidate sorts below its final release, a later candidate above an
-# earlier one, and every release above the one before it. A spelling cannot be changed once a
-# package has been published under it, so it is asked here, before the first one is.
+# comparison, over every Souther version the small numbers below make: each is spelled, and every
+# pair of them is asked, not only neighbours, so the order is asked of the whole grammar the
+# spelling is defined on rather than of versions picked out of it. What lies outside the grammar
+# is asked to be refused. A spelling cannot be changed once a package has been published under it,
+# so it is asked here, before the first one is.
 
 set -euo pipefail
 
@@ -26,11 +28,19 @@ src="$1"
 # unasked.
 unset LANG LANGUAGE LC_ALL LC_CTYPE
 
-# Each pair is in the order a release would publish them, so each sorts above the one before it.
-# Both spellings of a candidate are here, because tags have used both, and a snapshot below the
-# first candidate of its number, which is where versions.sh says the packages put it.
-ascending=(0.1.0-rc1 0.1.0-rc2 0.1.0 0.5.1-SNAPSHOT 0.5.1 0.6.0-SNAPSHOT 0.6.0-rc.1 0.6.0-rc.2
-           0.6.0-rc.10 0.6.0 0.6.1-rc.1 0.6.1 0.7.0)
+# The versions in the order they are released in: by their numbers, and within one number the
+# snapshot, then the candidates by their number, then the release. Numbers of one and two digits
+# meet in every place, so a comparison of text where numbers are meant is caught wherever it is.
+ascending=()
+for numbers in 0.9.0 0.9.10 0.10.0 0.10.9 1.0.0 9.0.0 10.0.0; do
+    ascending+=("$numbers-SNAPSHOT")
+    for candidate in 1 2 9 10; do
+        ascending+=("$numbers-rc$candidate")
+    done
+    ascending+=("$numbers")
+done
+notVersions=(0.6.0-rc.1 0.6.0-1 0.6.0-RC1 0.6.0-rc0 0.6.0-rc01 0.6.0-snapshot 0.6 0.06.0
+             v0.6.0 0.6.0-rc1-SNAPSHOT "")
 
 case "$ID" in
     debian|ubuntu)
@@ -41,7 +51,7 @@ case "$ID" in
         old="/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)"
         update-alternatives --set java "$old/bin/java"
         installed() { dpkg-query -W -f '${Version}' souther; }
-        spelled() { echo "$(debian_version "$1")-1"; }
+        spelling=debian_version
         below() { dpkg --compare-versions "$1" lt "$2"; }
         remove() { apt-get remove -y -qq souther; }
         ;;
@@ -51,7 +61,7 @@ case "$ID" in
         old=/usr/lib/jvm/java-21-openjdk
         archlinux-java set java-21-openjdk
         installed() { pacman -Q souther | cut -d' ' -f2; }
-        spelled() { echo "$(arch_version "$1")-1"; }
+        spelling=arch_version
         below() { [ "$(vercmp "$1" "$2")" = -1 ]; }
         remove() { pacman -R --noconfirm souther; }
         ;;
@@ -61,13 +71,33 @@ case "$ID" in
         ;;
 esac
 
-for ((i = 1; i < ${#ascending[@]}; i++)); do
-    earlier="$(spelled "${ascending[i - 1]}")"
-    later="$(spelled "${ascending[i]}")"
-    if ! below "$earlier" "$later"; then
-        echo "$ID sorts $earlier (${ascending[i - 1]}) at or above $later (${ascending[i]})" >&2
+# The package's version: the spelling, and the package's own revision. A spelling that fails fails
+# here, on a line of its own, rather than inside a substitution whose failure nothing stops at.
+spelled() {
+    local spelling_of
+    spelling_of="$("$spelling" "$1")" || return 1
+    printf '%s-1\n' "$spelling_of"
+}
+
+for refused in "${notVersions[@]}"; do
+    if "$spelling" "$refused" > /dev/null 2>&1; then
+        echo "$spelling spells '$refused', which is not a Souther version" >&2
         exit 1
     fi
+done
+
+package=()
+for version in "${ascending[@]}"; do
+    spelling_of="$(spelled "$version")"
+    package+=("$spelling_of")
+done
+for ((i = 0; i < ${#ascending[@]}; i++)); do
+    for ((j = i + 1; j < ${#ascending[@]}; j++)); do
+        if ! below "${package[i]}" "${package[j]}"; then
+            echo "$ID sorts ${package[i]} (${ascending[i]}) at or above ${package[j]} (${ascending[j]})" >&2
+            exit 1
+        fi
+    done
 done
 
 export JAVA_HOME="$old"
@@ -75,8 +105,16 @@ export PATH="$old/bin:$PATH"
 
 said="$(souther --version)"
 version="${said#souther }"
-if [ "$(installed)" != "$(spelled "$version")" ]; then
-    echo "the package is $(installed), and the jar in it says $said" >&2
+expected="$(spelled "$version")"
+package_is="$(installed)"
+if [ "$package_is" != "$expected" ]; then
+    echo "the package is $package_is, and the jar in it says $said" >&2
+    exit 1
+fi
+# What the package installed is the launcher the build wrote, byte for byte: the release attaches
+# that file as `souther` too, so every distribution carries what was verified.
+if ! cmp "$src/souther-cli/target/souther" /usr/lib/souther/souther; then
+    echo "the package installed a souther other than the one the build wrote" >&2
     exit 1
 fi
 souther compile "$src/souther-test-support/src/main/resources/souther/corpus/catalog/catalog.sou" \

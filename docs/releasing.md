@@ -33,6 +33,13 @@ more, and both existed only because develop had been made to claim a number it w
    git push
    ```
 
+   A version is three numbers, then `-rcN` for a release candidate (`0.6.0-rc1`, as every
+   candidate so far has been tagged), `-SNAPSHOT`, or nothing: `bin/version.ere`, which the script
+   refuses anything else by. The Linux packages and the Windows archives are named and ordered by
+   spellings defined on those versions alone, and a spelling cannot be changed once something has
+   been published under it, so `0.6.0-rc.1` or `0.6.0-1` is refused rather than published out of
+   order.
+
    Setting a version that is not a snapshot records the adequacy report's schema as this release
    ships it: the script stages it under
    `souther-compiler/src/test/resources/souther/compiler/schema/released/<version>/`, and the commit

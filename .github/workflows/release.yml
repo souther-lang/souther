@@ -24,6 +24,7 @@ on:
       - '.github/workflows/release.yml'
       - 'bin/package-windows.ps1'
       - 'bin/package-linux.sh'
+      - 'bin/version.ere'
       - 'install.ps1'
       - 'packaging/**'
       - 'souther-cli/src/main/launcher/**'
@@ -195,6 +196,15 @@ jobs:
           Expand-Archive (Get-ChildItem "$dist/*-windows-x64.zip").FullName -DestinationPath "$dist/bundled-run"
           Expand-Archive (Get-ChildItem "$dist/*-windows-x64-nojdk.zip").FullName -DestinationPath "$dist/nojdk-run"
           $model = 'souther-test-support/src/main/resources/souther/corpus/catalog/catalog.sou'
+          # Each distribution carries the jar the build wrote, byte for byte.
+          $built = (Get-FileHash 'souther-cli/target/souther.jar' -Algorithm SHA256).Hash
+          foreach ($unpacked in @("$dist/bundled-run", "$dist/nojdk-run")) {
+              $carried = @(Get-ChildItem $unpacked -Recurse -Filter 'souther.jar')
+              if ($carried.Count -ne 1) { throw "$unpacked carries $($carried.Count) souther.jar" }
+              if ((Get-FileHash $carried[0].FullName -Algorithm SHA256).Hash -ne $built) {
+                  throw "$unpacked carries a souther.jar other than the one the build wrote"
+              }
+          }
           $launchers = @("$dist/bundled-run/souther/souther.exe", "$dist/nojdk-run/souther/souther.cmd")
           foreach ($souther in $launchers) {
               & $souther compile $model -d "$dist/classes"
@@ -401,6 +411,13 @@ jobs:
         with:
           name: souther-linux
           path: souther-cli/target/linux/
+
+      # What the build wrote, which the package is held to byte for byte.
+      - name: Fetch the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: souther-built
+          path: souther-cli/target/
 
       - name: Install the package, run it and remove it
         run: docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" /src/packaging/linux/smoke.sh /src

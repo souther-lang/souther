@@ -57,6 +57,12 @@ try {
 }
 finally { $open.Dispose() }
 if (-not $Version) { throw "$jar states no version" }
+# The archives are named by the version, and a version is one bin/version.ere admits.
+$grammar = (Get-Content (Join-Path $PSScriptRoot 'version.ere') -Raw).Trim()
+# -cnotmatch, because -notmatch ignores case and would take `-RC1` or `-snapshot` for a version.
+if ($Version -cnotmatch $grammar) {
+    throw "$Version is not a Souther version: three numbers, then -rcN, -SNAPSHOT or nothing"
+}
 $jvmArgs = @($tooling.runtime.java.requiredJvmArgs)
 if ($jvmArgs.Count -eq 0) { throw "$jar states no JVM arguments" }
 Write-Host "packaging souther $Version"

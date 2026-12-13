@@ -41,6 +41,10 @@ if ! [[ "$java" =~ ^[0-9]+$ ]]; then
     echo "$jar states no Java it needs: '$java'" >&2
     exit 1
 fi
+# Spelled before anything is written, each on a line of its own: a substitution that fails inside a
+# command's own assignments does not stop the script, and the package would be named with nothing.
+debian="$(debian_version "$version")"
+arch="$(arch_version "$version")"
 echo "packaging souther $version over Java $java"
 
 out=souther-cli/target/linux
@@ -51,7 +55,7 @@ for packager in debian archlinux; do
         > "$out/stage/$packager/souther"
 done
 
-SOUTHER_VERSION="$(debian_version "$version")" SOUTHER_JAVA="$java" nfpm package \
+SOUTHER_VERSION="$debian" SOUTHER_JAVA="$java" nfpm package \
     --config packaging/linux/nfpm.yaml --packager deb --target "$out/"
-SOUTHER_VERSION="$(arch_version "$version")" SOUTHER_JAVA="$java" nfpm package \
+SOUTHER_VERSION="$arch" SOUTHER_JAVA="$java" nfpm package \
     --config packaging/linux/nfpm.yaml --packager archlinux --target "$out/"
