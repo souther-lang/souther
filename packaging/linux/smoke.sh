@@ -11,10 +11,11 @@
 # version of the classes in the jar.
 #
 # It also holds the spelling of versions in packaging/linux/versions.sh to this packager's own
-# comparison, over every Souther version the small numbers below make: each is spelled, and every
-# pair of them is asked, not only neighbours, so the order is asked of the whole grammar the
-# spelling is defined on rather than of versions picked out of it. What lies outside the grammar
-# is asked to be refused. A spelling cannot be changed once a package has been published under it,
+# comparison, over every Souther version the small numbers below make, so the order is asked of
+# the grammar the spelling is defined on rather than of versions picked out of it. Each is spelled
+# and each is asked to sort below the next: a packager's comparison is a total order, so a list in
+# which every neighbour is in order is in order throughout. What lies outside the grammar is asked
+# to be refused. A spelling cannot be changed once a package has been published under it,
 # so it is asked here, before the first one is.
 
 set -euo pipefail
@@ -95,13 +96,11 @@ for version in "${ascending[@]}"; do
     spelling_of="$(spelled "$version")"
     package+=("$spelling_of")
 done
-for ((i = 0; i < ${#ascending[@]}; i++)); do
-    for ((j = i + 1; j < ${#ascending[@]}; j++)); do
-        if ! below "${package[i]}" "${package[j]}"; then
-            echo "$ID sorts ${package[i]} (${ascending[i]}) at or above ${package[j]} (${ascending[j]})" >&2
-            exit 1
-        fi
-    done
+for ((i = 1; i < ${#ascending[@]}; i++)); do
+    if ! below "${package[i - 1]}" "${package[i]}"; then
+        echo "$ID sorts ${package[i - 1]} (${ascending[i - 1]}) at or above ${package[i]} (${ascending[i]})" >&2
+        exit 1
+    fi
 done
 
 export JAVA_HOME="$old"

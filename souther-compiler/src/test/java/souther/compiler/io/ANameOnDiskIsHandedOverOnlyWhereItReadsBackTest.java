@@ -1,14 +1,20 @@
 package souther.compiler.io;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.compiler.CompilationSources;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -22,12 +28,44 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * itself comes out as the same text and reads back, so it is what the read-back is asked of and
  * not whether a replaced character is there.
  *
- * <p>A name that is not UTF-8 is made with the shell, since Java can only make a name from text; a
- * file system that refuses one, as macOS's do, leaves those cases unasked.
+ * <p>A name that is not the character set is made with the shell, since Java makes a name only
+ * from text, and all of them in one shell. Whether this machine can hold one is decided from what
+ * the platform says and not from the code under test: on Linux a name is any bytes, and the byte
+ * 0xFF alone is no character in UTF-8 or ASCII. Where that holds and the names cannot be made, that
+ * is a failure, not a reason to pass the cases over.
  */
 class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
 
     private static final String REPLACEMENT = "�";
+
+    /** A name that is not the character set can be made here and is read as no character. */
+    private static final boolean NAMES_THAT_ARE_NOT_THE_CHARACTER_SET =
+            System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("linux")
+                    && byteFFIsNoCharacterIn(System.getProperty("sun.jnu.encoding"));
+
+    @TempDir
+    static Path disk;
+
+    /**
+     * {@code beside/}: the byte 0xFF in a source's name, and beside it the name its text reads back
+     * as, holding a source. {@code spared/}: a source, and a directory with 0xFF in its name with a
+     * source in it. {@code listed/}: a class with 0xFF in its name.
+     */
+    @BeforeAll
+    static void namesThatAreNotTheCharacterSet() throws Exception {
+        if (!NAMES_THAT_ARE_NOT_THE_CHARACTER_SET) {
+            return;
+        }
+        Process made = new ProcessBuilder("sh", "-c", """
+                cd "$1" && b="$(printf '\\377')" && mkdir beside spared listed \
+                && touch "beside/a$b.sou" spared/kept.sou "listed/a$b.class" \
+                && mkdir "spared/d$b" && touch "spared/d$b/inside.sou"
+                """, "sh", disk.toString()).redirectErrorStream(true).start();
+        String said = new String(made.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, made.waitFor(), "Linux takes any bytes in a name: " + said);
+        Files.writeString(disk.resolve("beside").resolve("a" + REPLACEMENT + ".sou"),
+                "module a exposing ( )\n");
+    }
 
     @Test
     void aNameHoldingTheReplacementCharacterItselfIsReachedAndRead(@TempDir Path root)
@@ -40,16 +78,14 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
         assertEquals(root.resolve("a" + REPLACEMENT + ".sou").toString(), read.getFirst().path());
     }
 
-    /** Beside a name that is not UTF-8 is the one its text would read back as: the walk refuses
-     *  the first rather than hand over a name that reads the second. */
+    /** Beside a name that is not the character set is the one its text would read back as: the
+     *  walk refuses the first rather than hand over a name that reads the second. */
     @Test
-    void aNameThatIsNotTheCharacterSetIsRefusedRatherThanReadAsAnother(@TempDir Path root)
-            throws Exception {
-        assumeTrue(madeWithByteFF(root, "a", ".sou"), "this file system takes no such name");
-        Files.writeString(root.resolve("a" + REPLACEMENT + ".sou"), "module a exposing ( )\n");
+    void aNameThatIsNotTheCharacterSetIsRefusedRatherThanReadAsAnother() {
+        assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
 
         IOException refused = assertThrows(IOException.class,
-                () -> CompilationSources.readTree(root));
+                () -> CompilationSources.readTree(disk.resolve("beside")));
 
         assertInstanceOf(UnspellableNameException.class, refused, refused.toString());
     }
@@ -57,71 +93,46 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
     /** A caller that goes on past what it cannot read is handed the rest, and is not taken into a
      *  directory whose name does not read back. */
     @Test
-    void aWalkThatGoesOnPastItReachesTheRestAndNothingUnderIt(@TempDir Path root)
-            throws Exception {
-        assumeTrue(madeWithByteFF(root, "d", ""), "this file system takes no such name");
-        Path directory = onlyEntryStartingWith(root, "d");
-        Files.writeString(directory.resolve("inside.sou"), "");
-        Files.writeString(root.resolve("beside.sou"), "");
-
+    void aWalkThatGoesOnPastItReachesTheRestAndNothingUnderIt() throws Exception {
+        assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
         List<String> reached = new ArrayList<>();
-        List<String> unreadable = new ArrayList<>();
-        ConfinedTree.at(root).walk(BoundedRead.MOST_ENTRIES, new ConfinedTree.Entries() {
-            @Override
-            public void reached(ConfinedTree.Reached entry) {
-                reached.add(entry.relative());
-            }
+        List<IOException> unreadable = new ArrayList<>();
 
-            @Override
-            public void unreadable(String relative, IOException cause) {
-                assertInstanceOf(UnspellableNameException.class, cause);
-                unreadable.add(relative);
-            }
-        });
+        ConfinedTree.at(disk.resolve("spared")).walk(BoundedRead.MOST_ENTRIES,
+                new ConfinedTree.Entries() {
+                    @Override
+                    public void reached(ConfinedTree.Reached entry) {
+                        reached.add(entry.relative());
+                    }
 
-        assertEquals(List.of("", "beside.sou"), reached.stream().sorted().toList());
+                    @Override
+                    public void unreadable(String relative, IOException cause) {
+                        unreadable.add(cause);
+                    }
+                });
+
+        assertEquals(List.of("", "kept.sou"), reached.stream().sorted().toList());
         assertEquals(1, unreadable.size(), unreadable.toString());
+        assertInstanceOf(UnspellableNameException.class, unreadable.getFirst());
     }
 
     @Test
-    void aListingRefusesANameThatDoesNotReadBack(@TempDir Path root) throws Exception {
-        assumeTrue(madeWithByteFF(root, "a", ".class"), "this file system takes no such name");
+    void aListingRefusesANameThatDoesNotReadBack() {
+        assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
 
-        assertThrows(UnspellableNameException.class, () -> Listing.each(root, _ -> { }));
+        assertThrows(UnspellableNameException.class,
+                () -> Listing.each(disk.resolve("listed"), _ -> { }));
     }
 
-    /** Makes {@code prefix}, the byte 0xFF, and {@code suffix} under {@code root}: a directory where
-     *  the suffix is empty, a file otherwise. False where the file system refuses the name. */
-    private static boolean madeWithByteFF(Path root, String prefix, String suffix)
-            throws Exception {
-        String make = suffix.isEmpty() ? "mkdir" : "touch";
-        Process process = new ProcessBuilder("sh", "-c",
-                make + " \"$1/" + prefix + "$(printf '\\377')" + suffix + "\"", "sh",
-                root.toString()).redirectErrorStream(true).start();
-        process.getInputStream().readAllBytes();
-        if (process.waitFor() != 0) {
+    private static boolean byteFFIsNoCharacterIn(String charset) {
+        if (charset == null || !Charset.isSupported(charset)) {
             return false;
         }
-        // Made, and made as a name that does not read back: under a locale whose character set
-        // takes every byte, it would be a name like any other and ask nothing.
-        try (var listed = Files.list(root)) {
-            return listed.anyMatch(entry -> !readsBack(entry.getFileName()));
-        }
-    }
-
-    private static boolean readsBack(Path name) {
         try {
-            UnspellableNameException.requireReadBack(name);
-            return true;
-        } catch (UnspellableNameException _) {
+            Charset.forName(charset).newDecoder().decode(ByteBuffer.wrap(new byte[]{(byte) 0xFF}));
             return false;
-        }
-    }
-
-    private static Path onlyEntryStartingWith(Path root, String prefix) throws IOException {
-        try (var listed = Files.list(root)) {
-            return listed.filter(entry -> entry.getFileName().toString().startsWith(prefix))
-                    .findFirst().orElseThrow();
+        } catch (CharacterCodingException _) {
+            return true;
         }
     }
 }

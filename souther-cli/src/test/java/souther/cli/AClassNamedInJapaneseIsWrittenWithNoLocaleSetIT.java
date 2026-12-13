@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Locale;
 import java.util.Map;
 
@@ -42,15 +43,29 @@ class AClassNamedInJapaneseIsWrittenWithNoLocaleSetIT {
                 "and it wrote the class under its own name: " + run.said());
     }
 
-    /** A variable set to nothing names no locale, as the C library reads it, and is taken as
-     *  unset: a service manager or a container can set LANG to nothing. */
+    /**
+     * A variable set to nothing names no locale, as the C library reads it, and is taken as unset:
+     * a service manager or a container can set LANG to nothing. What is asked is the locale the
+     * launcher hands the Java it starts, so the Java is one that prints it, and no JVM is started.
+     */
     @Test
-    void withLangSetToNothingTheClassIsWritten(@TempDir Path work) throws Exception {
-        Compile run = compile(work, "");
+    void withLangSetToNothingTheJavaIsHandedAUtf8Locale(@TempDir Path work) throws Exception {
+        assumeFalse(System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac"),
+                "the launcher leaves macOS's locale as it is");
+        Path java = Files.createDirectories(work.resolve("image/bin")).resolve("java");
+        Files.writeString(java, "#!/bin/sh\nprintf '%s' \"$LC_CTYPE\"\n");
+        Files.setPosixFilePermissions(java, PosixFilePermissions.fromString("rwxr-xr-x"));
 
-        assertEquals(0, run.status(), "the compile is what the run is judged by: " + run.said());
-        assertTrue(Files.isRegularFile(run.out().resolve("trip").resolve("下書き.class")),
-                "and it wrote the class under its own name: " + run.said());
+        ProcessBuilder builder = new ProcessBuilder(binary.toString(), "--version");
+        Map<String, String> environment = builder.environment();
+        environment.keySet().removeIf(name -> name.startsWith("LC_"));
+        environment.put("LANG", "");
+        environment.put("JAVA_HOME", work.resolve("image").toString());
+        Process process = builder.redirectErrorStream(true).start();
+        String handed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertEquals(0, process.waitFor(), handed);
+        assertTrue(handed.endsWith(".UTF-8"), "the Java was handed LC_CTYPE=" + handed);
     }
 
     @Test
