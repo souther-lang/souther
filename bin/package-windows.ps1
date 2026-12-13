@@ -61,6 +61,21 @@ $jvmArgs = @($tooling.runtime.java.requiredJvmArgs)
 if ($jvmArgs.Count -eq 0) { throw "$jar states no JVM arguments" }
 Write-Host "packaging souther $Version"
 
+# The bundled distribution runs on a runtime jpackage copies out of the JDK it belongs to, and no
+# launcher stands between that runtime and the jar to refuse it. So that JDK is held here to the
+# Java the jar states it needs, by the `release` file of its image.
+$minimum = "$($tooling.runtime.java.minimumFeature)"
+if ($minimum -notmatch '^\d+$') { throw "$jar states no Java it needs" }
+$jpackage = Get-Command jpackage -ErrorAction SilentlyContinue
+if (-not $jpackage) { throw "no jpackage on PATH: run this under a JDK $minimum" }
+$jdk = Split-Path (Split-Path $jpackage.Source)
+$stated = Select-String -Path (Join-Path $jdk 'release') -Pattern '^JAVA_VERSION="(\d+)' -ErrorAction SilentlyContinue
+if (-not $stated) { throw "$jdk states no version, so the runtime it would bundle cannot be held to Java $minimum" }
+$feature = $stated.Matches[0].Groups[1].Value
+if ([int]$feature -lt [int]$minimum) {
+    throw "jpackage belongs to Java $feature at $jdk, and the jar needs Java $minimum"
+}
+
 # jpackage takes a version of one to three integers. A Maven version carries a qualifier after a
 # hyphen on everything that is not a final release, and what the archives are named by keeps it.
 $appVersion = ($Version -split '-')[0]

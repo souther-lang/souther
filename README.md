@@ -368,11 +368,12 @@ go to definition, find references, rename, completion, quick fixes, formatting a
 highlighting.
 
 Other editors can start the same server with `souther lsp` (LSP over stdio), or with the
-`souther-lsp.jar` attached to each release:
-`java -Xss4m -XX:+UseCompactObjectHeaders -jar souther-lsp.jar`. The `souther` command sets these
-JVM options itself. An editor integration can read the language id, file extension, minimum Java
-version, JVM options and the schema of the server's settings from `META-INF/souther/tooling.json`
-inside either jar, or from `souther tooling`, instead of copying them from this page.
+`souther-lsp.jar` attached to each release, run with `java -jar` and the JVM options the jar lists
+under `runtime.java.requiredJvmArgs` in `META-INF/souther/tooling.json`. The `souther` command sets
+these options itself. The same file, also printed by `souther tooling`, gives the language id, file
+extension, minimum Java version and the schema of the server's settings, so an editor integration
+reads them there rather than copying them from this page, where they would fall behind a release
+that changes them.
 
 ## Documentation on the command line
 

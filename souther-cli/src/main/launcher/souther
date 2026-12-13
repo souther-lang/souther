@@ -50,10 +50,52 @@ cache="${archive%/*}"
 # The Java is the one JAVA_HOME names, and the one on PATH only when it names none, as in
 # `souther.cmd`. A machine can hold several JDKs with an older one as its default, and a package
 # that depends on a JDK of the right version reaches it by setting JAVA_HOME for this script.
-java=java
+#
+# Its version is read out of the `release` file of the image it belongs to, as `souther.cmd` reads
+# it and for the same reasons: starting it to ask costs a JVM start on every run, and a Java below
+# the root pom's `souther.java.minimum` refuses the layout flag as an option it does not know, or
+# the classes for their class file version, and neither names the Java to run instead. The image
+# of the java on PATH is found through the links to it, where `readlink -f` is there to follow them.
+# Only a run of digits is compared, and every other reading — no image, no `release`, a version
+# this does not understand — runs the Java as though nothing had been read.
+nojava() {
+    echo "souther found no Java$1: set JAVA_HOME to a JDK @souther.java.minimum@, or put its java on PATH." >&2
+    exit 1
+}
 if [ -n "$JAVA_HOME" ]; then
     java="$JAVA_HOME/bin/java"
+    image="$JAVA_HOME"
+    [ -x "$java" ] || nojava " at $java"
+else
+    java="$(command -v java)" || nojava ""
+    image="$(readlink -f "$java" 2>/dev/null)"
+    case "$image" in
+        */bin/java) image="${image%/bin/java}" ;;
+        *) image="" ;;
+    esac
 fi
+major=""
+if [ -n "$image" ] && [ -r "$image/release" ]; then
+    while IFS= read -r line; do
+        case "$line" in
+            JAVA_VERSION=*)
+                stated="${line#JAVA_VERSION=}"
+                stated="${stated#\"}"
+                stated="${stated%\"}"
+                major="${stated%%.*}"
+                ;;
+        esac
+    done < "$image/release"
+fi
+case "$major" in
+    "" | *[!0-9]*) ;;
+    *)
+        if [ "$major" -lt @souther.java.minimum@ ]; then
+            echo "souther needs Java @souther.java.minimum@ and $image states Java $major. Point JAVA_HOME at a JDK @souther.java.minimum@, or put its java on PATH." >&2
+            exit 1
+        fi
+        ;;
+esac
 
 write=no
 case "$1" in

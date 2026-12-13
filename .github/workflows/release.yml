@@ -140,19 +140,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      # For jpackage and jlink, which write the image; nothing here compiles.
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: '25'
-
       # Where the build leaves them, which is where the packaging reads them from.
       - name: Fetch the jar
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: souther-built
           path: souther-cli/target/
+
+      # The JDK jlink copies its runtime out of is the one the bundled distribution runs on, so it is
+      # the Java the jar states it needs, read from the tooling metadata the packaging reads the JVM
+      # arguments from.
+      - name: Read the Java the jar needs
+        id: java
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'souther-cli/target/souther.jar'))
+          try {
+              $entry = $zip.GetEntry('META-INF/souther/tooling.json')
+              if ($null -eq $entry) { throw "souther.jar carries no tooling metadata" }
+              $reader = New-Object IO.StreamReader($entry.Open())
+              try { $tooling = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+          } finally { $zip.Dispose() }
+          $feature = "$($tooling.runtime.java.minimumFeature)"
+          if ($feature -notmatch '^\d+$') { throw "souther.jar states no Java it needs: '$feature'" }
+          "feature=$feature" >> $env:GITHUB_OUTPUT
+
+      - name: Set up the JDK the jar needs
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: ${{ steps.java.outputs.feature }}
 
       - name: Fetch the Windows launcher
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

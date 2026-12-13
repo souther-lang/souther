@@ -9,6 +9,11 @@
 # number: Debian puts a tilde before the qualifier, and Arch Linux sorts a version ending in letters
 # below the same version without them. A hyphen inside the qualifier is a separator there as
 # anywhere, and is given as a dot.
+#
+# Between two qualifiers of one number the packagers compare the text, and both put `SNAPSHOT`
+# below `rc`, as an uppercase letter sorts below a lowercase one. Maven puts it above. The packages'
+# order is the one kept: a snapshot is built while a number is being worked on, before its first
+# candidate, and a machine that has the candidate installed is not to be taken back to the snapshot.
 
 debian_version() {
     local tilde='~'
