@@ -21,18 +21,53 @@ import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Properties;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 
 /** Drives the compiler for a build plugin. */
 public final class CompilerBuildDriver implements SoutherBuildDriver {
 
+    /**
+     * The stack the compiler is supported on, as the build states it for every JVM it starts. A
+     * build tool calls from a thread of its own, whose stack is whatever that tool chose, and a
+     * source within every bound the compiler reads against can still need more than that: on a
+     * smaller stack it is refused as too deep. So the compile runs on a thread of this size, and
+     * the thread that called waits for it.
+     */
+    private static final long STACK_BYTES = stackBytes();
+
     @Override
     public BuildResult compile(BuildRequest request) {
+        FutureTask<BuildResult> compile = new FutureTask<>(() -> compiled(request));
+        Thread worker = new Thread(null, compile, "souther-compile", STACK_BYTES);
+        worker.start();
+        try {
+            return compile.get();
+        } catch (InterruptedException e) {
+            // The build was stopped. The compile is asked to stop too, and the build is given the
+            // interrupt back to act on.
+            worker.interrupt();
+            Thread.currentThread().interrupt();
+            throw new CancellationException("the build was stopped while Souther compiled");
+        } catch (ExecutionException e) {
+            switch (e.getCause()) {
+                case RuntimeException unchecked -> throw unchecked;
+                case Error error -> throw error;
+                case Throwable other -> throw new IllegalStateException(other);
+            }
+        }
+    }
+
+    private static BuildResult compiled(BuildRequest request) {
         try {
             Read read = read(request.sourcePaths());
             CompilationSources sources = CompilationSources.files(read.files());
@@ -106,6 +141,34 @@ public final class CompilerBuildDriver implements SoutherBuildDriver {
             }
         }
         return new Read(files, owners);
+    }
+
+    /**
+     * {@code souther.jvm.stack} from the build, which is a size as {@code -Xss} takes it: a number
+     * of bytes, or of kilobytes, megabytes or gigabytes with {@code k}, {@code m} or {@code g}.
+     */
+    private static long stackBytes() {
+        Properties stated = new Properties();
+        try (InputStream in = CompilerBuildDriver.class.getResourceAsStream("jvm.properties")) {
+            if (in == null) {
+                throw new IllegalStateException("this driver is missing the stack its build states");
+            }
+            stated.load(in);
+        } catch (IOException e) {
+            throw new UncheckedIOException("this driver's jvm.properties cannot be read", e);
+        }
+        String size = stated.getProperty("stack", "").toLowerCase(Locale.ROOT);
+        int unit = switch (size.isEmpty() ? ' ' : size.charAt(size.length() - 1)) {
+            case 'k' -> 10;
+            case 'm' -> 20;
+            case 'g' -> 30;
+            default -> 0;
+        };
+        String digits = unit == 0 ? size : size.substring(0, size.length() - 1);
+        if (digits.isEmpty() || !digits.chars().allMatch(c -> c >= '0' && c <= '9')) {
+            throw new IllegalStateException("not a stack size: " + size);
+        }
+        return Long.parseLong(digits) << unit;
     }
 
     /** The sources a request names, read, and the owner of each, in the same order. */

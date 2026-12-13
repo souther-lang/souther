@@ -5,6 +5,7 @@ import souther.build.BuildRequest;
 import souther.build.BuildResult;
 import souther.compiler.diag.Messages;
 import souther.compiler.diag.msg.InvariantMessage.NothingKnownHereEstablishesTheInvariant;
+import souther.test.OnItsOwnStack;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,29 @@ class CompilerBuildDriverTest {
         assertTrue(result.succeeded(), () -> String.valueOf(result.diagnostics()));
         assertTrue(Files.exists(classes.resolve("shared/money/Amount.class")),
                 "the generated classes go under the output directory the request named");
+    }
+
+    /**
+     * A build tool calls from a thread whose stack it chose, and the compile is not held to it: it
+     * runs on the stack the build states. Called here with a block of a hundred bindings, which is
+     * within what a definition may hold and more than a 256k stack compiles.
+     */
+    @Test
+    void aModuleCompilesWhateverStackTheCallerHas(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        StringBuilder block = new StringBuilder(
+                "module m exposing (f)\n\nbehavior f : (x: Int) -> Int\nlet f (x) = {\n    let a0 = x\n");
+        for (int i = 1; i < 100; i++) {
+            block.append("    let a").append(i).append(" = a").append(i - 1).append("\n");
+        }
+        Files.writeString(sources.resolve("m.sou"), block.append("    a99\n}\n").toString());
+        BuildRequest request =
+                new BuildRequest(List.of(sources), List.of(), dir.resolve("classes"), dir.resolve("state"), "en");
+
+        BuildResult result = OnItsOwnStack.ask("a build tool's thread", 256 * 1024,
+                () -> new CompilerBuildDriver().compile(request));
+
+        assertTrue(result.succeeded(), () -> String.valueOf(result.diagnostics()));
     }
 
     /**
