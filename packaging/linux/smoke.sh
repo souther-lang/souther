@@ -46,6 +46,8 @@ case "$ID" in
     debian|ubuntu)
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq
+        # What this script runs besides the package: cmp is in diffutils, which these
+        # distributions install on every system, so only the older JDK is asked for.
         apt-get install -y -qq openjdk-21-jdk-headless
         apt-get install -y -qq "$src"/souther-cli/target/linux/souther_*_all.deb
         old="/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)"
@@ -56,7 +58,9 @@ case "$ID" in
         remove() { apt-get remove -y -qq souther; }
         ;;
     arch)
-        pacman -Syu --noconfirm --quiet jdk21-openjdk
+        # What this script runs besides the package: the older JDK, and cmp, which is in
+        # diffutils and is not in Arch Linux's base system.
+        pacman -Syu --noconfirm --quiet jdk21-openjdk diffutils
         pacman -U --noconfirm "$src"/souther-cli/target/linux/souther-*-any.pkg.tar.zst
         old=/usr/lib/jvm/java-21-openjdk
         archlinux-java set java-21-openjdk
@@ -113,10 +117,21 @@ if [ "$package_is" != "$expected" ]; then
 fi
 # What the package installed is the launcher the build wrote, byte for byte: the release attaches
 # that file as `souther` too, so every distribution carries what was verified.
-if ! cmp "$src/souther-cli/target/souther" /usr/lib/souther/souther; then
-    echo "the package installed a souther other than the one the build wrote" >&2
-    exit 1
-fi
+# cmp answers 1 for files that differ and more for a comparison it could not make, which says
+# nothing about the package and is said as what it is.
+compared=0
+cmp "$src/souther-cli/target/souther" /usr/lib/souther/souther || compared=$?
+case "$compared" in
+    0) ;;
+    1)
+        echo "the package installed a souther other than the one the build wrote" >&2
+        exit 1
+        ;;
+    *)
+        echo "could not compare the installed souther with the one the build wrote ($compared)" >&2
+        exit 1
+        ;;
+esac
 souther compile "$src/souther-test-support/src/main/resources/souther/corpus/catalog/catalog.sou" \
     -d /tmp/classes > /dev/null
 souther japi net.unit8.raoh.Result > /dev/null
