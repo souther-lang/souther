@@ -3,8 +3,6 @@ package souther.compiler.io;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.charset.Charset;
-import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitOption;
@@ -77,6 +75,9 @@ public final class ConfinedTree {
      *
      * @throws ConfinementException when the name is not a plain relative path, or when a component of
      *         it that exists is a link or resolves outside the root
+     * @throws UnspellableNameException when this JVM cannot spell the name as a file name; every
+     *         operation that takes a name throws it for that reason, and a caller that reads a
+     *         refused name as an absent one is not told this one
      */
     public Path resolve(String relative) throws IOException {
         return locate(relative, false);
@@ -481,7 +482,7 @@ public final class ConfinedTree {
     private static final boolean LINKS_ARE_THE_ONLY_REDIRECT =
             FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
 
-    private static List<String> names(String relative) throws ConfinementException {
+    private static List<String> names(String relative) throws IOException {
         if (relative.isEmpty() || relative.indexOf('\0') >= 0) {
             throw new ConfinementException("not a relative path: `" + relative + "`");
         }
@@ -489,8 +490,12 @@ public final class ConfinedTree {
         try {
             path = Path.of(relative);
         } catch (InvalidPathException _) {
-            throw new ConfinementException(
-                    notAPath(relative, System.getProperty("sun.jnu.encoding")));
+            Optional<UnspellableNameException> unspellable =
+                    UnspellableNameException.of(relative, FILE_NAME_ENCODING);
+            if (unspellable.isPresent()) {
+                throw unspellable.get();
+            }
+            throw new ConfinementException("not a path: `" + relative + "`");
         }
         if (path.isAbsolute() || path.getRoot() != null) {
             throw new ConfinementException("`" + relative + "` is not relative to the tree");
@@ -507,28 +512,9 @@ public final class ConfinedTree {
     }
 
     /**
-     * Why the file system refused {@code relative} as a path. Outside macOS the JVM encodes file
-     * names in the character set of the locale it was started under, which it states as
-     * {@code sun.jnu.encoding}; under a locale such as {@code C} that set is ASCII, and a class
-     * named in Japanese cannot be written. When that set cannot hold the name, the message names
-     * the set and the locale to run under instead.
+     * The character set this JVM writes file names in. Not a term of a compile: it is fixed when the
+     * JVM starts, and is what {@link Path#of} itself encodes in, so it is read from the JVM that
+     * refused the name rather than from what a run says.
      */
-    static String notAPath(String relative, String fileNameEncoding) {
-        Optional<Charset> charset = Optional.ofNullable(fileNameEncoding)
-                .flatMap(ConfinedTree::supported);
-        if (charset.isPresent() && !charset.get().newEncoder().canEncode(relative)) {
-            return "`" + relative + "` cannot be a file name here: Java writes file names in "
-                    + fileNameEncoding + ", the character set of the locale it was started under."
-                    + " Run it under a UTF-8 locale, for example with LC_ALL=C.UTF-8 set.";
-        }
-        return "not a path: `" + relative + "`";
-    }
-
-    private static Optional<Charset> supported(String name) {
-        try {
-            return Charset.isSupported(name) ? Optional.of(Charset.forName(name)) : Optional.empty();
-        } catch (IllegalCharsetNameException _) {
-            return Optional.empty();
-        }
-    }
+    private static final String FILE_NAME_ENCODING = System.getProperty("sun.jnu.encoding");
 }

@@ -21,12 +21,16 @@ src="$1"
 # shellcheck source=versions.sh
 . "$src/packaging/linux/versions.sh"
 . /etc/os-release
-export LANG=C.UTF-8
+# No locale, as a container or a service starts with none: the launcher is what gives the JVM one
+# that can spell the classes the catalog names in Japanese, and a locale set here would leave that
+# unasked.
+unset LANG LANGUAGE LC_ALL LC_CTYPE
 
-# Each pair is in the order a release would publish them, so each Maven version sorts above the
-# one before it. Both spellings of a candidate are here, because tags have used both.
-ascending=(0.1.0-rc1 0.1.0-rc2 0.1.0 0.5.1-SNAPSHOT 0.5.1 0.6.0-rc.1 0.6.0-rc.2 0.6.0-rc.10
-           0.6.0 0.6.1-rc.1 0.6.1 0.7.0)
+# Each pair is in the order a release would publish them, so each sorts above the one before it.
+# Both spellings of a candidate are here, because tags have used both, and a snapshot below the
+# first candidate of its number, which is where versions.sh says the packages put it.
+ascending=(0.1.0-rc1 0.1.0-rc2 0.1.0 0.5.1-SNAPSHOT 0.5.1 0.6.0-SNAPSHOT 0.6.0-rc.1 0.6.0-rc.2
+           0.6.0-rc.10 0.6.0 0.6.1-rc.1 0.6.1 0.7.0)
 
 case "$ID" in
     debian|ubuntu)

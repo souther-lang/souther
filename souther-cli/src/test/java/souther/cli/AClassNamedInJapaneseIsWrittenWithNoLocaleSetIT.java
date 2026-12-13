@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -52,11 +53,30 @@ class AClassNamedInJapaneseIsWrittenWithNoLocaleSetIT {
                 "and the compile says which locale to run under: " + run.said());
     }
 
+    /** The name of a source is read from the command line in the same character set, and a name
+     *  it cannot hold is refused for the same reason, not taken for a fault of the compiler. */
+    @Test
+    void underALocaleTheUserSetASourceNamedInJapaneseIsRefusedForTheLocale(@TempDir Path work)
+            throws Exception {
+        assumeFalse(System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("mac"),
+                "the JVM on macOS reads file names in UTF-8 whatever the locale says");
+        Compile run = compile(work, "C", "下書き.sou");
+
+        assertNotEquals(0, run.status(), "the source cannot be named: " + run.said());
+        assertTrue(run.said().contains("LC_ALL=C.UTF-8"),
+                "and the compile says which locale to run under: " + run.said());
+        assertFalse(run.said().contains("internal compiler error"), run.said());
+    }
+
     private record Compile(int status, String said, Path out) {
     }
 
     private static Compile compile(Path work, String lang) throws Exception {
-        Path source = work.resolve("trip.sou");
+        return compile(work, lang, "trip.sou");
+    }
+
+    private static Compile compile(Path work, String lang, String sourceName) throws Exception {
+        Path source = work.resolve(sourceName);
         Files.writeString(source, """
                 module trip exposing ( 下書き )
 

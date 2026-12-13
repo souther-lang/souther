@@ -2,13 +2,15 @@ package souther.compiler.io;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A path the file system refuses because the JVM's character set for file names cannot hold it is
- * refused with that character set named, and the locale to run under instead. The character set is
- * fixed when the JVM starts, so it is handed in here rather than set.
+ * A name the JVM's character set for file names cannot hold is refused with that character set
+ * named, and the locale to run under instead; a name it can hold is not refused for that reason.
+ * The character set is fixed when the JVM starts, so it is handed in here rather than set.
  */
 class ANameTheLocaleCannotHoldIsSaidToBeTheLocalesTest {
 
@@ -16,7 +18,8 @@ class ANameTheLocaleCannotHoldIsSaidToBeTheLocalesTest {
 
     @Test
     void aNameAsciiCannotHoldNamesTheCharacterSetAndAUtf8Locale() {
-        String said = ConfinedTree.notAPath(JAPANESE, "ANSI_X3.4-1968");
+        String said = UnspellableNameException.of(JAPANESE, "ANSI_X3.4-1968").orElseThrow()
+                .getMessage();
 
         assertTrue(said.contains("`" + JAPANESE + "`"), said);
         assertTrue(said.contains("ANSI_X3.4-1968"), said);
@@ -24,17 +27,16 @@ class ANameTheLocaleCannotHoldIsSaidToBeTheLocalesTest {
     }
 
     @Test
-    void aNameTheCharacterSetCanHoldIsRefusedForWhatItIs() {
-        assertEquals("not a path: `" + JAPANESE + "`", ConfinedTree.notAPath(JAPANESE, "UTF-8"));
-        assertEquals("not a path: `a<b`", ConfinedTree.notAPath("a<b", "ANSI_X3.4-1968"));
+    void aNameTheCharacterSetCanHoldIsNotRefusedForIt() {
+        assertEquals(Optional.empty(), UnspellableNameException.of(JAPANESE, "UTF-8"));
+        assertEquals(Optional.empty(), UnspellableNameException.of("a<b", "ANSI_X3.4-1968"));
     }
 
     @Test
-    void aCharacterSetThatCannotBeReadIsNotNamed() {
-        assertEquals("not a path: `" + JAPANESE + "`", ConfinedTree.notAPath(JAPANESE, null));
-        assertEquals("not a path: `" + JAPANESE + "`",
-                ConfinedTree.notAPath(JAPANESE, "no such set"));
-        assertEquals("not a path: `" + JAPANESE + "`",
-                ConfinedTree.notAPath(JAPANESE, "x-not-a-charset-here"));
+    void aCharacterSetThatCannotBeReadIsNotWhyANameIsRefused() {
+        assertEquals(Optional.empty(), UnspellableNameException.of(JAPANESE, null));
+        assertEquals(Optional.empty(), UnspellableNameException.of(JAPANESE, "no such set"));
+        assertEquals(Optional.empty(),
+                UnspellableNameException.of(JAPANESE, "x-not-a-charset-here"));
     }
 }

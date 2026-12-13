@@ -2,10 +2,13 @@ package souther.compiler.command;
 
 import souther.compiler.CompileTerms;
 import souther.compiler.execute.EvaluationPolicy;
+import souther.compiler.io.UnspellableNameException;
 
 import java.io.Console;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -13,6 +16,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.TreeMap;
 
@@ -110,9 +114,22 @@ public record Environment(Map<String, String> variables, Map<String, String> pro
      * so a run in a directory other than the JVM's reads and writes where it was told. This
      * process's working directory is the empty path, against which a relative path stays as it was
      * written and is read by the process from the directory it runs in.
+     *
+     * @throws UncheckedIOException carrying an {@link UnspellableNameException} where the JVM cannot
+     *         spell what was written as a file name, in the character set this run's
+     *         {@code sun.jnu.encoding} names
      */
     public Path path(String written) {
-        return workingDirectory.resolve(written);
+        try {
+            return workingDirectory.resolve(written);
+        } catch (InvalidPathException e) {
+            Optional<UnspellableNameException> unspellable =
+                    UnspellableNameException.of(written, property("sun.jnu.encoding"));
+            if (unspellable.isPresent()) {
+                throw new UncheckedIOException(unspellable.get());
+            }
+            throw e;
+        }
     }
 
     /**

@@ -53,7 +53,9 @@ class TheCompilerAsksItsProcessForADayOrASettingOnlyWhereItSaysWhyTest {
      * that has none of its own. {@code Environment} reads the process once for a run of the command
      * line, which then compiles on the terms it gives. The documentation commands ask for the class
      * path they look a Java dependency up on, and the JVM's execution asks how much stack a worker
-     * is given; neither is a term of what the compile answers.
+     * is given; neither is a term of what the compile answers. A tree of files asks which character
+     * set the JVM writes file names in, which is fixed when the JVM starts and is what refused a
+     * name, to say so; that is the JVM's and not a run's, and changes no answer.
      */
     private static final List<String> ASKS = List.of(
             "souther/compiler/CompileTerms -> java/lang/System#getProperty",
@@ -65,7 +67,8 @@ class TheCompilerAsksItsProcessForADayOrASettingOnlyWhereItSaysWhyTest {
             "souther/compiler/command/Environment -> java/time/ZoneId#systemDefault",
             "souther/compiler/doc/JapiCommand -> java/lang/System#getProperty",
             "souther/compiler/doc/McpServer -> java/lang/System#getProperty",
-            "souther/compiler/execute/jvm/JvmDeadlines -> java/lang/System#getProperty");
+            "souther/compiler/execute/jvm/JvmDeadlines -> java/lang/System#getProperty",
+            "souther/compiler/io/ConfinedTree -> java/lang/System#getProperty");
 
     /** What the compiler's classes ask, walked once for both tests below. */
     private static final List<String> ASKED = asking();
