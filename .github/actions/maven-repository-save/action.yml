@@ -15,8 +15,13 @@ runs:
   steps:
     # A job that failed while downloading keeps what it got, so a job that starts from nothing
     # gets further each time it is run rather than starting from nothing again. A failed download
-    # leaves a .lastUpdated file; it is dropped, so that no failure is kept. What is newer than the
-    # mark is listed, so that a run shows why it saved.
+    # leaves a .lastUpdated file; it is dropped, so that no failure is kept.
+    #
+    # Only an artifact or its checksum counts as downloaded. Maven fetches metadata again on its
+    # own schedule: under --update-snapshots on every run, so a cache saved for it spares nothing;
+    # under the daily policy, once the cached copy is a day old, so a job asks for that metadata
+    # again on each run until it next downloads an artifact. Those few small requests cost less
+    # than saving the whole repository whenever metadata changed.
     - id: downloaded
       shell: bash
       env:
@@ -25,14 +30,16 @@ runs:
         repository="${REPOSITORY/#\~/$HOME}"
         [ -d "$repository" ] || exit 0
         find "$repository" -name '*.lastUpdated' -delete
-        newer="$RUNNER_TEMP/maven-repository-newer"
-        find "$repository" -type f -newer "$RUNNER_TEMP/maven-repository-restored" -print > "$newer"
-        if [ -s "$newer" ]; then
-          echo "Newer than the restore: $(wc -l < "$newer") files, the first of them:"
-          head -n 20 "$newer"
+        downloaded="$RUNNER_TEMP/maven-repository-downloaded"
+        find "$repository" -type f -newer "$RUNNER_TEMP/maven-repository-restored" \
+          ! -name 'maven-metadata*' ! -name 'resolver-status.properties' ! -name '_remote.repositories' \
+          -print > "$downloaded"
+        if [ -s "$downloaded" ]; then
+          echo "Downloaded since the restore: $(wc -l < "$downloaded") files, the first of them:"
+          head -n 20 "$downloaded"
           echo "any=true" >> "$GITHUB_OUTPUT"
         else
-          echo "Nothing newer than the restore."
+          echo "Nothing downloaded since the restore."
         fi
     - if: steps.downloaded.outputs.any == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

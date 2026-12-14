@@ -24,6 +24,11 @@ on:
 permissions:
   contents: read
 
+# Maven keeps what it downloads under ~/.m2/repository/cached and what a build installs under
+# ~/.m2/repository/installed, so a job caches the first and never what it built itself.
+env:
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true
+
 jobs:
   # A release says what it changed, in the notes the tagged commit holds for its version. Every job
   # that builds waits for this one, so a tag without them is refused before anything is spent on
@@ -68,7 +73,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      # A cache of this job's own of what Maven downloaded, saved again whenever it downloaded more.
+      # A run for a tag restores only what was saved for that tag or for the default branch, main,
+      # and no job saves a Windows cache for main. So the first run for a tag starts with none, and a
+      # rerun for the tag finds what the first kept.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: windows
 
       # A native command that fails does not stop a PowerShell script, and the step is judged by
       # the last command alone, so the build's own status is asked before packaging what it left.
@@ -79,6 +91,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the build ended with $LASTEXITCODE" }
           bin/package-windows.ps1
           if ($LASTEXITCODE -ne 0) { throw "packaging ended with $LASTEXITCODE" }
+
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: windows
 
       # Both launchers, over the commands that need most of the runtime the image was built with: a
       # compile writes bytecode, and `japi` reads javadoc out of a library's sources through a
@@ -238,7 +255,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      # A cache of this job's own, as the Windows job's. Where a run for a tag finds none of this
+      # job's, it starts from the newest `build-rest` cache of main, which CI saves on a push to main
+      # and which builds the whole reactor as this job does.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: release
+          fallback: build-rest
 
       # On a tag, under the release profile, which is what holds a build to the commit tagged for
       # its version: that HEAD is tagged `v<version>` for the version the poms hold, that nothing
@@ -254,6 +278,11 @@ jobs:
             release=(-Prelease -Dgpg.skip=true)
           fi
           mvn -B --no-transfer-progress verify -DrunOrder=filesystem "${release[@]}"
+
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: release
 
       # The CLI's really-executable launcher and the shaded language server are build outputs of the
       # reactor; the grammar is a committed resource that `verify` has just checked is not stale.
