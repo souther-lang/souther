@@ -1,0 +1,41 @@
+name: Save the Maven repository
+description: >-
+  Saves what Maven downloaded for one job when the job downloaded anything since
+  maven-repository-restore ran, whether the job passed or not. Run it with
+  `if: success() || failure()`, and not on a cancelled job, whose downloads may be cut short.
+inputs:
+  cache:
+    description: The name given to maven-repository-restore.
+    required: true
+  path:
+    description: The directory given to maven-repository-restore.
+    default: ~/.m2/repository/cached
+runs:
+  using: composite
+  steps:
+    # A job that failed while downloading keeps what it got, so a job that starts from nothing
+    # gets further each time it is run rather than starting from nothing again. A failed download
+    # leaves a .lastUpdated file; it is dropped, so that no failure is kept. What is newer than the
+    # mark is listed, so that a run shows why it saved.
+    - id: downloaded
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.path }}
+      run: |
+        repository="${REPOSITORY/#\~/$HOME}"
+        [ -d "$repository" ] || exit 0
+        find "$repository" -name '*.lastUpdated' -delete
+        newer="$RUNNER_TEMP/maven-repository-newer"
+        find "$repository" -type f -newer "$RUNNER_TEMP/maven-repository-restored" -print > "$newer"
+        if [ -s "$newer" ]; then
+          echo "Newer than the restore: $(wc -l < "$newer") files, the first of them:"
+          head -n 20 "$newer"
+          echo "any=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "Nothing newer than the restore."
+        fi
+    - if: steps.downloaded.outputs.any == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache }}-${{ github.run_id }}-${{ github.run_attempt }}
