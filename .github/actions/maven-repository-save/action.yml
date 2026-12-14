@@ -17,7 +17,8 @@ runs:
     # gets further each time it is run rather than starting from nothing again. A failed download
     # leaves a .lastUpdated file; it is dropped, so that no failure is kept.
     #
-    # Only an artifact or its checksum counts as downloaded. Maven fetches metadata again on its
+    # Only an artifact counts as downloaded: not its checksum, which a job stopped in the middle of
+    # a download can leave without the artifact, and not metadata. Maven fetches metadata again on its
     # own schedule: under --update-snapshots on every run, so a cache saved for it spares nothing;
     # under the daily policy, once the cached copy is a day old, so a job asks for that metadata
     # again on each run until it next downloads an artifact. Those few small requests cost less
@@ -33,6 +34,7 @@ runs:
         downloaded="$RUNNER_TEMP/maven-repository-downloaded"
         find "$repository" -type f -newer "$RUNNER_TEMP/maven-repository-restored" \
           ! -name 'maven-metadata*' ! -name 'resolver-status.properties' ! -name '_remote.repositories' \
+          ! -name '*.sha1' ! -name '*.sha256' ! -name '*.sha512' ! -name '*.md5' \
           -print > "$downloaded"
         if [ -s "$downloaded" ]; then
           echo "Downloaded since the restore: $(wc -l < "$downloaded") files, the first of them:"
