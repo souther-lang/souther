@@ -92,7 +92,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own: the jobs resolve different plugins, and a key they shared would
+      # keep only what the first job to finish resolved, so the others would fetch the rest from
+      # Maven Central on every run. Souther's own artifacts are built here, not kept.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/org/souther-lang
+          key: maven-${{ github.job }}-${{ matrix.shard.name }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-${{ matrix.shard.name }}-
       - name: Build and test
         # As many as the runner has, and printed so that a run says how many it was given. The
         # number in the pom is a ceiling for a machine somebody is also working on, and a runner
@@ -126,7 +136,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own: the jobs resolve different plugins, and a key they shared would
+      # keep only what the first job to finish resolved, so the others would fetch the rest from
+      # Maven Central on every run. Souther's own artifacts are built here, not kept.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/org/souther-lang
+          key: maven-${{ github.job }}-${{ matrix.shard.name }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-${{ matrix.shard.name }}-
       - name: Compile with Error Prone
         run: mvn -B --no-transfer-progress test-compile $REPOSITORIES
 
@@ -154,7 +174,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own: the jobs resolve different plugins, and a key they shared would
+      # keep only what the first job to finish resolved, so the others would fetch the rest from
+      # Maven Central on every run. Souther's own artifacts are built here, not kept.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/org/souther-lang
+          key: maven-${{ github.job }}-${{ matrix.shard.name }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ github.job }}-${{ matrix.shard.name }}-
       - name: Build and test ${{ matrix.branch }}, the slow tests included
         run: |
           forks=$(nproc)
