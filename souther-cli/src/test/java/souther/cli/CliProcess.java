@@ -1,5 +1,7 @@
 package souther.cli;
 
+import souther.lsp.ToolingMetadata;
+
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +41,8 @@ final class CliProcess {
                 "run");
         List<String> command = new ArrayList<>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        // What every launcher hands the JVM, so the process a test reads is the one a user runs.
+        command.addAll(ToolingMetadata.requiredJvmArgs());
         command.add("-Duser.home=" + userHome);
         command.add("-Dstdout.encoding=UTF-8");
         command.add("-Dstderr.encoding=UTF-8");

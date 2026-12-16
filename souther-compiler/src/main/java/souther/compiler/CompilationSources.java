@@ -65,19 +65,31 @@ public final class CompilationSources {
      * @throws java.nio.file.NoSuchFileException when the root is not there, or is a link to nothing
      * @throws java.nio.file.NotDirectoryException when the root is not a directory
      * @throws ConfinementException when a {@code .sou} under the root is a link or not a file
+     * @throws UnspellableNameException when an entry under the root named as a source does not read
+     *         back as that entry. Any other name that does not is passed over, as every entry not
+     *         named as a source is: what it is called matters to nothing read here.
      * @throws LimitExceededException when the tree holds more entries than are looked at
      */
     public static List<SourceFile> readTree(Path root) throws IOException {
         ConfinedTree tree = ConfinedTree.at(root);
         List<String> found = new ArrayList<>();
-        // A source is what is named one, whatever it turns out to be on disk: an entry of any kind
-        // but a regular file is kept so that reading it refuses it, with the name of what was
-        // refused, rather than passed over as though it were not there.
-        tree.walk(BoundedRead.MOST_ENTRIES, entry -> {
-            if (entry.relative().endsWith(SUFFIX)) {
-                found.add(entry.relative());
+        tree.walk(BoundedRead.MOST_ENTRIES, new ConfinedTree.Entries() {
+            // A source is what is named one, whatever it turns out to be on disk: an entry of any
+            // kind but a regular file is kept so that reading it refuses it, with the name of what
+            // was refused, rather than passed over as though it were not there.
+            @Override
+            public void reached(ConfinedTree.Reached entry) {
+                if (isSource(entry.relative())) {
+                    found.add(entry.relative());
+                }
+            }
+
+            @Override
+            public boolean looksFor(ConfinedTree.Reached entry) {
+                return isSource(entry.relative());
             }
         });
+        // Every name the walk reached reads back as the file it found, so each is a path of its own.
         found.sort(Comparator.comparing(Path::of));
         List<SourceFile> sources = new ArrayList<>();
         for (String relative : found) {
@@ -88,6 +100,10 @@ public final class CompilationSources {
     }
 
     private static final String SUFFIX = ".sou";
+
+    private static boolean isSource(String relative) {
+        return relative.endsWith(SUFFIX);
+    }
 
     private final List<String> texts;
 

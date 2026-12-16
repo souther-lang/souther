@@ -75,7 +75,7 @@ exit /b
 exit /b 1
 
 :oldjava
-1>&2 echo souther needs Java @souther.java.minimum@ and "%image%" states Java %major%. Point JAVA_HOME at a JDK @souther.java.minimum@, or
+1>&2 echo souther needs Java @souther.java.minimum@ and "%image%" states Java %stated%. Point JAVA_HOME at a JDK @souther.java.minimum@, or
 1>&2 echo put its java on PATH. The distribution without `nojdk` in its name carries a runtime of
 1>&2 echo its own and needs neither.
 exit /b 1

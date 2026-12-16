@@ -2,6 +2,8 @@ package souther.compiler.values;
 
 import souther.exact.ExactDecimals;
 
+import java.util.Locale;
+
 /**
  * The order the parts of a plan are held in, read off the plan and off nothing else.
  *
@@ -39,7 +41,7 @@ final class PlanOrder {
      */
     static String of(AdmittedPlan plan) {
         StringBuilder out = new StringBuilder();
-        out.append("%012d;".formatted(states(plan)));
+        out.append(String.format(Locale.ROOT, "%012d;", states(plan)));
         write(plan, out);
         return out.toString();
     }
@@ -161,7 +163,7 @@ final class PlanOrder {
      */
     static String of(AdmissibleValues<?> reading) {
         StringBuilder out = new StringBuilder();
-        out.append("%012d;".formatted(states(reading.perPosition().values())));
+        out.append(String.format(Locale.ROOT, "%012d;", states(reading.perPosition().values())));
         // What a reading is, written by the reading. Copied out here component by component, this
         // was a second spelling of another type's state that nothing held to it: two of them went
         // missing the first time and the order fell back to the order the readings arrived in,

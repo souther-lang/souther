@@ -24,6 +24,9 @@ env:
   # error after a wait — every runner, on the path a change waits on, for artifacts the cache
   # already holds. Told not to ask, it resolves what it resolved before.
   REPOSITORIES: -Daether.remoteRepositoryFilter.prefixes=false
+  # Maven keeps what it downloads under ~/.m2/repository/cached and what a build installs under
+  # ~/.m2/repository/installed, so a job caches the first and never what it built itself.
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true
 
 jobs:
   # What a pull request and a push wait on: everything except the tests written `@Nightly`. A test
@@ -92,7 +95,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own, and of each shard's, of what Maven downloaded. A key is saved
+      # once, by the first job to finish, so a key the jobs shared would keep only what that job
+      # resolved. What a job resolves is set by the POMs and by the commands this workflow runs, so
+      # the key hashes both; a key not found starts from the job's last cache.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/cached
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.shard.name }}-${{ hashFiles('**/pom.xml', '.github/workflows/ci.yml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.shard.name }}-
       - name: Build and test
         # As many as the runner has, and printed so that a run says how many it was given. The
         # number in the pom is a ceiling for a machine somebody is also working on, and a runner
@@ -126,7 +138,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own, and of each shard's, of what Maven downloaded. A key is saved
+      # once, by the first job to finish, so a key the jobs shared would keep only what that job
+      # resolved. What a job resolves is set by the POMs and by the commands this workflow runs, so
+      # the key hashes both; a key not found starts from the job's last cache.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/cached
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.shard.name }}-${{ hashFiles('**/pom.xml', '.github/workflows/ci.yml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.shard.name }}-
       - name: Compile with Error Prone
         run: mvn -B --no-transfer-progress test-compile $REPOSITORIES
 
@@ -154,7 +175,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own, and of each shard's, of what Maven downloaded. A key is saved
+      # once, by the first job to finish, so a key the jobs shared would keep only what that job
+      # resolved. What a job resolves is set by the POMs and by the commands this workflow runs, so
+      # the key hashes both; a key not found starts from the job's last cache.
+      - name: Cache the Maven repository
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/cached
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.shard.name }}-${{ hashFiles('**/pom.xml', '.github/workflows/ci.yml') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.shard.name }}-
       - name: Build and test ${{ matrix.branch }}, the slow tests included
         run: |
           forks=$(nproc)

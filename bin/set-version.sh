@@ -20,6 +20,13 @@ version="$1"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
+# Every version is one bin/version.ere admits, because what the distributions are named and ordered
+# by is spelled from it, and is defined only on those (packaging/linux/versions.sh says why).
+if [[ ! "$version" =~ $(< bin/version.ere) ]]; then
+  echo "$version is not a Souther version: three numbers, then -rcN, -SNAPSHOT or nothing" >&2
+  exit 1
+fi
+
 mvn -q versions:set -DnewVersion="$version" -DgenerateBackupPoms=false
 
 echo "Set Souther version to $version."

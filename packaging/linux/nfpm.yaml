@@ -1,0 +1,66 @@
+# The Debian and Arch Linux packages of the command line, written by bin/package-linux.sh.
+#
+# Both carry the launcher with the shaded jar behind it, the same single file a release attaches as
+# `souther`, under /usr/lib/souther. What goes on PATH is a script of each packager's own that runs
+# it under the JDK the package depends on, by its path, because the `java` a machine runs by default
+# is whichever its administrator chose and can be older than the classes in the jar.
+#
+# What varies is handed over by the script, read out of the jar being packaged: SOUTHER_VERSION is
+# the jar's version, spelled for the packager being written for, and SOUTHER_JAVA is the Java
+# feature release the jar states it needs. The scripts on PATH are the templates beside this file
+# with that Java filled in, written by the script under souther-cli/target/linux/stage.
+#
+# A distribution names a JDK by its feature release only for some releases: Arch Linux names the
+# newest one `jdk-openjdk` and the ones before it `jdk<N>-openjdk`. A Java that a distribution does
+# not offer under the name below is refused where the package is installed, which the release
+# workflow does on each distribution before anything is published.
+name: souther
+arch: all
+platform: linux
+version: ${SOUTHER_VERSION}
+version_schema: none
+release: 1
+section: devel
+priority: optional
+maintainer: kawasima <kawasima1016@gmail.com>
+description: |-
+  Small JVM language for building closed, executable business models.
+  The `souther` command compiles, runs and documents Souther models, and serves the
+  language to an editor.
+homepage: https://github.com/souther-lang/souther
+license: EPL-2.0
+
+contents:
+  - src: souther-cli/target/souther
+    dst: /usr/lib/souther/souther
+    file_info:
+      mode: 0755
+  - src: souther-cli/target/linux/stage/debian/souther
+    dst: /usr/bin/souther
+    packager: deb
+    file_info:
+      mode: 0755
+  - src: souther-cli/target/linux/stage/archlinux/souther
+    dst: /usr/bin/souther
+    packager: archlinux
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/licenses/souther/LICENSE
+    packager: archlinux
+  - src: LICENSE
+    dst: /usr/share/doc/souther/copyright
+    packager: deb
+
+# A JDK rather than a JRE, because `souther japi` reads javadoc out of a library's sources through
+# a compiler.
+overrides:
+  deb:
+    depends:
+      - openjdk-${SOUTHER_JAVA}-jdk-headless
+  archlinux:
+    depends:
+      - jdk${SOUTHER_JAVA}-openjdk
+
+archlinux:
+  packager: kawasima <kawasima1016@gmail.com>

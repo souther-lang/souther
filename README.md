@@ -235,6 +235,18 @@ On macOS and Linux, through Homebrew:
 brew install souther-lang/souther/souther
 ```
 
+On Debian and Ubuntu, or on Arch Linux, from the package attached to each
+[GitHub Release](https://github.com/souther-lang/souther/releases). Each package depends on the
+distribution's JDK 25 and runs on it whatever Java the machine uses by default. Each release
+installs the Debian package on Debian stable and on Ubuntu 22.04, 24.04 and 26.04 for x86-64, and
+on Debian stable and Ubuntu 24.04 for arm64, and the Arch Linux package on Arch Linux for x86-64,
+before it is published:
+
+```sh
+sudo apt install ./souther_<version>-1_all.deb           # Debian, Ubuntu
+sudo pacman -U souther-<version>-1-any.pkg.tar.zst      # Arch Linux
+```
+
 On Windows, through [Scoop](https://scoop.sh):
 
 ```powershell
@@ -256,16 +268,21 @@ Each [GitHub Release](https://github.com/souther-lang/souther/releases) also car
 a manual download, with `SHA256SUMS` covering all of them:
 
 - `souther`: the command line for macOS and Linux, a single executable file that runs on the Java
-  25 found on `PATH`.
+  25 that `JAVA_HOME` names, or the one found on `PATH` when `JAVA_HOME` is not set.
+- `souther_<version>-1_all.deb` and `souther-<version>-1-any.pkg.tar.zst`: the same file as Debian
+  and Arch Linux packages. A release candidate such as `0.6.0-rc1` is spelled `0.6.0~rc1` in the
+  Debian package's name and `0.6.0rc1` in the Arch Linux one's, so either packager sorts it below
+  the release.
 - `souther-<version>-windows-x64.zip`: the command line for Windows with its own Java runtime.
   The command is `souther\souther.exe`.
 - `souther-<version>-windows-x64-nojdk.zip`: the same without the runtime, for a machine or a CI
   image that already has JDK 25. The command is `souther\souther.cmd`, which uses `JAVA_HOME` or
   the `java` on `PATH`.
 
-The command line runs on Java 25. Homebrew installs a JDK with it, and the Windows archive with a
-runtime includes everything the commands use. Elsewhere it needs a JDK 25 rather than a JRE,
-because `souther japi` uses the Java compiler to read javadoc from sources. An application that
+The command line runs on Java 25. Homebrew and the Linux packages install a JDK with it, and the
+Windows archive with a runtime includes everything the commands use. Elsewhere it needs a JDK 25
+rather than a JRE, because `souther japi` uses the Java compiler to read javadoc from sources. An
+application that
 uses the generated classes needs Java 25 as well, whatever runs the compiler: the generated
 classes, `souther-runtime` and the `raoh` library the generated decoders call are compiled for
 Java 25.
@@ -352,11 +369,12 @@ go to definition, find references, rename, completion, quick fixes, formatting a
 highlighting.
 
 Other editors can start the same server with `souther lsp` (LSP over stdio), or with the
-`souther-lsp.jar` attached to each release:
-`java -Xss4m -XX:+UseCompactObjectHeaders -jar souther-lsp.jar`. The `souther` command sets these
-JVM options itself. An editor integration can read the language id, file extension, minimum Java
-version, JVM options and the schema of the server's settings from `META-INF/souther/tooling.json`
-inside either jar, or from `souther tooling`, instead of copying them from this page.
+`souther-lsp.jar` attached to each release, run with `java -jar` and the JVM options the jar lists
+under `runtime.java.requiredJvmArgs` in `META-INF/souther/tooling.json`. The `souther` command sets
+these options itself. The same file, also printed by `souther tooling`, gives the language id, file
+extension, minimum Java version and the schema of the server's settings, so an editor integration
+reads them there rather than copying them from this page, where they would fall behind a release
+that changes them.
 
 ## Documentation on the command line
 

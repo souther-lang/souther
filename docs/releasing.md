@@ -33,6 +33,13 @@ more, and both existed only because develop had been made to claim a number it w
    git push
    ```
 
+   A version is three numbers, then `-rcN` for a release candidate (`0.6.0-rc1`, as every
+   candidate so far has been tagged), `-SNAPSHOT`, or nothing: `bin/version.ere`, which the script
+   refuses anything else by. The Linux packages and the Windows archives are named and ordered by
+   spellings defined on those versions alone, and a spelling cannot be changed once something has
+   been published under it, so `0.6.0-rc.1` or `0.6.0-1` is refused rather than published out of
+   order.
+
    Setting a version that is not a snapshot records the adequacy report's schema as this release
    ships it: the script stages it under
    `souther-compiler/src/test/resources/souther/compiler/schema/released/<version>/`, and the commit
@@ -48,20 +55,59 @@ more, and both existed only because develop had been made to claim a number it w
    git push origin v<version>
    ```
 
-   The release workflow runs on the tag: it builds, attaches `souther`, `souther.jar`,
-   `souther-lsp.jar`, `souther.tmLanguage.json`, the Windows distributions and `SHA256SUMS` to the
-   GitHub Release, and gives the Release `docs/releases/<version>.md` as its text, with each
+   The release workflow runs on the tag: it builds once, makes the Windows distributions and the
+   Debian and Arch Linux packages from that build, installs and runs each of them, and only then
+   attaches `souther`, `souther.jar`, `souther-lsp.jar`, `souther.tmLanguage.json`, the Windows
+   distributions, the `.deb` and `.pkg.tar.zst` packages and `SHA256SUMS` to the GitHub Release.
+   It gives the Release `docs/releases/<version>.md` as its text, with each
    paragraph on one line (`bin/release-notes.sh`), since a Release renders a line break inside a
    paragraph as a break. A version
    with a hyphen in it is published as a prerelease, which the workflow reads off the tag rather
    than being told.
 
-6. Publish to Maven Central from the tag, in any checkout with nothing uncommitted:
+6. Publish to Maven Central the bundle the release workflow built, once the workflow has passed:
 
    ```sh
-   git switch --detach v<version>
-   mvn -Prelease deploy
+   gh run download <run> -n central-bundle -D <directory>
+   bin/publish-to-central.sh <directory>/central-bundle.zip
    ```
+
+   On a tag the workflow builds with `mvn deploy -Prelease`: the build whose tests pass is the one
+   the publishing plugin stages and bundles, and the profile stops it there, with no credentials in
+   the workflow. The profile neither signs nor uploads, wherever it runs, so the bundle is the one
+   way a release reaches Central. Nothing is built again to publish it, because a second build is a
+   second set of jars and nothing would say they are the ones that were tested. The run keeps the
+   bundle for 90 days; one not published by then cannot be, and the next version is released.
+
+   The workflow runs `bin/publish-to-central.sh` on the bundle up to the upload before keeping it,
+   and so holds it to `bin/RequireCentralBundle.java`: every file the poms publish, a pom for a
+   module packaged as one and a pom, jar, sources jar and Javadoc jar for one packaged as a jar, at
+   the one version, and nothing signed. A pull request that changes the release build runs the same,
+   on a tag made on the runner and pushed nowhere, so the profile's checks and its bundle are not
+   first met on a tag; what it cannot rehearse is the publishing job, which needs a tag. That job
+   attaches the assets to a release only if the release holds none yet, attaches the bundle's
+   digest with them as `central-bundle.zip.sha256`, and attests both.
+
+   `bin/publish-to-central.sh` refuses a bundle `gh attestation verify` does not find attested as
+   built by `release.yml` on the tag of its version, and one whose digest is not the one the
+   release records. It holds the bundle to `bin/RequireCentralBundle.java` with the poms of the
+   tag, so a clone without the tag is refused. It holds every file to the checksums the build wrote
+   beside it, refuses a snapshot and more than one version, signs every file with your gpg key
+   (`SOUTHER_GPG_KEY` names one other than the default), and uploads it to the Central Portal as
+   the user token of the server `central` in `~/.m2/settings.xml`. With `--rehearse` it does
+   everything but the upload.
+
+   What is checked and what is a rule kept by hand are these. Checked: the bundle was built by this
+   repository's release workflow on the tag of its version, is unchanged since, holds what the
+   tag's poms publish, and is the bundle of the run whose assets the release carries; a second run
+   of the tag attaches nothing, even one running at the same time, since a tag's publishing jobs
+   run one at a time and none overwrites an asset. Kept by hand: nobody deletes or replaces a
+   release's assets, its record of the bundle among them, since the repository does not make a
+   release immutable.
+
+   A publishing job that fails part way leaves a release holding some of its assets, and no run
+   of the tag finishes it: the version is given up, as for a tag pushed for the wrong commit, and
+   the next is released.
 
    The build reads the commit from git and writes it into every jar's manifest as
    `Implementation-Revision`, so a consumer that resolved `souther-compiler` can read the commit
@@ -70,17 +116,17 @@ more, and both existed only because develop had been made to claim a number it w
    build reads (`bin/require-clean-checkout.sh`: each module's `src`, and what the root pom lists as
    `souther.build.reads`), unless the commit is a full object id, unless `v<version>` points at
    it, and unless it is HEAD of the tree being built (`bin/require-revision-is-head.sh`: the
-   plugin that reads it takes a linked worktree for the main checkout, so publish from the main
-   checkout or a clone); and it cleans every module before building it, so nothing an earlier
-   build wrote goes in.
+   plugin that reads it takes a linked worktree for the main checkout, so a build by hand runs in
+   the main checkout or a clone); and it cleans every module before building it, so nothing an
+   earlier build wrote goes in.
    An ignored file the build never reads, an editor's settings or `.DS_Store`, is no reason to
    refuse.
 
    A `v*` tag is protected by a repository ruleset that forbids updating and deleting it, with no
    bypass. A tag pushed for the wrong commit is not moved: the next version is released instead.
 
-   `autoPublish` is true, so what this uploads is released once the Portal has validated it, with
-   nothing left to do there. Every module goes up except the ones whose pom sets
+   The upload is published once the Portal has validated it, with nothing left to do there. Every
+   module goes up except the ones whose pom sets
    `souther.publish.skip`, each saying there why it is not a Maven artifact; souther-parent goes up
    with them, being the pom they name as their parent. The really-executable jar and the language
    server are distributed through GitHub Releases instead.
@@ -112,7 +158,7 @@ more, and both existed only because develop had been made to claim a number it w
 ## The snapshot
 
 `<version>-SNAPSHOT` on the Central Portal's snapshot repository is a commit of develop, published
-by hand like a release. CI publishes nothing, a snapshot or a release. Publish once CI has passed
+by hand. CI publishes nothing, a snapshot or a release. Publish once CI has passed
 on develop's tip, from a checkout of it with nothing uncommitted:
 
 ```sh
@@ -129,10 +175,10 @@ not the commit develop points at on origin (`bin/require-develop-tip.sh`); and i
 module before building it. A plain `mvn deploy` publishes nothing: the publishing plugin is used
 only by the two profiles.
 
-A release is a build of its own, so the build CI checked and the one published resolve the same
-dependencies only because none of them can change: the `release` profile refuses a snapshot
-dependency. The `snapshot` profile allows one, because what it publishes is replaced by the next
-publication and promises nothing a dependency's moving could break.
+A release is what its tag builds, and a snapshot dependency builds to whatever was published under
+it last, so the `release` profile refuses one. The `snapshot` profile allows one, because what it
+publishes is replaced by the next publication and promises nothing a dependency's moving could
+break.
 
 A release and a snapshot go through the same plugin and not to the same place. A release is
 uploaded to the Portal as one deployment, validated there and then published to Maven Central; a
