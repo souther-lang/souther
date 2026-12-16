@@ -140,13 +140,13 @@ jobs:
       # A cache of this job's own, as each runner above has.
       - uses: ./.github/actions/maven-repository-restore
         with:
-          cache: lint
+          cache: probe-${{ github.run_id }}
       - name: Compile with Error Prone
-        run: mvn -B --no-transfer-progress test-compile $REPOSITORIES
+        run: mvn -B --no-transfer-progress test-compile $REPOSITORIES && exit 1
       - if: success() || failure()
         uses: ./.github/actions/maven-repository-save
         with:
-          cache: lint
+          cache: probe-${{ github.run_id }}
 
   # And the slow ones, asked where waiting for them costs nobody an edit: once a night, and nowhere
   # a change is on its way in. Emptying the property is what asks them; everything the job above
