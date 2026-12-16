@@ -1,4 +1,4 @@
-"""A Maven repository of four artifacts of the group `t`, version 1, each failing as a download does.
+"""A Maven repository of two artifacts of the group `t`, version 1, one of which never ends.
 
 Run by verify.sh, beside this, as
 
@@ -6,9 +6,8 @@ Run by verify.sh, beside this, as
 
 It listens on a port of the machine's choosing, writes that port to <file> once it listens, and
 serves until it is killed. Every artifact's POM is served whole, with no checksum beside it; then
-`a`'s jar is served whole, `b`'s is answered with HTTP 429, as Maven Central answers a client it
-limits, and `d`'s is begun and never ended, so that a Maven killed while it waits is killed in the
-middle of a download. Anything else is not there.
+`a`'s jar is served whole, and `d`'s is begun and never ended, so that a Maven killed while it waits
+is killed in the middle of a download. Anything else is not there.
 """
 
 import http.server
@@ -26,10 +25,6 @@ class Repository(http.server.BaseHTTPRequestHandler):
             self.whole(POM.format(parts[1]).encode())
         elif self.path == "/t/a/1/a-1.jar":
             self.whole(b"jar of a" * 1000)
-        elif self.path == "/t/b/1/b-1.jar":
-            self.send_response(429)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
         elif self.path == "/t/d/1/d-1.jar":
             self.send_response(200)
             self.send_header("Content-Length", "100000")

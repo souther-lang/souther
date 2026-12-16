@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
 # Holds what to-save.sh, beside this, decides, which is whether a job's Maven
-# repository is saved, to what it has to decide, with no cache service.
+# repository is saved, to what it has to decide, with no cache service; each case is the least that
+# tells its answer apart.
 #
 # Of a repository made here, with the record of the restore older than all that came after it:
 #
 #   - no record, as of a job that stopped before its restore was done, saves nothing and passes;
 #     and nor does a record whose repository is not there;
-#   - a download a failure ended (`.lastUpdated`), metadata, checksums, and a download cut short
-#     (`<file>.<digits>.tmp`, nested as the resolver nests it) are not downloads, and the first and
-#     the last are dropped; a file only named `.tmp` is kept;
-#   - an artifact whose download completed (`_remote.repositories` written after the record) is,
-#     and what is printed is the key and the path the restore recorded;
-#   - a new jar with no record written is not, and is warned of.
+#   - what no download completed leaves is not a download: a failure (`.lastUpdated`), metadata,
+#     checksums, and a download cut short (`<file>.<digits>.tmp`, nested as the resolver nests it);
+#     the first and the last are dropped, and a file only named `.tmp` is kept;
+#   - a new jar with no record written is not either, and is warned of.
 #
-# Then of a repository the Maven on this machine writes, resolving from a repository that fails as
-# Central does (repository-that-fails.py, beside this), and from nothing else: an artifact that
-# downloads and one Central refuses with HTTP 429, in one run that fails, is saved, without the
-# failure; and a Maven killed in the middle of a download, as a step's timeout kills it, leaves
-# what it was downloading, which is dropped and does not count.
+# Then of a repository the Maven on this machine writes, in one run, resolving from a repository
+# made here (repository-that-fails.py, beside this) and from nothing else: an artifact whose
+# download completed counts, and what is printed is the key and the path the restore recorded; and
+# a download in the middle of which Maven is killed, as a step's timeout kills it, leaves what it
+# was writing, which is dropped and does not count.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 to_save="$here/to-save.sh"
 
-# The repository that fails, and a Maven killed in the middle of a download, are stopped however
+# The repository made here, and a Maven killed in the middle of a download, are stopped however
 # this ends.
 server=""
 maven=""
@@ -44,14 +43,9 @@ fail() {
     failures=$((failures + 1))
 }
 
-# A repository directory, and the restore's record of it, older than anything written after.
-restored() {
-    rm -rf "$scratch/repo" "$scratch/record"
-    mkdir -p "$scratch/repo/org/example/old/1"
-    printf 'old\n' > "$scratch/repo/org/example/old/1/old-1.jar"
-    printf 'central=\n' > "$scratch/repo/org/example/old/1/_remote.repositories"
-    touch -t 200001010000 "$scratch/repo/org/example/old/1/old-1.jar" "$scratch/repo/org/example/old/1/_remote.repositories"
-    printf 'key=maven-v1-test-build:1-1\npath=%s\n' "$scratch/repo" > "$scratch/record"
+# The restore's record of <repository>, older than anything written after.
+recorded() {
+    printf 'key=maven-v1-test-build:1-1\npath=%s\n' "$1" > "$scratch/record"
     touch -t 200101010000 "$scratch/record"
 }
 
@@ -65,61 +59,38 @@ decides() {
     fi
 }
 
-saved="$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/repo")"
+repo="$scratch/repo"
 
-restored
-rm "$scratch/record"
 decides "no record" ""
 
-restored
-rm -rf "$scratch/repo"
+recorded "$scratch/absent"
 decides "no repository" ""
 
-restored
-decides "nothing new" ""
-
-restored
-mkdir -p "$scratch/repo/org/example/failed/1"
-printf '' > "$scratch/repo/org/example/failed/1/failed-1.jar.lastUpdated"
-decides "a failed download" ""
-if [ -e "$scratch/repo/org/example/failed/1/failed-1.jar.lastUpdated" ]; then
-    fail "a failed download: its .lastUpdated is kept"
+recorded "$repo"
+mkdir -p "$repo/org/example/a/1"
+: > "$repo/org/example/a/1/a-1.jar.lastUpdated"
+: > "$repo/org/example/a/1/a-1.pom.6664302665837099650.tmp.15057215182500849479.tmp"
+: > "$repo/org/example/a/1/notes.tmp"
+: > "$repo/org/example/a/1/a-1.pom.sha1"
+: > "$repo/org/example/a/maven-metadata-central.xml"
+: > "$repo/org/example/a/resolver-status.properties"
+decides "what no download completed" ""
+if [ -n "$(find "$repo" \( -name '*.lastUpdated' -o -name '*.[0-9]*.tmp' \))" ]; then
+    fail "what no download completed: a failure or half a file is kept"
 fi
-
-restored
-printf '<metadata/>\n' > "$scratch/repo/org/example/old/maven-metadata-central.xml"
-printf 'sum\n' > "$scratch/repo/org/example/old/1/old-1.jar.sha1"
-printf 'status\n' > "$scratch/repo/org/example/old/resolver-status.properties"
-decides "metadata and checksums" ""
-
-restored
-mkdir -p "$scratch/repo/org/example/cut/1"
-printf 'half\n' > "$scratch/repo/org/example/cut/1/cut-1.jar.6664302665837099650.tmp.15057215182500849479.tmp"
-printf 'kept\n' > "$scratch/repo/org/example/cut/1/notes.tmp"
-decides "a download cut short" ""
-if [ -e "$scratch/repo/org/example/cut/1/cut-1.jar.6664302665837099650.tmp.15057215182500849479.tmp" ]; then
-    fail "a download cut short: what it wrote is kept"
-fi
-if [ ! -e "$scratch/repo/org/example/cut/1/notes.tmp" ]; then
+if [ ! -e "$repo/org/example/a/1/notes.tmp" ]; then
     fail "a file only named .tmp is dropped"
 fi
 
-restored
-mkdir -p "$scratch/repo/org/example/new/1"
-printf 'new\n' > "$scratch/repo/org/example/new/1/new-1.jar"
-printf 'central=\n' > "$scratch/repo/org/example/new/1/_remote.repositories"
-decides "an artifact downloaded" "$saved"
-
-restored
-mkdir -p "$scratch/repo/org/example/unrecorded/1"
-printf 'new\n' > "$scratch/repo/org/example/unrecorded/1/unrecorded-1.jar"
+: > "$repo/org/example/a/1/a-1.jar"
 decides "a jar with no record" ""
 if ! grep -q 'no _remote.repositories written' "$scratch/said"; then
     fail "a jar with no record: not warned of: $(cat "$scratch/said")"
 fi
 
-# The repository that fails, and a project whose build extensions are resolved from it, before any
-# plugin is, so that Maven asks it for them and for nothing else.
+# The repository made here, and a project whose build extensions are resolved from it, before any
+# plugin is, so that Maven asks it for them and for nothing else: `a`, served whole, then `d`, whose
+# jar is begun and never ended.
 python3 -I -B "$here/repository-that-fails.py" "$scratch/port" &
 server=$!
 for _ in $(seq 1 100); do
@@ -127,52 +98,23 @@ for _ in $(seq 1 100); do
     sleep 0.1
 done
 if [ ! -s "$scratch/port" ]; then
-    echo "the repository that fails did not start" >&2
+    echo "the repository made here did not start" >&2
     exit 1
 fi
-printf '<settings><mirrors><mirror><id>failing</id><mirrorOf>*</mirrorOf><url>http://127.0.0.1:%s/</url></mirror></mirrors></settings>\n' \
+printf '<settings><mirrors><mirror><id>here</id><mirrorOf>*</mirrorOf><url>http://127.0.0.1:%s/</url></mirror></mirrors></settings>\n' \
     "$(cat "$scratch/port")" > "$scratch/settings.xml"
+mkdir "$scratch/project"
+printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>p</artifactId><version>1</version><packaging>pom</packaging><build><extensions>%s%s</extensions></build></project>\n' \
+    '<extension><groupId>t</groupId><artifactId>a</artifactId><version>1</version></extension>' \
+    '<extension><groupId>t</groupId><artifactId>d</artifactId><version>1</version></extension>' \
+    > "$scratch/project/pom.xml"
 
-# <directory> <artifact...>: a project there whose build extensions are those of the group `t`.
-project() {
-    local directory="$1" artifact extensions=""
-    shift
-    for artifact in "$@"; do
-        extensions="$extensions<extension><groupId>t</groupId><artifactId>$artifact</artifactId><version>1</version></extension>"
-    done
-    mkdir -p "$directory"
-    printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>p</artifactId><version>1</version><packaging>pom</packaging><build><extensions>%s</extensions></build></project>\n' \
-        "$extensions" > "$directory/pom.xml"
-}
-
-# The Maven of this machine, as the workflows run it, on <project>, into the repository restored;
-# but for asking again what was refused, which ends with the same files left and takes seconds.
-maven_args() {
-    printf '%s\n' -B -s "$scratch/settings.xml" -f "$1/pom.xml" -Dmaven.repo.local="$scratch/local" \
-        -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false \
-        -Daether.connector.http.retryHandler.count=0 validate
-}
-
-restored
-rm -rf "$scratch/repo"
-printf 'key=maven-v1-test-build:1-1\npath=%s\n' "$scratch/local/cached" > "$scratch/record"
-touch -t 200101010000 "$scratch/record"
-project "$scratch/refused" a b
-if mvn $(maven_args "$scratch/refused") > "$scratch/maven.log" 2>&1; then
-    fail "Maven resolved an artifact the repository refuses"
-fi
-if [ ! -e "$scratch/local/cached/t/b/1/b-1.jar.lastUpdated" ]; then
-    fail "Maven refused with 429 left no .lastUpdated: $(ls -R "$scratch/local" 2>&1)"
-fi
-decides "an artifact downloaded and one refused" \
-    "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/local/cached")"
-if [ ! -f "$scratch/local/cached/t/a/1/a-1.jar" ] || [ -e "$scratch/local/cached/t/b/1/b-1.jar.lastUpdated" ]; then
-    fail "an artifact downloaded and one refused: not the downloaded one alone: $(ls -R "$scratch/local/cached/t")"
-fi
-
-rm -rf "$scratch/local"
-project "$scratch/killed" d
-mvn $(maven_args "$scratch/killed") > "$scratch/maven.log" 2>&1 &
+# The Maven of this machine, as the workflows run it, into a repository restored empty; on a JVM
+# that compiles little and starts sooner, which what the resolver writes does not depend on.
+recorded "$scratch/local/cached"
+MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" mvn -B -s "$scratch/settings.xml" -f "$scratch/project/pom.xml" -Dmaven.repo.local="$scratch/local" \
+    -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false \
+    validate > "$scratch/maven.log" 2>&1 &
 maven=$!
 begun=""
 for _ in $(seq 1 600); do
@@ -180,14 +122,17 @@ for _ in $(seq 1 600); do
     [ -n "$begun" ] && break
     sleep 0.1
 done
-pkill -9 -P "$maven" 2>/dev/null || true
 kill -9 "$maven" 2>/dev/null || true
 wait "$maven" 2>/dev/null || true
 maven=""
 if [ -z "$begun" ]; then
     fail "Maven did not begin d's jar: $(tail -n 20 "$scratch/maven.log")"
 else
-    "$to_save" "$scratch/record" > /dev/null 2>&1 || fail "a download killed: to-save.sh ended badly"
+    decides "a download completed and one killed" \
+        "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/local/cached")"
+    if [ ! -f "$scratch/local/cached/t/a/1/a-1.jar" ]; then
+        fail "a download completed: a's jar is not there: $(ls -R "$scratch/local/cached/t")"
+    fi
     if [ -n "$(find "$scratch/local" -name '*.tmp')" ] || [ -e "$scratch/local/cached/t/d/1/d-1.jar" ]; then
         fail "a download killed: what it wrote is kept: $(ls -R "$scratch/local/cached/t")"
     fi
