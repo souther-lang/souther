@@ -144,9 +144,10 @@ project() {
 # The Maven of this machine, as the workflows run it, on the project <directory>, into the local
 # repository <local>, saying what it did in <log>; on a JVM that compiles little and starts sooner,
 # which what the resolver writes does not depend on. It does not retry a refusal, which it would only
-# repeat, later.
+# repeat, later. Run in the background only: the shell that runs it there becomes Maven, so that $!
+# is Maven's and a kill of it kills Maven, not a shell Maven would outlive.
 run_maven() {
-    MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" mvn -B -s "$scratch/settings.xml" -f "$1/pom.xml" \
+    MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" exec mvn -B -s "$scratch/settings.xml" -f "$1/pom.xml" \
         -Dmaven.repo.local="$2" -Daether.enhancedLocalRepository.split=true \
         -Daether.remoteRepositoryFilter.prefixes=false -Daether.connector.http.retryHandler.count=0 \
         validate > "$3" 2>&1
@@ -178,7 +179,9 @@ done
 kill -9 "$maven" 2>/dev/null || true
 wait "$maven" 2>/dev/null || true
 maven=""
-if [ -z "$begun" ]; then
+if pgrep -f -- "-Dmaven.repo.local=$scratch/local( |$)" > /dev/null; then
+    fail "Maven outlived its kill, so what it leaves is not what a killed download leaves"
+elif [ -z "$begun" ]; then
     fail "Maven ended before it began d's jar: $(tail -n 20 "$scratch/maven.log")"
 else
     decides "a download completed and one killed" \
