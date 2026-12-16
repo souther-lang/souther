@@ -23,6 +23,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release.yml'
+      - '.github/actions/**'
       - 'bin/package-windows.ps1'
       - 'bin/package-linux.sh'
       - 'bin/version.ere'
@@ -42,6 +43,11 @@ on:
 # request's own code runs with a token that can only read.
 permissions:
   contents: read
+
+# Maven keeps what it downloads under ~/.m2/repository/cached and what a build installs under
+# ~/.m2/repository/installed, so a job caches the first and never what it built itself.
+env:
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true
 
 jobs:
   # A release says what it changed, in the notes the tagged commit holds for its version. Every job
@@ -99,7 +105,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      # The one job that runs Maven, with a cache of its own of what Maven downloaded, saved again
+      # whenever it downloaded more. A run for a tag restores only what was saved for that tag or
+      # for the default branch, main, and this job saves nothing for main. So where a run for a tag
+      # finds none of this job's, it starts from the newest `build-rest` cache of main, which CI
+      # saves on a push to main and which builds the whole reactor as this job does; a rerun for
+      # the tag finds what the first kept.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: release
+          fallback: build-rest
 
       - name: Build and test
         run: |
@@ -123,6 +139,13 @@ jobs:
           else
             mvn -B --no-transfer-progress verify -DrunOrder=filesystem
           fi
+
+      # Right after the one step that runs Maven, so what it downloaded is kept whatever the steps
+      # after it come to.
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: release
 
       # The script that publishes the bundle, run on it up to the upload with a key made for this
       # run alone, so a bundle it would refuse is refused here, before the bundle is kept. Among

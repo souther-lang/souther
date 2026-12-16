@@ -1,0 +1,48 @@
+name: Save the Maven repository
+description: >-
+  Saves what Maven downloaded for one job when the job downloaded anything since
+  maven-repository-restore ran, whether the job passed or not. Run it with
+  `if: success() || failure()`, and not on a cancelled job, whose downloads may be cut short.
+inputs:
+  cache:
+    description: The name given to maven-repository-restore.
+    required: true
+  path:
+    description: The directory given to maven-repository-restore.
+    default: ~/.m2/repository/cached
+runs:
+  using: composite
+  steps:
+    # A job that failed while downloading keeps what it got, so a job that starts from nothing
+    # gets further each time it is run rather than starting from nothing again. A failed download
+    # leaves a .lastUpdated file and one cut short a .part file; both are dropped, so that neither a
+    # failure nor half a file is kept.
+    #
+    # Only an artifact whose download completed counts (downloaded.sh says how that is told): not a
+    # download cut short, nor a checksum, nor metadata. Maven fetches metadata again on its
+    # own schedule: under --update-snapshots on every run, so a cache saved for it spares nothing;
+    # under the daily policy, once the cached copy is a day old, so a job asks for that metadata
+    # again on each run until it next downloads an artifact. Those few small requests cost less
+    # than saving the whole repository whenever metadata changed.
+    - id: downloaded
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.path }}
+      run: |
+        repository="${REPOSITORY/#\~/$HOME}"
+        [ -d "$repository" ] || exit 0
+        find "$repository" \( -name '*.lastUpdated' -o -name '*.part' \) -delete
+        downloaded="$RUNNER_TEMP/maven-repository-downloaded"
+        "$GITHUB_ACTION_PATH/downloaded.sh" "$repository" "$RUNNER_TEMP/maven-repository-restored" > "$downloaded"
+        if [ -s "$downloaded" ]; then
+          echo "Downloaded since the restore, into $(wc -l < "$downloaded") directories, the first of them:"
+          head -n 20 "$downloaded"
+          echo "any=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "Nothing downloaded since the restore."
+        fi
+    - if: steps.downloaded.outputs.any == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache }}-${{ github.run_id }}-${{ github.run_attempt }}

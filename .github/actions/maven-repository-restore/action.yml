@@ -1,0 +1,34 @@
+name: Restore the Maven repository
+description: >-
+  Restores the newest cache of what Maven downloaded for one job, and marks the time, so that
+  maven-repository-save keeps the repository again only when the job downloaded something.
+inputs:
+  cache:
+    description: >-
+      The name of the job's cache. Jobs that resolve different things name different caches, and no
+      name is another followed by a hyphen, since a cache is found by the name and a hyphen.
+    required: true
+  fallback:
+    description: >-
+      The name of another job's cache, whose newest is restored where this job's own name finds
+      none. Empty for none.
+    default: ''
+  path:
+    description: The directory cached. maven-repository-save is given the same one.
+    default: ~/.m2/repository/cached
+runs:
+  using: composite
+  steps:
+    # The workflow runs Maven with a split local repository, so ~/.m2/repository/cached holds what
+    # Maven downloaded and nothing a build installed. A key names one run, so the newest cache of
+    # the job is restored, whatever the POMs were when it was saved. An empty line of restore-keys
+    # is skipped, so no fallback adds nothing.
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: maven-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          maven-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache }}-
+          ${{ inputs.fallback && format('maven-{0}-{1}-{2}-', runner.os, runner.arch, inputs.fallback) || '' }}
+    - shell: bash
+      run: touch "$RUNNER_TEMP/maven-repository-restored"
