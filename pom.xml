@@ -393,17 +393,17 @@
                         </dependency>
                     </dependencies>
                 </plugin>
-                <!-- What publishes to the Sonatype Central Portal, and only from the `release`
-                     and `snapshot` profiles, each of which holds the tree to the source its
-                     coordinate names before anything goes up. A plain `deploy` has nowhere to
-                     go. A module that is not a Maven artifact sets `souther.publish.skip`. -->
+                <!-- What stages for the Sonatype Central Portal, and only in the `release` and
+                     `snapshot` profiles, each of which holds the tree to the source its coordinate
+                     names first. The `snapshot` profile publishes what it stages; the `release`
+                     profile bundles it for bin/publish-to-central.sh. A plain `deploy` has nowhere
+                     to go. A module that is not a Maven artifact sets `souther.publish.skip`. -->
                 <plugin>
                     <groupId>org.sonatype.central</groupId>
                     <artifactId>central-publishing-maven-plugin</artifactId>
                     <version>0.12.0</version>
                     <configuration>
                         <publishingServerId>central</publishingServerId>
-                        <autoPublish>true</autoPublish>
                         <skipPublishing>${souther.publish.skip}</skipPublishing>
                     </configuration>
                 </plugin>
@@ -759,13 +759,13 @@
                 <build.test.classes>${project.basedir}/target/jdt-test-classes</build.test.classes>
             </properties>
         </profile>
-        <!-- Activate for a Central release. The release workflow runs `mvn deploy -Prelease
-             -Dgpg.skip=true -DskipUpload=true` on a tag: it holds the build to what the tag for its
-             version records and to dependencies that are releases, cleans every module before
-             building it, attaches sources and javadoc, and bundles what goes to the Central Portal
-             as one deployment without uploading it. bin/publish-to-central.sh signs that bundle and
-             uploads it, and it is published once the Portal has validated it. A snapshot is the
-             `snapshot` profile's. Normal build/test is untouched. -->
+        <!-- Activate for a Central release. The release workflow runs `mvn deploy -Prelease` on a
+             tag: it holds the build to what the tag for its version records and to dependencies
+             that are releases, cleans every module before building it, attaches sources and
+             javadoc, and bundles what goes to the Central Portal as one deployment without
+             uploading it. bin/publish-to-central.sh signs that bundle and uploads it, and it is
+             published once the Portal has validated it. A snapshot is the `snapshot` profile's.
+             Normal build/test is untouched. -->
         <profile>
             <id>release</id>
             <build>
@@ -943,24 +943,17 @@
                             </execution>
                         </executions>
                     </plugin>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-gpg-plugin</artifactId>
-                        <version>3.2.8</version>
-                        <executions>
-                            <execution>
-                                <id>sign-artifacts</id>
-                                <phase>verify</phase>
-                                <goals>
-                                    <goal>sign</goal>
-                                </goals>
-                            </execution>
-                        </executions>
-                    </plugin>
+                    <!-- Stages and bundles, and never uploads: what goes to Central is the bundle
+                         of the build the release workflow tested, signed and uploaded by
+                         bin/publish-to-central.sh. Nothing here signs either, so this profile run
+                         by hand builds a bundle and publishes nothing. -->
                     <plugin>
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
                         <extensions>true</extensions>
+                        <configuration>
+                            <skipUpload>true</skipUpload>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>
