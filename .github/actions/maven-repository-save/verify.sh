@@ -14,9 +14,11 @@
 #
 # Then of a repository the Maven on this machine writes, in one run, resolving from a repository
 # made here (repository-that-fails.py, beside this) and from nothing else: an artifact whose
-# download completed counts, and what is printed is the key and the path the restore recorded; and
-# a download in the middle of which Maven is killed, as a step's timeout kills it, leaves what it
-# was writing, which is dropped and does not count.
+# download completed counts, and what is printed is the key and the path the restore recorded; a
+# download in the middle of which Maven is killed, as a step's timeout kills it, leaves what it
+# was writing, which is dropped and does not count; and the pom of that artifact, restored, is found
+# where the resolver's record says and not recorded again, so a job that only restored it and was
+# killed in its jar would save nothing.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -93,12 +95,14 @@ fi
 # jar is begun and never ended.
 python3 -I -B "$here/repository-that-fails.py" "$scratch/port" &
 server=$!
-for _ in $(seq 1 100); do
-    [ -s "$scratch/port" ] && break
-    sleep 0.1
+# Each wait lasts as long as what it waits for takes, which a runner's first Python or JVM can take
+# seconds to, and no longer than that is running: what ends it is a process that stopped, never a
+# count of tries.
+while [ ! -s "$scratch/port" ] && kill -0 "$server" 2>/dev/null; do
+    sleep 0.02
 done
 if [ ! -s "$scratch/port" ]; then
-    echo "the repository made here did not start" >&2
+    echo "the repository made here stopped before it listened" >&2
     exit 1
 fi
 printf '<settings><mirrors><mirror><id>here</id><mirrorOf>*</mirrorOf><url>http://127.0.0.1:%s/</url></mirror></mirrors></settings>\n' \
@@ -112,21 +116,27 @@ printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifact
 # The Maven of this machine, as the workflows run it, into a repository restored empty; on a JVM
 # that compiles little and starts sooner, which what the resolver writes does not depend on.
 recorded "$scratch/local/cached"
+# d's pom as a restore leaves it, older than the record, with the resolver's record that it came from
+# the repository it is resolved from (the mirror, `here`).
+mkdir -p "$scratch/local/cached/t/d/1"
+printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>d</artifactId><version>1</version></project>' \
+    > "$scratch/local/cached/t/d/1/d-1.pom"
+printf 'd-1.pom>here=\n' > "$scratch/local/cached/t/d/1/_remote.repositories"
+touch -t 200001010000 "$scratch/local/cached/t/d/1/d-1.pom" "$scratch/local/cached/t/d/1/_remote.repositories"
 MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" mvn -B -s "$scratch/settings.xml" -f "$scratch/project/pom.xml" -Dmaven.repo.local="$scratch/local" \
     -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false \
     validate > "$scratch/maven.log" 2>&1 &
 maven=$!
 begun=""
-for _ in $(seq 1 600); do
+while [ -z "$begun" ] && kill -0 "$maven" 2>/dev/null; do
+    sleep 0.02
     begun="$(find "$scratch/local" -name 'd-1.jar.*.tmp' 2>/dev/null)" || begun=""
-    [ -n "$begun" ] && break
-    sleep 0.1
 done
 kill -9 "$maven" 2>/dev/null || true
 wait "$maven" 2>/dev/null || true
 maven=""
 if [ -z "$begun" ]; then
-    fail "Maven did not begin d's jar: $(tail -n 20 "$scratch/maven.log")"
+    fail "Maven ended before it began d's jar: $(tail -n 20 "$scratch/maven.log")"
 else
     decides "a download completed and one killed" \
         "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/local/cached")"
@@ -135,6 +145,9 @@ else
     fi
     if [ -n "$(find "$scratch/local" -name '*.tmp')" ] || [ -e "$scratch/local/cached/t/d/1/d-1.jar" ]; then
         fail "a download killed: what it wrote is kept: $(ls -R "$scratch/local/cached/t")"
+    fi
+    if [ -n "$(find "$scratch/local/cached/t/d" -name '_remote.repositories' -newer "$scratch/record")" ]; then
+        fail "a pom restored, then its jar killed: recorded again, so a job that resolved nothing would save"
     fi
 fi
 

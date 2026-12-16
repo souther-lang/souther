@@ -4,15 +4,20 @@
 #   to-save.sh <record>
 #
 # <record> is what maven-repository-restore wrote for the job's cache: the key to save under and the
-# directory cached, as `key=` and `path=` lines. Its time is the time the restore ended, from which a
-# download counts. Prints `key=`, `path=` and `any=true` for $GITHUB_OUTPUT where the job downloaded
-# an artifact, and nothing where it did not, or where there is no record: a job that stopped before
-# its restore was done has nothing of its own to save, and its failure is the one to read.
+# directory cached, as `key=` and `path=` lines. Its time is the time the restore ended, from which
+# what the resolver records counts. Prints `key=`, `path=` and `any=true` for $GITHUB_OUTPUT where
+# the resolver recorded an artifact as resolved, and nothing where it did not, or where there is no
+# record: a job that stopped before its restore was done has nothing of its own to save, and its
+# failure is the one to read.
 #
-# What counts as downloaded is the resolver's own word that a download completed: it writes
-# `_remote.repositories` in an artifact's directory once the artifact is in place, and for nothing
-# else it writes there. A checksum, metadata, a failure and a download cut short leave that file as
-# it was. Its contents are the resolver's and not read here; only that it was written is.
+# What counts is the resolver's own record that it resolved an artifact from a repository: it
+# writes `_remote.repositories` in the artifact's directory once a download of it is in place, and
+# once a file already there is found available from a repository the record did not yet name (Maven
+# Resolver 1.9, DefaultArtifactResolver and EnhancedLocalRepositoryManager). Both are worth keeping:
+# the first is a file the cache lacked, the second spares the next run asking the repository. A
+# checksum, metadata, a failure and a download cut short leave that file as it was, and an artifact
+# restored and found where the record says is not recorded again. Its contents are the resolver's
+# and not read here; only that it was written is.
 #
 # Before that, what is not to be kept is dropped, whether or not the repository is then saved:
 #   - `<file>.lastUpdated`, which a failed download leaves, so that no failure is kept;
@@ -53,11 +58,13 @@ if [ -z "$records" ]; then
   if [ -n "$artifacts" ]; then
     echo "::warning title=Maven cache not saved::$(printf '%s\n' "$artifacts" | wc -l | tr -d ' ') new jars or poms and no _remote.repositories written; the resolver may no longer record downloads there" >&2
   fi
-  echo "Nothing downloaded since the restore." >&2
+  echo "Nothing resolved since the restore." >&2
   exit 0
 fi
 
+# head is given the list whole: from a pipe, it would stop reading after 20 and the printf writing
+# the rest be killed, which under pipefail ends this before it says what to save.
 count="$(printf '%s\n' "$records" | wc -l | tr -d ' ')"
-echo "Downloaded since the restore, into $count directories, the first of them:" >&2
-printf '%s\n' "$records" | head -n 20 >&2
+echo "Resolved since the restore, in $count directories, the first of them:" >&2
+head -n 20 <<< "$records" >&2
 printf 'key=%s\npath=%s\nany=true\n' "$key" "$path"

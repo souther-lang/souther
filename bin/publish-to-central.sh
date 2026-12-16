@@ -67,7 +67,8 @@ if [ ! -d "$staging/$group_path" ]; then
     echo "$given holds no $group_path" >&2
     exit 1
 fi
-other="$(cd "$staging" && find . -mindepth 1 -maxdepth 2 ! -path './org' ! -path "./$group_path" | head -1)"
+other="$(cd "$staging" && find . -mindepth 1 -maxdepth 2 ! -path './org' ! -path "./$group_path")"
+other="${other%%$'\n'*}"
 if [ -n "$other" ]; then
     echo "$given holds $other, which is not of $group_path" >&2
     exit 1
