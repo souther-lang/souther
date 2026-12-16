@@ -44,6 +44,7 @@ final class ToldWhileMeasuring implements AutoCloseable {
     private Map<String, List<String>> measured = Map.of();
     private boolean saidWhat;
     private long timesSaidWhere;
+    private boolean closed;
 
     ToldWhileMeasuring(PrintStream err, Locale locale) {
         this.err = err;
@@ -69,6 +70,9 @@ final class ToldWhileMeasuring implements AutoCloseable {
 
     /** Says what is due {@code seconds} into the measurement and has not been said. */
     synchronized void after(long seconds) {
+        if (closed) {
+            return;
+        }
         if (!saidWhat && seconds >= SAYS_WHAT_IT_MEASURES_AFTER_SECONDS) {
             saidWhat = true;
             err.println(Messages.get("cli.examples.measuring", locale, whatIsMeasured()));
@@ -108,6 +112,11 @@ final class ToldWhileMeasuring implements AutoCloseable {
 
     @Override
     public void close() {
+        // Under the lock a telling holds, so one under way has said its line before this returns,
+        // and none says one after: the run's own output is not followed by a line of its progress.
+        synchronized (this) {
+            closed = true;
+        }
         if (telling != null) {
             telling.cancel(false);
         }

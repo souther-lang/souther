@@ -53,4 +53,25 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <resources>
+            <!-- The stack a compile is run on, filled in from the property every launcher hands
+                 the JVM, so the driver and the launchers cannot say two things. -->
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>souther/build/driver/jvm.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>souther/build/driver/jvm.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
+    </build>
 </project>
