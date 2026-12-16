@@ -15,10 +15,11 @@ runs:
   steps:
     # A job that failed while downloading keeps what it got, so a job that starts from nothing
     # gets further each time it is run rather than starting from nothing again. A failed download
-    # leaves a .lastUpdated file; it is dropped, so that no failure is kept.
+    # leaves a .lastUpdated file and one cut short a .part file; both are dropped, so that neither a
+    # failure nor half a file is kept.
     #
-    # Only an artifact counts as downloaded: not its checksum, which a job stopped in the middle of
-    # a download can leave without the artifact, and not metadata. Maven fetches metadata again on its
+    # Only an artifact whose download completed counts (downloaded.sh says how that is told): not a
+    # download cut short, nor a checksum, nor metadata. Maven fetches metadata again on its
     # own schedule: under --update-snapshots on every run, so a cache saved for it spares nothing;
     # under the daily policy, once the cached copy is a day old, so a job asks for that metadata
     # again on each run until it next downloads an artifact. Those few small requests cost less
@@ -30,14 +31,11 @@ runs:
       run: |
         repository="${REPOSITORY/#\~/$HOME}"
         [ -d "$repository" ] || exit 0
-        find "$repository" -name '*.lastUpdated' -delete
+        find "$repository" \( -name '*.lastUpdated' -o -name '*.part' \) -delete
         downloaded="$RUNNER_TEMP/maven-repository-downloaded"
-        find "$repository" -type f -newer "$RUNNER_TEMP/maven-repository-restored" \
-          ! -name 'maven-metadata*' ! -name 'resolver-status.properties' ! -name '_remote.repositories' \
-          ! -name '*.sha1' ! -name '*.sha256' ! -name '*.sha512' ! -name '*.md5' \
-          -print > "$downloaded"
+        "$GITHUB_ACTION_PATH/downloaded.sh" "$repository" "$RUNNER_TEMP/maven-repository-restored" > "$downloaded"
         if [ -s "$downloaded" ]; then
-          echo "Downloaded since the restore: $(wc -l < "$downloaded") files, the first of them:"
+          echo "Downloaded since the restore, into $(wc -l < "$downloaded") directories, the first of them:"
           head -n 20 "$downloaded"
           echo "any=true" >> "$GITHUB_OUTPUT"
         else
