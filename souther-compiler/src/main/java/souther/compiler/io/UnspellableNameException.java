@@ -18,7 +18,7 @@ import java.util.Optional;
  * ASCII, and even under a UTF-8 locale a name on disk can be bytes that are not UTF-8. Read as text,
  * such a name comes out with characters replaced, and two names on disk can come out as one: the
  * text names a file other than the one that was found, or none. So a name read from disk is held
- * as text only where the text reads back as the same path ({@link #requireReadBack}), at the two
+ * as text only where the text reads back as the same path ({@link #readBack(Path)}), at the two
  * places a name is read from disk, {@link ConfinedTree#walk} and {@link Listing#each}; everything
  * after them takes a name as text and can rely on it.
  *
@@ -58,15 +58,23 @@ public final class UnspellableNameException extends IOException {
     }
 
     /**
-     * Refuses {@code found}, a relative path made of names found on disk, unless it reads back from
-     * its text as the same path. Only what was found is asked: the directory it was found under is
-     * the caller's own, and is used as the path it is rather than as text. Whether the text can be
-     * read back is asked rather than whether it holds a replaced character: a name can hold U+FFFD
-     * itself, and it reads back.
-     *
-     * @throws UnspellableNameException when the text is no path, or another one
+     * The refusal of {@code found}, a relative path made of names found on disk, or empty where it
+     * reads back from its text as the same path. Only what was found is asked: the directory it was
+     * found under is the caller's own, and is used as the path it is rather than as text. Whether
+     * the text can be read back is asked rather than whether it holds a replaced character: a name
+     * can hold U+FFFD itself, and it reads back.
      */
-    public static void requireReadBack(Path found) throws UnspellableNameException {
+    public static Optional<UnspellableNameException> readBack(Path found) {
+        return readBack(found, FILE_NAME_ENCODING);
+    }
+
+    /**
+     * As {@link #readBack(Path)}, said as a JVM that reads file names in {@code fileNameEncoding}
+     * says it. Under a set other than UTF-8 the name may be well-formed and the locale is what
+     * cannot hold it, so the refusal names a UTF-8 locale to run under; under UTF-8 it cannot, and
+     * the bytes on disk are what is not text.
+     */
+    static Optional<UnspellableNameException> readBack(Path found, String fileNameEncoding) {
         String text = found.toString();
         boolean same;
         try {
@@ -74,12 +82,13 @@ public final class UnspellableNameException extends IOException {
         } catch (InvalidPathException _) {
             same = false;
         }
-        if (!same) {
-            throw new UnspellableNameException("`" + text + "` is a file name Java cannot read"
-                    + " back here: its bytes are not " + FILE_NAME_ENCODING + ", the character set"
-                    + " it reads file names in under the locale it was started under."
-                    + (isUtf8(FILE_NAME_ENCODING) ? "" : aUtf8Locale()));
+        if (same) {
+            return Optional.empty();
         }
+        return Optional.of(new UnspellableNameException("`" + text + "` is a file name Java"
+                + " cannot read back here: its bytes are not " + fileNameEncoding + ", the"
+                + " character set it reads file names in under the locale it was started under."
+                + (isUtf8(fileNameEncoding) ? " Rename it with bytes that are UTF-8." : aUtf8Locale())));
     }
 
     private static String aUtf8Locale() {

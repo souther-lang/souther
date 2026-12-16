@@ -104,6 +104,17 @@ class TheLauncherRunsTheJavaJavaHomeNamesIT {
         assertTrue(linked.said().contains(refusal), linked.said());
     }
 
+    /** The refusal names the version as the image states it: an eight states 1.8, and is not
+     *  called a Java 1. */
+    @Test
+    void aRefusalNamesTheVersionTheImageStates(@TempDir Path work) throws Exception {
+        Run eight = runOn(work.resolve("eight"),
+                image(work.resolve("eight-image"), "JAVA_VERSION=\"1.8.0_402\"\n"), true);
+
+        assertEquals(1, eight.status(), eight.said());
+        assertTrue(eight.said().contains("states Java 1.8.0_402."), eight.said());
+    }
+
     /**
      * Only a run of digits is compared. A version this cannot read, a release that states none, no
      * release at all, and the minimum itself start the Java that was found.

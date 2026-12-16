@@ -14,9 +14,10 @@ on:
       - 'v*'
   workflow_dispatch:
   # Nothing else runs on Windows or installs a Linux package, so a change to what is packaged for
-  # either would otherwise first be run at release time. Every job but the one that publishes runs
-  # on such a change. What is listed is every file the packaging reads, and every file the checks of
-  # what was packaged read, besides what the build writes: the poms fill in the launchers and the
+  # either would otherwise first be run at release time, and nothing else builds under the release
+  # profile. Every job but the one that publishes runs on such a change. What is listed is every
+  # file the packaging reads, the scripts the release build and the checks of its bundle run, and
+  # every file the checks of what was packaged read, besides what the build writes: the poms fill in the launchers and the
   # tooling metadata the packaging reads the Java and the JVM arguments from, and the license and
   # the model the checks compile go into the packages or through them.
   pull_request:
@@ -25,6 +26,10 @@ on:
       - 'bin/package-windows.ps1'
       - 'bin/package-linux.sh'
       - 'bin/version.ere'
+      - 'bin/set-version.sh'
+      - 'bin/require-*.sh'
+      - 'bin/RequireCentralBundle.java'
+      - 'bin/publish-to-central.sh'
       - 'install.ps1'
       - 'packaging/**'
       - 'souther-cli/src/main/launcher/**'
@@ -71,11 +76,12 @@ jobs:
   # The one build. On a tag, under the release profile, which is what holds a build to the commit
   # tagged for its version: that HEAD is tagged `v<version>` for the version the poms hold, that
   # nothing HEAD does not record is read, and that no dependency is a snapshot. What is attached here
-  # is built from the same commit as what goes to Central, so it is held to the same. The profile
-  # also signs what it builds, for Central; nothing here is signed, since the key is the publisher's
-  # and is not in this workflow, and these artifacts are attested instead. On a pull request the
-  # tests are the CI workflow's, so the build only packages. Anywhere else there is no tag for the
-  # profile to find, and the build is the plain one.
+  # is the same build as what goes to Central, so it is held to the same. Nothing here is signed,
+  # since the key is the publisher's and is not in this workflow: what goes to Central is signed by
+  # bin/publish-to-central.sh, and these artifacts are attested instead. On a pull request the
+  # same build is rehearsed on a tag made on the runner, without the tests, which are the CI
+  # workflow's. Anywhere else there is no tag for the profile to find, and the build is the plain
+  # one.
   release:
     needs: notes
     runs-on: ubuntu-latest
@@ -98,16 +104,44 @@ jobs:
       - name: Build and test
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            mvn -B --no-transfer-progress -DskipTests package
+            # The tag's build, rehearsed: this commit set to the version it would be released at,
+            # committed and tagged on this runner alone and pushed nowhere, and built as a tag is,
+            # so every check the release profile makes and the bundle it writes are met here rather
+            # than first on a tag that cannot be moved. The tests are the CI workflow's.
+            snapshot="$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)"
+            rehearsed="${snapshot%-SNAPSHOT}"
+            bin/set-version.sh "$rehearsed"
+            git -c user.name=rehearsal -c user.email=rehearsal@invalid commit -q -am "Rehearse $rehearsed"
+            git tag "v$rehearsed"
+            mvn -B --no-transfer-progress deploy -DskipTests -Prelease
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             # Through deploy, so the build that is tested here is also the one bundled for Maven
-            # Central: the publishing plugin stages every module and writes the bundle, and
-            # skipUpload stops it there, with no credentials in reach. It is signed and uploaded by
-            # hand (bin/publish-to-central.sh), from the artifact below.
-            mvn -B --no-transfer-progress deploy -DrunOrder=filesystem -Prelease -Dgpg.skip=true -DskipUpload=true
+            # Central: the publishing plugin stages every module and writes the bundle, and the
+            # release profile stops it there, with no credentials in reach. It is signed and
+            # uploaded by hand (bin/publish-to-central.sh), from the artifact below.
+            mvn -B --no-transfer-progress deploy -DrunOrder=filesystem -Prelease
           else
             mvn -B --no-transfer-progress verify -DrunOrder=filesystem
           fi
+
+      # The script that publishes the bundle, run on it up to the upload with a key made for this
+      # run alone, so a bundle it would refuse is refused here, before the bundle is kept. Among
+      # what it asks is what the release profile promises of the bundle
+      # (bin/RequireCentralBundle.java): every file the reactor's poms publish, at the one version,
+      # and nothing signed. That nothing was uploaded is the build having passed, since no
+      # credential is in reach and an upload without one fails it. The attestation and the
+      # release's record of the bundle are the publishing job's, after every check, so they are
+      # not asked here.
+      - name: Check the Maven Central bundle and rehearse its publication
+        if: github.event_name == 'pull_request' || github.ref_type == 'tag'
+        run: |
+          bundle="$PWD/target/central-publishing/central-bundle.zip"
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --quick-gen-key rehearsal@invalid default default never
+          publisher="$PWD/bin/publish-to-central.sh"
+          (cd "$RUNNER_TEMP" && "$publisher" --rehearse --untagged "$bundle")
 
       # The CLI's really-executable launcher and the shaded language server are build outputs of the
       # reactor; the grammar is a committed resource that `verify` has just checked is not stale.
@@ -129,7 +163,9 @@ jobs:
           path: artifacts/*
 
       # What Maven Central is to be given, unsigned: the only copy of it, since a second build is a
-      # second set of jars. Kept apart from the release's assets, which it is not one of.
+      # second set of jars. Kept apart from the release's assets, which it is not one of. Kept for
+      # the longest a run's artifact is, and still not forever: a bundle gone before it was
+      # published leaves the next version to be released, since the tag cannot be built again.
       - name: Upload the Maven Central bundle to the workflow run
         if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -137,6 +173,7 @@ jobs:
           name: central-bundle
           path: target/central-publishing/central-bundle.zip
           if-no-files-found: error
+          retention-days: 90
 
       # Filled in by the build like the launcher prepended to the jar, and packaged on Windows
       # rather than attached, so it is handed over apart from the assets.
@@ -246,8 +283,10 @@ jobs:
           if (-not $minimum) { throw "the root pom states no souther.java.minimum" }
           $refusal = "souther needs Java $minimum"
           $runnersJava = $env:JAVA_HOME
+          # A refusal names the version as the image states it, which for a Java 8 is not its major.
           foreach ($image in @(
-              @{ states = 'JAVA_VERSION="21.0.1"'; refused = $true },
+              @{ states = 'JAVA_VERSION="21.0.1"'; refused = $true; stated = '21.0.1' },
+              @{ states = 'JAVA_VERSION="1.8.0_402"'; refused = $true; stated = '1.8.0_402' },
               @{ states = 'JAVA_VERSION="ea"'; refused = $false },
               @{ states = 'IMPLEMENTOR="nobody"'; refused = $false },
               @{ states = $null; refused = $false })) {
@@ -273,6 +312,9 @@ jobs:
               if ($image.refused) {
                   if (-not $said.Contains($refusal)) {
                       throw "the launcher did not refuse an image stating $($image.states): $said"
+                  }
+                  if (-not $said.Contains("states Java $($image.stated).")) {
+                      throw "the refusal of an image stating $($image.states) does not name $($image.stated): $said"
                   }
                   if ($ended -ne 1) { throw "a refusal ended with $ended rather than 1" }
               } elseif ($said.Contains($refusal)) {
@@ -490,6 +532,12 @@ jobs:
     needs: collect
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    # One publishing job of a tag at a time, so that whether the release holds assets is asked and
+    # acted on with no other run of the tag between the two. One waiting is never cancelled for the
+    # one running: it runs after it, finds the assets, and publishes nothing.
+    concurrency:
+      group: release-publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -507,15 +555,58 @@ jobs:
           name: souther-release-notes
           path: notes/
 
-      - name: Attest the provenance of the artifacts
+      # A tag's release carries the assets of one run. A run of the tag again, or of a job of it,
+      # builds another set of the same commit, every one of them attested as built on the tag, and
+      # attached over the first it would leave the release holding some of each. So a release that
+      # already holds assets is left as it is, and that run publishes nothing; the job's
+      # concurrency keeps another run from attaching between this question and the attaching, and
+      # the attaching overwrites nothing. A release left holding only some of them, by a run that
+      # failed part way, is not finished by another: its version is given up, as a tag pushed for
+      # the wrong commit is, and the next is released.
+      - name: Refuse a release that another run attached to
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # No release yet is none held; any other failure to ask is not taken for one.
+          if said="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets | length' 2>&1)"; then
+            held="$said"
+          elif [ "$said" = "release not found" ]; then
+            held=0
+          else
+            echo "could not ask what the release $GITHUB_REF_NAME holds: $said" >&2
+            exit 1
+          fi
+          if [ "$held" -ne 0 ]; then
+            echo "the release $GITHUB_REF_NAME already holds $held assets from another run of the tag" >&2
+            exit 1
+          fi
+
+      # Not an asset of the release, and attested with them, so bin/publish-to-central.sh can hold
+      # what it is given to being the bundle this tag built. Its digest is attached with the
+      # assets, as the record of which of the tag's builds is the release's: the one whose assets
+      # these are.
+      - name: Fetch the Maven Central bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: central-bundle
+          path: bundle/
+
+      - name: Record the bundle beside the assets
+        run: (cd bundle && sha256sum central-bundle.zip) > artifacts/central-bundle.zip.sha256
+
+      - name: Attest the provenance of the artifacts and the bundle
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: artifacts/*
+          subject-path: |
+            artifacts/*
+            bundle/central-bundle.zip
 
       - name: Attach the artifacts to the GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           files: artifacts/*
+          overwrite_files: false
           body_path: notes/release-notes.md
           # A tag carrying a pre-release identifier is not what a reader arriving at the repository
           # should be handed as the current release. Semantic versioning puts that identifier after a

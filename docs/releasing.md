@@ -72,15 +72,42 @@ more, and both existed only because develop had been made to claim a number it w
    bin/publish-to-central.sh <directory>/central-bundle.zip
    ```
 
-   On a tag the workflow builds with `mvn deploy -Prelease -Dgpg.skip=true -DskipUpload=true`: the
-   build whose tests pass is the one the publishing plugin stages and bundles, and `skipUpload` stops
-   it there, with no credentials in the workflow. Nothing is built again to publish it, because a
-   second build is a second set of jars and nothing would say they are the ones that were tested.
-   `bin/publish-to-central.sh` holds every file of the bundle to the checksums the build wrote
-   beside it, refuses a snapshot, more than one version, and a jar without its sources and Javadoc,
-   signs every file with your gpg key (`SOUTHER_GPG_KEY` names one other than the default), and
-   uploads it to the Central Portal as the user token of the server `central` in
-   `~/.m2/settings.xml`. With `--rehearse` it does everything but the upload.
+   On a tag the workflow builds with `mvn deploy -Prelease`: the build whose tests pass is the one
+   the publishing plugin stages and bundles, and the profile stops it there, with no credentials in
+   the workflow. The profile neither signs nor uploads, wherever it runs, so the bundle is the one
+   way a release reaches Central. Nothing is built again to publish it, because a second build is a
+   second set of jars and nothing would say they are the ones that were tested. The run keeps the
+   bundle for 90 days; one not published by then cannot be, and the next version is released.
+
+   The workflow runs `bin/publish-to-central.sh` on the bundle up to the upload before keeping it,
+   and so holds it to `bin/RequireCentralBundle.java`: every file the poms publish, a pom for a
+   module packaged as one and a pom, jar, sources jar and Javadoc jar for one packaged as a jar, at
+   the one version, and nothing signed. A pull request that changes the release build runs the same,
+   on a tag made on the runner and pushed nowhere, so the profile's checks and its bundle are not
+   first met on a tag; what it cannot rehearse is the publishing job, which needs a tag. That job
+   attaches the assets to a release only if the release holds none yet, attaches the bundle's
+   digest with them as `central-bundle.zip.sha256`, and attests both.
+
+   `bin/publish-to-central.sh` refuses a bundle `gh attestation verify` does not find attested as
+   built by `release.yml` on the tag of its version, and one whose digest is not the one the
+   release records. It holds the bundle to `bin/RequireCentralBundle.java` with the poms of the
+   tag, so a clone without the tag is refused. It holds every file to the checksums the build wrote
+   beside it, refuses a snapshot and more than one version, signs every file with your gpg key
+   (`SOUTHER_GPG_KEY` names one other than the default), and uploads it to the Central Portal as
+   the user token of the server `central` in `~/.m2/settings.xml`. With `--rehearse` it does
+   everything but the upload.
+
+   What is checked and what is a rule kept by hand are these. Checked: the bundle was built by this
+   repository's release workflow on the tag of its version, is unchanged since, holds what the
+   tag's poms publish, and is the bundle of the run whose assets the release carries; a second run
+   of the tag attaches nothing, even one running at the same time, since a tag's publishing jobs
+   run one at a time and none overwrites an asset. Kept by hand: nobody deletes or replaces a
+   release's assets, its record of the bundle among them, since the repository does not make a
+   release immutable.
+
+   A publishing job that fails part way leaves a release holding some of its assets, and no run
+   of the tag finishes it: the version is given up, as for a tag pushed for the wrong commit, and
+   the next is released.
 
    The build reads the commit from git and writes it into every jar's manifest as
    `Implementation-Revision`, so a consumer that resolved `souther-compiler` can read the commit
@@ -98,7 +125,8 @@ more, and both existed only because develop had been made to claim a number it w
    A `v*` tag is protected by a repository ruleset that forbids updating and deleting it, with no
    bypass. A tag pushed for the wrong commit is not moved: the next version is released instead.
 
-   The upload is published once the Portal has validated it, with nothing left to do there. Every module goes up except the ones whose pom sets
+   The upload is published once the Portal has validated it, with nothing left to do there. Every
+   module goes up except the ones whose pom sets
    `souther.publish.skip`, each saying there why it is not a Maven artifact; souther-parent goes up
    with them, being the pom they name as their parent. The really-executable jar and the language
    server are distributed through GitHub Releases instead.
@@ -147,10 +175,10 @@ not the commit develop points at on origin (`bin/require-develop-tip.sh`); and i
 module before building it. A plain `mvn deploy` publishes nothing: the publishing plugin is used
 only by the two profiles.
 
-A release is a build of its own, so the build CI checked and the one published resolve the same
-dependencies only because none of them can change: the `release` profile refuses a snapshot
-dependency. The `snapshot` profile allows one, because what it publishes is replaced by the next
-publication and promises nothing a dependency's moving could break.
+A release is what its tag builds, and a snapshot dependency builds to whatever was published under
+it last, so the `release` profile refuses one. The `snapshot` profile allows one, because what it
+publishes is replaced by the next publication and promises nothing a dependency's moving could
+break.
 
 A release and a snapshot go through the same plugin and not to the same place. A release is
 uploaded to the Portal as one deployment, validated there and then published to Maven Central; a
