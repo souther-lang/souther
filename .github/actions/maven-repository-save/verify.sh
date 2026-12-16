@@ -11,7 +11,8 @@
 #     checksums, and a download cut short (`<file>.<digits>.tmp`, nested as the resolver nests it);
 #     the first and the last are dropped, and a file only named `.tmp` is kept;
 #   - a new jar with no record written is not either, and is warned of;
-#   - 5000 records, as a cold cache leaves, are all read and the repository is saved.
+#   - a list of records longer than a pipe holds, as a cold cache leaves, is read whole and the
+#     repository is saved.
 #
 # Then of repositories the Maven on this machine writes, in two runs at once, resolving from a
 # repository made here (repository-that-fails.py, beside this) and from nothing else. A run refused
@@ -99,12 +100,17 @@ if ! grep -q 'no _remote.repositories written' "$scratch/said"; then
     fail "a jar with no record: not warned of: $(cat "$scratch/said")"
 fi
 
-# As many records as a cold cache leaves, and more than a pipe holds: the list of them is written
-# whole wherever it goes, and what to save is still said.
+# A list of records longer than a pipe holds (64 KiB on Linux), as a cold cache leaves: it is
+# written whole wherever it goes, and what to save is still said. What a pipe holds is bytes, so
+# 300 records of about 900 bytes each, under one long directory, are as long as 5000 of the
+# repository's and cost a twentieth of the files.
 recorded "$scratch/many"
-mkdir -p "$scratch/many/t/"{1..5000}
-touch "$scratch/many/t/"{1..5000}/_remote.repositories
-decides "5000 artifacts resolved" "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/many")"
+long="$(printf 'x%.0s' {1..200})"
+deep="$scratch/many/$long/$long/$long/$long"
+mkdir -p "$deep/"{1..300}
+touch "$deep/"{1..300}/_remote.repositories
+decides "a list of records longer than a pipe holds" \
+    "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/many")"
 
 # The repository made here, and a project whose build extensions are resolved from it, before any
 # plugin is, so that Maven asks it for them and for nothing else: `a`, served whole, then `d`, whose
