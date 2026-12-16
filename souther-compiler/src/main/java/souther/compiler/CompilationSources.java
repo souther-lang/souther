@@ -65,6 +65,8 @@ public final class CompilationSources {
      * @throws java.nio.file.NoSuchFileException when the root is not there, or is a link to nothing
      * @throws java.nio.file.NotDirectoryException when the root is not a directory
      * @throws ConfinementException when a {@code .sou} under the root is a link or not a file
+     * @throws UnspellableNameException when the name of an entry under the root does not read back
+     *         as that entry, so whether it is a source cannot be told
      * @throws LimitExceededException when the tree holds more entries than are looked at
      */
     public static List<SourceFile> readTree(Path root) throws IOException {
@@ -78,6 +80,7 @@ public final class CompilationSources {
                 found.add(entry.relative());
             }
         });
+        // Every name the walk reached reads back as the file it found, so each is a path of its own.
         found.sort(Comparator.comparing(Path::of));
         List<SourceFile> sources = new ArrayList<>();
         for (String relative : found) {

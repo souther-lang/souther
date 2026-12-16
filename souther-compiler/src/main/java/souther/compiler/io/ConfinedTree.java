@@ -75,6 +75,9 @@ public final class ConfinedTree {
      *
      * @throws ConfinementException when the name is not a plain relative path, or when a component of
      *         it that exists is a link or resolves outside the root
+     * @throws UnspellableNameException when this JVM cannot spell the name as a file name; every
+     *         operation that takes a name throws it for that reason, and a caller that reads a
+     *         refused name as an absent one is not told this one
      */
     public Path resolve(String relative) throws IOException {
         return locate(relative, false);
@@ -293,6 +296,11 @@ public final class ConfinedTree {
          * An entry the walk could not look at or into, or a directory it stopped reading part way
          * through, so whatever is below it was not all seen. The root itself is {@code ""}. Throws
          * {@code cause} unless overridden; returning goes on with the rest of the tree.
+         *
+         * <p>An entry whose name as text does not read back as the path it was found at is one of
+         * these too, with an {@link UnspellableNameException}, and a directory so named is not gone
+         * into: its name is text that names another file or none, so it is never handed to
+         * {@link #reached}, and every name that is reads back as the entry it was found as.
          */
         default void unreadable(String relative, IOException cause) throws IOException {
             throw cause;
@@ -359,6 +367,9 @@ public final class ConfinedTree {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
             }
+            if (!readsBack(dir)) {
+                return FileVisitResult.SKIP_SUBTREE;
+            }
             entries.reached(new Reached.Directory(spelled(start, dir)));
             return FileVisitResult.CONTINUE;
         }
@@ -367,6 +378,9 @@ public final class ConfinedTree {
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
+            }
+            if (!readsBack(file)) {
+                return FileVisitResult.CONTINUE;
             }
             String relative = spelled(start, file);
             entries.reached(attrs.isSymbolicLink() ? new Reached.Link(relative)
@@ -396,6 +410,21 @@ public final class ConfinedTree {
                         new IOException("could not read all of " + dir + ": " + e, e));
             }
             return FileVisitResult.CONTINUE;
+        }
+
+        /**
+         * Whether what was found under the start reads back from its text as itself; where it does
+         * not, it is reported as unreadable, and is neither reached nor gone into. The start is the
+         * caller's own and is not asked.
+         */
+        private boolean readsBack(Path found) throws IOException {
+            try {
+                UnspellableNameException.requireReadBack(start.relativize(found));
+                return true;
+            } catch (UnspellableNameException e) {
+                entries.unreadable(spelled(start, found), e);
+                return false;
+            }
         }
 
         private boolean reach() throws IOException {
@@ -479,7 +508,7 @@ public final class ConfinedTree {
     private static final boolean LINKS_ARE_THE_ONLY_REDIRECT =
             FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
 
-    private static List<String> names(String relative) throws ConfinementException {
+    private static List<String> names(String relative) throws IOException {
         if (relative.isEmpty() || relative.indexOf('\0') >= 0) {
             throw new ConfinementException("not a relative path: `" + relative + "`");
         }
@@ -487,6 +516,10 @@ public final class ConfinedTree {
         try {
             path = Path.of(relative);
         } catch (InvalidPathException _) {
+            Optional<UnspellableNameException> unspellable = UnspellableNameException.of(relative);
+            if (unspellable.isPresent()) {
+                throw unspellable.get();
+            }
             throw new ConfinementException("not a path: `" + relative + "`");
         }
         if (path.isAbsolute() || path.getRoot() != null) {

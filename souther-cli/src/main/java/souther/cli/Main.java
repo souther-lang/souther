@@ -29,6 +29,7 @@ import souther.compiler.doc.McpServer;
 import souther.compiler.fmt.Deviations;
 import souther.compiler.fmt.Formatter;
 import souther.compiler.io.ConfinedTree;
+import souther.compiler.io.UnspellableNameException;
 import souther.compiler.io.WholeFile;
 import souther.compiler.meta.ModuleMetadata;
 import souther.compiler.meta.ModulePath;
@@ -506,10 +507,18 @@ public final class Main {
      * that is not theirs. What is left — the exception's name, what it said, and the same of each
      * thing that caused it ({@link Why#whole}) — is what a report of it would be filed with, and is
      * the only part of it they can pass on.
+     *
+     * <p>Nor is a name the JVM cannot spell as a file name, wherever it was met: that is the locale
+     * the run was started under, and what is said is how to run it instead.
      */
     static String internalFailure(Throwable e) {
         if (e instanceof CompileException) {
             return null;
+        }
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof UnspellableNameException unspellable) {
+                return "io error: " + unspellable.getMessage();
+            }
         }
         return "internal compiler error: " + Why.whole(e).replaceAll("\\R", " ");
     }
