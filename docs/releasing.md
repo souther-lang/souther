@@ -78,9 +78,18 @@ more, and both existed only because develop had been made to claim a number it w
    way a release reaches Central. Nothing is built again to publish it, because a second build is a
    second set of jars and nothing would say they are the ones that were tested. The run keeps the
    bundle for 90 days; one not published by then cannot be, and the next version is released.
-   `bin/publish-to-central.sh` holds every file of the bundle to the checksums the build wrote
-   beside it, refuses a snapshot, more than one version, and a jar without its sources and Javadoc,
-   signs every file with your gpg key (`SOUTHER_GPG_KEY` names one other than the default), and
+
+   The workflow holds the bundle to the reactor before anything is attached
+   (`bin/RequireCentralBundle.java`: every module the poms publish, at the one version, nothing
+   signed), and runs `bin/publish-to-central.sh` on it up to the upload. A pull request that
+   changes the release build runs the same, on a tag made on the runner and pushed nowhere, so the
+   profile's checks and its bundle are not first met on a tag. The publishing job attests the
+   bundle with the release's assets.
+
+   `bin/publish-to-central.sh` refuses a bundle `gh attestation verify` does not find attested as
+   built by `release.yml` on the tag of its version, holds every file of it to the checksums the
+   build wrote beside it, refuses a snapshot, more than one version, and a jar without its sources
+   and Javadoc, signs every file with your gpg key (`SOUTHER_GPG_KEY` names one other than the default), and
    uploads it to the Central Portal as the user token of the server `central` in
    `~/.m2/settings.xml`. With `--rehearse` it does everything but the upload.
 

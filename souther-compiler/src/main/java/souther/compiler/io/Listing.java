@@ -5,6 +5,7 @@ import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * What a directory holds, one entry at a time, with a failure part way through said as the checked
@@ -51,7 +52,11 @@ public final class Listing {
                 if (!looksFor.test(entry.getFileName().toString())) {
                     continue;
                 }
-                UnspellableNameException.requireReadBack(entry.getFileName());
+                Optional<UnspellableNameException> unspellable =
+                        UnspellableNameException.readBack(entry.getFileName());
+                if (unspellable.isPresent()) {
+                    throw unspellable.get();
+                }
                 each.accept(entry);
             }
         } catch (DirectoryIteratorException e) {

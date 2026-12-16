@@ -308,17 +308,19 @@ public final class ConfinedTree {
         }
 
         /**
-         * Whether an entry spelled {@code relative} is one this caller looks for. It is asked only
-         * of an entry whose name does not read back, with that name as the text it comes out as:
-         * the characters it cannot read are replaced, and the rest, a suffix such as {@code .sou}
-         * among them, are as they are on disk. One looked for is {@link #unreadable}, since what the
-         * caller wanted is there and cannot be read. Any other is passed over as the caller would
-         * pass it over, and a directory so passed over is gone into, since what is below it is
-         * asked the same. Every entry unless overridden.
+         * Whether {@code entry} is one this caller looks for. It is asked only of an entry whose
+         * name does not read back, as {@link #reached} would have been handed it: of what it is on
+         * disk, and named as the text it comes out as, the characters it cannot read replaced and
+         * the rest, a suffix such as {@code .sou} among them, as they are on disk. One looked for is
+         * {@link #unreadable}, since what the caller wanted is there and cannot be read. Any other is
+         * passed over as the caller would pass it over, and a directory so passed over is gone into,
+         * since what is below it is asked the same.
+         *
+         * <p>Every caller answers it, with no default: what a caller looks for is the caller's to
+         * say, and a walk that took every entry as looked for would refuse a whole tree over one file
+         * the caller never wanted.
          */
-        default boolean looksFor(String relative) {
-            return true;
-        }
+        boolean looksFor(Reached entry);
 
         /**
          * The walk reached as many entries as it was allowed and stops there, so the rest of the
@@ -381,9 +383,10 @@ public final class ConfinedTree {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
             }
-            switch (readBack(dir)) {
-                case READS_BACK -> entries.reached(new Reached.Directory(spelled(start, dir)));
-                case LOOKED_FOR -> {
+            Reached.Directory entry = new Reached.Directory(spelled(start, dir));
+            switch (disposition(dir, entry)) {
+                case HANDED_OVER -> entries.reached(entry);
+                case REFUSED -> {
                     return FileVisitResult.SKIP_SUBTREE;
                 }
                 case PASSED_OVER -> {
@@ -397,15 +400,15 @@ public final class ConfinedTree {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
             }
-            if (readBack(file) != ReadBack.READS_BACK) {
-                return FileVisitResult.CONTINUE;
-            }
             String relative = spelled(start, file);
-            entries.reached(attrs.isSymbolicLink() ? new Reached.Link(relative)
+            Reached entry = attrs.isSymbolicLink() ? new Reached.Link(relative)
                     : attrs.isRegularFile() ? new Reached.RegularFile(relative)
                     // One the depth stops at: reached, and not gone into.
                     : attrs.isDirectory() ? new Reached.Directory(relative)
-                    : new Reached.Other(relative));
+                    : new Reached.Other(relative);
+            if (disposition(file, entry) == Disposition.HANDED_OVER) {
+                entries.reached(entry);
+            }
             return FileVisitResult.CONTINUE;
         }
 
@@ -431,25 +434,25 @@ public final class ConfinedTree {
         }
 
         /**
-         * Whether what was found under the start reads back from its text as itself. Where it does
-         * not, it is never reached; one the caller looks for is reported as unreadable, and any
-         * other is passed over. The start is the caller's own and is not asked.
+         * What becomes of {@code entry}, found at {@code found} under the start. One whose name
+         * reads back from its text as itself is handed over. One that does not is never reached:
+         * one the caller looks for is refused, as unreadable, and any other is passed over. The
+         * start is the caller's own and is not asked.
          */
-        private ReadBack readBack(Path found) throws IOException {
-            try {
-                UnspellableNameException.requireReadBack(start.relativize(found));
-                return ReadBack.READS_BACK;
-            } catch (UnspellableNameException e) {
-                String relative = spelled(start, found);
-                if (!entries.looksFor(relative)) {
-                    return ReadBack.PASSED_OVER;
-                }
-                entries.unreadable(relative, e);
-                return ReadBack.LOOKED_FOR;
+        private Disposition disposition(Path found, Reached entry) throws IOException {
+            Optional<UnspellableNameException> unspellable = UnspellableNameException.readBack(
+                    start.relativize(found));
+            if (unspellable.isEmpty()) {
+                return Disposition.HANDED_OVER;
             }
+            if (!entries.looksFor(entry)) {
+                return Disposition.PASSED_OVER;
+            }
+            entries.unreadable(entry.relative(), unspellable.get());
+            return Disposition.REFUSED;
         }
 
-        private enum ReadBack { READS_BACK, LOOKED_FOR, PASSED_OVER }
+        private enum Disposition { HANDED_OVER, REFUSED, PASSED_OVER }
 
         private boolean reach() throws IOException {
             entries.visited();

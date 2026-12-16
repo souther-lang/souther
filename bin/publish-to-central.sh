@@ -12,28 +12,40 @@
 # is signed.
 #
 # It refuses a bundle that does not hold exactly one version of this repository's artifacts, a
-# snapshot, and a jar without its sources and its Javadoc beside it. It works on a copy, so the
+# snapshot, a jar without its sources and its Javadoc beside it, and a bundle `gh attestation
+# verify` does not find attested as built by release.yml on the tag of its version. It works on a copy, so the
 # downloaded bundle is left as it was and can be given to it again.
 #
 # The upload is to the Central Portal's Publisher API, as the user token of the server `central` in
 # ~/.m2/settings.xml, the server the build's publishing plugin names. The token goes to curl on its
 # standard input and nowhere else: it is not printed, not written to a file, and not on a command
 # line. With `--rehearse` it does everything but the upload and leaves the signed bundle in the
-# current directory, for trying the script with a keyring of no consequence (GNUPGHOME).
+# current directory, for trying the script with a keyring of no consequence (GNUPGHOME). A
+# rehearsal may add `--unattested` for a bundle no tag built, which is what the release workflow
+# rehearses on a pull request; nothing is uploaded without the attestation.
 #
-# usage: bin/publish-to-central.sh [--rehearse] <central-bundle.zip>
+# usage: bin/publish-to-central.sh [--rehearse [--unattested]] <central-bundle.zip>
 set -euo pipefail
 
 api="https://central.sonatype.com/api/v1/publisher"
 group_path="org/souther-lang"
 
 rehearse=false
-if [ "${1:-}" = "--rehearse" ]; then
-    rehearse=true
+unattested=false
+while [ "$#" -gt 1 ]; do
+    case "$1" in
+        --rehearse) rehearse=true ;;
+        --unattested) unattested=true ;;
+        *) break ;;
+    esac
     shift
-fi
+done
 if [ "$#" -ne 1 ]; then
-    echo "usage: $0 [--rehearse] <central-bundle.zip>" >&2
+    echo "usage: $0 [--rehearse [--unattested]] <central-bundle.zip>" >&2
+    exit 2
+fi
+if [ "$unattested" = true ] && [ "$rehearse" = false ]; then
+    echo "--unattested is for a rehearsal: a bundle is uploaded only once its provenance is verified" >&2
     exit 2
 fi
 given="$1"
@@ -76,6 +88,21 @@ case "$version" in
         exit 1
         ;;
 esac
+# The checks of the bundle's own contents say it is a release, not that it is the one the tag built:
+# a bundle built anywhere else, from any commit, passes them. The release workflow attests the
+# bundle it built on the tag, so the bundle is held to having been built by that workflow, here, on
+# the tag of its version.
+if [ "$unattested" = false ]; then
+    if ! said="$(gh attestation verify "$given" --repo souther-lang/souther \
+            --signer-workflow souther-lang/souther/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$version" 2>&1)"; then
+        echo "$given is not attested as the bundle release.yml built on v$version:" >&2
+        printf '%s\n' "$said" >&2
+        exit 1
+    fi
+    echo "attested: built by release.yml on v$version"
+fi
+
 artifacts="$(cd "$staging/$group_path" && find . -mindepth 1 -maxdepth 1 -type d | sed 's#^\./##' | sort)"
 if ! printf '%s\n' "$artifacts" | grep -qx 'souther-parent'; then
     echo "$given holds no souther-parent, which every other pom of it inherits from" >&2

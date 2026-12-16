@@ -17,8 +17,10 @@ import java.util.List;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
@@ -134,6 +136,11 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
                     }
 
                     @Override
+                    public boolean looksFor(ConfinedTree.Reached entry) {
+                        return true;
+                    }
+
+                    @Override
                     public void unreadable(String relative, IOException cause) {
                         unreadable.add(cause);
                     }
@@ -160,6 +167,71 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
         Listing.each(disk.resolve("listed"), name -> name.endsWith(".jar"), handed::add);
 
         assertEquals(List.of(), handed);
+    }
+
+    /**
+     * Two runs meet a name that does not read back for two reasons, and are told two things. Under
+     * UTF-8 the bytes on disk are no text and the file is what has to change. Under ASCII, the set
+     * the {@code C} locale reads names in, a name can be text the locale cannot hold, and the locale
+     * is what has to change.
+     */
+    @Test
+    void aRefusalSaysWhetherTheNameOrTheLocaleIsWhatToChange() throws IOException {
+        assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
+        Path found;
+        try (var listed = Files.list(disk.resolve("listed"))) {
+            found = listed.findFirst().orElseThrow().getFileName();
+        }
+
+        String underUtf8 = UnspellableNameException.readBack(found, "UTF-8").orElseThrow().getMessage();
+        String underAscii = UnspellableNameException.readBack(found, "ANSI_X3.4-1968").orElseThrow()
+                .getMessage();
+
+        assertTrue(underUtf8.contains("Rename it"), underUtf8);
+        assertFalse(underUtf8.contains("locale, for example"), underUtf8);
+        assertTrue(underAscii.contains("Run it under a UTF-8 locale"), underAscii);
+        assertFalse(underAscii.contains("Rename it"), underAscii);
+    }
+
+    /**
+     * A tree of sources beside a document named in Japanese, compiled by a JVM started under the
+     * {@code C} locale: the name is UTF-8 on disk and well formed, and that JVM reads names in ASCII,
+     * so it does not read back there. It is no source, so the sources are read all the same.
+     */
+    @Test
+    void aJvmUnderTheCLocaleReadsTheSourcesBesideANameItCannotHold(@TempDir Path root)
+            throws Exception {
+        assumeTrue(System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("linux"),
+                "only Linux reads file names in the character set of the locale");
+        assumeTrue("UTF-8".equals(System.getProperty("sun.jnu.encoding")),
+                "the name is written by this JVM, which writes it in UTF-8 only under such a locale");
+        Files.writeString(root.resolve("kept.sou"), "module kept exposing ( )\n");
+        Files.writeString(root.resolve("資料.md"), "notes\n");
+
+        ProcessBuilder run = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"),
+                ReadTreeUnderTheLocaleItIsStartedIn.class.getName(), root.toString())
+                .redirectErrorStream(true);
+        run.environment().put("LC_ALL", "C");
+        run.environment().remove("LANG");
+        Process started = run.start();
+        String said = new String(started.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertEquals(0, started.waitFor(), said);
+        assertEquals(List.of("ANSI_X3.4-1968", root.resolve("kept.sou").toString()),
+                said.lines().toList());
+    }
+
+    /** Started in a JVM of its own, under the locale the test gives it: says the character set
+     *  that JVM reads names in, then each source it read. */
+    public static final class ReadTreeUnderTheLocaleItIsStartedIn {
+        public static void main(String[] args) throws IOException {
+            System.out.println(System.getProperty("sun.jnu.encoding"));
+            for (CompilationSources.SourceFile read : CompilationSources.readTree(Path.of(args[0]))) {
+                System.out.println(read.path());
+            }
+        }
     }
 
     private static boolean byteFFIsNoCharacterIn(String charset) {

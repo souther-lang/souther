@@ -85,8 +85,8 @@ public final class CompilationSources {
             }
 
             @Override
-            public boolean looksFor(String relative) {
-                return isSource(relative);
+            public boolean looksFor(ConfinedTree.Reached entry) {
+                return isSource(entry.relative());
             }
         });
         // Every name the walk reached reads back as the file it found, so each is a path of its own.

@@ -349,6 +349,18 @@ public final class JapiCommand {
                             }
                         }
 
+                        // What is looked for is what reached adds: a regular file or a link whose
+                        // name is one a class is kept under. A directory is not, and is gone into.
+                        @Override
+                        public boolean looksFor(ConfinedTree.Reached entry) {
+                            return switch (entry) {
+                                case ConfinedTree.Reached.RegularFile _, ConfinedTree.Reached.Link _ ->
+                                        declaredName(entry.relative()) != null;
+                                case ConfinedTree.Reached.Directory _, ConfinedTree.Reached.Other _ ->
+                                        false;
+                            };
+                        }
+
                         // A directory below the entry that cannot be read is said, and the rest
                         // is walked: a name to suggest may be among them, and looking for one is
                         // not what may end the run. The work spent is what bounds the walk.
@@ -374,16 +386,21 @@ public final class JapiCommand {
 
     /** The binary name {@code resource} declares, and its package, when it declares a type. */
     private static void add(List<String> names, String resource) {
-        int slash = resource.lastIndexOf('/');
-        String simple = topLevelName(resource.substring(slash + 1));
+        String simple = declaredName(resource);
         if (simple == null) {
             return;
         }
+        int slash = resource.lastIndexOf('/');
         String pkg = slash < 0 ? "" : resource.substring(0, slash).replace('/', '.');
         names.add(pkg.isEmpty() ? simple : pkg + "." + simple);
         if (!pkg.isEmpty()) {
             names.add(pkg);
         }
+    }
+
+    /** The simple name of the top-level type {@code resource} holds, or null where it holds none. */
+    private static String declaredName(String resource) {
+        return topLevelName(resource.substring(resource.lastIndexOf('/') + 1));
     }
 
     /** A class's bytes and the classpath entry they came from — kept together because the

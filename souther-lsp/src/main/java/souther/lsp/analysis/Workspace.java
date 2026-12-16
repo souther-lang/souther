@@ -240,6 +240,11 @@ public final class Workspace {
                         }
                     }
 
+                    @Override
+                    public boolean looksFor(ConfinedTree.Reached entry) {
+                        return entry instanceof ConfinedTree.Reached.Directory;
+                    }
+
                     // A directory the editor cannot open holds no project it could read, and the
                     // rest of the workspace is still worth analysing; so is the part of one too
                     // large to look through.
@@ -301,6 +306,12 @@ public final class Workspace {
                                  ConfinedTree.Reached.Other _ -> {
                             }
                         }
+                    }
+
+                    @Override
+                    public boolean looksFor(ConfinedTree.Reached entry) {
+                        return entry instanceof ConfinedTree.Reached.RegularFile file
+                                && file.relative().endsWith(SUFFIX);
                     }
 
                     // An editor is open on what it can read, so a directory it cannot open, or a
