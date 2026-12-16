@@ -3517,7 +3517,8 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                         .append(' ')
                         .append(page.say(behavior.rowCount().isPresent()
                                 ? new ReportMessage.RowsAndPending(
-                                        String.format("%-4d", behavior.rowCount().getAsInt()),
+                                        String.format(Locale.ROOT, "%-4d",
+                                                behavior.rowCount().getAsInt()),
                                         Integer.toString(behavior.pending().getAsInt()))
                                 : new ReportMessage.RowsNotRead()))
                         .append(NEW_LINE);
@@ -3595,10 +3596,10 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             out.append("  ").append(page.say(new ReportMessage.WhatKeepsItOpen())).append('\n');
             out.append("    ").append(DisplayColumns.padRight(
                             page.say(new ReportMessage.StoppedAtAFigureOfThisCompiler()), 36))
-                    .append(String.format("   %3d", open.atAFigure())).append(NEW_LINE);
+                    .append(String.format(Locale.ROOT, "   %3d", open.atAFigure())).append(NEW_LINE);
             out.append("    ").append(DisplayColumns.padRight(
                             page.say(new ReportMessage.StoppedAtNoFigure()), 36))
-                    .append(String.format("   %3d", open.atNoFigure())).append(NEW_LINE);
+                    .append(String.format(Locale.ROOT, "   %3d", open.atNoFigure())).append(NEW_LINE);
             // And which they are. The counts alone told a reader how many things held the verdict
             // open and nothing about what they were, with no mark in the body to find them by; the
             // lines below name each one and say where it leaves them, both read from what the
@@ -5944,7 +5945,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             return;
         }
         out.append(line).append(NEW_LINE);
-        order.forEach(said -> out.append(String.format("          · %d — %s%n",
+        order.forEach(said -> out.append(String.format(Locale.ROOT, "          · %d — %s%n",
                 counted.get(said.said()), page.say(said.said()))));
     }
 

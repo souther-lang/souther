@@ -154,6 +154,16 @@ public final class RepositoryLayout {
         throw new IllegalArgumentException("the root pom states no property called " + name);
     }
 
+    /** The version the root pom states for itself, which every module of the reactor carries. */
+    public String rootVersion() {
+        Element project = parse(root.resolve("pom.xml")).getDocumentElement();
+        List<Element> version = childElements(project, "version");
+        if (version.isEmpty()) {
+            throw new IllegalArgumentException("the root pom states no version");
+        }
+        return version.getFirst().getTextContent().trim();
+    }
+
     /** Every module directory the root pom names, in the order it names them. */
     public List<Path> modules() {
         return modules;

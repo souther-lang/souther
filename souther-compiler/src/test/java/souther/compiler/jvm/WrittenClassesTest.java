@@ -575,13 +575,12 @@ class WrittenClassesTest {
     @ValueSource(booleans = {true, false})
     void aDirectoryAboveWhereAClassGoesIsHeldToItsSpellingToo(boolean itsOwn, @TempDir Path dir)
             throws IOException {
+        caseInsensitive(dir);
         if (itsOwn) {
             write(dir, Map.of("a", Map.of("Shop.old.A", cls("old"))), Set.of("a"));
         } else {
             Files.createDirectories(dir.resolve("Shop"));
         }
-        Assumptions.assumeTrue(Files.exists(dir.resolve("shop")),
-                "this file system takes the two spellings for one directory");
         List<String> record = itsOwn ? recorded(dir) : null;
 
         IOException refused = assertThrows(IOException.class, () -> write(dir, Map.of("a",
@@ -741,11 +740,12 @@ class WrittenClassesTest {
     @Test
     void twoClassesTheDiskAlreadyHasAsOneFileAreRefusedBeforeTheWrite(@TempDir Path dir)
             throws IOException {
+        oneFileForBothCompositions(dir);
         String composed = "p.Café";
         String decomposed = "p.Café";
         write(dir, Map.of("a", Map.of(composed, cls("old"))), Set.of("a"));
-        Assumptions.assumeTrue(Files.exists(dir.resolve("p/Café.class")),
-                "this file system tells the two compositions apart");
+        assertTrue(Files.exists(dir.resolve("p/Café.class")),
+                "the class written is the file the other composition names");
         List<String> record = recorded(dir);
 
         assertThrows(IOException.class, () -> write(dir,
@@ -849,6 +849,19 @@ class WrittenClassesTest {
                                  Set<String> scope) throws IOException {
         return WrittenClasses.write(ConfinedTree.at(dir), ConfinedTree.at(dir), RECORD, classes,
                 Scope.owners(scope));
+    }
+
+    /**
+     * Passes the test over unless the file system under {@code dir} takes the composed and the
+     * decomposed spelling of a name for one file. Asked of a file written here rather than of what
+     * the code under test wrote, so a write that went wrong is a failure and not a reason to pass
+     * the test over.
+     */
+    private static void oneFileForBothCompositions(Path dir) throws IOException {
+        Path probe = Files.writeString(dir.resolve("Café"), "");
+        boolean oneFile = Files.exists(dir.resolve("Café"));
+        Files.delete(probe);
+        Assumptions.assumeTrue(oneFile, "this file system tells the two compositions apart");
     }
 
     /** Passes the test over unless the file system under {@code dir} does not tell cases apart. */
