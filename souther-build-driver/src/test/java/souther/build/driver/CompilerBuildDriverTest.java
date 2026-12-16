@@ -69,6 +69,22 @@ class CompilerBuildDriverTest {
     }
 
     /**
+     * The stack is read as {@code -Xss} reads a size, and what is no size is refused: zero, which a
+     * thread takes as leaving its stack to the JVM, and more bytes than a long holds.
+     */
+    @Test
+    void aStatedStackIsASizeOfBytesOrIsRefused() {
+        assertEquals(4L << 20, CompilerBuildDriver.stackBytes("4m"));
+        assertEquals(512L << 10, CompilerBuildDriver.stackBytes("512K"));
+        assertEquals(1L << 30, CompilerBuildDriver.stackBytes("1g"));
+        assertEquals(65536L, CompilerBuildDriver.stackBytes("65536"));
+        for (String no : List.of("", "m", "4x", "-4m", "0", "0k", "9007199254740992k",
+                "99999999999999999999")) {
+            assertThrows(IllegalStateException.class, () -> CompilerBuildDriver.stackBytes(no), no);
+        }
+    }
+
+    /**
      * A class this compile no longer generates is a class the build must not keep. Renaming a module
      * leaves the old one's classes behind otherwise — its {@code $Module} among them, which is what
      * another project imports it by, so a build downstream would go on importing a module that no

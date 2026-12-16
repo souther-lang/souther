@@ -9,6 +9,8 @@ import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.diag.Located;
 import souther.compiler.execute.jvm.JvmExampleDeadlines;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Abandoned;
+import souther.compiler.query.Abandonment;
 import souther.compiler.query.Acceptance;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
@@ -187,6 +189,20 @@ public final class Compiler {
     public static Compilation compiled(CompilationSources sources, ModulePath path,
                                        List<Located> warningsOut) {
         return compiled(sources, path, warningsOut, Adequacy.Asked.NOTHING);
+    }
+
+    /**
+     * As above, stopping short where {@code until} is asked: the walk raises {@link Abandoned} at
+     * the next question it has to answer. For a caller that can be told to stop part way, such as
+     * a build a user cancelled.
+     */
+    public static Compilation compiled(CompilationSources sources, ModulePath path,
+                                       List<Located> warningsOut, Abandonment until) {
+        return driven(() -> {
+            Compilation compilation = sources.compilation(path, CompileTerms.ofThisProcess());
+            compilation.abandonWhen(until);
+            return accepted(compilation, warningsOut, Adequacy.Asked.NOTHING, null, null);
+        });
     }
 
     /** As above, telling the compile how much of the rows' coverage to measure and warn about. */
