@@ -298,12 +298,26 @@ public final class ConfinedTree {
          * {@code cause} unless overridden; returning goes on with the rest of the tree.
          *
          * <p>An entry whose name as text does not read back as the path it was found at is one of
-         * these too, with an {@link UnspellableNameException}, and a directory so named is not gone
-         * into: its name is text that names another file or none, so it is never handed to
-         * {@link #reached}, and every name that is reads back as the entry it was found as.
+         * these too, with an {@link UnspellableNameException}, where the caller {@link #looksFor}
+         * an entry so spelled, and a directory so named and looked for is not gone into: its name is
+         * text that names another file or none, so it is never handed to {@link #reached}, and
+         * every name that is reads back as the entry it was found as.
          */
         default void unreadable(String relative, IOException cause) throws IOException {
             throw cause;
+        }
+
+        /**
+         * Whether an entry spelled {@code relative} is one this caller looks for. It is asked only
+         * of an entry whose name does not read back, with that name as the text it comes out as:
+         * the characters it cannot read are replaced, and the rest, a suffix such as {@code .sou}
+         * among them, are as they are on disk. One looked for is {@link #unreadable}, since what the
+         * caller wanted is there and cannot be read. Any other is passed over as the caller would
+         * pass it over, and a directory so passed over is gone into, since what is below it is
+         * asked the same. Every entry unless overridden.
+         */
+        default boolean looksFor(String relative) {
+            return true;
         }
 
         /**
@@ -367,10 +381,14 @@ public final class ConfinedTree {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
             }
-            if (!readsBack(dir)) {
-                return FileVisitResult.SKIP_SUBTREE;
+            switch (readBack(dir)) {
+                case READS_BACK -> entries.reached(new Reached.Directory(spelled(start, dir)));
+                case LOOKED_FOR -> {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                case PASSED_OVER -> {
+                }
             }
-            entries.reached(new Reached.Directory(spelled(start, dir)));
             return FileVisitResult.CONTINUE;
         }
 
@@ -379,7 +397,7 @@ public final class ConfinedTree {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
             }
-            if (!readsBack(file)) {
+            if (readBack(file) != ReadBack.READS_BACK) {
                 return FileVisitResult.CONTINUE;
             }
             String relative = spelled(start, file);
@@ -413,19 +431,25 @@ public final class ConfinedTree {
         }
 
         /**
-         * Whether what was found under the start reads back from its text as itself; where it does
-         * not, it is reported as unreadable, and is neither reached nor gone into. The start is the
-         * caller's own and is not asked.
+         * Whether what was found under the start reads back from its text as itself. Where it does
+         * not, it is never reached; one the caller looks for is reported as unreadable, and any
+         * other is passed over. The start is the caller's own and is not asked.
          */
-        private boolean readsBack(Path found) throws IOException {
+        private ReadBack readBack(Path found) throws IOException {
             try {
                 UnspellableNameException.requireReadBack(start.relativize(found));
-                return true;
+                return ReadBack.READS_BACK;
             } catch (UnspellableNameException e) {
-                entries.unreadable(spelled(start, found), e);
-                return false;
+                String relative = spelled(start, found);
+                if (!entries.looksFor(relative)) {
+                    return ReadBack.PASSED_OVER;
+                }
+                entries.unreadable(relative, e);
+                return ReadBack.LOOKED_FOR;
             }
         }
+
+        private enum ReadBack { READS_BACK, LOOKED_FOR, PASSED_OVER }
 
         private boolean reach() throws IOException {
             entries.visited();

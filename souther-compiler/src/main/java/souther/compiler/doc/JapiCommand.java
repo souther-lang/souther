@@ -476,10 +476,10 @@ public final class JapiCommand {
                     Path dir = entry.below(packageDirectory);
                     if (Files.isDirectory(dir)) {
                         List<String> names = new ArrayList<>();
-                        Listing.each(dir, listed -> {
+                        Listing.each(dir, name -> {
                             entry.work().spend(1);
-                            names.add(listed.getFileName().toString());
-                        });
+                            return typeName(name) != null;
+                        }, listed -> names.add(listed.getFileName().toString()));
                         for (String fileName : names) {
                             String simple = typeName(fileName);
                             if (simple != null && isPublishedTopLevel(packageName + "." + simple,
@@ -597,14 +597,14 @@ public final class JapiCommand {
                 if (!Files.isDirectory(dir)) {
                     return held;
                 }
-                Listing.each(dir, listed -> {
+                Listing.each(dir, name -> {
                     entry.work().spend(1);
+                    return isClassFile(name);
+                }, listed -> {
                     String name = listed.getFileName().toString();
-                    if (isClassFile(name)) {
-                        String relative = directory.isEmpty() ? name : directory + "/" + name;
-                        held.add(new Held(binaryNameOf(packageName, name),
-                                () -> entry.disk().read(entry.below(relative))));
-                    }
+                    String relative = directory.isEmpty() ? name : directory + "/" + name;
+                    held.add(new Held(binaryNameOf(packageName, name),
+                            () -> entry.disk().read(entry.below(relative))));
                 });
             } else if (Files.isRegularFile(at)) {
                 for (String name : indexOf(entry, at).getOrDefault(directory, List.of())) {

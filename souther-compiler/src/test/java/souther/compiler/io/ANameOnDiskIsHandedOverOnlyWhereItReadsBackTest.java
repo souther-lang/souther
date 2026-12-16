@@ -49,7 +49,9 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
     /**
      * {@code beside/}: the byte 0xFF in a source's name, and beside it the name its text reads back
      * as, holding a source. {@code spared/}: a source, and a directory with 0xFF in its name with a
-     * source in it. {@code listed/}: a class with 0xFF in its name.
+     * source in it. {@code listed/}: a class with 0xFF in its name. {@code aside/}: a source, and
+     * beside it a file and a directory with 0xFF in their names that are no sources, the directory
+     * holding a file that is none either.
      */
     @BeforeAll
     static void namesThatAreNotTheCharacterSet() throws Exception {
@@ -57,9 +59,11 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
             return;
         }
         Process made = new ProcessBuilder("sh", "-c", """
-                cd "$1" && b="$(printf '\\377')" && mkdir beside spared listed \
+                cd "$1" && b="$(printf '\\377')" && mkdir beside spared listed aside \
                 && touch "beside/a$b.sou" spared/kept.sou "listed/a$b.class" \
-                && mkdir "spared/d$b" && touch "spared/d$b/inside.sou"
+                && mkdir "spared/d$b" && touch "spared/d$b/inside.sou" \
+                && mkdir "aside/pictures$b" && touch "aside/pictures$b/a.png" "aside/notes$b.md" \
+                && printf 'module kept exposing ( )\\n' > aside/kept.sou
                 """, "sh", disk.toString()).redirectErrorStream(true).start();
         String said = new String(made.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, made.waitFor(), "Linux takes any bytes in a name: " + said);
@@ -86,6 +90,30 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
 
         IOException refused = assertThrows(IOException.class,
                 () -> CompilationSources.readTree(disk.resolve("beside")));
+
+        assertInstanceOf(UnspellableNameException.class, refused, refused.toString());
+    }
+
+    /** What is named as no source is nothing a compile reads, whatever its name is: the tree is
+     *  read with it there, and no directory so named is passed over unasked. */
+    @Test
+    void aNameThatIsNoSourceIsPassedOverWhereverItIs() throws Exception {
+        assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
+
+        List<CompilationSources.SourceFile> read = CompilationSources.readTree(disk.resolve("aside"));
+
+        assertEquals(List.of(disk.resolve("aside").resolve("kept.sou").toString()),
+                read.stream().map(CompilationSources.SourceFile::path).toList());
+    }
+
+    /** A source below a directory whose name does not read back is a source that cannot be read,
+     *  and is refused: the directory is gone into because it is not one. */
+    @Test
+    void aSourceUnderADirectoryWhoseNameDoesNotReadBackIsRefused() {
+        assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
+
+        IOException refused = assertThrows(IOException.class,
+                () -> CompilationSources.readTree(disk.resolve("spared")));
 
         assertInstanceOf(UnspellableNameException.class, refused, refused.toString());
     }
@@ -117,11 +145,21 @@ class ANameOnDiskIsHandedOverOnlyWhereItReadsBackTest {
     }
 
     @Test
-    void aListingRefusesANameThatDoesNotReadBack() {
+    void aListingRefusesANameItLooksForThatDoesNotReadBack() {
         assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
 
         assertThrows(UnspellableNameException.class,
-                () -> Listing.each(disk.resolve("listed"), _ -> { }));
+                () -> Listing.each(disk.resolve("listed"), name -> name.endsWith(".class"), _ -> { }));
+    }
+
+    @Test
+    void aListingPassesOverANameItDoesNotLookFor() throws IOException {
+        assumeTrue(NAMES_THAT_ARE_NOT_THE_CHARACTER_SET, "no such name can be made here");
+        List<Path> handed = new ArrayList<>();
+
+        Listing.each(disk.resolve("listed"), name -> name.endsWith(".jar"), handed::add);
+
+        assertEquals(List.of(), handed);
     }
 
     private static boolean byteFFIsNoCharacterIn(String charset) {

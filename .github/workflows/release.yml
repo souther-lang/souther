@@ -71,9 +71,9 @@ jobs:
   # The one build. On a tag, under the release profile, which is what holds a build to the commit
   # tagged for its version: that HEAD is tagged `v<version>` for the version the poms hold, that
   # nothing HEAD does not record is read, and that no dependency is a snapshot. What is attached here
-  # is built from the same commit as what goes to Central, so it is held to the same. The profile
-  # also signs what it builds, for Central; nothing here is signed, since the key is the publisher's
-  # and is not in this workflow, and these artifacts are attested instead. On a pull request the
+  # is the same build as what goes to Central, so it is held to the same. Nothing here is signed,
+  # since the key is the publisher's and is not in this workflow: what goes to Central is signed by
+  # bin/publish-to-central.sh, and these artifacts are attested instead. On a pull request the
   # tests are the CI workflow's, so the build only packages. Anywhere else there is no tag for the
   # profile to find, and the build is the plain one.
   release:
@@ -101,10 +101,10 @@ jobs:
             mvn -B --no-transfer-progress -DskipTests package
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             # Through deploy, so the build that is tested here is also the one bundled for Maven
-            # Central: the publishing plugin stages every module and writes the bundle, and
-            # skipUpload stops it there, with no credentials in reach. It is signed and uploaded by
-            # hand (bin/publish-to-central.sh), from the artifact below.
-            mvn -B --no-transfer-progress deploy -DrunOrder=filesystem -Prelease -Dgpg.skip=true -DskipUpload=true
+            # Central: the publishing plugin stages every module and writes the bundle, and the
+            # release profile stops it there, with no credentials in reach. It is signed and
+            # uploaded by hand (bin/publish-to-central.sh), from the artifact below.
+            mvn -B --no-transfer-progress deploy -DrunOrder=filesystem -Prelease
           else
             mvn -B --no-transfer-progress verify -DrunOrder=filesystem
           fi
@@ -129,7 +129,9 @@ jobs:
           path: artifacts/*
 
       # What Maven Central is to be given, unsigned: the only copy of it, since a second build is a
-      # second set of jars. Kept apart from the release's assets, which it is not one of.
+      # second set of jars. Kept apart from the release's assets, which it is not one of. Kept for
+      # the longest a run's artifact is, and still not forever: a bundle gone before it was
+      # published leaves the next version to be released, since the tag cannot be built again.
       - name: Upload the Maven Central bundle to the workflow run
         if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -137,6 +139,7 @@ jobs:
           name: central-bundle
           path: target/central-publishing/central-bundle.zip
           if-no-files-found: error
+          retention-days: 90
 
       # Filled in by the build like the launcher prepended to the jar, and packaged on Windows
       # rather than attached, so it is handed over apart from the assets.

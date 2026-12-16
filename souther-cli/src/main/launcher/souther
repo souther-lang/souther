@@ -91,7 +91,7 @@ case "$major" in
     "" | *[!0-9]*) ;;
     *)
         if [ "$major" -lt @souther.java.minimum@ ]; then
-            echo "souther needs Java @souther.java.minimum@ and $image states Java $major. Point JAVA_HOME at a JDK @souther.java.minimum@, or put its java on PATH." >&2
+            echo "souther needs Java @souther.java.minimum@ and $image states Java $stated. Point JAVA_HOME at a JDK @souther.java.minimum@, or put its java on PATH." >&2
             exit 1
         fi
         ;;

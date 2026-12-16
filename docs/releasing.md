@@ -72,10 +72,12 @@ more, and both existed only because develop had been made to claim a number it w
    bin/publish-to-central.sh <directory>/central-bundle.zip
    ```
 
-   On a tag the workflow builds with `mvn deploy -Prelease -Dgpg.skip=true -DskipUpload=true`: the
-   build whose tests pass is the one the publishing plugin stages and bundles, and `skipUpload` stops
-   it there, with no credentials in the workflow. Nothing is built again to publish it, because a
-   second build is a second set of jars and nothing would say they are the ones that were tested.
+   On a tag the workflow builds with `mvn deploy -Prelease`: the build whose tests pass is the one
+   the publishing plugin stages and bundles, and the profile stops it there, with no credentials in
+   the workflow. The profile neither signs nor uploads, wherever it runs, so the bundle is the one
+   way a release reaches Central. Nothing is built again to publish it, because a second build is a
+   second set of jars and nothing would say they are the ones that were tested. The run keeps the
+   bundle for 90 days; one not published by then cannot be, and the next version is released.
    `bin/publish-to-central.sh` holds every file of the bundle to the checksums the build wrote
    beside it, refuses a snapshot, more than one version, and a jar without its sources and Javadoc,
    signs every file with your gpg key (`SOUTHER_GPG_KEY` names one other than the default), and
@@ -98,7 +100,8 @@ more, and both existed only because develop had been made to claim a number it w
    A `v*` tag is protected by a repository ruleset that forbids updating and deleting it, with no
    bypass. A tag pushed for the wrong commit is not moved: the next version is released instead.
 
-   The upload is published once the Portal has validated it, with nothing left to do there. Every module goes up except the ones whose pom sets
+   The upload is published once the Portal has validated it, with nothing left to do there. Every
+   module goes up except the ones whose pom sets
    `souther.publish.skip`, each saying there why it is not a Maven artifact; souther-parent goes up
    with them, being the pom they name as their parent. The really-executable jar and the language
    server are distributed through GitHub Releases instead.
@@ -147,10 +150,10 @@ not the commit develop points at on origin (`bin/require-develop-tip.sh`); and i
 module before building it. A plain `mvn deploy` publishes nothing: the publishing plugin is used
 only by the two profiles.
 
-A release is a build of its own, so the build CI checked and the one published resolve the same
-dependencies only because none of them can change: the `release` profile refuses a snapshot
-dependency. The `snapshot` profile allows one, because what it publishes is replaced by the next
-publication and promises nothing a dependency's moving could break.
+A release is what its tag builds, and a snapshot dependency builds to whatever was published under
+it last, so the `release` profile refuses one. The `snapshot` profile allows one, because what it
+publishes is replaced by the next publication and promises nothing a dependency's moving could
+break.
 
 A release and a snapshot go through the same plugin and not to the same place. A release is
 uploaded to the Portal as one deployment, validated there and then published to Maven Central; a

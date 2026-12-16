@@ -321,11 +321,7 @@ public final class Backends {
         }
         List<Path> entries = new ArrayList<>();
         try {
-            Listing.each(directory, entry -> {
-                if (entry.getFileName().toString().endsWith(".jar")) {
-                    entries.add(entry);
-                }
-            });
+            Listing.each(directory, name -> name.endsWith(".jar"), entries::add);
             entries.sort(null);
         } catch (IOException e) {
             throw new Refused("cli.backend.directory", directory, Why.of(e));
