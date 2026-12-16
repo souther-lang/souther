@@ -100,7 +100,11 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             mvn -B --no-transfer-progress -DskipTests package
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            mvn -B --no-transfer-progress verify -DrunOrder=filesystem -Prelease -Dgpg.skip=true
+            # Through deploy, so the build that is tested here is also the one bundled for Maven
+            # Central: the publishing plugin stages every module and writes the bundle, and
+            # skipUpload stops it there, with no credentials in reach. It is signed and uploaded by
+            # hand (bin/publish-to-central.sh), from the artifact below.
+            mvn -B --no-transfer-progress deploy -DrunOrder=filesystem -Prelease -Dgpg.skip=true -DskipUpload=true
           else
             mvn -B --no-transfer-progress verify -DrunOrder=filesystem
           fi
@@ -123,6 +127,16 @@ jobs:
         with:
           name: souther-built
           path: artifacts/*
+
+      # What Maven Central is to be given, unsigned: the only copy of it, since a second build is a
+      # second set of jars. Kept apart from the release's assets, which it is not one of.
+      - name: Upload the Maven Central bundle to the workflow run
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: central-bundle
+          path: target/central-publishing/central-bundle.zip
+          if-no-files-found: error
 
       # Filled in by the build like the launcher prepended to the jar, and packaged on Windows
       # rather than attached, so it is handed over apart from the assets.

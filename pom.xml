@@ -759,12 +759,13 @@
                 <build.test.classes>${project.basedir}/target/jdt-test-classes</build.test.classes>
             </properties>
         </profile>
-        <!-- Activate for a Central release: `mvn -Prelease deploy`. Holds the build to what the
-             tag for its version records and to dependencies that are releases, cleans every module
-             before building it, attaches sources and javadoc, GPG-signs every artifact, and uploads
-             them to the Central Portal as one deployment, which is published once the Portal has
-             validated it (autoPublish). A snapshot is the `snapshot` profile's. Normal build/test
-             is untouched. -->
+        <!-- Activate for a Central release. The release workflow runs `mvn deploy -Prelease
+             -Dgpg.skip=true -DskipUpload=true` on a tag: it holds the build to what the tag for its
+             version records and to dependencies that are releases, cleans every module before
+             building it, attaches sources and javadoc, and bundles what goes to the Central Portal
+             as one deployment without uploading it. bin/publish-to-central.sh signs that bundle and
+             uploads it, and it is published once the Portal has validated it. A snapshot is the
+             `snapshot` profile's. Normal build/test is untouched. -->
         <profile>
             <id>release</id>
             <build>

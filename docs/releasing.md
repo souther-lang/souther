@@ -65,12 +65,22 @@ more, and both existed only because develop had been made to claim a number it w
    with a hyphen in it is published as a prerelease, which the workflow reads off the tag rather
    than being told.
 
-6. Publish to Maven Central from the tag, in any checkout with nothing uncommitted:
+6. Publish to Maven Central the bundle the release workflow built, once the workflow has passed:
 
    ```sh
-   git switch --detach v<version>
-   mvn -Prelease deploy
+   gh run download <run> -n central-bundle -D <directory>
+   bin/publish-to-central.sh <directory>/central-bundle.zip
    ```
+
+   On a tag the workflow builds with `mvn deploy -Prelease -Dgpg.skip=true -DskipUpload=true`: the
+   build whose tests pass is the one the publishing plugin stages and bundles, and `skipUpload` stops
+   it there, with no credentials in the workflow. Nothing is built again to publish it, because a
+   second build is a second set of jars and nothing would say they are the ones that were tested.
+   `bin/publish-to-central.sh` holds every file of the bundle to the checksums the build wrote
+   beside it, refuses a snapshot, more than one version, and a jar without its sources and Javadoc,
+   signs every file with your gpg key (`SOUTHER_GPG_KEY` names one other than the default), and
+   uploads it to the Central Portal as the user token of the server `central` in
+   `~/.m2/settings.xml`. With `--rehearse` it does everything but the upload.
 
    The build reads the commit from git and writes it into every jar's manifest as
    `Implementation-Revision`, so a consumer that resolved `souther-compiler` can read the commit
@@ -79,17 +89,16 @@ more, and both existed only because develop had been made to claim a number it w
    build reads (`bin/require-clean-checkout.sh`: each module's `src`, and what the root pom lists as
    `souther.build.reads`), unless the commit is a full object id, unless `v<version>` points at
    it, and unless it is HEAD of the tree being built (`bin/require-revision-is-head.sh`: the
-   plugin that reads it takes a linked worktree for the main checkout, so publish from the main
-   checkout or a clone); and it cleans every module before building it, so nothing an earlier
-   build wrote goes in.
+   plugin that reads it takes a linked worktree for the main checkout, so a build by hand runs in
+   the main checkout or a clone); and it cleans every module before building it, so nothing an
+   earlier build wrote goes in.
    An ignored file the build never reads, an editor's settings or `.DS_Store`, is no reason to
    refuse.
 
    A `v*` tag is protected by a repository ruleset that forbids updating and deleting it, with no
    bypass. A tag pushed for the wrong commit is not moved: the next version is released instead.
 
-   `autoPublish` is true, so what this uploads is released once the Portal has validated it, with
-   nothing left to do there. Every module goes up except the ones whose pom sets
+   The upload is published once the Portal has validated it, with nothing left to do there. Every module goes up except the ones whose pom sets
    `souther.publish.skip`, each saying there why it is not a Maven artifact; souther-parent goes up
    with them, being the pom they name as their parent. The really-executable jar and the language
    server are distributed through GitHub Releases instead.
@@ -121,7 +130,7 @@ more, and both existed only because develop had been made to claim a number it w
 ## The snapshot
 
 `<version>-SNAPSHOT` on the Central Portal's snapshot repository is a commit of develop, published
-by hand like a release. CI publishes nothing, a snapshot or a release. Publish once CI has passed
+by hand. CI publishes nothing, a snapshot or a release. Publish once CI has passed
 on develop's tip, from a checkout of it with nothing uncommitted:
 
 ```sh
