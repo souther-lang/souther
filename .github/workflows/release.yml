@@ -532,6 +532,12 @@ jobs:
     needs: collect
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    # One publishing job of a tag at a time, so that whether the release holds assets is asked and
+    # acted on with no other run of the tag between the two. One waiting is never cancelled for the
+    # one running: it runs after it, finds the assets, and publishes nothing.
+    concurrency:
+      group: release-publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -552,7 +558,11 @@ jobs:
       # A tag's release carries the assets of one run. A run of the tag again, or of a job of it,
       # builds another set of the same commit, every one of them attested as built on the tag, and
       # attached over the first it would leave the release holding some of each. So a release that
-      # already holds assets is left as it is, and that run publishes nothing.
+      # already holds assets is left as it is, and that run publishes nothing; the job's
+      # concurrency keeps another run from attaching between this question and the attaching, and
+      # the attaching overwrites nothing. A release left holding only some of them, by a run that
+      # failed part way, is not finished by another: its version is given up, as a tag pushed for
+      # the wrong commit is, and the next is released.
       - name: Refuse a release that another run attached to
         env:
           GH_TOKEN: ${{ github.token }}
@@ -596,6 +606,7 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           files: artifacts/*
+          overwrite_files: false
           body_path: notes/release-notes.md
           # A tag carrying a pre-release identifier is not what a reader arriving at the repository
           # should be handed as the current release. Semantic versioning puts that identifier after a

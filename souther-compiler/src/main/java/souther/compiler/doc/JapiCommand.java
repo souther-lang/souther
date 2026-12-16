@@ -226,7 +226,7 @@ public final class JapiCommand {
         Found found = findClass(name, entries, skipped);
         if (found != null) {
             try (ClassLookup lookup = lookupFor(entries, skipped)) {
-                return print(found, name, member, out, err, classPath, lookup, sources, entries);
+                return print(found, name, member, out, err, classPath, lookup, sources, entries, skipped);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -468,7 +468,16 @@ public final class JapiCommand {
     private record Skipped(PrintStream err, Set<String> said) {
 
         void report(Entry entry, IOException e) {
-            String line = "skipping `" + entry.shown() + "`: " + entry.failure(e);
+            say("skipping `" + entry.shown() + "`: " + entry.failure(e));
+        }
+
+        /** The documentation in {@code source} under {@code entry} was not read, and why. */
+        void leftOut(Entry entry, String source, IOException e) {
+            say("documentation left out: `" + source + "` of `" + entry.shown() + "`: "
+                    + entry.failure(e));
+        }
+
+        private void say(String line) {
             if (said.add(line)) {
                 err.println(line);
             }
@@ -769,13 +778,13 @@ public final class JapiCommand {
 
     private static int print(Found found, String binaryName, String member, PrintStream out,
                              PrintStream err, String classPath, ClassLookup lookup, SourceDocs sources,
-                             List<Entry> entries) {
+                             List<Entry> entries, Skipped skipped) {
         ClassModel cm = ClassFile.of().parse(found.bytes());
         String simpleName = binaryName.substring(binaryName.lastIndexOf('.') + 1);
         // A constructor is named for its own type. `Outer$Inner` is how the class file spells the
         // type, and `Inner` is what the source calls the constructor.
         String constructorName = simpleName.substring(simpleName.lastIndexOf('$') + 1);
-        String source = sourceOf(found.entry(), binaryName);
+        String source = sourceOf(found.entry(), binaryName, skipped);
         SourceDoc doc = source == null ? SourceDoc.NONE
                 : sources.read(source, binaryName, classPath, lookup, stamps(entries));
         if (!cm.flags().flags().contains(AccessFlag.PUBLIC)) {
@@ -1138,10 +1147,10 @@ public final class JapiCommand {
      * taken from some other copy of a library must not be described by the copy this tool happens
      * to carry.
      */
-    private static String sourceOf(Entry entry, String binaryName) {
+    private static String sourceOf(Entry entry, String binaryName, Skipped skipped) {
         String path = binaryName.split("\\$")[0].replace('.', '/') + ".java";
-        String beside = besideJar(entry, path);
-        return beside != null ? beside : carriedInside(entry, "META-INF/souther-sources/" + path);
+        String beside = besideJar(entry, path, skipped);
+        return beside != null ? beside : carriedInside(entry, "META-INF/souther-sources/" + path, skipped);
     }
 
     /**
@@ -1167,13 +1176,14 @@ public final class JapiCommand {
         return stamps;
     }
 
-    private static String besideJar(Entry entry, String path) {
+    private static String besideJar(Entry entry, String path, Skipped skipped) {
         String file = entry.path().getFileName().toString();
         if (!file.endsWith(".jar")) {
             return null;
         }
         try {
-            return readFrom(entry, entry.beside(file.substring(0, file.length() - 4) + "-sources.jar"), path);
+            return readFrom(entry, entry.beside(file.substring(0, file.length() - 4) + "-sources.jar"),
+                    path, skipped);
         } catch (ConfinementException _) {
             return null;   // a sources jar this run may not open is a jar that has no sources
         } catch (IOException ex) {
@@ -1181,9 +1191,9 @@ public final class JapiCommand {
         }
     }
 
-    private static String carriedInside(Entry entry, String path) {
+    private static String carriedInside(Entry entry, String path, Skipped skipped) {
         try {
-            return readFrom(entry, entry.file(), path);
+            return readFrom(entry, entry.file(), path, skipped);
         } catch (ConfinementException _) {
             return null;
         } catch (IOException ex) {
@@ -1197,8 +1207,13 @@ public final class JapiCommand {
      * <p>Whether a file is an archive is the file's to say, not its name's. The installed CLI runs
      * as {@code java -jar souther}, so the class path it falls back on is a file named for the
      * command, and that file is the jar the class was just read out of.
+     *
+     * <p>A source larger than a run reads, and an archive the request's budget does not reach the
+     * end of, leave the documentation out, and the reader is told so: what is printed without it
+     * reads the same as a class that has none.
      */
-    private static String readFrom(Entry entry, Path jar, String path) throws IOException {
+    private static String readFrom(Entry entry, Path jar, String path, Skipped skipped)
+            throws IOException {
         if (!Files.isRegularFile(jar)) {
             return null;
         }
@@ -1206,8 +1221,9 @@ public final class JapiCommand {
             ZipEntry e = open.getEntry(path);
             return e == null ? null
                     : new String(jarEntryBytes(open, e, BoundedRead.SOURCE_FILE_BYTES), StandardCharsets.UTF_8);
-        } catch (LimitExceededException _) {
-            return null;   // a source larger than a run reads is not read
+        } catch (LimitExceededException e) {
+            skipped.leftOut(entry, path, e);
+            return null;
         }
     }
 

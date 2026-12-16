@@ -100,8 +100,14 @@ more, and both existed only because develop had been made to claim a number it w
    What is checked and what is a rule kept by hand are these. Checked: the bundle was built by this
    repository's release workflow on the tag of its version, is unchanged since, holds what the
    tag's poms publish, and is the bundle of the run whose assets the release carries; a second run
-   of the tag attaches nothing. Kept by hand: nobody deletes or replaces a release's assets, its
-   record of the bundle among them, since the repository does not make a release immutable.
+   of the tag attaches nothing, even one running at the same time, since a tag's publishing jobs
+   run one at a time and none overwrites an asset. Kept by hand: nobody deletes or replaces a
+   release's assets, its record of the bundle among them, since the repository does not make a
+   release immutable.
+
+   A publishing job that fails part way leaves a release holding some of its assets, and no run
+   of the tag finishes it: the version is given up, as for a tag pushed for the wrong commit, and
+   the next is released.
 
    The build reads the commit from git and writes it into every jar's manifest as
    `Implementation-Revision`, so a consumer that resolved `souther-compiler` can read the commit

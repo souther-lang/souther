@@ -133,6 +133,49 @@ class JapiLooksOnlyAtTheNamesOfClassesTest {
         assertTrue(refused.err().contains("cannot read back"), refused.toString());
     }
 
+    /**
+     * Documentation the budget does not reach is left out, and said to be: a class printed without
+     * it reads the same as one that has none.
+     */
+    @Test
+    void documentationTheBudgetDoesNotReachIsSaidToBeLeftOut() throws Exception {
+        Path crowdedSources = Files.createDirectories(disk.resolve("crowded-sources"));
+        try (JarOutputStream out = new JarOutputStream(
+                Files.newOutputStream(crowdedSources.resolve("widget-1.0.jar")))) {
+            out.putNextEntry(new JarEntry("acme/Widget.class"));
+            out.write(publicFinal("acme.Widget", build -> build.withMethodBody("take",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_Object),
+                    ClassFile.ACC_PUBLIC, code -> code.return_())));
+        }
+        try (JarOutputStream out = new JarOutputStream(
+                Files.newOutputStream(crowdedSources.resolve("widget-1.0-sources.jar")))) {
+            out.putNextEntry(new JarEntry("acme/Widget.java"));
+            out.write("""
+                    package acme;
+
+                    public final class Widget {
+                        /** Takes the other type. */
+                        public void take(Object other) {}
+                    }
+                    """.getBytes(StandardCharsets.UTF_8));
+            for (int i = 0; i < 300; i++) {
+                out.putNextEntry(new JarEntry("filler/F" + i + ".java"));
+            }
+        }
+        String widget = crowdedSources.resolve("widget-1.0.jar").toString();
+
+        Answer enough = runConfinedWithin(crowdedSources, 10_000, "acme.Widget", "-cp", widget);
+        Answer tooLittle = runConfinedWithin(crowdedSources, 100, "acme.Widget", "-cp", widget);
+
+        assertTrue(enough.out().contains("Takes the other type."), enough.toString());
+        assertFalse(enough.err().contains("documentation left out"), enough.toString());
+        assertEquals(0, tooLittle.code(), tooLittle.toString());
+        assertTrue(tooLittle.out().contains("acme.Widget"), tooLittle.toString());
+        assertFalse(tooLittle.out().contains("Takes the other type."), tooLittle.toString());
+        assertTrue(tooLittle.err().contains("documentation left out: `acme/Widget.java`"),
+                tooLittle.toString());
+    }
+
     @Test
     void everyEntryListedIsSpentWhetherItIsAClassOrNot() {
         Path crowded = disk.resolve("crowded");

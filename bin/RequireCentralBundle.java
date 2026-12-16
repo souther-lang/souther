@@ -29,8 +29,10 @@ import org.w3c.dom.Node;
  * Maven Central refuses a jar without. The bundle must hold every file every publication requires,
  * at the root pom's version.
  *
- * <p>Beside those it may hold an artifact a module attaches under a classifier of its own, such as
- * the jar of its tests, and the checksums of each file. Nothing else: no file of another group, of
+ * <p>Beside those it may hold a file named as an artifact of a publication under a classifier,
+ * such as the jar of a module's tests, and the checksums of each file. That is held as a name: the
+ * check does not ask whether the module attaches the file, which is the plugins' doing and not
+ * written in one place a pom states. Nothing else: no file of another group, of
  * another version or another artifact, and no signature, which is the publisher's to make
  * (bin/publish-to-central.sh) and in the bundle would be one made by whatever built it.
  *
@@ -58,8 +60,16 @@ public final class RequireCentralBundle {
             };
         }
 
-        /** Whether {@code file} is one this publication attaches beside what it requires. */
-        boolean attaches(String file, String version) {
+        /**
+         * Whether {@code file} is named as an artifact of this publication under a classifier:
+         * {@code <artifactId>-<version>-<classifier>.<extension>}. It says the name is of that
+         * shape, not that a module attaches it; which modules attach what is what the plugins
+         * that ran decided, which no pom states in one place. The classifier is letters and digits
+         * only, which is this repository's rule and not Maven's: every classifier it attaches
+         * ({@code tests}, {@code sources}, {@code javadoc}) is one, and a classifier with a hyphen
+         * or a dot could not be told from the version or the extension by its name.
+         */
+        boolean isClassified(String file, String version) {
             String base = artifactId + "-" + version + "-";
             int dot = file.lastIndexOf('.');
             return file.startsWith(base) && dot > base.length()
@@ -119,7 +129,7 @@ public final class RequireCentralBundle {
                 if (file.endsWith(".asc")) {
                     wrong.add(file + " is a signature, and the build signs nothing");
                 } else if (of != null ? !files.contains(of)
-                        : !required.contains(file) && !publication.attaches(file, version)) {
+                        : !required.contains(file) && !publication.isClassified(file, version)) {
                     wrong.add(file + " is none of what " + publication.artifactId() + " publishes");
                 }
             }
