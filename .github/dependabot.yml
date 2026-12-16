@@ -1,7 +1,11 @@
 version: 2
+# Every update goes to develop, where every change is made: main takes nothing but a release's pull
+# request and the commit that sets its version (docs/releasing.md), and the default branch is what
+# an update targets when none is named.
 updates:
   - package-ecosystem: maven
     directory: "/"
+    target-branch: develop
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
@@ -24,6 +28,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: "/"
+    target-branch: develop
     schedule:
       interval: weekly
     groups:
