@@ -10,10 +10,13 @@
 #   - what no download completed leaves is not a download: a failure (`.lastUpdated`), metadata,
 #     checksums, and a download cut short (`<file>.<digits>.tmp`, nested as the resolver nests it);
 #     the first and the last are dropped, and a file only named `.tmp` is kept;
-#   - a new jar with no record written is not either, and is warned of.
+#   - a new jar with no record written is not either, and is warned of;
+#   - 5000 records, as a cold cache leaves, are all read and the repository is saved.
 #
-# Then of a repository the Maven on this machine writes, in one run, resolving from a repository
-# made here (repository-that-fails.py, beside this) and from nothing else: an artifact whose
+# Then of repositories the Maven on this machine writes, in two runs at once, resolving from a
+# repository made here (repository-that-fails.py, beside this) and from nothing else. A run refused
+# with 429, as Central refuses, leaves the resolver's record of the refusal, which is dropped, and
+# nothing to save. In the other run, an artifact whose
 # download completed counts, and what is printed is the key and the path the restore recorded; a
 # download in the middle of which Maven is killed, as a step's timeout kills it, leaves what it
 # was writing, which is dropped and does not count; and the pom of that artifact, restored, is found
@@ -28,9 +31,13 @@ to_save="$here/to-save.sh"
 # this ends.
 server=""
 maven=""
+refusing=""
 stop() {
     if [ -n "$maven" ]; then
         kill -9 "$maven" 2>/dev/null || true
+    fi
+    if [ -n "$refusing" ]; then
+        kill -9 "$refusing" 2>/dev/null || true
     fi
     if [ -n "$server" ]; then
         kill "$server" 2>/dev/null || true
@@ -45,16 +52,18 @@ fail() {
     failures=$((failures + 1))
 }
 
-# The restore's record of <repository>, older than anything written after.
+# The restore's record of <repository>, in <record> ($scratch/record where none is named), older
+# than anything written after.
 recorded() {
-    printf 'key=maven-v1-test-build:1-1\npath=%s\n' "$1" > "$scratch/record"
-    touch -t 200101010000 "$scratch/record"
+    local record="${2:-$scratch/record}"
+    printf 'key=maven-v1-test-build:1-1\npath=%s\n' "$1" > "$record"
+    touch -t 200101010000 "$record"
 }
 
-# <name> <what it prints, exactly>: to-save.sh of the record ends well and prints that.
+# <name> <what it prints, exactly> [<record>]: to-save.sh of the record ends well and prints that.
 decides() {
-    local name="$1" expected="$2" printed
-    if ! printed="$("$to_save" "$scratch/record" 2> "$scratch/said")"; then
+    local name="$1" expected="$2" record="${3:-$scratch/record}" printed
+    if ! printed="$("$to_save" "$record" 2> "$scratch/said")"; then
         fail "$name: ended badly: $(cat "$scratch/said")"
     elif [ "$printed" != "$expected" ]; then
         fail "$name: printed \`$printed\`, not \`$expected\`"
@@ -90,6 +99,13 @@ if ! grep -q 'no _remote.repositories written' "$scratch/said"; then
     fail "a jar with no record: not warned of: $(cat "$scratch/said")"
 fi
 
+# As many records as a cold cache leaves, and more than a pipe holds: the list of them is written
+# whole wherever it goes, and what to save is still said.
+recorded "$scratch/many"
+mkdir -p "$scratch/many/t/"{1..5000}
+touch "$scratch/many/t/"{1..5000}/_remote.repositories
+decides "5000 artifacts resolved" "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/many")"
+
 # The repository made here, and a project whose build extensions are resolved from it, before any
 # plugin is, so that Maven asks it for them and for nothing else: `a`, served whole, then `d`, whose
 # jar is begun and never ended.
@@ -107,14 +123,37 @@ if [ ! -s "$scratch/port" ]; then
 fi
 printf '<settings><mirrors><mirror><id>here</id><mirrorOf>*</mirrorOf><url>http://127.0.0.1:%s/</url></mirror></mirrors></settings>\n' \
     "$(cat "$scratch/port")" > "$scratch/settings.xml"
-mkdir "$scratch/project"
-printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>p</artifactId><version>1</version><packaging>pom</packaging><build><extensions>%s%s</extensions></build></project>\n' \
-    '<extension><groupId>t</groupId><artifactId>a</artifactId><version>1</version></extension>' \
-    '<extension><groupId>t</groupId><artifactId>d</artifactId><version>1</version></extension>' \
-    > "$scratch/project/pom.xml"
+# A project in <directory> whose build extensions are the artifacts named after it.
+project() {
+    local directory="$1" extensions="" artifact
+    shift
+    for artifact in "$@"; do
+        extensions="$extensions<extension><groupId>t</groupId><artifactId>$artifact</artifactId><version>1</version></extension>"
+    done
+    mkdir "$directory"
+    printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>p</artifactId><version>1</version><packaging>pom</packaging><build><extensions>%s</extensions></build></project>\n' \
+        "$extensions" > "$directory/pom.xml"
+}
 
-# The Maven of this machine, as the workflows run it, into a repository restored empty; on a JVM
-# that compiles little and starts sooner, which what the resolver writes does not depend on.
+# The Maven of this machine, as the workflows run it, on the project <directory>, into the local
+# repository <local>, saying what it did in <log>; on a JVM that compiles little and starts sooner,
+# which what the resolver writes does not depend on. It does not retry a refusal, which it would only
+# repeat, later.
+run_maven() {
+    MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" mvn -B -s "$scratch/settings.xml" -f "$1/pom.xml" \
+        -Dmaven.repo.local="$2" -Daether.enhancedLocalRepository.split=true \
+        -Daether.remoteRepositoryFilter.prefixes=false -Daether.connector.http.retryHandler.count=0 \
+        validate > "$3" 2>&1
+}
+
+# Refused, as Central refuses, at the same time as the run below, in a repository of its own.
+project "$scratch/refused" r
+recorded "$scratch/refused-local/cached" "$scratch/refused-record"
+run_maven "$scratch/refused" "$scratch/refused-local" "$scratch/refused.log" &
+refusing=$!
+
+# Into a repository restored with d's pom alone.
+project "$scratch/project" a d
 recorded "$scratch/local/cached"
 # d's pom as a restore leaves it, older than the record, with the resolver's record that it came from
 # the repository it is resolved from (the mirror, `here`).
@@ -123,9 +162,7 @@ printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifact
     > "$scratch/local/cached/t/d/1/d-1.pom"
 printf 'd-1.pom>here=\n' > "$scratch/local/cached/t/d/1/_remote.repositories"
 touch -t 200001010000 "$scratch/local/cached/t/d/1/d-1.pom" "$scratch/local/cached/t/d/1/_remote.repositories"
-MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" mvn -B -s "$scratch/settings.xml" -f "$scratch/project/pom.xml" -Dmaven.repo.local="$scratch/local" \
-    -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false \
-    validate > "$scratch/maven.log" 2>&1 &
+run_maven "$scratch/project" "$scratch/local" "$scratch/maven.log" &
 maven=$!
 begun=""
 while [ -z "$begun" ] && kill -0 "$maven" 2>/dev/null; do
@@ -148,6 +185,21 @@ else
     fi
     if [ -n "$(find "$scratch/local/cached/t/d" -name '_remote.repositories' -newer "$scratch/record")" ]; then
         fail "a pom restored, then its jar killed: recorded again, so a job that resolved nothing would save"
+    fi
+fi
+
+if wait "$refusing"; then
+    fail "Maven passed where it was refused: $(tail -n 20 "$scratch/refused.log")"
+fi
+refusing=""
+# The resolver's record of the refusal, which says what it was refused with.
+refusal="$scratch/refused-local/cached/t/r/1/r-1.pom.lastUpdated"
+if ! grep -qF 'Too Many Requests (429)' "$refusal" 2>/dev/null; then
+    fail "Maven left no record of a refusal with 429: $(tail -n 20 "$scratch/refused.log")"
+else
+    decides "a download refused with 429" "" "$scratch/refused-record"
+    if [ -e "$refusal" ]; then
+        fail "a download refused with 429: the refusal is kept"
     fi
 fi
 

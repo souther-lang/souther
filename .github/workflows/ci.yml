@@ -147,6 +147,7 @@ jobs:
       # when a download is refused or killed. Asked once, here, as Error Prone is.
       - name: What a Maven cache is saved for
         run: .github/actions/maven-repository-save/verify.sh
+        timeout-minutes: 3
       - if: success() || failure()
         uses: ./.github/actions/maven-repository-save
         with:

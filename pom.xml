@@ -291,6 +291,12 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- The workflows read as the YAML they are, by the tests that hold what their steps say. -->
+            <dependency>
+                <groupId>org.yaml</groupId>
+                <artifactId>snakeyaml</artifactId>
+                <version>2.5</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
