@@ -11,41 +11,44 @@
 # write is held to the file it is of, so a download that changed a file is refused before anything
 # is signed.
 #
-# It refuses a bundle that does not hold exactly one version of this repository's artifacts, a
-# snapshot, a jar without its sources and its Javadoc beside it, and a bundle `gh attestation
-# verify` does not find attested as built by release.yml on the tag of its version. It works on a copy, so the
-# downloaded bundle is left as it was and can be given to it again.
+# It refuses a bundle that does not hold exactly one version of this repository's artifacts, and a
+# snapshot. It refuses one `gh attestation verify` does not find attested as built by release.yml
+# on the tag of its version, and one whose digest is not the one the release records beside its
+# assets. It refuses one that is not every file the tag's poms publish
+# (bin/RequireCentralBundle.java, the check the workflow made before it kept the bundle). It works
+# on a copy, so the downloaded bundle is left as it was and can be given to it again.
 #
 # The upload is to the Central Portal's Publisher API, as the user token of the server `central` in
 # ~/.m2/settings.xml, the server the build's publishing plugin names. The token goes to curl on its
 # standard input and nowhere else: it is not printed, not written to a file, and not on a command
 # line. With `--rehearse` it does everything but the upload and leaves the signed bundle in the
 # current directory, for trying the script with a keyring of no consequence (GNUPGHOME). A
-# rehearsal may add `--unattested` for a bundle no tag built, which is what the release workflow
-# rehearses on a pull request; nothing is uploaded without the attestation.
+# rehearsal may add `--untagged` for a bundle no tag built, which is what the release workflow
+# rehearses on a pull request: the attestation and the release's record are not asked, and the
+# poms are this checkout's. Nothing is uploaded without both.
 #
-# usage: bin/publish-to-central.sh [--rehearse [--unattested]] <central-bundle.zip>
+# usage: bin/publish-to-central.sh [--rehearse [--untagged]] <central-bundle.zip>
 set -euo pipefail
 
 api="https://central.sonatype.com/api/v1/publisher"
 group_path="org/souther-lang"
 
 rehearse=false
-unattested=false
+untagged=false
 while [ "$#" -gt 1 ]; do
     case "$1" in
         --rehearse) rehearse=true ;;
-        --unattested) unattested=true ;;
+        --untagged) untagged=true ;;
         *) break ;;
     esac
     shift
 done
 if [ "$#" -ne 1 ]; then
-    echo "usage: $0 [--rehearse [--unattested]] <central-bundle.zip>" >&2
+    echo "usage: $0 [--rehearse [--untagged]] <central-bundle.zip>" >&2
     exit 2
 fi
-if [ "$unattested" = true ] && [ "$rehearse" = false ]; then
-    echo "--unattested is for a rehearsal: a bundle is uploaded only once its provenance is verified" >&2
+if [ "$untagged" = true ] && [ "$rehearse" = false ]; then
+    echo "--untagged is for a rehearsal: a bundle is uploaded only as the one its tag's release records" >&2
     exit 2
 fi
 given="$1"
@@ -88,11 +91,12 @@ case "$version" in
         exit 1
         ;;
 esac
-# The checks of the bundle's own contents say it is a release, not that it is the one the tag built:
-# a bundle built anywhere else, from any commit, passes them. The release workflow attests the
-# bundle it built on the tag, so the bundle is held to having been built by that workflow, here, on
-# the tag of its version.
-if [ "$unattested" = false ]; then
+# Which bundle of the tag is the release's. The checks of the bundle's contents say it is a release,
+# not that it is the one the tag built: a bundle built anywhere else, from any commit, passes them.
+# The release workflow attests the bundle it built on the tag, which holds it to that workflow, on
+# that tag; and the job that attached the release's assets wrote the bundle's digest beside them,
+# which holds it to the one run whose assets the release carries, of however many ran on the tag.
+if [ "$untagged" = false ]; then
     if ! said="$(gh attestation verify "$given" --repo souther-lang/souther \
             --signer-workflow souther-lang/souther/.github/workflows/release.yml \
             --source-ref "refs/tags/v$version" 2>&1)"; then
@@ -101,28 +105,37 @@ if [ "$unattested" = false ]; then
         exit 1
     fi
     echo "attested: built by release.yml on v$version"
-fi
-
-artifacts="$(cd "$staging/$group_path" && find . -mindepth 1 -maxdepth 1 -type d | sed 's#^\./##' | sort)"
-if ! printf '%s\n' "$artifacts" | grep -qx 'souther-parent'; then
-    echo "$given holds no souther-parent, which every other pom of it inherits from" >&2
-    exit 1
-fi
-for artifact in $artifacts; do
-    base="$staging/$group_path/$artifact/$version/$artifact-$version"
-    if [ ! -f "$base.pom" ]; then
-        echo "no $artifact-$version.pom in $given" >&2
+    mkdir "$scratch/record"
+    if ! said="$(gh release download "v$version" --repo souther-lang/souther \
+            -p central-bundle.zip.sha256 -D "$scratch/record" 2>&1)"; then
+        echo "the release v$version holds no record of its bundle:" >&2
+        printf '%s\n' "$said" >&2
         exit 1
     fi
-    if [ -f "$base.jar" ]; then
-        for classifier in sources javadoc; do
-            if [ ! -f "$base-$classifier.jar" ]; then
-                echo "no $artifact-$version-$classifier.jar, which Maven Central requires beside its jar" >&2
-                exit 1
-            fi
-        done
+    recorded="$(cut -d' ' -f1 < "$scratch/record/central-bundle.zip.sha256")"
+    actual="$(openssl dgst -sha256 -r "$given")" || exit 1
+    if [ "${actual%% *}" != "$recorded" ]; then
+        echo "$given is not the bundle the release v$version records: another run of the tag built it" >&2
+        exit 1
     fi
-done
+    echo "recorded: the bundle of the run whose assets v$version carries"
+fi
+
+# What the release must hold is the reactor's to say, as its tag holds it. Its poms are read from
+# the tag, whatever this checkout is at; a rehearsal has no tag, and is run in the tree it built.
+here="$(cd "$(dirname "$0")" && pwd)"
+if [ "$untagged" = false ]; then
+    if ! git -C "$here" rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+        echo "this clone has no tag v$version: fetch the tags, whose poms say what it publishes" >&2
+        exit 1
+    fi
+    reactor="$scratch/reactor"
+    mkdir "$reactor"
+    git -C "$here" archive "v$version" -- pom.xml ':(glob)*/pom.xml' | tar -x -C "$reactor"
+else
+    reactor="$(cd "$here/.." && pwd)"
+fi
+java "$here/RequireCentralBundle.java" "$reactor" "$given"
 
 # What is published, as opposed to what is said about it: the files Central wants a signature and
 # checksums beside.

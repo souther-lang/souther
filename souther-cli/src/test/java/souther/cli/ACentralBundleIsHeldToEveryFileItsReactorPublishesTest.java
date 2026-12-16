@@ -1,0 +1,159 @@
+package souther.cli;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import souther.test.RepositoryLayout;
+
+import javax.tools.ToolProvider;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * {@code bin/RequireCentralBundle.java}, the check every release bundle passes before it is kept,
+ * accepts a bundle only where it holds every file its reactor publishes and nothing it does not.
+ *
+ * <p>Asked of a reactor of its own: a parent packaged as a pom, two modules packaged as jars, one
+ * of which attaches the jar of its tests, and a module that sets {@code souther.publish.skip}. So
+ * what is held is the rule and not this repository's modules as they are today.
+ */
+class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
+
+    private static final String VERSION = "1.2.3";
+
+    @TempDir
+    static Path work;
+
+    private static Path compiled;
+    private static Path reactor;
+
+    @BeforeAll
+    static void theCheckAndAReactor() throws IOException {
+        Path source = RepositoryLayout.ofWorkingDirectory().root().resolve("bin/RequireCentralBundle.java");
+        compiled = Files.createDirectories(work.resolve("classes"));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
+                "-d", compiled.toString(), source.toString()), "the check compiles");
+
+        reactor = Files.createDirectories(work.resolve("reactor"));
+        Files.writeString(reactor.resolve("pom.xml"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <artifactId>parent</artifactId>
+                    <version>%s</version>
+                    <packaging>pom</packaging>
+                    <modules>
+                        <module>a</module>
+                        <module>b</module>
+                        <module>kept-back</module>
+                    </modules>
+                </project>
+                """.formatted(VERSION));
+        module("a", "");
+        module("b", "");
+        module("kept-back", "<properties><souther.publish.skip>true</souther.publish.skip></properties>");
+    }
+
+    @Test
+    void aBundleOfEveryFileIsAccepted() throws Exception {
+        Said said = check(complete());
+
+        assertEquals(0, said.code(), said.text());
+    }
+
+    @Test
+    void aBundleShortOfAnyFileARuleRequiresIsRefusedNamingIt() throws Exception {
+        for (String gone : List.of("parent-1.2.3.pom", "a-1.2.3.pom", "a-1.2.3.jar",
+                "a-1.2.3-sources.jar", "a-1.2.3-javadoc.jar")) {
+            List<String> files = complete();
+            files.removeIf(file -> file.endsWith("/" + gone));
+
+            Said said = check(files);
+
+            assertEquals(1, said.code(), gone + ": " + said.text());
+            assertTrue(said.text().contains("lacks " + gone), said.text());
+        }
+    }
+
+    @Test
+    void aBundleShortOfAModuleIsRefused() throws Exception {
+        List<String> files = complete();
+        files.removeIf(file -> file.contains("/b/"));
+
+        Said said = check(files);
+
+        assertEquals(1, said.code(), said.text());
+        assertTrue(said.text().contains("b lacks b-1.2.3.jar"), said.text());
+    }
+
+    @Test
+    void whatTheReactorDoesNotPublishIsRefused() throws Exception {
+        for (String extra : List.of(
+                "org/souther-lang/kept-back/1.2.3/kept-back-1.2.3.jar",
+                "org/souther-lang/a/1.2.2/a-1.2.2.jar",
+                "org/souther-lang/a/1.2.3/a-1.2.3.jar.asc",
+                "org/souther-lang/a/1.2.3/notes.txt",
+                "org/souther-lang/a/1.2.3/a-1.2.3-other.jar.sha1",
+                "org/elsewhere/x/1.2.3/x-1.2.3.jar")) {
+            List<String> files = complete();
+            files.add(extra);
+
+            Said said = check(files);
+
+            assertEquals(1, said.code(), extra + ": " + said.text());
+        }
+    }
+
+    /** Every file the reactor publishes, the jar of a's tests, and a checksum of each. */
+    private static List<String> complete() {
+        List<String> files = new ArrayList<>();
+        Consumer<String> with = file -> {
+            files.add(file);
+            files.add(file + ".sha1");
+        };
+        with.accept("org/souther-lang/parent/1.2.3/parent-1.2.3.pom");
+        for (String module : List.of("a", "b")) {
+            String base = "org/souther-lang/" + module + "/1.2.3/" + module + "-1.2.3";
+            for (String suffix : List.of(".pom", ".jar", "-sources.jar", "-javadoc.jar")) {
+                with.accept(base + suffix);
+            }
+        }
+        with.accept("org/souther-lang/a/1.2.3/a-1.2.3-tests.jar");
+        return files;
+    }
+
+    private record Said(int code, String text) {}
+
+    private static Said check(List<String> files) throws Exception {
+        Path bundle = Files.createTempFile(work, "bundle", ".zip");
+        try (OutputStream out = Files.newOutputStream(bundle); ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (String file : files) {
+                zip.putNextEntry(new ZipEntry(file));
+                zip.write(file.getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        Process run = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", compiled.toString(), "RequireCentralBundle", reactor.toString(), bundle.toString())
+                .redirectErrorStream(true).start();
+        String text = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return new Said(run.waitFor(), text);
+    }
+
+    private static void module(String name, String properties) throws IOException {
+        Files.writeString(Files.createDirectories(reactor.resolve(name)).resolve("pom.xml"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <artifactId>%s</artifactId>
+                    %s
+                </project>
+                """.formatted(name, properties));
+    }
+}

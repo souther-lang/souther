@@ -225,7 +225,7 @@ public final class JapiCommand {
         Skipped skipped = new Skipped(err, new java.util.HashSet<>());
         Found found = findClass(name, entries, skipped);
         if (found != null) {
-            try (ClassLookup lookup = lookupFor(entries)) {
+            try (ClassLookup lookup = lookupFor(entries, skipped)) {
                 return print(found, name, member, out, err, classPath, lookup, sources, entries);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
@@ -545,11 +545,11 @@ public final class JapiCommand {
      * path: it asks for one package at a time and is answered from the same entries, read the same
      * way as every other file of the run.
      */
-    private static ClassLookup lookupFor(List<Entry> entries) {
+    private static ClassLookup lookupFor(List<Entry> entries, Skipped skipped) {
         if (entries.stream().anyMatch(e -> e.disk().confinedTo() == null)) {
             return null;
         }
-        return new EntryClasses(entries);
+        return new EntryClasses(entries, skipped);
     }
 
     /**
@@ -566,24 +566,29 @@ public final class JapiCommand {
     private static final class EntryClasses implements ClassLookup {
 
         private final List<Entry> entries;
+        private final Skipped skipped;
         private final Map<Path, JarFile> jars = new HashMap<>();
         private final Map<Path, Map<String, List<String>>> indexes = new HashMap<>();
 
         /** An archive that could not be opened or listed, so the question is not asked of it again. */
         private final Map<Path, IOException> unreadable = new HashMap<>();
 
-        EntryClasses(List<Entry> entries) {
+        EntryClasses(List<Entry> entries, Skipped skipped) {
             this.entries = entries;
+            this.skipped = skipped;
         }
 
+        // An entry that cannot be read holds no classes, and is said and stepped over as it is by
+        // the search: what javac could not resolve shows only as documentation left out, which
+        // says nothing of why.
         @Override
         public List<Held> classesIn(String packageName) {
             List<Held> held = new ArrayList<>();
             for (Entry entry : entries) {
                 try {
                     held.addAll(heldBy(entry, packageName));
-                } catch (IOException _) {
-                    // An entry that cannot be read holds no classes, as it does for the search.
+                } catch (IOException e) {
+                    skipped.report(entry, e);
                 }
             }
             return held;

@@ -248,8 +248,12 @@ public final class ConfinedTree {
     }
 
     /**
-     * An entry a walk reached and could read, as what it is on disk, named relative to the root with
-     * {@code /} between components; the root itself is {@code ""}. A caller is handed one of these
+     * An entry a walk found, as what it is on disk, named relative to the root with {@code /}
+     * between components; the root itself is {@code ""}. One handed to {@link Entries#reached} is
+     * one the walk could read, and its name reads back as the entry: it can be joined onto the root
+     * and opened. One handed to {@link Entries#looksFor} is one whose name does not, named as the
+     * text it comes out as, which names another file or none; it is for deciding what to do about
+     * the entry and is never opened. A caller is handed one of these
      * and says what each kind means to it, in a switch the compiler holds to every kind: a kind a
      * caller was not asked about is a kind it passes over without knowing, which is how a {@code .sou}
      * that was a directory was left out of a tree of sources.

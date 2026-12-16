@@ -79,19 +79,29 @@ more, and both existed only because develop had been made to claim a number it w
    second set of jars and nothing would say they are the ones that were tested. The run keeps the
    bundle for 90 days; one not published by then cannot be, and the next version is released.
 
-   The workflow holds the bundle to the reactor before anything is attached
-   (`bin/RequireCentralBundle.java`: every module the poms publish, at the one version, nothing
-   signed), and runs `bin/publish-to-central.sh` on it up to the upload. A pull request that
-   changes the release build runs the same, on a tag made on the runner and pushed nowhere, so the
-   profile's checks and its bundle are not first met on a tag. The publishing job attests the
-   bundle with the release's assets.
+   The workflow runs `bin/publish-to-central.sh` on the bundle up to the upload before keeping it,
+   and so holds it to `bin/RequireCentralBundle.java`: every file the poms publish, a pom for a
+   module packaged as one and a pom, jar, sources jar and Javadoc jar for one packaged as a jar, at
+   the one version, and nothing signed. A pull request that changes the release build runs the same,
+   on a tag made on the runner and pushed nowhere, so the profile's checks and its bundle are not
+   first met on a tag; what it cannot rehearse is the publishing job, which needs a tag. That job
+   attaches the assets to a release only if the release holds none yet, attaches the bundle's
+   digest with them as `central-bundle.zip.sha256`, and attests both.
 
    `bin/publish-to-central.sh` refuses a bundle `gh attestation verify` does not find attested as
-   built by `release.yml` on the tag of its version, holds every file of it to the checksums the
-   build wrote beside it, refuses a snapshot, more than one version, and a jar without its sources
-   and Javadoc, signs every file with your gpg key (`SOUTHER_GPG_KEY` names one other than the default), and
-   uploads it to the Central Portal as the user token of the server `central` in
-   `~/.m2/settings.xml`. With `--rehearse` it does everything but the upload.
+   built by `release.yml` on the tag of its version, and one whose digest is not the one the
+   release records. It holds the bundle to `bin/RequireCentralBundle.java` with the poms of the
+   tag, so a clone without the tag is refused. It holds every file to the checksums the build wrote
+   beside it, refuses a snapshot and more than one version, signs every file with your gpg key
+   (`SOUTHER_GPG_KEY` names one other than the default), and uploads it to the Central Portal as
+   the user token of the server `central` in `~/.m2/settings.xml`. With `--rehearse` it does
+   everything but the upload.
+
+   What is checked and what is a rule kept by hand are these. Checked: the bundle was built by this
+   repository's release workflow on the tag of its version, is unchanged since, holds what the
+   tag's poms publish, and is the bundle of the run whose assets the release carries; a second run
+   of the tag attaches nothing. Kept by hand: nobody deletes or replaces a release's assets, its
+   record of the bundle among them, since the repository does not make a release immutable.
 
    The build reads the commit from git and writes it into every jar's manifest as
    `Implementation-Revision`, so a consumer that resolved `souther-compiler` can read the commit
