@@ -155,8 +155,11 @@ jobs:
       # credential is in reach and an upload without one fails it. The attestation and the
       # release's record of the bundle are the publishing job's, after every check, so they are
       # not asked here.
+      # It takes seconds. The script waits on Central's answer, which a rehearsal never asks for, and
+      # the bound is said here, where a wait that hangs is ended.
       - name: Check the Maven Central bundle and rehearse its publication
         if: github.event_name == 'pull_request' || github.ref_type == 'tag'
+        timeout-minutes: 5
         run: |
           bundle="$PWD/target/central-publishing/central-bundle.zip"
           GNUPGHOME="$(mktemp -d)"
