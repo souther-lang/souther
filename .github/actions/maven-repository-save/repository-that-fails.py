@@ -14,9 +14,7 @@ Until a file `healed` is in <directory>, it fails, a way to each artifact:
 
   - `a`, version 1, is served whole;
   - `n`, version 1, is not there (404);
-  - `r`, version 1, is refused with 429, as Maven Central refuses a client that asked too much;
   - `s`, version 1-SNAPSHOT, has no metadata (404), so which snapshot it is cannot be found;
-  - `m`, version 1-SNAPSHOT, has its metadata refused with 429;
   - each of those, and each checksum of them, alike;
   - `d`, version 1, has its POM served whole and its jar begun and never ended, so that a resolver
     killed while it waits is killed in the middle of a download. What is sent of the jar is more
@@ -45,8 +43,8 @@ GROUP = "t"
 STAMP = "20260101.000000"
 BUILD = "1"
 UPDATED = "20260101000000"
-RELEASES = ["a", "n", "r", "d"]
-SNAPSHOTS = ["s", "m"]
+RELEASES = ["a", "n", "d"]
+SNAPSHOTS = ["s"]
 
 
 def pom(artifact, version):
@@ -104,12 +102,8 @@ def failing(path):
     artifact = parts[1]
     if artifact == "n":
         return 404
-    if artifact == "r":
-        return 429
     if artifact == "s" and "/maven-metadata.xml" in path:
         return 404
-    if artifact == "m" and "/maven-metadata.xml" in path:
-        return 429
     if path == "t/d/1/d-1.jar":
         return "begun"
     return None
@@ -134,7 +128,7 @@ class Repository(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body[:131075])
             self.wfile.flush()
             time.sleep(600)
-        elif fails in (404, 429):
+        elif fails == 404:
             with FAILED:
                 with open(os.path.join(HERE, "failed"), "a") as failed:
                     failed.write("%d %s\n" % (fails, path))

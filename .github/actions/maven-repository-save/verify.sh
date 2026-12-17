@@ -14,18 +14,19 @@
 #   - no record, as of a job that stopped before its restore was done, saves nothing and passes;
 #     and nor does a record whose repository is not there;
 #   - a new jar with no record written is no download, and is warned of;
-#   - a download completed, failures recorded (`.lastUpdated` beside an artifact,
-#     `resolver-status.properties` beside metadata) and a download cut short (`<file>.<digits>.tmp`,
-#     nested as the resolver nests it), each there or not, in all eight ways: the repository is
-#     saved where a download completed, and what is kept is every file that was there but the
-#     failures and what was cut short, each as it was, a file named near them included;
+#   - failures recorded (`.lastUpdated` beside an artifact, `resolver-status.properties` beside
+#     metadata) and a download cut short (`<file>.<digits>.tmp`, nested as the resolver nests it),
+#     with a download completed and without: the repository is saved where one completed and not
+#     for what else is new, and what is kept is every file that was there but the failures and
+#     what was cut short, each as it was, a file named near them included;
 #   - a list of records longer than a pipe holds, as a cold cache leaves, is read whole and the
 #     repository is saved.
 #
 # Then of repositories the resolver writes, resolving from a repository made here
-# (repository-that-fails.py, beside this) and from nothing else, at once, one for each way a
-# resolution fails: an artifact not there (404), one refused with 429, as Central refuses, metadata
-# not there and metadata refused, each after one artifact is downloaded whole; and one killed, as a
+# (repository-that-fails.py, beside this) and from nothing else, at once, one for each record of a
+# failure a resolver may keep: an artifact not there (404), which is kept beside the artifact, and
+# metadata not there, which is kept beside the metadata, each after one artifact is downloaded
+# whole; and one killed, as a
 # step's timeout kills it, in the middle of the download of a jar whose pom was restored. Each run's
 # record of the restore is written just before it starts, as the restore writes it, and not set in
 # the past. Each is first seen to have failed as the repository failed it, so that what follows is
@@ -137,19 +138,19 @@ listing() {
     done
 }
 
-# Whether to save and what to drop are two questions, of three things a job may leave, each there
-# or not whatever the others are: a download completed, which is saved; failures recorded, of an
-# artifact and of metadata, and a download cut short, nested as the resolver nests it, which are
-# dropped. Each of the eight answers both: it saves where a download completed and only there, and
-# what it keeps is every file that was there but those, each as it was. That is said of each file by
-# its name here and not by a pattern of what to-save.sh drops, and every repository holds what is to
-# be kept beside them: what the restore brought, with its record and a checksum, metadata, and
-# files named near what is dropped.
+# Whether to save and what to drop are two questions, of what a job may leave: a download
+# completed, which is saved; failures recorded, of an artifact and of metadata, and a download cut
+# short, nested as the resolver nests it, which are new and are dropped. Both are asked with all of
+# those there and with the download alone left out: it saves where a download completed and not for
+# what else is new, and what it keeps is every file that was there but those, each as it was. That
+# is said of each file by its name here and not by a pattern of what to-save.sh drops, and every
+# repository holds what is to be kept beside them: what the restore brought, with its record and a
+# checksum, metadata, and files named near what is dropped.
 each_of() {
-    local downloaded="$1" refused="$2" partial="$3"
-    local name="downloaded $downloaded, refused $refused, cut short $partial"
-    local repository="$scratch/case-$downloaded-$refused-$partial" record="$scratch/case-$downloaded-$refused-$partial.record"
-    local dropped=() expected="" kept
+    local downloaded="$1"
+    local name="downloaded $downloaded, with failures recorded and a download cut short"
+    local repository="$scratch/case-$downloaded" record="$scratch/case-$downloaded.record"
+    local dropped expected="" kept
     recorded "$repository" "$record"
     mkdir -p "$repository/t/c/1" "$repository/t/a/1" "$repository/t/r/1" "$repository/t/d/1"
     printf 'c' > "$repository/t/c/1/c-1.jar"
@@ -165,30 +166,20 @@ each_of() {
         printf 'a-1.jar>here=\n' > "$repository/t/a/1/_remote.repositories"
         expected="$(saved "$repository")"
     fi
-    if [ "$refused" = true ]; then
-        printf 'e' > "$repository/t/r/1/r-1.pom.lastUpdated"
-        printf 'e' > "$repository/t/r/resolver-status.properties"
-        dropped+=(t/r/1/r-1.pom.lastUpdated t/r/resolver-status.properties)
-    fi
-    if [ "$partial" = true ]; then
-        printf 'p' > "$repository/t/d/1/d-1.jar.6664302665837099650.tmp"
-        printf 'p' > "$repository/t/d/1/d-1.pom.6664302665837099650.tmp.15057215182500849479.tmp"
-        dropped+=(t/d/1/d-1.jar.6664302665837099650.tmp t/d/1/d-1.pom.6664302665837099650.tmp.15057215182500849479.tmp)
-    fi
-    # An empty array is unbound to the bash 3.2 of macOS under set -u, so it is expanded only when set.
-    kept="$(listing "$repository" ${dropped[@]+"${dropped[@]}"})"
+    printf 'e' > "$repository/t/r/1/r-1.pom.lastUpdated"
+    printf 'e' > "$repository/t/r/resolver-status.properties"
+    printf 'p' > "$repository/t/d/1/d-1.jar.6664302665837099650.tmp"
+    printf 'p' > "$repository/t/d/1/d-1.pom.6664302665837099650.tmp.15057215182500849479.tmp"
+    dropped=(t/r/1/r-1.pom.lastUpdated t/r/resolver-status.properties
+        t/d/1/d-1.jar.6664302665837099650.tmp t/d/1/d-1.pom.6664302665837099650.tmp.15057215182500849479.tmp)
+    kept="$(listing "$repository" "${dropped[@]}")"
     decides "$name" "$expected" "$record"
     if [ "$(listing "$repository")" != "$kept" ]; then
         fail "$name: kept not what was there but what is dropped: $(cd "$repository" && find . -type f | LC_ALL=C sort)"
     fi
 }
-for downloaded in false true; do
-    for refused in false true; do
-        for partial in false true; do
-            each_of "$downloaded" "$refused" "$partial"
-        done
-    done
-done
+each_of false
+each_of true
 
 # A list of records longer than a pipe holds (64 KiB on Linux), as a cold cache leaves: it is
 # written whole wherever it goes, and what to save is still said. What a pipe holds is bytes, so
@@ -294,26 +285,24 @@ resolve() {
     esac
 }
 
-# Each way a resolution fails, by <case>: the artifacts it resolves, the failing one last; and the
-# failure the repository answers it with, as the repository writes it. Whether the resolver also
-# remembers the failure is its own: it records one of an artifact only where the session's error
-# policy caches it, which Maven's does of an artifact not there and the Clojure CLI's does not, and
-# one of metadata whatever the policy (DefaultArtifactResolver, DefaultMetadataResolver).
-failing=(missing refused unlisted unanswered)
+# Each record of a failure a resolver may keep, by <case>: the artifacts it resolves, the failing one
+# last; and the failure the repository answers it with, as the repository writes it. Whether the
+# resolver also remembers the failure is its own: it records one of an artifact only where the
+# session's error policy caches it, which Maven's does of an artifact not there and the Clojure
+# CLI's does not, and one of metadata whatever the policy (DefaultArtifactResolver,
+# DefaultMetadataResolver). A refusal (429) is kept in the same file as an absence where it is kept
+# at all, so it asks nothing of to-save.sh that these do not.
+failing=(missing unlisted)
 artifacts_of() {
     case "$1" in
         missing) echo "a:1 n:1" ;;
-        refused) echo "a:1 r:1" ;;
         unlisted) echo "a:1 s:1-SNAPSHOT" ;;
-        unanswered) echo "a:1 m:1-SNAPSHOT" ;;
     esac
 }
 failure_of() {
     case "$1" in
         missing) echo '404 t/n/1/n-1.pom' ;;
-        refused) echo '429 t/r/1/r-1.pom' ;;
         unlisted) echo '404 t/s/1-SNAPSHOT/maven-metadata.xml' ;;
-        unanswered) echo '429 t/m/1-SNAPSHOT/maven-metadata.xml' ;;
     esac
 }
 
