@@ -11,13 +11,16 @@
 #     checksums, and a download cut short (`<file>.<digits>.tmp`, nested as the resolver nests it);
 #     the first and the last are dropped, and a file only named `.tmp` is kept;
 #   - a new jar with no record written is not either, and is warned of;
+#   - a download completed beside the two is one, the repository is saved, the two are dropped and
+#     what was downloaded is kept: whether to save and what to drop are asked apart;
 #   - a list of records longer than a pipe holds, as a cold cache leaves, is read whole and the
 #     repository is saved.
 #
 # Then of repositories the Maven on this machine writes, in two runs at once, resolving from a
 # repository made here (repository-that-fails.py, beside this) and from nothing else. A run that
 # downloads one artifact whole and is then refused another with 429, as Central refuses, saves the
-# first, under the key and the path the restore recorded: what a job got before it failed is kept.
+# first, under the key and the path the restore recorded, and keeps it: what a job got before it
+# failed is kept.
 # The refusal leaves the resolver's record of it, which is dropped, and nothing that counts as a
 # download. The other run is killed, as a step's timeout kills it, in the middle of the download of
 # a jar whose pom was restored: what it was writing is dropped and does not count, the pom is found
@@ -106,6 +109,25 @@ fi
 decides "a jar with no record" ""
 if ! grep -q 'no _remote.repositories written' "$scratch/said"; then
     fail "a jar with no record: not warned of: $(cat "$scratch/said")"
+fi
+
+# A download completed beside a failure and half a file, as a job that got some of what it asked for
+# and was refused or killed on the rest leaves. Whether to save and what to drop are two questions,
+# and each answer is asked here where the other is the opposite of the case above.
+both="$scratch/both"
+recorded "$both"
+mkdir -p "$both/t/a/1" "$both/t/r/1" "$both/t/d/1"
+: > "$both/t/a/1/a-1.jar"
+printf 'a-1.jar>here=\n' > "$both/t/a/1/_remote.repositories"
+: > "$both/t/r/1/r-1.pom.lastUpdated"
+: > "$both/t/d/1/d-1.jar.6664302665837099650.tmp"
+decides "a download completed beside a failure and half a file" \
+    "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$both")"
+if [ -n "$(find "$both" \( -name '*.lastUpdated' -o -name '*.[0-9]*.tmp' \))" ]; then
+    fail "a download completed beside a failure and half a file: the failure or the half is kept"
+fi
+if [ ! -f "$both/t/a/1/a-1.jar" ] || [ ! -f "$both/t/a/1/_remote.repositories" ]; then
+    fail "a download completed beside a failure and half a file: what was downloaded is not kept"
 fi
 
 # A list of records longer than a pipe holds (64 KiB on Linux), as a cold cache leaves: it is
@@ -222,6 +244,10 @@ else
         "$scratch/refused-record"
     if [ -e "$refusal" ]; then
         fail "a download refused with 429: the refusal is kept"
+    fi
+    if [ ! -f "$scratch/refused-local/cached/t/a/1/a-1.jar" ] \
+        || [ ! -f "$scratch/refused-local/cached/t/a/1/_remote.repositories" ]; then
+        fail "a download completed, then one refused with 429: what was downloaded is not kept"
     fi
     if [ -n "$(find "$scratch/refused-local/cached/t/r" -name '_remote.repositories')" ]; then
         fail "a download refused with 429: recorded as downloaded: $(ls -R "$scratch/refused-local/cached/t/r")"

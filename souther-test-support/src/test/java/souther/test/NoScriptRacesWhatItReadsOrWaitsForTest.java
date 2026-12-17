@@ -6,10 +6,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -76,7 +74,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     @Test
     void everyStepThatWaitsSaysHowLongItMayTake() throws IOException {
         Path root = RepositoryLayout.ofWorkingDirectory().root();
-        Map<String, Boolean> waiting = stepsThatWait(scriptsThatWait(root), Workflow.everyOne(root));
+        List<Waiting> waiting = stepsThatWait(scriptsThatWait(root), Workflow.everyOne(root));
         assertFalse(waiting.isEmpty(), "no step of a job waits: what is asked here asks nothing");
         assertEquals(List.of(), unbounded(waiting),
                 "steps that run a wait, and neither they nor their job say timeout-minutes");
@@ -128,12 +126,18 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                             sleep 1
                           done
                       - run: echo none
+                  twice:
+                    steps:
+                      - uses: ./.github/actions/verify-cache
+                      - uses: ./.github/actions/verify-cache
+                        timeout-minutes: 3
                 """);
         assertEquals(List.of(
                         ".github/workflows/a.yml neither: ./.github/actions/verify-cache",
                         ".github/workflows/a.yml neither: ./.github/actions/maven/listen",
                         ".github/workflows/a.yml neither: ./verify.sh",
-                        ".github/workflows/a.yml neither: Wait for the server"),
+                        ".github/workflows/a.yml neither: Wait for the server",
+                        ".github/workflows/a.yml twice: ./.github/actions/verify-cache"),
                 unbounded(stepsThatWait(Set.of("verify.sh"), List.of(byScript, inline, workflow))));
     }
 
@@ -151,7 +155,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                 "find \"$repository\" | \\\n    head -n 1").map(it -> found(INTO_A_READER_THAT_STOPS, it)).toList());
     }
 
-    /** Of a step, what it runs is shell, and what it is called is not. */
+    /** Of a step, what it runs is shell, and what it is called is not; and each step is read, however it is called. */
     @Test
     void aStepIsReadForWhatItRunsAndNotForWhatItIsCalled() {
         Workflow workflow = Workflow.of(".github/workflows/a.yml", """
@@ -160,46 +164,56 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                     steps:
                       - name: Say why find | head is not written here
                         run: ./bin/verify.sh
-                      - run: |
+                      - name: List
+                        run: |
                           find "$repository" |
                               command head -n 1
+                      - name: List
+                        run: echo listed
                 """);
-        assertEquals(List.of(".github/workflows/a.yml j: find \"$repository\" |"),
-                found(INTO_A_READER_THAT_STOPS, runs(List.of(workflow))));
+        assertEquals(List.of(".github/workflows/a.yml j: List"), found(INTO_A_READER_THAT_STOPS, runs(List.of(workflow))));
     }
 
     private static boolean found(Pattern pattern, String text) {
         return pattern.matcher(text).find();
     }
 
-    /** Where, of what each runs, <pattern> is found. */
-    private static List<String> found(Pattern pattern, Map<String, String> shell) {
-        List<String> where = new ArrayList<>();
-        shell.forEach((at, code) -> {
-            if (found(pattern, code)) {
-                where.add(at);
-            }
-        });
-        return where;
+    /**
+     * Shell this repository runs, and what it is said as. Two may be said alike, two steps of one
+     * name or two scripts of one file name, so each is one of a list, and never a key.
+     */
+    private record Shell(String where, String code) {
     }
 
-    /** The shell this repository runs, by where it is: each script, and each step's run. */
-    private static Map<String, String> shell() throws IOException {
+    /**
+     * A step of a job that runs a wait, by what it is said as, and whether it or its job says how
+     * long it may take.
+     */
+    private record Waiting(String where, boolean bounded) {
+    }
+
+    /** Where, of what each runs, <pattern> is found. */
+    private static List<String> found(Pattern pattern, List<Shell> shell) {
+        return shell.stream().filter(it -> found(pattern, it.code())).map(Shell::where).toList();
+    }
+
+    /** The shell this repository runs: each script, and each step's run. */
+    private static List<Shell> shell() throws IOException {
         Path root = RepositoryLayout.ofWorkingDirectory().root();
-        Map<String, String> shell = new LinkedHashMap<>();
+        List<Shell> shell = new ArrayList<>();
         for (Path script : scripts(root)) {
-            shell.put(root.relativize(script).toString(), code(Files.readString(script)));
+            shell.add(new Shell(root.relativize(script).toString(), code(Files.readString(script))));
         }
-        shell.putAll(runs(Workflow.everyOne(root)));
+        shell.addAll(runs(Workflow.everyOne(root)));
         return shell;
     }
 
-    /** What each step of <workflows> runs, by where it is. */
-    private static Map<String, String> runs(List<Workflow> workflows) {
-        Map<String, String> runs = new LinkedHashMap<>();
+    /** What each step of <workflows> runs. */
+    private static List<Shell> runs(List<Workflow> workflows) {
+        List<Shell> runs = new ArrayList<>();
         for (Workflow workflow : workflows) {
             for (Workflow.Step step : workflow.steps()) {
-                runs.merge(step.where(), code(step.run()), (one, other) -> one + "\n" + other);
+                runs.add(new Shell(step.where(), code(step.run())));
             }
         }
         return runs;
@@ -211,7 +225,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
      * <scripts>, the scripts that wait, or where it uses a composite action, of <workflows>, a step
      * of which runs one.
      */
-    private static Map<String, Boolean> stepsThatWait(Set<String> scripts, List<Workflow> workflows) {
+    private static List<Waiting> stepsThatWait(Set<String> scripts, List<Workflow> workflows) {
         Set<String> actions = new LinkedHashSet<>();
         int before;
         do {
@@ -222,13 +236,13 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                 }
             }
         } while (actions.size() > before);
-        Map<String, Boolean> waiting = new LinkedHashMap<>();
+        List<Waiting> waiting = new ArrayList<>();
         for (Workflow workflow : workflows) {
             for (Workflow.Job job : workflow.jobs()) {
                 for (Workflow.Step step : job.steps()) {
                     if (waits(step, scripts, actions)) {
-                        waiting.put(step.where(), job.yaml().containsKey("timeout-minutes")
-                                || step.yaml().containsKey("timeout-minutes"));
+                        waiting.add(new Waiting(step.where(), job.yaml().containsKey("timeout-minutes")
+                                || step.yaml().containsKey("timeout-minutes")));
                     }
                 }
             }
@@ -236,8 +250,8 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         return waiting;
     }
 
-    private static List<String> unbounded(Map<String, Boolean> waiting) {
-        return waiting.entrySet().stream().filter(it -> !it.getValue()).map(Map.Entry::getKey).toList();
+    private static List<String> unbounded(List<Waiting> waiting) {
+        return waiting.stream().filter(it -> !it.bounded()).map(Waiting::where).toList();
     }
 
     private static boolean waits(Workflow.Step step, Set<String> scripts, Set<String> actions) {
@@ -245,26 +259,30 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         return found(WAITS, runs) || scripts.stream().anyMatch(runs::contains) || actions.stream().anyMatch(step::uses);
     }
 
-    /** The scripts that wait, and the ones that run them, by file name: what one runs names the other. */
+    /**
+     * The names of the scripts that wait, and of the ones that run them: what one runs names the
+     * other by its file name, which two scripts may share, so each is read, and a name waits where any
+     * script of that name does.
+     */
     private static Set<String> scriptsThatWait(Path root) throws IOException {
-        Map<String, String> runs = new LinkedHashMap<>();
+        List<Shell> runs = new ArrayList<>();
         for (Path script : scripts(root)) {
-            runs.put(script.getFileName().toString(), code(Files.readString(script)));
+            runs.add(new Shell(script.getFileName().toString(), code(Files.readString(script))));
         }
         Set<String> waiting = new LinkedHashSet<>();
-        runs.forEach((script, code) -> {
-            if (found(WAITS, code)) {
-                waiting.add(script);
+        for (Shell script : runs) {
+            if (found(WAITS, script.code())) {
+                waiting.add(script.where());
             }
-        });
+        }
         int before;
         do {
             before = waiting.size();
-            runs.forEach((script, code) -> {
-                if (waiting.stream().anyMatch(code::contains)) {
-                    waiting.add(script);
+            for (Shell script : runs) {
+                if (waiting.stream().anyMatch(script.code()::contains)) {
+                    waiting.add(script.where());
                 }
-            });
+            }
         } while (waiting.size() > before);
         return waiting;
     }
