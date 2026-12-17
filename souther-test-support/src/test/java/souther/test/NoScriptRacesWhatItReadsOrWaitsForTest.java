@@ -28,8 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * through {@code | head}, and a cold cache's list killed the step. What such a reader reads is given
  * it whole, or what it answers is asked of the shell: {@code [[ ]]}, {@code ${text%%$'\n'*}}. What is
  * found is the readers written here, {@code head}, {@code read}, {@code grep} with {@code -q},
- * {@code -m}, {@code -l} or {@code -L} and {@code sed} that quits, after a pipe, a line break or
- * {@code command}; that is the forms a script of this repository writes them in, read by a pattern,
+ * {@code -m}, {@code -l} or {@code -L} and {@code sed} that quits, after a pipe, {@code |} or
+ * {@code |&}, a line break or {@code command}; that is the forms a script of this repository writes them in, read by a pattern,
  * and not every way the shell could be told to run one.
  *
  * <p>A wait is two questions with two owners. Whether what it waits for is ready, or has stopped, is
@@ -44,11 +44,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class NoScriptRacesWhatItReadsOrWaitsForTest {
 
     /**
-     * A pipe, not an or, then any space, line breaks and continued lines, and {@code command}, into
-     * a reader that stops before the end.
+     * A pipe, {@code |} or {@code |&}, not an or, then any space, line breaks and continued lines, and
+     * {@code command}, into a reader that stops before the end.
      */
     private static final Pattern INTO_A_READER_THAT_STOPS = Pattern.compile(
-            "(?<![|])\\|(?![|])(?:\\s|\\\\\\n)*(?:command\\s+)?(?:head\\b|read\\b"
+            "(?<![|])\\|&?(?![|])(?:\\s|\\\\\\n)*(?:command\\s+)?(?:head\\b|read\\b"
                     + "|grep\\b[^|\\n]*\\s-(?:-quiet|-silent|-max-count|-files-with|[A-Za-z]*[qlmL])"
                     + "|sed\\b[^|\\n]*[;{'0-9]\\s*q\\s*[;}'])");
 
@@ -62,19 +62,22 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
 
     @Test
     void nothingIsPipedIntoAReaderThatStopsBeforeItsEnd() throws IOException {
-        assertEquals(List.of(), found(INTO_A_READER_THAT_STOPS, shell()),
+        Path root = RepositoryLayout.ofWorkingDirectory().root();
+        assertEquals(List.of(), found(INTO_A_READER_THAT_STOPS, shell(scripts(root), Workflow.everyOne(root))),
                 "pipes into a reader that may stop before what writes them has written all");
     }
 
     @Test
     void noWaitGivesUpAfterACountOfTries() throws IOException {
-        assertEquals(List.of(), found(COUNTED_WAIT, shell()), "waits that give up after a count of tries");
+        Path root = RepositoryLayout.ofWorkingDirectory().root();
+        assertEquals(List.of(), found(COUNTED_WAIT, shell(scripts(root), Workflow.everyOne(root))),
+                "waits that give up after a count of tries");
     }
 
     @Test
     void everyStepThatWaitsSaysHowLongItMayTake() throws IOException {
         Path root = RepositoryLayout.ofWorkingDirectory().root();
-        List<Waiting> waiting = stepsThatWait(scriptsThatWait(root), Workflow.everyOne(root));
+        List<Waiting> waiting = stepsThatWait(waitingNames(scripts(root)), Workflow.everyOne(root));
         assertFalse(waiting.isEmpty(), "no step of a job waits: what is asked here asks nothing");
         assertEquals(List.of(), unbounded(waiting),
                 "steps that run a wait, and neither they nor their job say timeout-minutes");
@@ -133,12 +136,25 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                         timeout-minutes: 3
                 """);
         assertEquals(List.of(
-                        ".github/workflows/a.yml neither: ./.github/actions/verify-cache",
-                        ".github/workflows/a.yml neither: ./.github/actions/maven/listen",
-                        ".github/workflows/a.yml neither: ./verify.sh",
-                        ".github/workflows/a.yml neither: Wait for the server",
-                        ".github/workflows/a.yml twice: ./.github/actions/verify-cache"),
+                        ".github/workflows/a.yml neither steps[0]: ./.github/actions/verify-cache",
+                        ".github/workflows/a.yml neither steps[1]: ./.github/actions/maven/listen",
+                        ".github/workflows/a.yml neither steps[2]: ./verify.sh",
+                        ".github/workflows/a.yml neither steps[3]: Wait for the server",
+                        ".github/workflows/a.yml twice steps[0]: ./.github/actions/verify-cache"),
                 unbounded(stepsThatWait(Set.of("verify.sh"), List.of(byScript, inline, workflow))));
+    }
+
+    /**
+     * A script is one of a list, by its path, and what waits is a file name any of them has: two
+     * scripts of one name are both read, in either order, and a script that runs one that waits waits.
+     */
+    @Test
+    void everyScriptOfANameIsReadForWhetherItWaits() {
+        Script waiting = new Script(Path.of("bin/verify.sh"), "while [ ! -s port ]; do sleep 1; done");
+        Script not = new Script(Path.of("packaging/verify.sh"), "echo done");
+        Script running = new Script(Path.of("bin/release.sh"), "\"$here/verify.sh\"");
+        assertEquals(List.of(Set.of("verify.sh", "release.sh"), Set.of("verify.sh", "release.sh")), List.of(
+                waitingNames(List.of(waiting, not, running)), waitingNames(List.of(running, not, waiting))));
     }
 
     /** What the first pattern is to find, and a form that reads to the end, which it is not. */
@@ -147,15 +163,20 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         assertFalse(found(INTO_A_READER_THAT_STOPS, "head -n 20 <<< \"$records\" >&2"));
         assertFalse(found(INTO_A_READER_THAT_STOPS, "printf '%s\\n' \"$x\" | while IFS= read -r l; do :; done"));
         assertFalse(found(INTO_A_READER_THAT_STOPS, code("# printf '%s\\n' \"$records\" | head -n 20")));
-        assertEquals(List.of(true, true, true, true, true), Stream.of(
+        assertEquals(List.of(true, true, true, true, true, true), Stream.of(
                 "printf '%s\\n' \"$records\" | head -n 20 >&2",
                 "if ! printf '%s' \"$v\" | grep -Eq '^[0-9]+$'; then",
                 "git ls-remote o | read first",
                 "find \"$repository\" |\n    command head -n 1",
-                "find \"$repository\" | \\\n    head -n 1").map(it -> found(INTO_A_READER_THAT_STOPS, it)).toList());
+                "find \"$repository\" | \\\n    head -n 1",
+                "seq 100000 |& head -n 1").map(it -> found(INTO_A_READER_THAT_STOPS, it)).toList());
     }
 
-    /** Of a step, what it runs is shell, and what it is called is not; and each step is read, however it is called. */
+    /**
+     * Of a step, what it runs is shell, and what it is called is not; each step is read apart, however
+     * it is called: two of one name that both pipe into a reader that stops are two, and two of one
+     * name that do not are none, whatever a reading of the two as one would find where they meet.
+     */
     @Test
     void aStepIsReadForWhatItRunsAndNotForWhatItIsCalled() {
         Workflow workflow = Workflow.of(".github/workflows/a.yml", """
@@ -169,9 +190,14 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                           find "$repository" |
                               command head -n 1
                       - name: List
-                        run: echo listed
+                        run: git ls-remote o | read first
+                      - name: Inspect
+                        run: "echo done # |"
+                      - name: Inspect
+                        run: head -n 1 input.txt
                 """);
-        assertEquals(List.of(".github/workflows/a.yml j: List"), found(INTO_A_READER_THAT_STOPS, runs(List.of(workflow))));
+        assertEquals(List.of(".github/workflows/a.yml j steps[1]: List", ".github/workflows/a.yml j steps[2]: List"),
+                found(INTO_A_READER_THAT_STOPS, runs(List.of(workflow))));
     }
 
     private static boolean found(Pattern pattern, String text) {
@@ -179,10 +205,20 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     }
 
     /**
-     * Shell this repository runs, and what it is said as. Two may be said alike, two steps of one
-     * name or two scripts of one file name, so each is one of a list, and never a key.
+     * Shell this repository runs, a script or a step's run, and where it is, as a test says it to a
+     * reader. Each is one of a list, and never a key: what a step is called, or a script's file name,
+     * two may share.
      */
     private record Shell(String where, String code) {
+    }
+
+    /** A script, by its path in the repository, and what it runs. */
+    private record Script(Path path, String code) {
+
+        /** What another names it by: its file name, which two scripts may share. */
+        String name() {
+            return path.getFileName().toString();
+        }
     }
 
     /**
@@ -197,14 +233,13 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         return shell.stream().filter(it -> found(pattern, it.code())).map(Shell::where).toList();
     }
 
-    /** The shell this repository runs: each script, and each step's run. */
-    private static List<Shell> shell() throws IOException {
-        Path root = RepositoryLayout.ofWorkingDirectory().root();
+    /** The shell this repository runs: each of <scripts>, and each run of a step of <workflows>. */
+    private static List<Shell> shell(List<Script> scripts, List<Workflow> workflows) {
         List<Shell> shell = new ArrayList<>();
-        for (Path script : scripts(root)) {
-            shell.add(new Shell(root.relativize(script).toString(), code(Files.readString(script))));
+        for (Script script : scripts) {
+            shell.add(new Shell(script.path().toString(), script.code()));
         }
-        shell.addAll(runs(Workflow.everyOne(root)));
+        shell.addAll(runs(workflows));
         return shell;
     }
 
@@ -260,27 +295,24 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     }
 
     /**
-     * The names of the scripts that wait, and of the ones that run them: what one runs names the
-     * other by its file name, which two scripts may share, so each is read, and a name waits where any
-     * script of that name does.
+     * The names of <scripts> that wait, and of the ones that run them: what one runs names the other
+     * by its file name, which two scripts may share, so a name waits where any script of that name
+     * does. That is more than the script a step runs where two share a name, and asks a step that
+     * runs the other to say how long it may take: what a name runs is not read here.
      */
-    private static Set<String> scriptsThatWait(Path root) throws IOException {
-        List<Shell> runs = new ArrayList<>();
-        for (Path script : scripts(root)) {
-            runs.add(new Shell(script.getFileName().toString(), code(Files.readString(script))));
-        }
+    private static Set<String> waitingNames(List<Script> scripts) {
         Set<String> waiting = new LinkedHashSet<>();
-        for (Shell script : runs) {
+        for (Script script : scripts) {
             if (found(WAITS, script.code())) {
-                waiting.add(script.where());
+                waiting.add(script.name());
             }
         }
         int before;
         do {
             before = waiting.size();
-            for (Shell script : runs) {
+            for (Script script : scripts) {
                 if (waiting.stream().anyMatch(script.code()::contains)) {
-                    waiting.add(script.where());
+                    waiting.add(script.name());
                 }
             }
         } while (waiting.size() > before);
@@ -292,14 +324,18 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         return text.lines().filter(line -> !line.strip().startsWith("#")).collect(Collectors.joining("\n"));
     }
 
-    /** Every shell script of bin, packaging and the actions. */
-    private static List<Path> scripts(Path root) throws IOException {
-        List<Path> scripts = new ArrayList<>();
+    /** Every shell script of bin, packaging and the actions, read once, by its path from <root>. */
+    private static List<Script> scripts(Path root) throws IOException {
+        List<Path> paths = new ArrayList<>();
         for (String directory : List.of("bin", "packaging", ".github")) {
             try (Stream<Path> walked = Files.walk(root.resolve(directory))) {
-                walked.filter(Files::isRegularFile).filter(it -> it.toString().endsWith(".sh")).forEach(scripts::add);
+                walked.filter(Files::isRegularFile).filter(it -> it.toString().endsWith(".sh")).forEach(paths::add);
             }
         }
-        return scripts.stream().sorted().toList();
+        List<Script> scripts = new ArrayList<>();
+        for (Path path : paths.stream().sorted().toList()) {
+            scripts.add(new Script(root.relativize(path), code(Files.readString(path))));
+        }
+        return scripts;
     }
 }

@@ -7,12 +7,11 @@
 #
 #   - no record, as of a job that stopped before its restore was done, saves nothing and passes;
 #     and nor does a record whose repository is not there;
-#   - what no download completed leaves is not a download: a failure (`.lastUpdated`), metadata,
-#     checksums, and a download cut short (`<file>.<digits>.tmp`, nested as the resolver nests it);
-#     the first and the last are dropped, and a file only named `.tmp` is kept;
-#   - a new jar with no record written is not either, and is warned of;
-#   - a download completed beside the two is one, the repository is saved, the two are dropped and
-#     what was downloaded is kept: whether to save and what to drop are asked apart;
+#   - a new jar with no record written is no download, and is warned of;
+#   - a download completed, a failure (`.lastUpdated`) and a download cut short
+#     (`<file>.<digits>.tmp`, nested as the resolver nests it), each there or not, in all eight ways:
+#     the repository is saved where a download completed, and what is kept is every file that was
+#     there but the failure and what was cut short, each as it was, a file named near them included;
 #   - a list of records longer than a pipe holds, as a cold cache leaves, is read whole and the
 #     repository is saved.
 #
@@ -90,45 +89,80 @@ recorded "$scratch/absent"
 decides "no repository" ""
 
 recorded "$repo"
-mkdir -p "$repo/org/example/a/1"
-: > "$repo/org/example/a/1/a-1.jar.lastUpdated"
-: > "$repo/org/example/a/1/a-1.pom.6664302665837099650.tmp.15057215182500849479.tmp"
-: > "$repo/org/example/a/1/notes.tmp"
-: > "$repo/org/example/a/1/a-1.pom.sha1"
-: > "$repo/org/example/a/maven-metadata-central.xml"
-: > "$repo/org/example/a/resolver-status.properties"
-decides "what no download completed" ""
-if [ -n "$(find "$repo" \( -name '*.lastUpdated' -o -name '*.[0-9]*.tmp' \))" ]; then
-    fail "what no download completed: a failure or half a file is kept"
-fi
-if [ ! -e "$repo/org/example/a/1/notes.tmp" ]; then
-    fail "a file only named .tmp is dropped"
-fi
-
-: > "$repo/org/example/a/1/a-1.jar"
+mkdir -p "$repo/t/a/1"
+: > "$repo/t/a/1/a-1.jar"
 decides "a jar with no record" ""
 if ! grep -q 'no _remote.repositories written' "$scratch/said"; then
     fail "a jar with no record: not warned of: $(cat "$scratch/said")"
 fi
 
-# A download completed beside a failure and half a file, as a job that got some of what it asked for
-# and was refused or killed on the rest leaves. Whether to save and what to drop are two questions,
-# and each answer is asked here where the other is the opposite of the case above.
-both="$scratch/both"
-recorded "$both"
-mkdir -p "$both/t/a/1" "$both/t/r/1" "$both/t/d/1"
-: > "$both/t/a/1/a-1.jar"
-printf 'a-1.jar>here=\n' > "$both/t/a/1/_remote.repositories"
-: > "$both/t/r/1/r-1.pom.lastUpdated"
-: > "$both/t/d/1/d-1.jar.6664302665837099650.tmp"
-decides "a download completed beside a failure and half a file" \
-    "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$both")"
-if [ -n "$(find "$both" \( -name '*.lastUpdated' -o -name '*.[0-9]*.tmp' \))" ]; then
-    fail "a download completed beside a failure and half a file: the failure or the half is kept"
-fi
-if [ ! -f "$both/t/a/1/a-1.jar" ] || [ ! -f "$both/t/a/1/_remote.repositories" ]; then
-    fail "a download completed beside a failure and half a file: what was downloaded is not kept"
-fi
+# Each file under <directory> but the ones named after it, by its path there, with a checksum of what
+# it holds, in an order of their paths.
+listing() {
+    local directory="$1" file skip kept
+    shift
+    (cd "$directory" && find . -type f) | LC_ALL=C sort | while IFS= read -r file; do
+        kept=true
+        for skip in "$@"; do
+            if [ "$file" = "./$skip" ]; then
+                kept=false
+            fi
+        done
+        if [ "$kept" = true ]; then
+            printf '%s %s\n' "$file" "$(cksum < "$directory/$file")"
+        fi
+    done
+}
+
+# Whether to save and what to drop are two questions, of three things a job may leave, each there
+# or not whatever the others are: a download completed, which is saved; a failure recorded, and a
+# download cut short, nested as the resolver nests it, which are dropped. Each of the eight answers
+# both: it saves where a download completed and only there, and what it keeps is every file that was
+# there but those, each as it was. That is said of each file by its name here and not by a pattern of
+# what to-save.sh drops, and every repository holds what is to be kept beside them: what the restore
+# brought, with its record and a checksum, metadata, and two files named near what is dropped.
+each_of() {
+    local downloaded="$1" refused="$2" partial="$3"
+    local name="downloaded $downloaded, refused $refused, cut short $partial"
+    local repository="$scratch/case-$downloaded-$refused-$partial" record="$scratch/case-$downloaded-$refused-$partial.record"
+    local dropped=() expected="" kept
+    recorded "$repository" "$record"
+    mkdir -p "$repository/t/c/1" "$repository/t/a/1" "$repository/t/r/1" "$repository/t/d/1"
+    printf 'c' > "$repository/t/c/1/c-1.jar"
+    printf 'c-1.jar>here=\n' > "$repository/t/c/1/_remote.repositories"
+    touch -t 200001010000 "$repository/t/c/1/c-1.jar" "$repository/t/c/1/_remote.repositories"
+    printf 's' > "$repository/t/c/1/c-1.jar.sha1"
+    printf 'm' > "$repository/t/c/maven-metadata-here.xml"
+    printf 'n' > "$repository/t/d/1/notes.tmp"
+    printf 'n' > "$repository/t/d/1/d-1.jar.1notes.tmp"
+    if [ "$downloaded" = true ]; then
+        printf 'a' > "$repository/t/a/1/a-1.jar"
+        printf 'a-1.jar>here=\n' > "$repository/t/a/1/_remote.repositories"
+        expected="$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$repository")"
+    fi
+    if [ "$refused" = true ]; then
+        printf 'e' > "$repository/t/r/1/r-1.pom.lastUpdated"
+        dropped+=(t/r/1/r-1.pom.lastUpdated)
+    fi
+    if [ "$partial" = true ]; then
+        printf 'p' > "$repository/t/d/1/d-1.jar.6664302665837099650.tmp"
+        printf 'p' > "$repository/t/d/1/d-1.pom.6664302665837099650.tmp.15057215182500849479.tmp"
+        dropped+=(t/d/1/d-1.jar.6664302665837099650.tmp t/d/1/d-1.pom.6664302665837099650.tmp.15057215182500849479.tmp)
+    fi
+    # An empty array is unbound to the bash 3.2 of macOS under set -u, so it is expanded only when set.
+    kept="$(listing "$repository" ${dropped[@]+"${dropped[@]}"})"
+    decides "$name" "$expected" "$record"
+    if [ "$(listing "$repository")" != "$kept" ]; then
+        fail "$name: kept not what was there but what is dropped: $(cd "$repository" && find . -type f | LC_ALL=C sort)"
+    fi
+}
+for downloaded in false true; do
+    for refused in false true; do
+        for partial in false true; do
+            each_of "$downloaded" "$refused" "$partial"
+        done
+    done
+done
 
 # A list of records longer than a pipe holds (64 KiB on Linux), as a cold cache leaves: it is
 # written whole wherever it goes, and what to save is still said. What a pipe holds is bytes, so

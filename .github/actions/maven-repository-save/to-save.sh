@@ -50,7 +50,9 @@ if [ ! -d "$repository" ]; then
   exit 0
 fi
 
-find "$repository" -type f \( -name '*.lastUpdated' -o -name '*.[0-9]*.tmp' \) -delete
+# The digits are said by a regular expression, which GNU's find and the BSD one read alike: a name's
+# pattern has no way to say one digit or more, and `*.[0-9]*.tmp` is a digit and then anything.
+find "$repository" -type f \( -name '*.lastUpdated' -o -regex '.*\.[0-9][0-9]*\.tmp' \) -delete
 
 records="$(find "$repository" -type f -name '_remote.repositories' -newer "$record")"
 if [ -z "$records" ]; then
