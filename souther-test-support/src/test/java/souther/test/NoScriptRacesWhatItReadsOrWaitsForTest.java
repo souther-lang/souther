@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -22,12 +24,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * {@code packaging} and the actions, and the {@code run} of every step of a workflow or a composite
  * action that bash runs, each with no comment line.
  *
- * <p>Two kinds of check are here, and they promise different things. Of the workflows, which shell
- * runs a step's run and whether a step that runs a wait says how long it may take are read from the
- * YAML they are, and the check is whole. Of the shell, the check is a lint: it finds the forms known
+ * <p>Two kinds of check are here, and they promise different things. Which shell runs a step's run
+ * is read from the YAML, and that check is whole over what it knows: the shells GitHub names and the
+ * runners it hosts, by their labels; a step whose shell is anything else, a self-hosted runner's
+ * included, is refused until it says one. Of the shell, the check is a lint: it finds the forms known
  * here to race, as a pattern over the text, and promises nothing of any other way to write the same.
- * What the shell does is held by running it: shellcheck reads the scripts in CI, and the scripts a
- * job relies on are run by the job.
+ * So the waits it asks to be bounded are the ones it finds, and every one of those is asked of: a
+ * wait written another way is not found. What the shell does is held by running it: shellcheck
+ * reads the scripts in CI, and the scripts a job relies on are run by the job.
  *
  * <p>A pipe into a reader that stops before the end closes it while what writes it may have more to
  * write; that writer is killed by SIGPIPE, and under {@code pipefail} the pipeline fails with it.
@@ -44,10 +48,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * What is found of that is a {@code for} over {@code $(seq …)} or {@code {1..N}} that sleeps. How
  * long a wait may take is the workflow's, as a {@code timeout-minutes}, which ends a wait on what
  * hangs, and which GitHub reads of a job and of a job's step and of nothing in a composite action.
- * A wait is a loop that sleeps until something is so, and a question whether a process still runs,
- * found in the text. So a step of a job that runs one, written in its own {@code run}, in a script
- * it runs or in a composite action it uses, says how long it may take, or its job does; text that
- * only mentions a wait asks for it too, which costs a line of YAML.
+ * A wait found is a loop that sleeps until something is so, and a question whether a process still
+ * runs, in the text. So a step of a job that runs one found, written in its own {@code run} that bash
+ * runs, in a script its run names by the script's file name, whatever shell runs it, or in a
+ * composite action it uses, says how long it may take, or its job does; text that only mentions a
+ * wait asks for it too, which costs a line of YAML. A script run by a name built some other way is
+ * not found.
  */
 class NoScriptRacesWhatItReadsOrWaitsForTest {
 
@@ -85,7 +91,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     @Test
     void everyStepSaysTheShellItRunsWithWhereItsRunnersDoNot() throws IOException {
         assertEquals(List.of(), untold(Workflow.everyOne(RepositoryLayout.ofWorkingDirectory().root())),
-                "steps whose shell the text does not tell, on runners an expression names: say shell:");
+                "steps whose shell the text does not tell: say shell: bash, sh, pwsh, powershell, cmd or python");
     }
 
     @Test
@@ -149,6 +155,8 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                       - run: echo none
                       - shell: pwsh
                         run: Start-Sleep 1; while ($true) { sleep 1 }
+                      - shell: pwsh
+                        run: bash ./verify.sh
                   twice:
                     runs-on: ubuntu-latest
                     steps:
@@ -161,6 +169,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                         ".github/workflows/a.yml neither steps[1]: ./.github/actions/maven/listen",
                         ".github/workflows/a.yml neither steps[2]: ./verify.sh",
                         ".github/workflows/a.yml neither steps[3]: Wait for the server",
+                        ".github/workflows/a.yml neither steps[6]: bash ./verify.sh",
                         ".github/workflows/a.yml twice steps[0]: ./.github/actions/verify-cache"),
                 unbounded(stepsThatWait(Set.of("verify.sh"), List.of(byScript, inline, workflow))));
     }
@@ -199,8 +208,10 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     /**
      * Of a step, what it runs is shell, and what it is called is not; each step is read apart, however
      * it is called, and by the shell that runs it: two of one name that both pipe into a reader that
-     * stops are two, a run pwsh runs is not bash's, a matrix's runners are read from the matrix, and a
-     * step whose shell the text does not tell is told apart.
+     * stops are two, a run pwsh runs is not bash's, a matrix's runners are read from the matrix, a
+     * job's default is the shell of its steps, and a step whose shell the text does not tell, on a
+     * runner GitHub does not host or by a shell named otherwise than GitHub names its own, is told
+     * apart.
      */
     @Test
     void aStepIsReadForWhatItRunsAndByTheShellThatRunsIt() {
@@ -219,6 +230,11 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                         run: git ls-remote o | read first
                       - name: Inspect
                         run: head -n 1 input.txt
+                      - shell:
+                        run: echo done
+                      - run: |
+                          # the first command names the step
+                          find . | head -n 1
                   windows:
                     runs-on: windows-latest
                     steps:
@@ -247,11 +263,121 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                     runs-on: ${{ inputs.runner }}
                     steps:
                       - run: echo done
+                  hosted:
+                    runs-on: self-hosted
+                    steps:
+                      - run: echo done
+                      - shell: ${{ inputs.shell }}
+                        run: echo done
+                      - shell: bash -e {0}
+                        run: echo done
+                      - shell: bash
+                        run: echo done
+                  computed:
+                    strategy:
+                      matrix: ${{ fromJSON(inputs.matrix) }}
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                      - run: echo done
+                  included:
+                    strategy:
+                      matrix:
+                        os: [ubuntu-latest]
+                        include: ${{ fromJSON(inputs.extra) }}
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                      - run: echo done
+                  defaulted:
+                    runs-on: self-hosted
+                    defaults:
+                      run:
+                        shell: bash
+                    steps:
+                      - run: find . | head -n 1
+                """);
+        Workflow action = Workflow.of(".github/actions/a/action.yml", """
+                runs:
+                  using: composite
+                  steps:
+                    - run: echo done
+                    - shell: bash
+                      run: echo done
+                """);
+        Workflow defaults = Workflow.of(".github/workflows/b.yml", """
+                defaults:
+                  run:
+                    shell: bash
+                jobs:
+                  hosted:
+                    runs-on: self-hosted
+                    steps:
+                      - run: find . | head -n 1
+                  own:
+                    runs-on: ubuntu-latest
+                    defaults:
+                      run:
+                        shell: pwsh
+                    steps:
+                      - run: find . | head -n 1
                 """);
         assertEquals(List.of(List.of(".github/workflows/a.yml j steps[1]: List", ".github/workflows/a.yml j steps[2]: List",
-                                ".github/workflows/a.yml linux steps[0]: find . | head -n 1"),
-                        List.of(".github/workflows/a.yml mixed steps[0]: echo done", ".github/workflows/a.yml unnamed steps[0]: echo done")),
-                List.of(found(INTO_A_READER_THAT_STOPS, runs(List.of(workflow))), untold(List.of(workflow))));
+                                ".github/workflows/a.yml j steps[5]: find . | head -n 1",
+                                ".github/workflows/a.yml linux steps[0]: find . | head -n 1",
+                                ".github/workflows/a.yml defaulted steps[0]: find . | head -n 1",
+                                ".github/workflows/b.yml hosted steps[0]: find . | head -n 1"),
+                        List.of(".github/workflows/a.yml j steps[4]: echo done",
+                                ".github/workflows/a.yml mixed steps[0]: echo done", ".github/workflows/a.yml unnamed steps[0]: echo done",
+                                ".github/workflows/a.yml hosted steps[0]: echo done", ".github/workflows/a.yml hosted steps[1]: echo done",
+                                ".github/workflows/a.yml hosted steps[2]: echo done",
+                                ".github/workflows/a.yml computed steps[0]: echo done", ".github/workflows/a.yml included steps[0]: echo done",
+                                ".github/actions/a/action.yml steps[0]: echo done")),
+                List.of(found(INTO_A_READER_THAT_STOPS, runs(List.of(workflow, defaults))),
+                        untold(List.of(workflow, action, defaults))));
+    }
+
+    /**
+     * A scalar is read as GitHub reads it: true and false the only booleans, nothing the only null,
+     * and every other plain value, a number, a time or a word YAML 1.1 takes for a boolean, its text;
+     * an alias is what its anchor names; a key {@code <<} merges nothing.
+     */
+    @Test
+    void aWorkflowIsReadAsGitHubReadsItsYaml() {
+        Workflow read = Workflow.of(".github/workflows/a.yml", """
+                on: push
+                jobs:
+                  j:
+                    number: 1
+                    quoted: '1'
+                    word: yes
+                    yes: True
+                    no: false
+                    none: ~
+                    time: 2026-01-01
+                    anchored: &a { x: 1 }
+                    aliased: *a
+                    <<: { merged: 1 }
+                """);
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("number", "1");
+        expected.put("quoted", "1");
+        expected.put("word", "yes");
+        expected.put("yes", true);
+        expected.put("no", false);
+        expected.put("none", null);
+        expected.put("time", "2026-01-01");
+        expected.put("anchored", Map.of("x", "1"));
+        expected.put("aliased", Map.of("x", "1"));
+        expected.put("<<", Map.of("merged", "1"));
+        assertEquals(expected, read.jobs().getFirst().yaml());
+    }
+
+    /** Each shell GitHub names is told as what it is, and any other name, or a command, is untold. */
+    @Test
+    void aShellIsToldByTheNamesGitHubGivesItsOwn() {
+        assertEquals(List.of(Workflow.Shell.BASH, Workflow.Shell.BASH, Workflow.Shell.OTHER, Workflow.Shell.OTHER,
+                        Workflow.Shell.OTHER, Workflow.Shell.OTHER, Workflow.Shell.UNTOLD, Workflow.Shell.UNTOLD, Workflow.Shell.UNTOLD),
+                Stream.of("bash", "sh", "pwsh", "powershell", "cmd", "python", "bash -e {0}", "zsh", "null")
+                        .map(Workflow.Shell::named).toList());
     }
 
     private static boolean found(Pattern pattern, String text) {
@@ -318,7 +444,8 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     /** The steps of <workflows> with a run whose shell the text does not tell. */
     private static List<String> untold(List<Workflow> workflows) {
         return workflows.stream().flatMap(it -> it.steps().stream())
-                .filter(step -> !step.run().isEmpty() && step.shell().isEmpty()).map(Workflow.Step::where).toList();
+                .filter(step -> !step.run().isEmpty() && step.shell() == Workflow.Shell.UNTOLD)
+                .map(Workflow.Step::where).toList();
     }
 
     /**
@@ -356,9 +483,15 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         return waiting.stream().filter(it -> !it.bounded()).map(Waiting::where).toList();
     }
 
+    /**
+     * Whether <step> runs a wait that is found: one written in what bash runs of it, which is read as
+     * shell; a script of <scripts> named in its run, whatever shell runs it, since any of them can
+     * run a script; or an action of <actions> it uses.
+     */
     private static boolean waits(Workflow.Step step, Set<String> scripts, Set<String> actions) {
-        String runs = bashRun(step);
-        return found(WAITS, runs) || scripts.stream().anyMatch(runs::contains) || actions.stream().anyMatch(step::uses);
+        String runs = code(step.run());
+        return found(WAITS, bashRun(step)) || scripts.stream().anyMatch(runs::contains)
+                || actions.stream().anyMatch(step::uses);
     }
 
     /**

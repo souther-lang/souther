@@ -84,5 +84,4 @@ runs:
         KEY: ${{ steps.key.outputs.key }}
         CACHED: ${{ inputs.path }}
       run: |
-        mkdir -p "$RUNNER_TEMP/maven-repository-restored"
-        printf 'key=%s\npath=%s\n' "$KEY" "$CACHED" > "$RUNNER_TEMP/maven-repository-restored/$CACHE"
+        "$GITHUB_ACTION_PATH/../maven-repository-save/record.sh" "$CACHE" "$KEY" "$CACHED"

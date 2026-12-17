@@ -23,7 +23,8 @@ runs:
       env:
         CACHE: ${{ inputs.cache }}
       run: |
-        "$GITHUB_ACTION_PATH/to-save.sh" "$RUNNER_TEMP/maven-repository-restored/$CACHE" >> "$GITHUB_OUTPUT"
+        record="$("$GITHUB_ACTION_PATH/record.sh" "$CACHE")"
+        "$GITHUB_ACTION_PATH/to-save.sh" "$record" >> "$GITHUB_OUTPUT"
     - if: steps.downloaded.outputs.any == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
