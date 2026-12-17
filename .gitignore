@@ -2,6 +2,9 @@
 target/
 *.class
 
+# Python's compiled scripts, written where a script runs without -B
+__pycache__/
+
 # Clojure tooling
 .cpcache/
 .clj-kondo/

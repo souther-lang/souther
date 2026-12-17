@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -28,6 +29,42 @@ import java.util.stream.Stream;
  * was written for, and finds in a step's name what only its {@code run} runs.
  */
 final class Workflow {
+
+    /** A runner named by a value of the job's matrix, by its name. */
+    private static final Pattern MATRIX = Pattern.compile("\\$\\{\\{\\s*matrix\\.([A-Za-z0-9_-]+)\\s*}}");
+
+    /** A runner GitHub hosts whose shell, where a step names none, is bash: Ubuntu and macOS. */
+    private static final Pattern BASH_RUNNER = Pattern.compile("(?:ubuntu|macos)-[A-Za-z0-9.-]+");
+
+    /** A runner GitHub hosts whose shell, where a step names none, is pwsh: Windows. */
+    private static final Pattern PWSH_RUNNER = Pattern.compile("windows-[A-Za-z0-9.-]+");
+
+    /**
+     * What runs a step's run, of what the text says: bash or sh, which the lint reads as shell; a
+     * shell that is not either; or untold, where the text names no shell this knows or a runner this
+     * does not, which a check refuses rather than takes for either. A shell is known by the names
+     * GitHub gives its own, and a command written in their place, with options and {@code {0}}, an
+     * expression, or a {@code shell:} with no value, is untold.
+     */
+    enum Shell {
+        BASH, OTHER, UNTOLD;
+
+        /** The shell a step, a job or a workflow names, as written. */
+        static Shell named(String shell) {
+            return switch (shell) {
+                case "bash", "sh" -> Shell.BASH;
+                case "pwsh", "powershell", "cmd", "python" -> OTHER;
+                default -> UNTOLD;
+            };
+        }
+
+        /** The shell of a runner's label, where a step names none. */
+        static Shell ofRunner(Object runner) {
+            String label = String.valueOf(runner);
+            return BASH_RUNNER.matcher(label).matches() ? Shell.BASH
+                    : PWSH_RUNNER.matcher(label).matches() ? OTHER : UNTOLD;
+        }
+    }
 
     private final String name;
     private final Map<String, Object> yaml;
@@ -101,10 +138,21 @@ final class Workflow {
         return "./" + Path.of(name).getParent().toString().replace('\\', '/');
     }
 
+    /** Of an action, the default of its input <input>, as written, or null where it says none. */
+    Object inputDefault(String input) {
+        return mapping(mapping(yaml.get("inputs")).get(input)).get("default");
+    }
+
     /** The jobs, in the order they are written. */
     List<Job> jobs() {
         List<Job> jobs = new ArrayList<>();
-        mapping(yaml.get("jobs")).forEach((job, body) -> jobs.add(new Job(name + " " + job, mapping(body))));
+        Object shell = shellOf(yaml);
+        mapping(yaml.get("jobs")).forEach((job, body) -> {
+            Map<String, Object> read = mapping(body);
+            Object byDefault = shellOf(read);
+            jobs.add(new Job(name + " " + job, read, byDefault != null ? Shell.named(String.valueOf(byDefault))
+                    : shell != null ? Shell.named(String.valueOf(shell)) : runnersShell(read)));
+        });
         return jobs;
     }
 
@@ -114,35 +162,101 @@ final class Workflow {
         for (Job job : jobs()) {
             steps.addAll(job.steps());
         }
-        steps.addAll(steps(name, mapping(yaml.get("runs")).get("steps")));
+        steps.addAll(steps(name, mapping(yaml.get("runs")).get("steps"), Shell.UNTOLD));
         return steps;
     }
 
-    private static List<Step> steps(String in, Object steps) {
+    private static List<Step> steps(String in, Object steps, Shell shell) {
         List<Step> read = new ArrayList<>();
         for (Object step : list(steps)) {
             Map<String, Object> body = mapping(step);
             String runs = String.valueOf(body.getOrDefault("run", "")).strip();
-            Object named = body.getOrDefault("name", body.getOrDefault("uses", runs.lines().findFirst().orElse("")));
-            read.add(new Step(in + " steps[" + read.size() + "]: " + named, body));
+            String firstCommand = runs.lines().map(String::strip).filter(line -> !line.startsWith("#")).findFirst().orElse("");
+            Object named = body.getOrDefault("name", body.getOrDefault("uses", firstCommand));
+            read.add(new Step(in + " steps[" + read.size() + "]: " + named, body, shell));
         }
         return read;
     }
 
-    /** A job: where it is, for a test to name it, and what it is written with. */
-    record Job(String where, Map<String, Object> yaml) {
+    /** The shell <yaml>, a workflow's or a job's, names for the runs of its steps, or null. */
+    private static Object shellOf(Map<String, Object> yaml) {
+        return mapping(mapping(yaml.get("defaults")).get("run")).get("shell");
+    }
+
+    /**
+     * The shell GitHub runs a step's run with on the runners of <job>, where the step and the job
+     * name none, as {@link Shell#ofRunner} reads a runner's label. A runner named
+     * {@code ${{ matrix.<name> }}} is each value the job's matrix gives that name, in its list or in
+     * an entry it includes. Where those are not all of one kind, where a label is not one GitHub
+     * hosts, as a self-hosted runner's is not, or where the runner is named by any other expression,
+     * a list of labels or a group, or where the matrix, or what it includes, is itself an expression,
+     * untold.
+     */
+    private static Shell runnersShell(Map<String, Object> job) {
+        Object runsOn = job.get("runs-on");
+        List<Object> runners = new ArrayList<>();
+        Matcher named = MATRIX.matcher(String.valueOf(runsOn));
+        if (named.matches()) {
+            Object strategy = job.get("strategy");
+            Object written = strategy instanceof Map<?, ?> map ? map.get("matrix") : null;
+            if (!(written instanceof Map<?, ?> read)) {
+                return Shell.UNTOLD;
+            }
+            Map<String, Object> matrix = strings(read);
+            Object values = matrix.get(named.group(1));
+            Object include = matrix.get("include");
+            if (include != null && !(include instanceof List<?>)) {
+                return Shell.UNTOLD;
+            }
+            if (values instanceof List<?> many) {
+                runners.addAll(many);
+            } else if (values != null) {
+                runners.add(values);
+            }
+            for (Object included : list(include)) {
+                if (!(included instanceof Map<?, ?> entry)) {
+                    return Shell.UNTOLD;
+                }
+                Object value = entry.get(named.group(1));
+                if (value != null) {
+                    runners.add(value);
+                }
+            }
+        } else {
+            runners.add(runsOn);
+        }
+        List<Shell> shells = runners.stream().map(Shell::ofRunner).distinct().toList();
+        return shells.size() == 1 ? shells.getFirst() : Shell.UNTOLD;
+    }
+
+    /**
+     * A job: where it is, for a test to name it, what it is written with, and the shell its steps'
+     * runs are run with where a step names none.
+     */
+    record Job(String where, Map<String, Object> yaml, Shell shell) {
 
         List<Step> steps() {
-            return Workflow.steps(where, yaml.get("steps"));
+            return Workflow.steps(where, yaml.get("steps"), shell);
         }
     }
 
     /**
      * A step: where it is, for a test to name it, by its place among its job's steps and what it is
-     * called, and what it is written with. What it is called is no step's own, and two may share it;
-     * where it is says which of them a test means, and it says it to a reader, not to a key.
+     * called, what it is written with, and the shell its job runs a step's run with where the step
+     * names none. What it is called is no step's own, and two may share it; where it is says which of
+     * them a test means, and it says it to a reader, not to a key.
      */
-    record Step(String where, Map<String, Object> yaml) {
+    record Step(String where, Map<String, Object> yaml, Shell byDefault) {
+
+        /** The shell its run is run with: the one it names, a {@code shell:} with no value naming none known. */
+        Shell shell() {
+            return yaml.containsKey("shell") ? Shell.named(String.valueOf(yaml.get("shell"))) : byDefault;
+        }
+
+        /** Whether its run is bash's, which reads it as a script of this repository is read. */
+        boolean runByBash() {
+            return shell() == Shell.BASH;
+        }
 
         /** The action it uses, as written, or "". */
         String uses() {
@@ -152,13 +266,14 @@ final class Workflow {
 
         /**
          * Whether it uses <action>, as GitHub resolves the name: one of this repository's, {@code ./}
-         * and a path, by the path as written, which a Linux runner reads as it is; one on GitHub,
-         * {@code owner/repository}, at whatever ref, by a name whose case GitHub does not read.
+         * and a path, by the path as written, which a Linux runner reads as it is, with or without a
+         * {@code /} after; one on GitHub, {@code owner/repository}, at whatever ref, by a name whose
+         * case GitHub does not read.
          */
         boolean uses(String action) {
             String uses = uses();
             if (action.startsWith("./")) {
-                return uses.equals(action);
+                return uses.equals(action) || uses.equals(action + "/");
             }
             int at = uses.indexOf('@');
             return at >= 0 && uses.substring(0, at).equalsIgnoreCase(action);
@@ -203,9 +318,12 @@ final class Workflow {
     }
 
     /**
-     * Booleans as GitHub reads them, true and false alone. YAML 1.1, which SnakeYAML reads, has
-     * {@code on}, {@code off}, {@code yes} and {@code no} besides, and a workflow's {@code on:} is
-     * the word.
+     * A plain scalar as GitHub reads a workflow: true and false, in the cases written here, are the
+     * only booleans, a plain empty value, {@code ~} and {@code null} are nothing, and every other is
+     * its text. YAML 1.1, which SnakeYAML reads, has {@code on}, {@code off}, {@code yes} and
+     * {@code no} for booleans besides, and a workflow's {@code on:} is the word; it reads numbers and
+     * times, where {@code cache: 1} and {@code cache: '1'} name one cache; and it merges a mapping
+     * into another by a key {@code <<}, which GitHub reads as a key like any other.
      */
     private static final class TrueAndFalseAlone extends Resolver {
 
@@ -214,7 +332,10 @@ final class Workflow {
         @Override
         public Tag resolve(NodeId kind, String value, boolean implicit) {
             Tag tag = super.resolve(kind, value, implicit);
-            return (Tag.BOOL.equals(tag) && !TRUE_OR_FALSE.matcher(value).matches()) ? Tag.STR : tag;
+            if (kind != NodeId.scalar || Tag.NULL.equals(tag)) {
+                return tag;
+            }
+            return (Tag.BOOL.equals(tag) && TRUE_OR_FALSE.matcher(value).matches()) ? tag : Tag.STR;
         }
     }
 

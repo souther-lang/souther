@@ -143,10 +143,15 @@ jobs:
           cache: lint
       - name: Compile with Error Prone
         run: mvn -B --no-transfer-progress test-compile $REPOSITORIES
-      # What decides whether a job's Maven repository is saved, held to what the Maven here leaves
-      # when a download is refused or killed. Asked once, here, as Error Prone is.
+      # What the shell of the scripts means, read by a reader of the shell; the runner has it.
+      # Following what a script sources, and at the severity of a warning: a note is a suggestion.
+      - name: Check the scripts with shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x --severity=warning
+      # What decides whether a job's Maven repository is saved and what of it, held to the Maven here:
+      # what it leaves when a resolution fails or is killed, and that what the next job starts from
+      # hinders no resolution after it. Asked once, here, as Error Prone is.
       - name: What a Maven cache is saved for
-        run: .github/actions/maven-repository-save/verify.sh
+        run: .github/actions/maven-repository-save/verify.sh maven
         timeout-minutes: 3
       - if: success() || failure()
         uses: ./.github/actions/maven-repository-save
