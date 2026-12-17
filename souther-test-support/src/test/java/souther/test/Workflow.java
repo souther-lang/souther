@@ -48,13 +48,17 @@ final class Workflow {
         return new Workflow(name, strings(map));
     }
 
-    /** Every workflow, and every composite action, of the repository at <root>. */
+    /**
+     * Every workflow, which GitHub reads only directly in {@code .github/workflows}, and every
+     * composite action, which a step may use from any depth of {@code .github/actions}, of the
+     * repository at <root>.
+     */
     static List<Workflow> everyOne(Path root) {
         List<Workflow> all = new ArrayList<>();
         for (Path file : files(root.resolve(".github/workflows"), 1)) {
             all.add(read(root, file));
         }
-        for (Path file : files(root.resolve(".github/actions"), 2)) {
+        for (Path file : files(root.resolve(".github/actions"), Integer.MAX_VALUE)) {
             if (file.getFileName().toString().matches("action\\.ya?ml")) {
                 all.add(read(root, file));
             }

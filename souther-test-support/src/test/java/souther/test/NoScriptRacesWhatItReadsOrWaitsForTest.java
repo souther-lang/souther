@@ -34,13 +34,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * {@code command}; that is the forms a script of this repository writes them in, read by a pattern,
  * and not every way the shell could be told to run one.
  *
- * <p>A wait on a process a script started is two questions with two owners. Whether what it waits
- * for is ready, or has stopped, is the script's, and it asks for as long as that is running: a count
- * of tries gives up after so many seconds, and how many a machine takes to start a process is not
- * this repository's to say. How long it may take is the workflow's, as a {@code timeout-minutes},
- * which ends a wait on what hangs, and which GitHub reads of a job and of a job's step and of
- * nothing in a composite action. So a step of a job that runs such a wait, through a script or a
- * composite action that runs one, says it, or its job does.
+ * <p>A wait is two questions with two owners. Whether what it waits for is ready, or has stopped, is
+ * the shell's that waits, and it asks for as long as that is running: a count of tries gives up after
+ * so many seconds, and how many a machine takes to start a process is not this repository's to say.
+ * How long it may take is the workflow's, as a {@code timeout-minutes}, which ends a wait on what
+ * hangs, and which GitHub reads of a job and of a job's step and of nothing in a composite action.
+ * A wait is a loop that sleeps until something is so, and a question whether a process still runs.
+ * So a step of a job that runs one, written in its own {@code run}, in a script it runs or in a
+ * composite action it uses, says how long it may take, or its job does.
  */
 class NoScriptRacesWhatItReadsOrWaitsForTest {
 
@@ -57,8 +58,9 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
             "\\bfor\\s+\\w+\\s+in\\s+(?:\\$\\(seq\\b[^)]*\\)|\\{\\d+\\.\\.\\d+\\})\\s*;?\\s*do\\b(?:(?!\\bdone\\b).)*\\bsleep\\b",
             Pattern.DOTALL);
 
-    /** A wait on a process: asking whether it is still running. */
-    private static final Pattern WAITS_ON_A_PROCESS = Pattern.compile("\\bkill\\s+-0\\b");
+    /** A wait: asking whether a process still runs, or a loop that sleeps before its done. */
+    private static final Pattern WAITS = Pattern.compile(
+            "\\bkill\\s+-0\\b|\\b(?:while|until)\\b(?:(?!\\bdone\\b).)*\\bsleep\\b", Pattern.DOTALL);
 
     @Test
     void nothingIsPipedIntoAReaderThatStopsBeforeItsEnd() throws IOException {
@@ -72,26 +74,37 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     }
 
     @Test
-    void everyStepThatWaitsOnAProcessSaysHowLongItMayTake() throws IOException {
+    void everyStepThatWaitsSaysHowLongItMayTake() throws IOException {
         Path root = RepositoryLayout.ofWorkingDirectory().root();
-        Set<String> waiting = scriptsThatWait(root);
-        assertFalse(waiting.isEmpty(), "no script waits on a process: what is asked here asks nothing");
-        assertEquals(List.of(), unbounded(waiting, Workflow.everyOne(root)),
-                "steps that run a wait on a process, and neither they nor their job say timeout-minutes");
+        Map<String, Boolean> waiting = stepsThatWait(scriptsThatWait(root), Workflow.everyOne(root));
+        assertFalse(waiting.isEmpty(), "no step of a job waits: what is asked here asks nothing");
+        assertEquals(List.of(), unbounded(waiting),
+                "steps that run a wait, and neither they nor their job say timeout-minutes");
     }
 
     /**
-     * A wait run through a composite action is bounded where a job uses the action, by the step or
-     * by the job, and not inside the action, where GitHub reads no timeout-minutes.
+     * A wait is bounded where a job runs it, by the step or by the job, whether the step's own run
+     * writes it, a script it runs does, or a composite action it uses does, in a run or a script of
+     * its own; and not inside the action, where GitHub reads no timeout-minutes.
      */
     @Test
-    void aWaitRunThroughAnActionIsBoundedWhereAJobRunsIt() {
-        Workflow action = Workflow.of(".github/actions/verify-cache/action.yml", """
+    void aWaitIsBoundedWhereAJobRunsItWhereverItIsWritten() {
+        Workflow byScript = Workflow.of(".github/actions/verify-cache/action.yml", """
                 runs:
                   using: composite
                   steps:
                     - shell: bash
                       run: ${{ github.action_path }}/verify.sh
+                """);
+        Workflow inline = Workflow.of(".github/actions/maven/listen/action.yml", """
+                runs:
+                  using: composite
+                  steps:
+                    - shell: bash
+                      run: |
+                        while kill -0 "$pid" 2>/dev/null; do
+                          sleep 1
+                        done
                 """);
         Workflow workflow = Workflow.of(".github/workflows/a.yml", """
                 jobs:
@@ -103,12 +116,25 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                     timeout-minutes: 10
                     steps:
                       - uses: ./.github/actions/verify-cache
+                      - run: until [ -s port ]; do sleep 1; done
                   neither:
                     steps:
                       - uses: ./.github/actions/verify-cache
+                      - uses: ./.github/actions/maven/listen
+                      - run: ./verify.sh
+                      - name: Wait for the server
+                        run: |
+                          while kill -0 "$pid" 2>/dev/null; do
+                            sleep 1
+                          done
+                      - run: echo none
                 """);
-        assertEquals(List.of(".github/workflows/a.yml neither: ./.github/actions/verify-cache"),
-                unbounded(Set.of("verify.sh"), List.of(action, workflow)));
+        assertEquals(List.of(
+                        ".github/workflows/a.yml neither: ./.github/actions/verify-cache",
+                        ".github/workflows/a.yml neither: ./.github/actions/maven/listen",
+                        ".github/workflows/a.yml neither: ./verify.sh",
+                        ".github/workflows/a.yml neither: Wait for the server"),
+                unbounded(stepsThatWait(Set.of("verify.sh"), List.of(byScript, inline, workflow))));
     }
 
     /** What the first pattern is to find, and a form that reads to the end, which it is not. */
@@ -180,47 +206,46 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     }
 
     /**
-     * The steps of a job, of <workflows>, that run a wait on a process, and neither say how long
-     * they may take nor are in a job that does. A step runs one where what it runs names one of
-     * <waiting>, the scripts that wait, or where it uses a composite action, of <workflows>, a step
+     * The steps of a job, of <workflows>, that run a wait, each with whether it or its job says how
+     * long it may take. A step runs one where its own run waits, where what it runs names one of
+     * <scripts>, the scripts that wait, or where it uses a composite action, of <workflows>, a step
      * of which runs one.
      */
-    private static List<String> unbounded(Set<String> waiting, List<Workflow> workflows) {
+    private static Map<String, Boolean> stepsThatWait(Set<String> scripts, List<Workflow> workflows) {
         Set<String> actions = new LinkedHashSet<>();
         int before;
         do {
             before = actions.size();
             for (Workflow workflow : workflows) {
-                if (workflow.isAction() && workflow.steps().stream().anyMatch(step -> waits(step, waiting, actions))) {
+                if (workflow.isAction() && workflow.steps().stream().anyMatch(step -> waits(step, scripts, actions))) {
                     actions.add(workflow.usedAs());
                 }
             }
         } while (actions.size() > before);
-        List<String> unbounded = new ArrayList<>();
+        Map<String, Boolean> waiting = new LinkedHashMap<>();
         for (Workflow workflow : workflows) {
             for (Workflow.Job job : workflow.jobs()) {
-                if (job.yaml().containsKey("timeout-minutes")) {
-                    continue;
-                }
                 for (Workflow.Step step : job.steps()) {
-                    if (waits(step, waiting, actions) && !step.yaml().containsKey("timeout-minutes")) {
-                        unbounded.add(step.where());
+                    if (waits(step, scripts, actions)) {
+                        waiting.put(step.where(), job.yaml().containsKey("timeout-minutes")
+                                || step.yaml().containsKey("timeout-minutes"));
                     }
                 }
             }
         }
-        return unbounded;
+        return waiting;
+    }
+
+    private static List<String> unbounded(Map<String, Boolean> waiting) {
+        return waiting.entrySet().stream().filter(it -> !it.getValue()).map(Map.Entry::getKey).toList();
     }
 
     private static boolean waits(Workflow.Step step, Set<String> scripts, Set<String> actions) {
         String runs = code(step.run());
-        return scripts.stream().anyMatch(runs::contains) || actions.stream().anyMatch(step::uses);
+        return found(WAITS, runs) || scripts.stream().anyMatch(runs::contains) || actions.stream().anyMatch(step::uses);
     }
 
-    /**
-     * The scripts that wait on a process, and the ones that run them, by file name: what one runs
-     * names the other.
-     */
+    /** The scripts that wait, and the ones that run them, by file name: what one runs names the other. */
     private static Set<String> scriptsThatWait(Path root) throws IOException {
         Map<String, String> runs = new LinkedHashMap<>();
         for (Path script : scripts(root)) {
@@ -228,7 +253,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         }
         Set<String> waiting = new LinkedHashSet<>();
         runs.forEach((script, code) -> {
-            if (found(WAITS_ON_A_PROCESS, code)) {
+            if (found(WAITS, code)) {
                 waiting.add(script);
             }
         });

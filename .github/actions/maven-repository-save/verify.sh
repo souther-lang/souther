@@ -21,7 +21,8 @@
 # The refusal leaves the resolver's record of it, which is dropped, and nothing that counts as a
 # download. The other run is killed, as a step's timeout kills it, in the middle of the download of
 # a jar whose pom was restored: what it was writing is dropped and does not count, the pom is found
-# where the resolver's record says and not recorded again, and nothing is saved.
+# where the resolver's record says and not recorded again, and nothing is saved. Each run's record of
+# the restore is written just before it starts, as the restore writes it, and not set in the past.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -56,8 +57,16 @@ fail() {
 # than anything written after.
 recorded() {
     local record="${2:-$scratch/record}"
-    printf 'key=maven-v1-test-build:1-1\npath=%s\n' "$1" > "$record"
+    recorded_now "$@"
     touch -t 200101010000 "$record"
+}
+
+# The restore's record of <repository>, in <record>, written now, as the restore writes it just
+# before the build: what Maven writes after is newer by as little as the machine makes it, and the
+# file system's times have to tell that apart.
+recorded_now() {
+    local record="${2:-$scratch/record}"
+    printf 'key=maven-v1-test-build:1-1\npath=%s\n' "$1" > "$record"
 }
 
 # <name> <what it prints, exactly> [<record>]: to-save.sh of the record ends well and prints that.
@@ -157,20 +166,20 @@ run_maven() {
 # a downloaded, then r refused, as Central refuses, at the same time as the run below, in a
 # repository of its own.
 project "$scratch/refused" a r
-recorded "$scratch/refused-local/cached" "$scratch/refused-record"
+recorded_now "$scratch/refused-local/cached" "$scratch/refused-record"
 run_maven "$scratch/refused" "$scratch/refused-local" "$scratch/refused.log" &
 refusing=$!
 
 # Into a repository restored with d's pom alone.
 project "$scratch/project" d
-recorded "$scratch/local/cached"
-# d's pom as a restore leaves it, older than the record, with the resolver's record that it came from
-# the repository it is resolved from (the mirror, `here`).
+# d's pom as a restore leaves it, with the time it was saved at, with the resolver's record that it
+# came from the repository it is resolved from (the mirror, `here`); then the restore's record.
 mkdir -p "$scratch/local/cached/t/d/1"
 printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>d</artifactId><version>1</version></project>' \
     > "$scratch/local/cached/t/d/1/d-1.pom"
 printf 'd-1.pom>here=\n' > "$scratch/local/cached/t/d/1/_remote.repositories"
 touch -t 200001010000 "$scratch/local/cached/t/d/1/d-1.pom" "$scratch/local/cached/t/d/1/_remote.repositories"
+recorded_now "$scratch/local/cached"
 run_maven "$scratch/project" "$scratch/local" "$scratch/maven.log" &
 maven=$!
 # Until part of d's jar is in the file the download writes, which is the middle of the download.
