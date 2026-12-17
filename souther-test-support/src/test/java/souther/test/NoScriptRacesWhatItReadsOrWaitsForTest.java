@@ -13,7 +13,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -39,8 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * race on how much is written, which the save of a Maven cache lost to a cold cache's list. So a
  * pipe, {@code |} or {@code |&}, feeds only a command that reads its input to the end, by its name:
  * {@link #READS_WHOLE}, {@code grep} asked for no more than whether or so many, a {@code sed} that does
- * not quit, an {@code awk} that does not exit, a {@code curl} that reads its options from it, and a
- * {@code while} loop that does not leave before its input does. What such a reader would read is otherwise given it whole, or what it answers is asked
+ * not quit, an {@code awk} that does not exit before its {@code END}, a {@code curl} that reads its
+ * options from it, a {@code while} loop that does not leave before its input does, and a function
+ * whose body reads it with one of those. What such a reader would read is otherwise given it whole, or what it answers is asked
  * of the shell: {@code [[ ]]}, {@code ${text%%$'\n'*}}.
  *
  * <p>A wait is two questions with two owners. Whether what it waits for is ready, or has stopped, is
@@ -70,6 +70,9 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
 
     private static final Pattern AWK_EXITS = Pattern.compile("\\bexit\\b");
 
+    /** An awk program's {@code END} action, which runs once all its input is read; an exit there leaves nothing unread. */
+    private static final Pattern AWK_AT_THE_END = Pattern.compile("\\bEND\\s*\\{[^{}]*}");
+
     /**
      * A curl told to read its options from its input, which it reads to the end where it reads its
      * options, before it sends anything.
@@ -80,36 +83,44 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     private static final Pattern COUNTS = Pattern.compile(
             "\\$\\(\\(|\\(\\(|\\blet\\s|\\bexpr\\s|\\bSECONDS\\b|\\s-(?:lt|le|gt|ge|eq|ne)\\s|\\bseq\\b");
 
-    /** A reserved word before a command's name, which runs the command after it. */
-    private static final Pattern RESERVED = Pattern.compile("^(?:!|\\{|do|then|else|elif|time)(?:\\s+|$)");
-
-    private static final Pattern ASSIGNMENT = Pattern.compile(
-            "^[A-Za-z_][A-Za-z0-9_]*(?:\\[[^\\]]*\\])?\\+?=(?:'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s'\"])*(?:\\s+|$)");
-
-    /** A command that runs the one after it. */
-    private static final Pattern RUNS_THE_NEXT = Pattern.compile("^(?:command|exec|env)(?:\\s+-\\S+)*(?:\\s+|$)");
-
-    private static final Pattern FIRST_WORD = Pattern.compile("^(?:'([^']*)'|\"([^\"]*)\"|(\\S+))");
-
     private static final Pattern A_PROCESS_STILL_RUNS = Pattern.compile("\\s-0(?:\\s|$)");
-
-    private static final Set<String> LOOPS = Set.of("while", "until", "for", "select");
 
     private static final Set<String> LEAVES = Set.of("break", "exit", "return");
 
     @Test
     void theShellIsWrittenInTheFormsLetThroughAlone() throws IOException {
         Path root = RepositoryLayout.ofWorkingDirectory().root();
-        List<String> refused = new ArrayList<>();
         List<Read> read = new ArrayList<>();
         for (Script script : scripts(root)) {
             read.add(read(script.where(), script.text()));
         }
+        Map<String, List<Shell.Part>> functions = functions(read);
         read.addAll(runs(Workflow.everyOne(root)));
+        List<String> refused = new ArrayList<>();
         for (Read it : read) {
-            refused.addAll(it.refused());
+            refused.addAll(refused(it, functions));
         }
         assertEquals(List.of(), refused, "shell that may race what it reads or what it waits for");
+    }
+
+    /**
+     * A function the scripts define is read through: its input is the input of the first part of its
+     * body, so it reads to the end where that does, and where every function of its name does.
+     */
+    @Test
+    void aPipeIntoAFunctionIsAskedOfWhatItsBodyReadsWith() {
+        Read read = read("a.sh", """
+                whole() {
+                    grep -E 'v[0-9]+' || true
+                }
+                first() {
+                    head -n 1
+                }
+                find . | whole
+                find . | first
+                """);
+        assertEquals(List.of("a.sh: a pipe into first, which is not known to read all it is given"),
+                refused(read, functions(List.of(read))));
     }
 
     @Test
@@ -143,6 +154,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         refuses.put("find . | LC_ALL=C sort", false);
         refuses.put("find . | sed -n 's/q/x/p'", false);
         refuses.put("find . | grep -v x", false);
+        refuses.put("printf '%s\\n' \"$s\" | awk 'NF != 2 { bad = 1 } END { exit bad }'", false);
         refuses.put("printf '%s\\n' \"$x\" | while IFS= read -r l; do :; done", false);
         refuses.put("x=\"$(jq -r '.a | .b' f)\"", false);
         refuses.put("# printf '%s\\n' \"$records\" | head -n 20", false);
@@ -158,7 +170,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         refuses.put("while [ ! -s port ] && kill -0 \"$pid\" 2>/dev/null; do\n  sleep 0.02\ndone", false);
         refuses.put("while true; do\n  case \"$(state)\" in\n    DONE) exit 0 ;;\n  esac\n  sleep 10\ndone", false);
         Map<String, Boolean> found = new LinkedHashMap<>();
-        refuses.keySet().forEach(text -> found.put(text, !read("a.sh", text).refused().isEmpty()));
+        refuses.keySet().forEach(text -> found.put(text, !refused(read("a.sh", text), Map.of()).isEmpty()));
         assertEquals(refuses, found);
     }
 
@@ -305,7 +317,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
         assertEquals(List.of(".github/workflows/a.yml j steps[1]: List", ".github/workflows/a.yml j steps[2]: List",
                         ".github/workflows/a.yml mixed steps[0]: echo done",
                         ".github/workflows/a.yml unnamed steps[0]: echo done"),
-                runs(List.of(workflow)).stream().filter(it -> !it.refused().isEmpty()).map(Read::where).toList());
+                runs(List.of(workflow)).stream().filter(it -> !refused(it, Map.of()).isEmpty()).map(Read::where).toList());
     }
 
     /** A script, by its path in the repository, and its text. */
@@ -323,11 +335,20 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
 
     /**
      * Shell this repository runs, a script or a step's run, read: where it is, as a test says it to a
-     * reader, what it runs, its commands' code with no comment and no document, its parts, and what is
-     * refused of it. Each is one of a list, and never a key: what a step is called, or a script's file
-     * name, two may share.
+     * reader, its commands, and why it is not read, where it is not, or "". Each is one of a list, and
+     * never a key: what a step is called, or a script's file name, two may share.
      */
-    private record Read(String where, String code, List<Shell.Part> parts, List<String> refused) {
+    private record Read(String where, List<Shell.Command> commands, String unread) {
+
+        /** What it runs: its commands' code, with no comment and no document. */
+        String code() {
+            return commands.stream().map(Shell.Command::code).collect(Collectors.joining("\n"));
+        }
+
+        /** Its parts, of its commands one after another. */
+        List<Shell.Part> parts() {
+            return commands.stream().flatMap(it -> it.parts().stream()).toList();
+        }
     }
 
     /**
@@ -337,18 +358,33 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     private record Waiting(String where, boolean bounded) {
     }
 
-    /** <text>, the shell of <where>, read, and what is refused of it. */
+    /** <text>, the shell of <where>, read. */
     private static Read read(String where, String text) {
-        List<Shell.Command> commands;
         try {
-            commands = Shell.commands(where, text);
+            return new Read(where, Shell.commands(where, text), "");
         } catch (Shell.Refused e) {
-            return new Read(where, "", List.of(), List.of(e.getMessage()
-                    + ", which the reading of the shell here does not read as the shell does"));
+            return new Read(where, List.of(), e.getMessage()
+                    + ", which the reading of the shell here does not read as the shell does");
         }
-        List<Shell.Part> parts = commands.stream().flatMap(it -> it.parts().stream()).toList();
-        return new Read(where, commands.stream().map(Shell.Command::code).collect(Collectors.joining("\n")), parts,
-                refused(where, parts));
+    }
+
+    /** Of each function <read> defines, by its name, the first part of each body of that name. */
+    private static Map<String, List<Shell.Part>> functions(List<Read> read) {
+        Map<String, List<Shell.Part>> functions = new LinkedHashMap<>();
+        for (Read it : read) {
+            Set<String> begun = new LinkedHashSet<>();
+            for (Shell.Command command : it.commands()) {
+                if (!command.function().isEmpty() && begun.add(command.function()) && !command.parts().isEmpty()) {
+                    functions.computeIfAbsent(command.function(), name -> new ArrayList<>()).add(command.parts().getFirst());
+                }
+            }
+        }
+        return functions;
+    }
+
+    /** What is refused of <read>, where <functions> are the functions the scripts define. */
+    private static List<String> refused(Read read, Map<String, List<Shell.Part>> functions) {
+        return read.unread().isEmpty() ? refused(read.where(), read.parts(), functions) : List.of(read.unread());
     }
 
     /** Each step's run of <workflows> that bash runs, read; one whose shell is not told is refused. */
@@ -360,8 +396,8 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                     continue;
                 }
                 if (step.shell().isEmpty()) {
-                    runs.add(new Read(step.where(), "", List.of(), List.of(step.where()
-                            + ": a step whose shell is not told, on a runner an expression names: say shell:")));
+                    runs.add(new Read(step.where(), List.of(), step.where()
+                            + ": a step whose shell is not told, on runners the text does not name: say shell:"));
                 } else if (step.runByBash()) {
                     runs.add(read(step.where(), step.run()));
                 }
@@ -386,27 +422,28 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
 
     /**
      * What <parts>, a list of the shell of <where> in the order the shell reads it, is refused for,
-     * of pipes and of sleeps; and the groups of each part read the same, apart.
+     * of pipes and of sleeps, where <functions> are the functions the scripts define; and the groups
+     * of each part read the same, apart.
      */
-    private static List<String> refused(String where, List<Shell.Part> parts) {
+    private static List<String> refused(String where, List<Shell.Part> parts, Map<String, List<Shell.Part>> functions) {
         List<String> refused = new ArrayList<>();
         Deque<Loop> loops = new ArrayDeque<>();
         for (int at = 0; at < parts.size(); at++) {
             Shell.Part part = parts.get(at);
-            String command = commandOf(part);
+            String command = part.command();
             boolean fed = at > 0 && parts.get(at - 1).pipes();
-            if (fed && !readsWhole(part)) {
+            if (fed && !readsWhole(part, functions, new LinkedHashSet<>())) {
                 refused.add(where + ": a pipe into " + part.own().lines().findFirst().orElse("").strip()
                         + ", which is not known to read all it is given");
             }
             loops.forEach(loop -> loop.parts.add(part));
-            if (LOOPS.contains(command)) {
-                Loop loop = new Loop(command, fed);
+            if (!part.loop().isEmpty()) {
+                Loop loop = new Loop(part.loop(), fed);
                 loop.parts.add(part);
                 loops.push(loop);
             } else if (command.equals("done") && !loops.isEmpty()) {
                 Loop loop = loops.pop();
-                if (loop.fed && loop.parts.stream().anyMatch(it -> LEAVES.contains(commandOf(it)))) {
+                if (loop.fed && loop.parts.stream().anyMatch(it -> LEAVES.contains(it.command()))) {
                     refused.add(where + ": a pipe into a while loop that may leave before its input does");
                 }
                 if (loop.sleeps > 0 && !loop.kind.equals("while") && !loop.kind.equals("until")) {
@@ -423,7 +460,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                 }
             }
             for (Shell.Group group : part.groups()) {
-                refused.addAll(refused(where, group.parts()));
+                refused.addAll(refused(where, group.parts(), functions));
             }
         }
         if (!loops.isEmpty()) {
@@ -433,45 +470,29 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
     }
 
     /**
-     * The name of the command <part> runs: its first word after the reserved words and assignments
-     * before it, and after {@code command}, {@code exec} or {@code env}, which run what follows; of a
-     * path, its last name.
+     * Whether <part> reads what a pipe gives it to the end; a {@code while} is asked of its body at
+     * its end, and a function of <functions> of the first part of each body of its name, but one of
+     * <asked>, which a function that calls itself would ask again.
      */
-    private static String commandOf(Shell.Part part) {
-        String own = part.own();
-        while (true) {
-            String stripped = RUNS_THE_NEXT.matcher(ASSIGNMENT.matcher(RESERVED.matcher(own).replaceFirst(""))
-                    .replaceFirst("")).replaceFirst("");
-            if (stripped.equals(own)) {
-                break;
-            }
-            own = stripped;
+    private static boolean readsWhole(Shell.Part part, Map<String, List<Shell.Part>> functions, Set<String> asked) {
+        if (part.loop().equals("while")) {
+            return true;
         }
-        Matcher word = FIRST_WORD.matcher(own);
-        if (!word.lookingAt()) {
-            return "";
-        }
-        String name = word.group().replace("'", "").replace("\"", "");
-        return name.substring(name.lastIndexOf('/') + 1);
-    }
-
-    /** Whether <part> reads what a pipe gives it to the end; a {@code while} is asked of its body at its end. */
-    private static boolean readsWhole(Shell.Part part) {
-        String command = commandOf(part);
+        String command = part.command();
         return switch (command) {
             case "grep" -> !GREP_STOPS.matcher(part.own()).find();
             case "sed" -> !SED_QUITS.matcher(part.own()).find();
-            case "awk" -> !AWK_EXITS.matcher(part.own()).find();
+            case "awk" -> !AWK_EXITS.matcher(AWK_AT_THE_END.matcher(part.own()).replaceAll("")).find();
             case "curl" -> CURL_CONFIGURED.matcher(part.own()).find();
-            case "while" -> true;
-            default -> READS_WHOLE.contains(command);
+            default -> READS_WHOLE.contains(command) || (functions.containsKey(command) && asked.add(command)
+                    && functions.get(command).stream().allMatch(it -> readsWhole(it, functions, asked)));
         };
     }
 
     /** Whether <parts>, or what they hold, wait: a sleep, or a question whether a process still runs. */
     private static boolean waits(List<Shell.Part> parts) {
         return parts.stream().flatMap(Shell.Part::andWhatItHolds).anyMatch(part -> {
-            String command = commandOf(part);
+            String command = part.command();
             return command.equals("sleep") || (command.equals("kill") && A_PROCESS_STILL_RUNS.matcher(part.own()).find());
         });
     }

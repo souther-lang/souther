@@ -53,6 +53,19 @@ final class Shell {
      */
     private static final Set<String> JOINING = Set.of("|", "|&", "&&", "||");
 
+    /** A reserved word before a command's name, which runs the command after it. */
+    private static final Pattern RESERVED = Pattern.compile("^(?:!|\\{|if|elif|while|until|do|then|else|time)(?:\\s+|$)");
+
+    private static final Set<String> LOOPS = Set.of("while", "until", "for", "select");
+
+    private static final Pattern ASSIGNMENT = Pattern.compile(
+            "^[A-Za-z_][A-Za-z0-9_]*(?:\\[[^\\]]*\\])?\\+?=(?:'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s'\"])*(?:\\s+|$)");
+
+    /** A command that runs the one after it. */
+    private static final Pattern RUNS_THE_NEXT = Pattern.compile("^(?:command|exec|env)(?:\\s+-\\S+)*(?:\\s+|$)");
+
+    private static final Pattern FIRST_WORD = Pattern.compile("^(?:'([^']*)'|\"([^\"]*)\"|(\\S+))");
+
     private Shell() {
     }
 
@@ -68,9 +81,9 @@ final class Shell {
 
     /**
      * A command: where it is, {@code <name>:<line>}, the code the shell runs, its lines one after
-     * another and no comment, and its parts in order.
+     * another and no comment, its parts in order, and the function it is in, or "".
      */
-    record Command(String where, String code, List<Part> parts) {
+    record Command(String where, String code, List<Part> parts, String function) {
     }
 
     /**
@@ -84,6 +97,36 @@ final class Shell {
         /** Whether its output, by {@code |}, or its output and its error, by {@code |&}, is the next part's input. */
         boolean pipes() {
             return operator.equals("|") || operator.equals("|&");
+        }
+
+        /** The loop it opens, by the reserved word it starts with, {@code while}, {@code until}, {@code for} or {@code select}, or "". */
+        String loop() {
+            Matcher first = FIRST_WORD.matcher(own);
+            return (first.lookingAt() && LOOPS.contains(first.group())) ? first.group() : "";
+        }
+
+        /**
+         * The name of the command it runs: its first word after the reserved words and assignments
+         * before it, and after {@code command}, {@code exec} or {@code env}, which run what follows;
+         * of a path, its last name; "" where it runs none. A part that is a reserved word with no
+         * command after it, {@code for}, {@code done}, {@code fi}, is named by that word.
+         */
+        String command() {
+            String rest = own;
+            while (true) {
+                String stripped = RUNS_THE_NEXT.matcher(ASSIGNMENT.matcher(RESERVED.matcher(rest).replaceFirst(""))
+                        .replaceFirst("")).replaceFirst("");
+                if (stripped.equals(rest)) {
+                    break;
+                }
+                rest = stripped;
+            }
+            Matcher word = FIRST_WORD.matcher(rest);
+            if (!word.lookingAt()) {
+                return "";
+            }
+            String name = word.group().replace("'", "").replace("\"", "");
+            return name.substring(name.lastIndexOf('/') + 1);
         }
 
         /** This part and every part of what it substitutes or runs in a subshell. */
@@ -102,6 +145,7 @@ final class Shell {
         List<String> lines = text.lines().toList();
         List<Command> commands = new ArrayList<>();
         StringBuilder code = new StringBuilder();
+        String function = "";
         boolean pattern = false;
         int from = 0;
         int at = 0;
@@ -109,8 +153,13 @@ final class Shell {
             String line = lines.get(at);
             if (code.isEmpty()) {
                 from = at;
-                if (line.isBlank() || line.strip().startsWith("#") || OPENS.matcher(line).matches()
-                        || line.startsWith("}")) {
+                if (line.isBlank() || line.strip().startsWith("#")) {
+                    at++;
+                    continue;
+                }
+                Matcher opens = OPENS.matcher(line);
+                if (opens.matches() || line.startsWith("}")) {
+                    function = opens.matches() ? opens.group(1) : "";
                     at++;
                     continue;
                 }
@@ -146,7 +195,7 @@ final class Shell {
             if (reading.open()) {
                 continue;
             }
-            commands.add(new Command(name + ":" + (from + 1), reading.code(), reading.parts()));
+            commands.add(new Command(name + ":" + (from + 1), reading.code(), reading.parts(), function));
             pattern = reading.pattern();
             code.setLength(0);
         }

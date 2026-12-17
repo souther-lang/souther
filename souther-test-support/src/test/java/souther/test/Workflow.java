@@ -159,8 +159,10 @@ final class Workflow {
         if (named.matches()) {
             Map<String, Object> matrix = mapping(mapping(job.get("strategy")).get("matrix"));
             Object values = matrix.get(named.group(1));
-            if (values != null) {
-                runners.addAll(list(values));
+            if (values instanceof List<?> many) {
+                runners.addAll(many);
+            } else if (values != null) {
+                runners.add(values);
             }
             for (Object included : list(matrix.get("include"))) {
                 Object value = mapping(included).get(named.group(1));
