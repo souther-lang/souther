@@ -501,9 +501,7 @@ jobs:
           name: souther-built
           path: souther-cli/target/
 
-      # Named, as the runner is named by the matrix, and bash on every runner it names.
       - name: Install the package, run it and remove it
-        shell: bash
         run: docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" /src/packaging/linux/smoke.sh /src
 
   # Every asset in one place, with the checksums over them, for the publishing job to attach and for

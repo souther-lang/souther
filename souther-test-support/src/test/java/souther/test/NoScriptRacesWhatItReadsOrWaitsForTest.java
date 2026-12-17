@@ -251,7 +251,8 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
      * Of a step, what it runs is shell, and what it is called is not; each step is read apart, however
      * it is called: two of one name that both pipe into a reader that stops are two, and two of one
      * name that do not are none, whatever a reading of the two as one would find where they meet. A
-     * step whose shell the text does not tell is refused, and one pwsh runs is not read.
+     * step pwsh runs is not read; one on the runners a matrix names is read as theirs; and one whose
+     * shell the text does not tell, of runners of two kinds or of another expression, is refused.
      */
     @Test
     void aStepIsReadForWhatItRunsAndNotForWhatItIsCalled() {
@@ -276,15 +277,35 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                     runs-on: windows-latest
                     steps:
                       - run: Get-ChildItem | Select-Object -First 1
-                  matrix:
+                  linux:
+                    strategy:
+                      matrix:
+                        runner: [ubuntu-latest]
+                        include:
+                          - { runner: ubuntu-24.04-arm, image: debian }
                     runs-on: ${{ matrix.runner }}
+                    steps:
+                      - run: find . | head -n 1
+                  mixed:
+                    strategy:
+                      matrix:
+                        include:
+                          - { on: ubuntu-latest }
+                          - { on: windows-latest }
+                    runs-on: ${{ matrix.on }}
                     steps:
                       - run: echo done
                       - shell: bash
                         run: echo done
+                  unnamed:
+                    runs-on: ${{ inputs.runner }}
+                    steps:
+                      - run: echo done
                 """);
         assertEquals(List.of(".github/workflows/a.yml j steps[1]: List", ".github/workflows/a.yml j steps[2]: List",
-                        ".github/workflows/a.yml matrix steps[0]: echo done"),
+                        ".github/workflows/a.yml linux steps[0]: find . | head -n 1",
+                        ".github/workflows/a.yml mixed steps[0]: echo done",
+                        ".github/workflows/a.yml unnamed steps[0]: echo done"),
                 runs(List.of(workflow)).stream().filter(it -> !it.refused().isEmpty()).map(Read::where).toList());
     }
 

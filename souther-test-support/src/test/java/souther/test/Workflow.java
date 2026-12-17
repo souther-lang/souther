@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -28,6 +29,9 @@ import java.util.stream.Stream;
  * was written for, and finds in a step's name what only its {@code run} runs.
  */
 final class Workflow {
+
+    /** A runner named by a value of the job's matrix, by its name. */
+    private static final Pattern MATRIX = Pattern.compile("\\$\\{\\{\\s*matrix\\.([A-Za-z0-9_-]+)\\s*}}");
 
     private final String name;
     private final Map<String, Object> yaml;
@@ -109,7 +113,7 @@ final class Workflow {
             Map<String, Object> read = mapping(body);
             String byDefault = shellOf(read);
             jobs.add(new Job(name + " " + job, read,
-                    !byDefault.isEmpty() ? byDefault : !shell.isEmpty() ? shell : runnersShell(read.get("runs-on"))));
+                    !byDefault.isEmpty() ? byDefault : !shell.isEmpty() ? shell : runnersShell(read)));
         });
         return jobs;
     }
@@ -142,16 +146,34 @@ final class Workflow {
     }
 
     /**
-     * The shell GitHub runs a step's run with on <runsOn>, where the step and its job name none: pwsh
-     * on Windows and bash elsewhere, and "" where an expression names the runner, which the text
-     * does not tell.
+     * The shell GitHub runs a step's run with on the runners of <job>, where the step and the job
+     * name none: pwsh on Windows and bash elsewhere. A runner named {@code ${{ matrix.<name> }}} is
+     * each value the job's matrix gives that name, in its list or in an entry it includes; where
+     * those are not all of one kind, or a runner is named by any other expression, "", which the
+     * text does not tell.
      */
-    private static String runnersShell(Object runsOn) {
-        String runner = String.valueOf(runsOn);
-        if (runner.contains("${{")) {
-            return "";
+    private static String runnersShell(Map<String, Object> job) {
+        Object runsOn = job.get("runs-on");
+        List<Object> runners = new ArrayList<>();
+        Matcher named = MATRIX.matcher(String.valueOf(runsOn));
+        if (named.matches()) {
+            Map<String, Object> matrix = mapping(mapping(job.get("strategy")).get("matrix"));
+            Object values = matrix.get(named.group(1));
+            if (values != null) {
+                runners.addAll(list(values));
+            }
+            for (Object included : list(matrix.get("include"))) {
+                Object value = mapping(included).get(named.group(1));
+                if (value != null) {
+                    runners.add(value);
+                }
+            }
+        } else {
+            runners.add(runsOn);
         }
-        return runner.contains("windows") ? "pwsh" : "bash";
+        List<String> shells = runners.stream().map(String::valueOf)
+                .map(it -> it.contains("${{") ? "" : it.contains("windows") ? "pwsh" : "bash").distinct().toList();
+        return shells.size() == 1 ? shells.getFirst() : "";
     }
 
     /**
