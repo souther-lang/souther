@@ -144,12 +144,14 @@ project() {
 # The Maven of this machine, as the workflows run it, on the project <directory>, into the local
 # repository <local>, saying what it did in <log>; on a JVM that compiles little and starts sooner,
 # which what the resolver writes does not depend on. It does not retry a refusal, which it would only
-# repeat, later. Run in the background only: the shell that runs it there becomes Maven, so that $!
+# repeat, later: the setting is named one way by the resolver of Maven 3.9 and another by that of
+# 3.10, which each runner may have, and each ignores the other's. Run in the background only: the shell that runs it there becomes Maven, so that $!
 # is Maven's and a kill of it kills Maven, not a shell Maven would outlive.
 run_maven() {
     MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" exec mvn -B -s "$scratch/settings.xml" -f "$1/pom.xml" \
         -Dmaven.repo.local="$2" -Daether.enhancedLocalRepository.split=true \
-        -Daether.remoteRepositoryFilter.prefixes=false -Daether.connector.http.retryHandler.count=0 \
+        -Daether.remoteRepositoryFilter.prefixes=false \
+        -Daether.connector.http.retryHandler.count=0 -Daether.transport.http.retryHandler.count=0 \
         validate > "$3" 2>&1
 }
 
@@ -201,10 +203,11 @@ if wait "$refusing"; then
     fail "Maven passed where it was refused: $(tail -n 20 "$scratch/refused.log")"
 fi
 refusing=""
-# The resolver's record of the refusal, which says what it was refused with.
+# The resolver's record of the refusal, whose error names the status it was refused with, in words
+# each resolver chooses.
 refusal="$scratch/refused-local/cached/t/r/1/r-1.pom.lastUpdated"
-if ! grep -qF 'Too Many Requests (429)' "$refusal" 2>/dev/null; then
-    fail "Maven left no record of a refusal with 429: $(tail -n 20 "$scratch/refused.log")"
+if ! grep -q '\.error=.*429' "$refusal" 2>/dev/null; then
+    fail "Maven left no record of a refusal with 429: $(find "$scratch/refused-local" -type f) $(cat "$refusal" 2>/dev/null) $(tail -n 20 "$scratch/refused.log")"
 else
     decides "a download refused with 429" "" "$scratch/refused-record"
     if [ -e "$refusal" ]; then
