@@ -15,11 +15,9 @@ runs:
     # gets further each time it is run rather than starting from nothing again. to-save.sh says
     # what counts as downloaded, what is dropped first, and what it needs of the restore.
     #
-    # Metadata alone is not saved. Maven fetches it again on its own schedule: under
-    # --update-snapshots on every run, so a cache saved for it spares nothing; under the daily
-    # policy, once the cached copy is a day old, so a job asks for that metadata again on each run
-    # until it next downloads an artifact. Those few small requests cost less than saving the whole
-    # repository whenever metadata changed.
+    # Metadata alone is not saved. A cache keeps no record of when metadata was last asked for, so
+    # a job asks for the metadata it reads once on each run whatever is saved. Those few small
+    # requests cost less than saving the whole repository whenever metadata changed.
     - id: downloaded
       shell: bash
       env:

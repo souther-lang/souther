@@ -10,21 +10,36 @@
 # record: a job that stopped before its restore was done has nothing of its own to save, and its
 # failure is the one to read.
 #
-# What counts is the resolver's own record that it resolved an artifact from a repository: it
-# writes `_remote.repositories` in the artifact's directory once a download of it is in place, and
-# once a file already there is found available from a repository the record did not yet name (Maven
-# Resolver 1.9, DefaultArtifactResolver and EnhancedLocalRepositoryManager). Both are worth keeping:
-# the first is a file the cache lacked, the second spares the next run asking the repository. A
-# checksum, metadata, a failure and a download cut short leave that file as it was, and an artifact
-# restored and found where the record says is not recorded again. Its contents are the resolver's
-# and not read here; only that it was written is.
+# Two questions are answered, in this order, and apart.
 #
-# Before that, what is not to be kept is dropped, whether or not the repository is then saved:
-#   - `<file>.lastUpdated`, which a failed download leaves, so that no failure is kept;
-#   - `<file>.<digits>.tmp`, possibly nested, where the resolver (Maven Resolver 1.9) writes a
-#     download before it moves it into place. A download that failed deletes it; one whose process
-#     was killed, by a step's timeout, which still runs this, leaves it. The resolver does not
-#     resume a download from it, so it is dropped.
+# What a cache may hold is what the resolver downloaded and none of what it remembers about asking.
+# A cache is to hinder no resolution after it, against the resolution there would be without it,
+# however the job that saved it ended; what it remembers about asking is what would. So, whether or
+# not the repository is then saved, two kinds of file the resolver writes (Maven Resolver 1.9) are
+# dropped, by their names and never by what they hold:
+#   - its records of when it last asked a repository for a file and what it was told:
+#     `<file>.lastUpdated` beside an artifact, which it deletes once the artifact is in place and
+#     so is only ever a failure or a file not there; and `resolver-status.properties` beside
+#     metadata, which holds the same of metadata, a success's time and a failure alike
+#     (DefaultUpdateCheckManager). A failure kept would be told again without asking, until the
+#     update policy's interval passed, by the next job, which a 404 of a snapshot not yet published
+#     would fail. Without a record, metadata a cache holds is asked for again once per run, and an
+#     artifact it holds is not asked for at all;
+#   - `<file>.<digits>.tmp`, possibly nested, where it writes a download before it moves it into
+#     place. A download that failed deletes it; one whose process was killed, by a step's timeout,
+#     which still runs this, leaves it. The resolver does not resume a download from it.
+# That nothing kept hinders a resolution after it is held by resolving again (verify.sh, beside
+# this), and not by the names above alone.
+#
+# Whether a cache is worth saving is whether the resolver downloaded anything since the restore. What
+# counts is its own record that it resolved an artifact from a repository: it writes
+# `_remote.repositories` in the artifact's directory once a download of it is in place, and once a
+# file already there is found available from a repository the record did not yet name
+# (DefaultArtifactResolver and EnhancedLocalRepositoryManager). Both are worth keeping: the first is
+# a file the cache lacked, the second spares the next run asking the repository. A checksum,
+# metadata, a failure and a download cut short leave that file as it was, and an artifact restored
+# and found where the record says is not recorded again. Its contents are the resolver's and not
+# read here; only that it was written is.
 #
 # Should a resolver stop writing `_remote.repositories`, a new jar or pom would be found with no
 # record written. That is said as a warning, so caching stopping is seen rather than inferred from
@@ -52,7 +67,8 @@ fi
 
 # The digits are said by a regular expression, which GNU's find and the BSD one read alike: a name's
 # pattern has no way to say one digit or more, and `*.[0-9]*.tmp` is a digit and then anything.
-find "$repository" -type f \( -name '*.lastUpdated' -o -regex '.*\.[0-9][0-9]*\.tmp' \) -delete
+find "$repository" -type f \( -name '*.lastUpdated' -o -name 'resolver-status.properties' \
+    -o -regex '.*\.[0-9][0-9]*\.tmp' \) -delete
 
 records="$(find "$repository" -type f -name '_remote.repositories' -newer "$record")"
 if [ -z "$records" ]; then

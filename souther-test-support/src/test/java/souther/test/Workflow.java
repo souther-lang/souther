@@ -104,7 +104,13 @@ final class Workflow {
     /** The jobs, in the order they are written. */
     List<Job> jobs() {
         List<Job> jobs = new ArrayList<>();
-        mapping(yaml.get("jobs")).forEach((job, body) -> jobs.add(new Job(name + " " + job, mapping(body))));
+        String shell = shellOf(yaml);
+        mapping(yaml.get("jobs")).forEach((job, body) -> {
+            Map<String, Object> read = mapping(body);
+            String byDefault = shellOf(read);
+            jobs.add(new Job(name + " " + job, read,
+                    !byDefault.isEmpty() ? byDefault : !shell.isEmpty() ? shell : runnersShell(read.get("runs-on"))));
+        });
         return jobs;
     }
 
@@ -114,35 +120,70 @@ final class Workflow {
         for (Job job : jobs()) {
             steps.addAll(job.steps());
         }
-        steps.addAll(steps(name, mapping(yaml.get("runs")).get("steps")));
+        steps.addAll(steps(name, mapping(yaml.get("runs")).get("steps"), ""));
         return steps;
     }
 
-    private static List<Step> steps(String in, Object steps) {
+    private static List<Step> steps(String in, Object steps, String shell) {
         List<Step> read = new ArrayList<>();
         for (Object step : list(steps)) {
             Map<String, Object> body = mapping(step);
             String runs = String.valueOf(body.getOrDefault("run", "")).strip();
             Object named = body.getOrDefault("name", body.getOrDefault("uses", runs.lines().findFirst().orElse("")));
-            read.add(new Step(in + " steps[" + read.size() + "]: " + named, body));
+            read.add(new Step(in + " steps[" + read.size() + "]: " + named, body, shell));
         }
         return read;
     }
 
-    /** A job: where it is, for a test to name it, and what it is written with. */
-    record Job(String where, Map<String, Object> yaml) {
+    /** The shell <yaml>, a workflow's or a job's, names for the runs of its steps, or "". */
+    private static String shellOf(Map<String, Object> yaml) {
+        Object shell = mapping(mapping(yaml.get("defaults")).get("run")).get("shell");
+        return shell == null ? "" : String.valueOf(shell);
+    }
+
+    /**
+     * The shell GitHub runs a step's run with on <runsOn>, where the step and its job name none: pwsh
+     * on Windows and bash elsewhere, and "" where an expression names the runner, which the text
+     * does not tell.
+     */
+    private static String runnersShell(Object runsOn) {
+        String runner = String.valueOf(runsOn);
+        if (runner.contains("${{")) {
+            return "";
+        }
+        return runner.contains("windows") ? "pwsh" : "bash";
+    }
+
+    /**
+     * A job: where it is, for a test to name it, what it is written with, and the shell its steps'
+     * runs are run with where a step names none, or "" where that is not told.
+     */
+    record Job(String where, Map<String, Object> yaml, String shell) {
 
         List<Step> steps() {
-            return Workflow.steps(where, yaml.get("steps"));
+            return Workflow.steps(where, yaml.get("steps"), shell);
         }
     }
 
     /**
      * A step: where it is, for a test to name it, by its place among its job's steps and what it is
-     * called, and what it is written with. What it is called is no step's own, and two may share it;
-     * where it is says which of them a test means, and it says it to a reader, not to a key.
+     * called, what it is written with, and the shell its job runs a step's run with where the step
+     * names none. What it is called is no step's own, and two may share it; where it is says which of
+     * them a test means, and it says it to a reader, not to a key.
      */
-    record Step(String where, Map<String, Object> yaml) {
+    record Step(String where, Map<String, Object> yaml, String byDefault) {
+
+        /** The shell its run is run with, or "" where that is not told. */
+        String shell() {
+            Object shell = yaml.get("shell");
+            return shell == null ? byDefault : String.valueOf(shell);
+        }
+
+        /** Whether its run is bash's, which reads it as a script of this repository is read. */
+        boolean runByBash() {
+            String shell = shell();
+            return shell.equals("bash") || shell.equals("sh") || shell.startsWith("bash ");
+        }
 
         /** The action it uses, as written, or "". */
         String uses() {

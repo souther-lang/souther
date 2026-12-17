@@ -140,13 +140,6 @@ jobs:
             mvn -B --no-transfer-progress verify -DrunOrder=filesystem
           fi
 
-      # Right after the one step that runs Maven, so what it downloaded is kept whatever the steps
-      # after it come to.
-      - if: success() || failure()
-        uses: ./.github/actions/maven-repository-save
-        with:
-          cache: release
-
       # The script that publishes the bundle, run on it up to the upload with a key made for this
       # run alone, so a bundle it would refuse is refused here, before the bundle is kept. Among
       # what it asks is what the release profile promises of the bundle
@@ -208,6 +201,13 @@ jobs:
         with:
           name: souther-windows-launcher
           path: souther-cli/target/launcher/souther.cmd
+
+      # The job's last step, so what any step before it downloaded is kept, whether the job passed
+      # or failed.
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: release
 
   # jpackage builds an image for the platform it runs on, so the Windows distributions are written
   # on a Windows runner, around the jar `release` built. The tests are the CI workflow's and the
@@ -501,7 +501,9 @@ jobs:
           name: souther-built
           path: souther-cli/target/
 
+      # Named, as the runner is named by the matrix, and bash on every runner it names.
       - name: Install the package, run it and remove it
+        shell: bash
         run: docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" /src/packaging/linux/smoke.sh /src
 
   # Every asset in one place, with the checksums over them, for the publishing job to attach and for
