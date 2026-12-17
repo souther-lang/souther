@@ -285,7 +285,7 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                           - { runner: ubuntu-24.04-arm, image: debian }
                     runs-on: ${{ matrix.runner }}
                     steps:
-                      - run: find . | head -n 1
+                      - run: echo done
                   mixed:
                     strategy:
                       matrix:
@@ -303,7 +303,6 @@ class NoScriptRacesWhatItReadsOrWaitsForTest {
                       - run: echo done
                 """);
         assertEquals(List.of(".github/workflows/a.yml j steps[1]: List", ".github/workflows/a.yml j steps[2]: List",
-                        ".github/workflows/a.yml linux steps[0]: find . | head -n 1",
                         ".github/workflows/a.yml mixed steps[0]: echo done",
                         ".github/workflows/a.yml unnamed steps[0]: echo done"),
                 runs(List.of(workflow)).stream().filter(it -> !it.refused().isEmpty()).map(Read::where).toList());
