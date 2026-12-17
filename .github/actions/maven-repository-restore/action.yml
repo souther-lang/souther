@@ -6,8 +6,8 @@ inputs:
   cache:
     description: >-
       The name of the job's cache. Jobs that resolve different things name different caches. A
-      name holds no colon, which ends it in a key, no comma, which a key cannot hold, and no slash,
-      since it names a file.
+      name is letters, digits, `-` and `_`, and nothing else: it is a part of a key, ended there by a
+      colon; the name of a file; and a line of the step's output.
     required: true
   fallback:
     description: >-
@@ -29,24 +29,29 @@ runs:
     # the POMs were when it was saved. That is the newest saved and not the fullest: where two runs
     # of one job go at once, what the one saved first downloaded is not in the other's, and the
     # next run starts from the other. The cache is a saving of time, and a run is right without it.
+    #
+    # What a name may be is said as what it may hold, not what it may not: each of the places it goes
+    # refuses something else, and a list of what is refused would have to be kept with each. The
+    # directory is a line of the record maven-repository-save reads, so it holds no line break.
     - id: key
       shell: bash
       env:
         CACHE: ${{ inputs.cache }}
         FALLBACK: ${{ inputs.fallback }}
+        CACHED: ${{ inputs.path }}
         PREFIX: maven-v1-${{ runner.os }}-${{ runner.arch }}-
         RUN: ${{ github.run_id }}-${{ github.run_attempt }}
       run: |
-        for name in "$CACHE" "$FALLBACK"; do
-          case "$name" in
-            *:* | *,* | */*)
-              echo "::error::a Maven cache is named without a colon, a comma or a slash, and '$name' has one"
-              exit 1
-              ;;
-          esac
-        done
-        if [ -z "$CACHE" ]; then
-          echo "::error::a Maven cache has a name"
+        if [[ ! "$CACHE" =~ ^[A-Za-z0-9_-]+$ ]]; then
+          echo "::error::a Maven cache is named with letters, digits, - and _ alone, and the name of this one is '$CACHE'"
+          exit 1
+        fi
+        if [ -n "$FALLBACK" ] && [[ ! "$FALLBACK" =~ ^[A-Za-z0-9_-]+$ ]]; then
+          echo "::error::a Maven cache is named with letters, digits, - and _ alone, and the fallback is '$FALLBACK'"
+          exit 1
+        fi
+        if [ -z "$CACHED" ] || [[ "$CACHED" == *$'\n'* || "$CACHED" == *$'\r'* ]]; then
+          echo "::error::the directory of a Maven cache is one line, and it is '$CACHED'"
           exit 1
         fi
         {

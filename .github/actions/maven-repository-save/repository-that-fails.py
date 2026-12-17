@@ -8,8 +8,9 @@ It listens on a port of the machine's choosing, writes that port to <file> once 
 serves until it is killed. Every request for `r` is refused with 429, as Maven Central refuses a
 client that asked too much. Every other artifact's POM is served whole, with no checksum beside
 it, and said to be there when asked; then `a`'s jar is served whole, and `d`'s is begun and never
-ended, so that a Maven killed while it waits is killed in the middle of a download. Anything else
-is not there.
+ended, so that a Maven killed while it waits is killed in the middle of a download. What is sent of
+`d`'s jar is more than a buffer the resolver writes through holds, so part of it is in the file the
+download writes. Anything else is not there.
 """
 
 import http.server
@@ -31,9 +32,9 @@ class Repository(http.server.BaseHTTPRequestHandler):
             self.whole(b"jar of a" * 1000)
         elif self.path == "/t/d/1/d-1.jar":
             self.send_response(200)
-            self.send_header("Content-Length", "100000")
+            self.send_header("Content-Length", "1000000")
             self.end_headers()
-            self.wfile.write(b"begun" * 1000)
+            self.wfile.write(b"begun" * 26215)
             self.wfile.flush()
             time.sleep(600)
         else:

@@ -15,14 +15,13 @@
 #     repository is saved.
 #
 # Then of repositories the Maven on this machine writes, in two runs at once, resolving from a
-# repository made here (repository-that-fails.py, beside this) and from nothing else. A run refused
-# with 429, as Central refuses, leaves the resolver's record of the refusal, which is dropped, and
-# nothing to save. In the other run, an artifact whose
-# download completed counts, and what is printed is the key and the path the restore recorded; a
-# download in the middle of which Maven is killed, as a step's timeout kills it, leaves what it
-# was writing, which is dropped and does not count; and the pom of that artifact, restored, is found
-# where the resolver's record says and not recorded again, so a job that only restored it and was
-# killed in its jar would save nothing.
+# repository made here (repository-that-fails.py, beside this) and from nothing else. A run that
+# downloads one artifact whole and is then refused another with 429, as Central refuses, saves the
+# first, under the key and the path the restore recorded: what a job got before it failed is kept.
+# The refusal leaves the resolver's record of it, which is dropped, and nothing that counts as a
+# download. The other run is killed, as a step's timeout kills it, in the middle of the download of
+# a jar whose pom was restored: what it was writing is dropped and does not count, the pom is found
+# where the resolver's record says and not recorded again, and nothing is saved.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -112,9 +111,9 @@ touch "$deep/"{1..300}/_remote.repositories
 decides "a list of records longer than a pipe holds" \
     "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/many")"
 
-# The repository made here, and a project whose build extensions are resolved from it, before any
-# plugin is, so that Maven asks it for them and for nothing else: `a`, served whole, then `d`, whose
-# jar is begun and never ended.
+# The repository made here, and projects whose build extensions are resolved from it, in the order
+# written and before any plugin is, so that Maven asks it for them and for nothing else: `a`, served
+# whole, `r`, refused, and `d`, whose jar is begun and never ended.
 python3 -I -B "$here/repository-that-fails.py" "$scratch/port" &
 server=$!
 # Each wait lasts as long as what it waits for takes, which a runner's first Python or JVM can take
@@ -155,14 +154,15 @@ run_maven() {
         validate > "$3" 2>&1
 }
 
-# Refused, as Central refuses, at the same time as the run below, in a repository of its own.
-project "$scratch/refused" r
+# a downloaded, then r refused, as Central refuses, at the same time as the run below, in a
+# repository of its own.
+project "$scratch/refused" a r
 recorded "$scratch/refused-local/cached" "$scratch/refused-record"
 run_maven "$scratch/refused" "$scratch/refused-local" "$scratch/refused.log" &
 refusing=$!
 
 # Into a repository restored with d's pom alone.
-project "$scratch/project" a d
+project "$scratch/project" d
 recorded "$scratch/local/cached"
 # d's pom as a restore leaves it, older than the record, with the resolver's record that it came from
 # the repository it is resolved from (the mirror, `here`).
@@ -173,10 +173,11 @@ printf 'd-1.pom>here=\n' > "$scratch/local/cached/t/d/1/_remote.repositories"
 touch -t 200001010000 "$scratch/local/cached/t/d/1/d-1.pom" "$scratch/local/cached/t/d/1/_remote.repositories"
 run_maven "$scratch/project" "$scratch/local" "$scratch/maven.log" &
 maven=$!
+# Until part of d's jar is in the file the download writes, which is the middle of the download.
 begun=""
 while [ -z "$begun" ] && kill -0 "$maven" 2>/dev/null; do
     sleep 0.02
-    begun="$(find "$scratch/local" -name 'd-1.jar.*.tmp' 2>/dev/null)" || begun=""
+    begun="$(find "$scratch/local" -type f -name 'd-1.jar.*.tmp' -size +0c 2>/dev/null)" || begun=""
 done
 kill -9 "$maven" 2>/dev/null || true
 wait "$maven" 2>/dev/null || true
@@ -186,11 +187,7 @@ if pgrep -f -- "-Dmaven.repo.local=$scratch/local( |$)" > /dev/null; then
 elif [ -z "$begun" ]; then
     fail "Maven ended before it began d's jar: $(tail -n 20 "$scratch/maven.log")"
 else
-    decides "a download completed and one killed" \
-        "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/local/cached")"
-    if [ ! -f "$scratch/local/cached/t/a/1/a-1.jar" ]; then
-        fail "a download completed: a's jar is not there: $(ls -R "$scratch/local/cached/t")"
-    fi
+    decides "a download killed, of a jar whose pom was restored" ""
     if [ -n "$(find "$scratch/local" -name '*.tmp')" ] || [ -e "$scratch/local/cached/t/d/1/d-1.jar" ]; then
         fail "a download killed: what it wrote is kept: $(ls -R "$scratch/local/cached/t")"
     fi
@@ -208,10 +205,17 @@ refusing=""
 refusal="$scratch/refused-local/cached/t/r/1/r-1.pom.lastUpdated"
 if ! grep -q '\.error=.*429' "$refusal" 2>/dev/null; then
     fail "Maven left no record of a refusal with 429: $(find "$scratch/refused-local" -type f) $(cat "$refusal" 2>/dev/null) $(tail -n 20 "$scratch/refused.log")"
+elif [ ! -f "$scratch/refused-local/cached/t/a/1/a-1.jar" ]; then
+    fail "a download completed before a refusal: a's jar is not there: $(ls -R "$scratch/refused-local/cached/t")"
 else
-    decides "a download refused with 429" "" "$scratch/refused-record"
+    decides "a download completed, then one refused with 429" \
+        "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/refused-local/cached")" \
+        "$scratch/refused-record"
     if [ -e "$refusal" ]; then
         fail "a download refused with 429: the refusal is kept"
+    fi
+    if [ -n "$(find "$scratch/refused-local/cached/t/r" -name '_remote.repositories')" ]; then
+        fail "a download refused with 429: recorded as downloaded: $(ls -R "$scratch/refused-local/cached/t/r")"
     fi
 fi
 
