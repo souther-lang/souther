@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # The spelling of a Souther version for each Linux packager, sourced by bin/package-linux.sh, which
 # names its packages with these, and by packaging/linux/smoke.sh, which holds them to the packager's
 # own comparison.
