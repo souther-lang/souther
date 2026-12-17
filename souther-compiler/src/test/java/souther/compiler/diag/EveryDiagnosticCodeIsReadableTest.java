@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 import souther.test.RepositoryJavaSources;
+import souther.test.RepositoryLayout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -39,6 +40,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * two are one rule (share the code) or that a new rule wants stating (write it, and anchor it).
  */
 class EveryDiagnosticCodeIsReadableTest {
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
+
+    /** Where the codes are declared, which is no use of one. */
+    private static final String DECLARES_THE_CODES =
+            "souther-syntax/src/main/java/souther/compiler/diag/DiagnosticCode.java";
 
     private static final String SPEC = "/META-INF/souther/specification.adoc";
     private static final String CATALOG = "/souther/compiler/diag/messages.properties";
@@ -185,7 +192,7 @@ class EveryDiagnosticCodeIsReadableTest {
         Set<String> referenced = new TreeSet<>();
         Pattern named = Pattern.compile("DiagnosticCode\\.(E[0-9]{4})");
         for (Map.Entry<Path, String> source : mainSources().entrySet()) {
-            if (source.getKey().getFileName().toString().equals("DiagnosticCode.java")) {
+            if (REPOSITORY.nameOf(source.getKey()).equals(DECLARES_THE_CODES)) {
                 continue;   // the declaration is not a use
             }
             Matcher m = named.matcher(source.getValue());

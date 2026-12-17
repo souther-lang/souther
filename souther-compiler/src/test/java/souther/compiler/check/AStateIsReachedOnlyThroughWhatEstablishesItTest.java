@@ -9,6 +9,7 @@ import souther.compiler.diag.CompileException;
 import souther.compiler.diag.EveryShippedMessageCatalogIsCompleteAndValidTest;
 import souther.compiler.frontend.CstFrontend;
 import souther.test.RepositoryJavaSources;
+import souther.test.RepositoryLayout;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -62,6 +63,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the projection where it wanted a part.
  */
 class AStateIsReachedOnlyThroughWhatEstablishesItTest {
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
+
+    /** The package Java has a state's projection down to, as the repository names it. */
+    private static final String THE_CHECK_PACKAGE = "souther-compiler/src/main/java/souther/compiler/check";
 
     /**
      * The states, worked out from the topmost one rather than listed.
@@ -678,7 +684,7 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
         for (Path source : EveryShippedMessageCatalogIsCompleteAndValidTest.mainSources()) {
             String text = RepositoryJavaSources.forThisFork().mainText(source);
             if (text.contains(".tree()") || text.contains("::tree")) {
-                reading.add(String.valueOf(source.getFileName()));
+                reading.add(REPOSITORY.nameOf(source));
             }
         }
         assertEquals(List.of(), reading,
@@ -721,7 +727,7 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
     void theModuleLeavesTheLadderInOnePlace() {
         List<String> handling = new ArrayList<>();
         for (Path source : EveryShippedMessageCatalogIsCompleteAndValidTest.mainSources()) {
-            if (!source.toString().contains("/souther/compiler/check/")) {
+            if (!REPOSITORY.nameOf(source.getParent()).equals(THE_CHECK_PACKAGE)) {
                 continue;   // Java has the accessor down to this package already
             }
             Deque<Class<?>> pending = new ArrayDeque<>();
@@ -805,11 +811,12 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
         return false;
     }
 
+    /** The class <source>, one of {@link #THE_CHECK_PACKAGE}, declares at its top. */
     private static Class<?> classOf(Path source) {
-        String name = String.valueOf(source.getFileName());
+        String name = REPOSITORY.nameOf(source);
         try {
             return Class.forName("souther.compiler.check."
-                    + name.substring(0, name.length() - ".java".length()));
+                    + name.substring(THE_CHECK_PACKAGE.length() + 1, name.length() - ".java".length()));
         } catch (ClassNotFoundException _) {
             return null;
         }

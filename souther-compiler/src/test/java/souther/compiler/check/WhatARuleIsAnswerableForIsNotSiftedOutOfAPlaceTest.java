@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.EveryShippedMessageCatalogIsCompleteAndValidTest;
 import souther.test.RepositoryJavaSources;
+import souther.test.RepositoryLayout;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -49,8 +50,13 @@ class WhatARuleIsAnswerableForIsNotSiftedOutOfAPlaceTest {
      * rather than a place to sift for it.
      */
     private static final Set<String> ENTITLED = Set.of(
-            "UnreadReason.java", "Unbuilt.java", "BlockReason.java", "RuleShortfall.java",
-            "ReadingShortfall.java");
+            "souther-compiler/src/main/java/souther/compiler/values/UnreadReason.java",
+            "souther-compiler/src/main/java/souther/compiler/values/Unbuilt.java",
+            "souther-compiler/src/main/java/souther/compiler/inputs/BlockReason.java",
+            "souther-compiler/src/main/java/souther/compiler/check/RuleShortfall.java",
+            "souther-compiler/src/main/java/souther/compiler/check/ReadingShortfall.java");
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
 
     @Test
     void onlyTheseTellTheTwoKindsApart() {
@@ -61,7 +67,7 @@ class WhatARuleIsAnswerableForIsNotSiftedOutOfAPlaceTest {
         for (Path source : sources) {
             String text = RepositoryJavaSources.forThisFork().mainText(source);
             if (text.contains("About.A_RULE") || text.contains("About#A_RULE")) {
-                naming.add(source.getFileName().toString());
+                naming.add(REPOSITORY.nameOf(source));
             }
         }
 

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.report.AdequacyReport;
+import souther.test.RepositoryLayout;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -32,6 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class ARunIsMeasuredInTheElaborationThatProducedItsClassesTest {
 
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
+
     /** Where the measuring side is written. */
     private static final List<Path> MEASURES = List.of(
             Path.of("src/main/java/souther/compiler/query/Adequacy.java"),
@@ -49,7 +52,7 @@ class ARunIsMeasuredInTheElaborationThatProducedItsClassesTest {
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
                 if (ASKING_FOR_THE_WHOLE_CHECK.stream().anyMatch(line::contains)) {
-                    found.add(each.getFileName() + ":" + (i + 1) + " " + line.strip());
+                    found.add(REPOSITORY.nameOf(each) + ":" + (i + 1) + " " + line.strip());
                 }
             }
         }

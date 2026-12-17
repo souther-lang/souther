@@ -2,6 +2,7 @@ package souther.compiler.inputs;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.TheCompilersSources;
 import souther.test.RepositoryJavaSources;
 import souther.test.RepositoryLayout;
 
@@ -64,11 +65,11 @@ class AnInputIsReadInOnePlaceAndNoClaimNarrowsItTest {
         for (Path source : sources) {
             String text = RepositoryJavaSources.forThisFork().mainText(source);
             // The declaration itself, and prose naming it, are not calls.
-            if (source.endsWith(Path.of("inputs", "InputDomain.java"))
+            if (TheCompilersSources.nameOf(source).equals("inputs/InputDomain.java")
                     || !text.contains("InputDomain.of(")) {
                 continue;
             }
-            callers.add(source.getParent().getFileName() + "/" + source.getFileName());
+            callers.add(TheCompilersSources.nameOf(source));
         }
         assertEquals(List.of(THE_ONE_PLACE), callers,
                 "an input is read in one place; these read it again");
@@ -80,8 +81,8 @@ class AnInputIsReadInOnePlaceAndNoClaimNarrowsItTest {
         List<String> reading = new ArrayList<>();
         List<String> naming = new ArrayList<>();
         for (Path source : sources) {
-            String where = source.getParent().getFileName() + "/" + source.getFileName();
-            if (!WHERE_DENOMINATORS_ARE.contains(source.getParent().getFileName().toString())
+            String where = TheCompilersSources.nameOf(source);
+            if (!WHERE_DENOMINATORS_ARE.contains(TheCompilersSources.packageOf(source))
                     && !WHAT_COUNTS_ONE.contains(where)) {
                 continue;
             }
@@ -106,8 +107,8 @@ class AnInputIsReadInOnePlaceAndNoClaimNarrowsItTest {
         List<String> readers = new ArrayList<>();
         for (Path source : mainSources()) {
             if (RepositoryJavaSources.forThisFork().mainText(source).contains("souther.compiler.claims")
-                    && !source.getParent().getFileName().toString().equals("claims")) {
-                readers.add(source.getParent().getFileName() + "/" + source.getFileName());
+                    && !TheCompilersSources.packageOf(source).equals("claims")) {
+                readers.add(TheCompilersSources.nameOf(source));
             }
         }
         assertEquals(List.of("query/Bodies.java", "query/ClaimAnnotations.java"),

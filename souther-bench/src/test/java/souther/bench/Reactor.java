@@ -40,7 +40,7 @@ final class Reactor {
 
     /** What to call one of them in a message. */
     static String name(Path module) {
-        return module.getFileName().toString();
+        return REPOSITORY.nameOf(module);
     }
 
     /**

@@ -8,6 +8,7 @@ import souther.compiler.types.TypeKey;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.TheCompilersSources;
 import souther.test.RepositoryJavaSources;
 import souther.test.RepositoryLayout;
 
@@ -214,7 +215,7 @@ class WhetherADeclarationWearsOneValueWasSettledWhenItWasIndexedTest {
         for (Path source : sources) {
             String code = withoutComments(RepositoryJavaSources.forThisFork().mainText(source));
             assertFalse(code.contains("import static souther.compiler.check.DeclarationNewtypes"),
-                    () -> source.getFileName() + " takes the question under a bare name, which is a"
+                    () -> TheCompilersSources.nameOf(source) + " takes the question under a bare name, which is a"
                             + " call site this counts by the spelling it is written in");
             int here = 0;
             int at = code.indexOf(ASKED_OF_THE_DECLARATION);
@@ -222,15 +223,15 @@ class WhetherADeclarationWearsOneValueWasSettledWhenItWasIndexedTest {
                 here++;
                 at = code.indexOf(ASKED_OF_THE_DECLARATION, at + ASKED_OF_THE_DECLARATION.length());
             }
-            if (source.getFileName().toString().equals(DECLARES_IT)) {
+            if (TheCompilersSources.nameOf(source).equals(DECLARES_IT)) {
                 here = 0;   // where it is declared, which is no call of it
             }
             for (int each = 0; each < here; each++) {
-                calls.add(source.getFileName().toString());
+                calls.add(TheCompilersSources.nameOf(source));
             }
         }
 
-        assertEquals(List.of("TypedFixtureValues.java", "NeutralForm.java"), calls,
+        assertEquals(List.of("check/TypedFixtureValues.java", "examples/NeutralForm.java"), calls,
                 "the walks that still build this out of a scope rather than being handed the"
                         + " compilation's answer");
     }
@@ -238,7 +239,7 @@ class WhetherADeclarationWearsOneValueWasSettledWhenItWasIndexedTest {
     private static final String ASKED_OF_THE_DECLARATION = "DeclarationNewtypes.asWritten(";
 
     /** Where it is declared, whose own mention of it is the declaration and no call. */
-    private static final String DECLARES_IT = "DeclarationNewtypes.java";
+    private static final String DECLARES_IT = "check/DeclarationNewtypes.java";
 
     /**
      * The source with its comments taken out, so that a javadoc naming the question does not read as

@@ -124,7 +124,7 @@ final class Workflow {
             Map<String, Object> body = mapping(step);
             String runs = String.valueOf(body.getOrDefault("run", "")).strip();
             Object named = body.getOrDefault("name", body.getOrDefault("uses", runs.lines().findFirst().orElse("")));
-            read.add(new Step(in + ": " + named, body));
+            read.add(new Step(in + " steps[" + read.size() + "]: " + named, body));
         }
         return read;
     }
@@ -137,7 +137,11 @@ final class Workflow {
         }
     }
 
-    /** A step: where it is, for a test to name it, and what it is written with. */
+    /**
+     * A step: where it is, for a test to name it, by its place among its job's steps and what it is
+     * called, and what it is written with. What it is called is no step's own, and two may share it;
+     * where it is says which of them a test means, and it says it to a reader, not to a key.
+     */
     record Step(String where, Map<String, Object> yaml) {
 
         /** The action it uses, as written, or "". */

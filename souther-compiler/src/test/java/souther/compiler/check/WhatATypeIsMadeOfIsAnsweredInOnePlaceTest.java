@@ -267,24 +267,27 @@ class WhatATypeIsMadeOfIsAnsweredInOnePlaceTest {
         for (Path source : sources) {
             String code = code(source);
             assertFalse(code.contains("static souther.compiler.check.TypeOps.caseNames"),
-                    () -> source.getFileName() + " imports the case list under a bare name, "
+                    () -> REPOSITORY.nameOf(source) + " imports the case list under a bare name, "
                             + "which is a call site this counts by the spelling it is written in");
             int here = count(QUALIFIED, code);
-            if (source.getFileName().toString().equals(DECLARES_IT)) {
+            if (REPOSITORY.nameOf(source).equals(DECLARES_IT)) {
                 // Its own calls are written without the class name, and the declaration is not one.
                 here += count(UNQUALIFIED, code) - count(DECLARATION, code);
             }
             for (int each = 0; each < here; each++) {
-                calls.add(source.getFileName().toString());
+                calls.add(REPOSITORY.nameOf(source));
             }
         }
-        assertEquals(List.of("ListedCases.java"), calls,
+        assertEquals(List.of(THE_CHECK_PACKAGE + "/ListedCases.java"), calls,
                 "what a sum lists is read off the tree it was written in at one place, which every"
                         + " reader of one layer asks");
     }
 
     /** The file that declares the case list, whose own calls to it carry no class name. */
-    private static final String DECLARES_IT = "TypeOps.java";
+    private static final String DECLARES_IT = "souther-compiler/src/main/java/souther/compiler/check/TypeOps.java";
+
+    /** The package whose sources may read a sum's own case list. */
+    private static final String THE_CHECK_PACKAGE = "souther-compiler/src/main/java/souther/compiler/check";
 
     private static final Pattern QUALIFIED = Pattern.compile("TypeOps\\.caseNames\\s*\\(");
 
@@ -306,7 +309,7 @@ class WhatATypeIsMadeOfIsAnsweredInOnePlaceTest {
     private static List<Path> sourcesOfTheCheckPackage() throws IOException {
         List<Path> sources = new ArrayList<>();
         for (Path each : mainSources()) {
-            if (each.getParent().getFileName().toString().equals("check")) {
+            if (REPOSITORY.nameOf(each.getParent()).equals(THE_CHECK_PACKAGE)) {
                 sources.add(each);
             }
         }
