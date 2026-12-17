@@ -20,10 +20,13 @@ inputs:
 runs:
   using: composite
   steps:
-    # The one place a key is made. `v1` is what a cache holds and how it is told complete: a change
-    # to either (the layout of the local repository, which files count as downloaded) takes the
-    # next, so no cache kept under the old meaning is restored. A key ends a name with a colon, so a
-    # name is found by its restore key and no other name is: `build` does not find `build-linux`.
+    # The one place a key is made. What a cache holds is what to-save.sh, of maven-repository-save,
+    # left of a repository, so the key names to-save.sh by the hash of its text: a change to which
+    # files count as downloaded or which are dropped makes another key, and no cache kept under the
+    # old meaning is restored, with nothing to remember to change. `v1` is the rest of what a cache
+    # means, the layout of the local repository the workflows resolve into, and a change to that
+    # takes the next. A key ends a name with a colon, so a name is found by its restore key and no
+    # other name is: `build` does not find `build-linux`.
     #
     # A key names one run, and of the caches a restore key finds, the newest is restored, whatever
     # the POMs were when it was saved. That is the newest saved and not the fullest: where two runs
@@ -39,9 +42,10 @@ runs:
         CACHE: ${{ inputs.cache }}
         FALLBACK: ${{ inputs.fallback }}
         CACHED: ${{ inputs.path }}
-        PREFIX: maven-v1-${{ runner.os }}-${{ runner.arch }}-
         RUN: ${{ github.run_id }}-${{ github.run_attempt }}
       run: |
+        to_save="$(git hash-object "$GITHUB_ACTION_PATH/../maven-repository-save/to-save.sh")"
+        PREFIX="maven-v1-${to_save:0:12}-$RUNNER_OS-$RUNNER_ARCH-"
         if [[ ! "$CACHE" =~ ^[A-Za-z0-9_-]+$ ]]; then
           echo "::error::a Maven cache is named with letters, digits, - and _ alone, and the name of this one is '$CACHE'"
           exit 1

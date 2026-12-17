@@ -13,9 +13,10 @@ known whatever the resolver says of it.
 Until a file `healed` is in <directory>, it fails, a way to each artifact:
 
   - `a`, version 1, is served whole;
-  - `n`, version 1, is not there (404);
+  - `n`, version 1, has its POM and no jar (404);
   - `s`, version 1-SNAPSHOT, has no metadata (404), so which snapshot it is cannot be found;
-  - each of those, and each checksum of them, alike;
+  - each of those failures is answered only once a file `go-<artifact>` is in <directory>, so that
+    the one that runs this chooses what a resolver has completed before it fails;
   - `d`, version 1, has its POM served whole and its jar begun and never ended, so that a resolver
     killed while it waits is killed in the middle of a download. What is sent of the jar is more
     than a buffer the resolver writes through holds, so part of it is in the file the download
@@ -100,7 +101,7 @@ def failing(path):
     if len(parts) < 2 or parts[0] != GROUP:
         return None
     artifact = parts[1]
-    if artifact == "n":
+    if path == "t/n/1/n-1.jar":
         return 404
     if artifact == "s" and "/maven-metadata.xml" in path:
         return 404
@@ -129,6 +130,10 @@ class Repository(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
             time.sleep(600)
         elif fails == 404:
+            # Held until the one that runs this says to answer, so that what a resolver has
+            # completed before it fails is the case's to choose and not the order it asks in.
+            while not os.path.exists(os.path.join(HERE, "go-" + path.split("/")[1])):
+                time.sleep(0.01)
             with FAILED:
                 with open(os.path.join(HERE, "failed"), "a") as failed:
                     failed.write("%d %s\n" % (fails, path))

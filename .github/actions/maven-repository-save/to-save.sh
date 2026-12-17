@@ -13,8 +13,10 @@
 # Two questions are answered, in this order, and apart.
 #
 # What a cache may hold is what the resolver downloaded and none of what it remembers about asking.
-# A cache is to hinder no resolution after it, against the resolution there would be without it,
-# however the job that saved it ended; what it remembers about asking is what would. So, whether or
+# A cache must not carry, from a run that failed or was cut short, anything that makes a later
+# resolution fail that would not fail without it; what the resolver remembers about asking is what
+# would. That the repository asked may itself change between runs, and the resolution with it, is
+# the resolver's own and not the cache's. So, whether or
 # not the repository is then saved, two kinds of file the resolver writes (Maven Resolver 1.9) are
 # dropped, by their names and never by what they hold:
 #   - its records of when it last asked a repository for a file and what it was told:
@@ -28,8 +30,10 @@
 #   - `<file>.<digits>.tmp`, possibly nested, where it writes a download before it moves it into
 #     place. A download that failed deletes it; one whose process was killed, by a step's timeout,
 #     which still runs this, leaves it. The resolver does not resume a download from it.
-# That nothing kept hinders a resolution after it is held by resolving again (verify.sh, beside
-# this), and not by the names above alone.
+# That nothing carried hinders a resolution after it is held by resolving again from what the next
+# job would start from (verify.sh, beside this), and not by the names above alone. The key a cache
+# is saved under names the text of this script (maven-repository-restore), so a cache kept under
+# another meaning of these questions is not restored.
 #
 # Whether a cache is worth saving is whether the resolver downloaded anything since the restore. What
 # counts is its own record that it resolved an artifact from a repository: it writes

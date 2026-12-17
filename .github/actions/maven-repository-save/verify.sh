@@ -24,23 +24,25 @@
 #
 # Then of repositories the resolver writes, resolving from a repository made here
 # (repository-that-fails.py, beside this) and from nothing else, at once, one for each record of a
-# failure a resolver may keep: an artifact not there (404), which is kept beside the artifact, and
-# metadata not there, which is kept beside the metadata, each after one artifact is downloaded
-# whole; and one killed, as a
-# step's timeout kills it, in the middle of the download of a jar whose pom was restored. Each run's
-# record of the restore is written just before it starts, as the restore writes it, and not set in
-# the past. Each is first seen to have failed as the repository failed it, so that what follows is
-# about that failure. Then to-save.sh decides of each, and of each run
-# killed nothing is saved, of what it wrote nothing is kept, and the pom it found where the record
-# says is not recorded again; and of Maven, which resolves one artifact after another, each run
-# that downloaded one whole before it failed saves it, under the key and the path the restore
-# recorded.
+# failure a resolver may keep: a jar not there (404), whose record is kept beside the artifact, and
+# metadata not there, whose record is kept beside the metadata; and one killed, as a step's timeout
+# kills it, in the middle of the download of a jar whose pom was restored. In each, a download of
+# `a` completes first: the repository holds each failure until a file of `a` is recorded, and the
+# kill waits for it, so that what a run saves is the case's to choose and not the order the resolver
+# asks in. Each run's record of the restore is written just before it starts, as the restore writes
+# it, and not set in the past. Each is first seen to have failed as the repository failed it, so
+# that what follows is about that failure. Then to-save.sh decides of each that the repository is
+# saved, under the key and the path the restore recorded, for `a`; and of the run killed, that what
+# was cut short is not kept and the pom it found where the record says is not recorded again.
 #
-# What a cache is for is then asked of each, which is what the names above stand in for: the
-# repository heals, at the same address, and the resolver, given what to-save.sh left, resolves
-# again and does, and every file it keeps of an artifact is the file the repository serves. A cache
-# that hindered a resolution, against the one there would be without it, fails here whatever the
-# file that did it is called.
+# What a cache is for is then asked of each. The cache must not carry, from a run that failed or was
+# cut short, anything that makes a later resolution fail that would not fail without it. The next
+# job starts from what the cache service would give it: what this run saved where to-save.sh says to
+# save it, and what this run was restored from where it does not, in a repository of that alone.
+# The repository heals, at the same address, and the resolver resolves again from that and does;
+# and every file it keeps is the file the repository serves that it stands for, or a record of the
+# resolver's own. A cache that hindered a resolution fails here whatever the file that did it is
+# called.
 set -euo pipefail
 
 if [ "$#" -ne 1 ] || { [ "$1" != maven ] && [ "$1" != clojure ]; }; then
@@ -285,31 +287,104 @@ resolve() {
     esac
 }
 
-# Each record of a failure a resolver may keep, by <case>: the artifacts it resolves, the failing one
-# last; and the failure the repository answers it with, as the repository writes it. Whether the
-# resolver also remembers the failure is its own: it records one of an artifact only where the
-# session's error policy caches it, which Maven's does of an artifact not there and the Clojure
-# CLI's does not, and one of metadata whatever the policy (DefaultArtifactResolver,
+# Each record of a failure a resolver may keep, by <case>: the artifacts it resolves, `a` first and
+# the failing one last; and the failure the repository answers it with, as the repository writes
+# it. Whether the resolver also remembers the failure is its own: it records one of an artifact only
+# where the session's error policy caches it, which Maven's does of an artifact not there and the
+# Clojure CLI's does not, and one of metadata whatever the policy (DefaultArtifactResolver,
 # DefaultMetadataResolver). A refusal (429) is kept in the same file as an absence where it is kept
-# at all, so it asks nothing of to-save.sh that these do not.
+# at all, so it asks nothing of to-save.sh that these do not. The artifact missing is a jar whose
+# pom is there, so that the failure comes where the resolver downloads jars, as both do `a`'s.
 failing=(missing unlisted)
 artifacts_of() {
     case "$1" in
         missing) echo "a:1 n:1" ;;
         unlisted) echo "a:1 s:1-SNAPSHOT" ;;
+        killed) echo "a:1 d:1" ;;
     esac
 }
 failure_of() {
     case "$1" in
-        missing) echo '404 t/n/1/n-1.pom' ;;
+        missing) echo '404 t/n/1/n-1.jar' ;;
         unlisted) echo '404 t/s/1-SNAPSHOT/maven-metadata.xml' ;;
     esac
+}
+held_of() {
+    case "$1" in
+        missing) echo n ;;
+        unlisted) echo s ;;
+    esac
+}
+
+# Whether the resolver of <case> has a download of `a` completed: a file of it recorded as
+# downloaded, its pom where the resolver reads poms first, as the Clojure CLI does, its jar too where
+# it resolves one artifact after another, as Maven does.
+has_a() {
+    grep -q '^a-1\.' "$(cached "$1")/t/a/1/_remote.repositories" 2>/dev/null
+}
+
+# The file the repository serves that <file>, a path under a local repository, stands for, or "":
+# the file of the same path; or, of a snapshot, the one build there is, which the resolver keeps
+# under the name the version is written by as well (`s-1-SNAPSHOT.jar` for
+# `s-1-20260101.000000-1.jar`); or, of metadata, the repository's metadata, which the resolver keeps
+# under the id of the repository it came from (`maven-metadata-central.xml`).
+served_as() {
+    local file="$1" directory name builds
+    directory="${1%/*}"
+    name="${1##*/}"
+    if [ -f "$scratch/served/served/$file" ]; then
+        echo "$file"
+    elif [[ "$name" =~ ^maven-metadata-[A-Za-z0-9._-]+(\.xml(\.sha1)?)$ ]]; then
+        [ -f "$scratch/served/served/$directory/maven-metadata${BASH_REMATCH[1]}" ] \
+            && echo "$directory/maven-metadata${BASH_REMATCH[1]}"
+    elif [[ "$name" == *-SNAPSHOT.* ]]; then
+        builds="$(cd "$scratch/served/served/$directory" 2>/dev/null \
+            && find . -maxdepth 1 -type f -name "${name%%SNAPSHOT.*}*.${name#*-SNAPSHOT.}" ! -name '*-SNAPSHOT.*')" || builds=""
+        if [ -n "$builds" ] && [ "$(printf '%s\n' "$builds" | wc -l)" -eq 1 ]; then
+            echo "$directory/${builds#./}"
+        fi
+    fi
+}
+
+# Whether <repository>, the one <name> resolved again into, keeps of each file the repository serves
+# what it serves, and the jar of each artifact <name> resolves. The records the resolver keeps of
+# what it asked are its own and stand for no file; any other file stands for one served, as
+# served_as says, or is a file nobody served.
+holds_what_is_served() {
+    local name="$1" repository="$2" file served coordinates
+    (cd "$repository" && find t -type f) > "$scratch/kept-$name"
+    while IFS= read -r file; do
+        case "${file##*/}" in
+            _remote.repositories | resolver-status.properties | *.lastUpdated) continue ;;
+        esac
+        served="$(served_as "$file")"
+        if [ -z "$served" ]; then
+            fail "$name: kept $file, which stands for no file the repository serves"
+        elif ! cmp -s "$scratch/served/served/$served" "$repository/$file"; then
+            fail "$name: kept $file, which is not $served as the repository serves it"
+        fi
+    done < "$scratch/kept-$name"
+    for coordinates in $(artifacts_of "$name"); do
+        for served in $(cd "$scratch/served/served" && find "t/${coordinates%%:*}/${coordinates#*:}" -type f -name '*.jar'); do
+            if [ ! -f "$repository/$served" ]; then
+                fail "$name: resolved again, and $served is not kept"
+            fi
+        done
+    done
+}
+
+# What <case> starts from, kept apart, as a restore leaves it: what the next job starts from where
+# this one saves nothing.
+restored() {
+    mkdir -p "$(cached "$1")"
+    cp -R "$(cached "$1")" "$1/restored"
 }
 
 for name in "${failing[@]}"; do
     case="$scratch/$name"
     # shellcheck disable=SC2046
     project "$case" $(artifacts_of "$name")
+    restored "$case"
     recorded_now "$(cached "$case")" "$case/record"
     resolve "$case" "$case/first.log" &
     running+=("$!")
@@ -318,36 +393,51 @@ done
 
 # Into a repository restored with d's pom alone: d's pom as a restore leaves it, with the time it was
 # saved at and the resolver's record that it came from the repository it is resolved from
-# (`central`); then the restore's record.
+# (`central`); then the restore's record. `a` is downloaded whole, and d's jar is begun and never
+# ended, so that what a step's timeout leaves is a download completed beside one cut short.
 killed="$scratch/killed"
-project "$killed" d:1
+# shellcheck disable=SC2046
+project "$killed" $(artifacts_of killed)
 mkdir -p "$(cached "$killed")/t/d/1"
 cp "$scratch/served/served/t/d/1/d-1.pom" "$(cached "$killed")/t/d/1/d-1.pom"
 printf 'd-1.pom>central=\n' > "$(cached "$killed")/t/d/1/_remote.repositories"
 touch -t 200001010000 "$(cached "$killed")/t/d/1/d-1.pom" "$(cached "$killed")/t/d/1/_remote.repositories"
+restored "$killed"
 recorded_now "$(cached "$killed")" "$killed/record"
 resolve "$killed" "$killed/first.log" &
-resolving=$!
-running+=("$resolving")
-# Until part of d's jar is in the file the download writes, which is the middle of the download.
+echo "$!" > "$killed/pid"
+running+=("$(cat "$killed/pid")")
+
+# Each failure answered once a download of `a` is completed, so that each run fails after one did
+# and its repository is saved with what the failure left.
+for name in "${failing[@]}"; do
+    case="$scratch/$name"
+    while ! has_a "$case" && kill -0 "$(cat "$case/pid")" 2>/dev/null; do
+        sleep 0.02
+    done
+    touch "$scratch/served/go-$(held_of "$name")"
+done
+
+# Until `a` is in and part of d's jar is in the file the download writes, which is the middle of
+# the download.
 begun=""
-while [ -z "$begun" ] && kill -0 "$resolving" 2>/dev/null; do
+while { [ -z "$begun" ] || ! has_a "$killed"; } && kill -0 "$(cat "$killed/pid")" 2>/dev/null; do
     sleep 0.02
     begun="$(find "$(cached "$killed")" -type f -name 'd-1.jar.*.tmp' -size +0c 2>/dev/null)" || begun=""
 done
 pkill -9 -f -- "$(marker "$killed")( |$)" 2>/dev/null || true
-wait "$resolving" 2>/dev/null || true
+wait "$(cat "$killed/pid")" 2>/dev/null || true
 if pgrep -f -- "$(marker "$killed")( |$)" > /dev/null; then
     fail "$resolver outlived its kill, so what it leaves is not what a killed download leaves"
-elif [ -z "$begun" ]; then
-    fail "$resolver ended before it began d's jar: $(tail -n 20 "$killed/first.log")"
+elif [ -z "$begun" ] || ! has_a "$killed"; then
+    fail "$resolver ended before it had a and began d's jar: $(tail -n 20 "$killed/first.log")"
 else
-    decides "a download killed, of a jar whose pom was restored" "" "$killed/record"
+    decides "killed" "$(saved "$(cached "$killed")")" "$killed/record"
     if [ -n "$(find "$(cached "$killed")" -name '*.tmp')" ] || [ -e "$(cached "$killed")/t/d/1/d-1.jar" ]; then
-        fail "a download killed: what it wrote is kept: $(ls -R "$(cached "$killed")/t")"
+        fail "killed: what was cut short is kept: $(ls -R "$(cached "$killed")/t")"
     fi
     if [ -n "$(find "$(cached "$killed")/t/d" -name '_remote.repositories' -newer "$killed/record")" ]; then
-        fail "a pom restored, then its jar killed: recorded again, so a job that resolved nothing would save"
+        fail "killed: d's pom, restored, is recorded again, so a job that downloaded nothing would save"
     fi
 fi
 
@@ -355,19 +445,32 @@ for name in "${failing[@]}"; do
     case="$scratch/$name"
     if wait "$(cat "$case/pid")"; then
         fail "$name: $resolver passed where it failed to resolve: $(tail -n 20 "$case/first.log")"
-        continue
-    fi
-    if ! grep -qxF "$(failure_of "$name")" "$scratch/served/failed" 2>/dev/null; then
+    elif ! grep -qxF "$(failure_of "$name")" "$scratch/served/failed" 2>/dev/null; then
         fail "$name: the repository did not fail $resolver as the case has it: $(cat "$scratch/served/failed" 2>/dev/null) $(tail -n 20 "$case/first.log")"
-    elif [ "$resolver" = maven ]; then
-        decides "$name, after a download completed" "$(saved "$(cached "$case")")" "$case/record"
-    elif ! "$to_save" "$case/record" > /dev/null 2> "$scratch/said"; then
-        fail "$name: to-save.sh ended badly: $(cat "$scratch/said")"
+    elif ! has_a "$case"; then
+        fail "$name: $resolver failed before a download of a completed: $(tail -n 20 "$case/first.log")"
+    else
+        decides "$name" "$(saved "$(cached "$case")")" "$case/record"
     fi
 done
 running=()
 
-# The repository is put right, at the same address, and each resolves again from what is left.
+# What the next job starts from, as a cache service gives it: what this one saved, where to-save.sh
+# says to save it, and otherwise what this one restored; in a repository of that alone.
+for name in "${failing[@]}" killed; do
+    case="$scratch/$name"
+    decided="$("$to_save" "$case/record" 2> /dev/null)" || decided=""
+    if grep -qx 'any=true' <<< "$decided"; then
+        mv "$(cached "$case")" "$case/next"
+    else
+        mv "$case/restored" "$case/next"
+    fi
+    rm -rf "$case/local"
+    mkdir -p "$(dirname "$(cached "$case")")"
+    mv "$case/next" "$(cached "$case")"
+done
+
+# The repository is put right, at the same address, and each resolves again from that.
 touch "$scratch/served/healed"
 for name in "${failing[@]}" killed; do
     case="$scratch/$name"
@@ -378,27 +481,12 @@ done
 for name in "${failing[@]}" killed; do
     case="$scratch/$name"
     if ! wait "$(cat "$case/pid")"; then
-        fail "$name: what was kept hindered resolving again from a repository put right: $(tail -n 20 "$case/again.log")"
+        fail "$name: what was carried hindered resolving again from a repository put right: $(tail -n 20 "$case/again.log")"
         continue
     fi
-    # Every file the repository serves that the resolver kept is what it serves, and each artifact
-    # resolved has a jar kept.
-    (cd "$scratch/served/served" && find . -type f) | while IFS= read -r file; do
-        if [ -f "$(cached "$case")/$file" ] && ! cmp -s "$scratch/served/served/$file" "$(cached "$case")/$file"; then
-            echo "FAIL: $name: $file is not what the repository serves" >&2
-            echo changed >> "$scratch/changed"
-        fi
-    done
-    for coordinates in $(if [ "$name" = killed ]; then echo d:1; else artifacts_of "$name"; fi); do
-        if [ -z "$(find "$(cached "$case")/t/${coordinates%%:*}" -name '*.jar' 2>/dev/null)" ]; then
-            fail "$name: resolved again, and no jar of ${coordinates%%:*} is kept"
-        fi
-    done
+    holds_what_is_served "$name" "$(cached "$case")"
 done
 running=()
-if [ -f "$scratch/changed" ]; then
-    failures=$((failures + $(wc -l < "$scratch/changed")))
-fi
 
 if [ "$failures" -ne 0 ]; then
     echo "$failures of what to-save.sh decides did not answer as it has to" >&2
