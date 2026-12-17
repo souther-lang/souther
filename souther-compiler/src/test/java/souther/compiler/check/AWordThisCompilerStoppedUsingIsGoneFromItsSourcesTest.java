@@ -61,7 +61,7 @@ class AWordThisCompilerStoppedUsingIsGoneFromItsSourcesTest {
                 String name = GONE.get(at);
                 if (written.contains(name.substring(name.lastIndexOf('.') + 1))
                         && gone.get(at).matcher(written).find()) {
-                    found.add(source.getFileName() + " still says `" + GONE.get(at) + "`");
+                    found.add(REPOSITORY.nameOf(source) + " still says `" + GONE.get(at) + "`");
                 }
             }
         }

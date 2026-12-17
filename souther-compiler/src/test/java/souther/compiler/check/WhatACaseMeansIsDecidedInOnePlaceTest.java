@@ -2,6 +2,7 @@ package souther.compiler.check;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.TheCompilersSources;
 import souther.test.RepositoryJavaSources;
 import souther.test.RepositoryLayout;
 
@@ -147,9 +148,9 @@ class WhatACaseMeansIsDecidedInOnePlaceTest {
                         + " decide with is deciding over what a declaration listed, which is #966");
     }
 
-    /** The module-relative name a rule is written against: {@code check/CaseSpace.java}. */
+    /** The name a rule is written against: {@code check/CaseSpace.java}. */
     private static String where(Path source) {
-        return source.getParent().getFileName() + "/" + source.getFileName();
+        return TheCompilersSources.nameOf(source);
     }
 
     private static List<Path> mainSources() throws IOException {

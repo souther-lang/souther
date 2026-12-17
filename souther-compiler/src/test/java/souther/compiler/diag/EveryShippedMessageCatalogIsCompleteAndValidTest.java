@@ -123,12 +123,18 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
      */
     private record Catalog(Path path, Locale locale) {
 
+        /** Which catalog it is: its path, since two modules may ship catalogs of one file name. */
         String name() {
+            return REPOSITORY.nameOf(path);
+        }
+
+        /** The name {@link ResourceBundle} looks it up by, which is its file name. */
+        String bundleName() {
             return path.getFileName().toString();
         }
 
         boolean isBase() {
-            return name().equals(BUNDLE + SUFFIX);
+            return bundleName().equals(BUNDLE + SUFFIX);
         }
     }
 
@@ -174,7 +180,7 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
                 Set<String> wrote = codeOf(base.getProperty(key));
                 Set<String> here = codeOf(said);
                 if (!wrote.equals(here)) {
-                    apart.add(catalog.path().getFileName() + " " + key + ": " + wrote + " / " + here);
+                    apart.add(catalog.name() + " " + key + ": " + wrote + " / " + here);
                 }
             }
         }
@@ -235,7 +241,7 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
                 continue;
             }
             String reachedAs = CONTROL.toBundleName(BUNDLE, catalog.locale()) + SUFFIX;
-            if (!reachedAs.equals(catalog.name())) {
+            if (!reachedAs.equals(catalog.bundleName())) {
                 misnamed.add(catalog.name() + " is read as " + catalog.locale().toLanguageTag()
                         + ", which is looked up as " + reachedAs);
             }
@@ -865,7 +871,7 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
                 Matcher cited = CITES.matcher(entries.getProperty(key));
                 while (cited.find()) {
                     if (spec.section(cited.group(1)) == null) {
-                        dangling.add(catalog.path().getFileName() + ": " + key + " cites `"
+                        dangling.add(catalog.name() + ": " + key + " cites `"
                                 + cited.group(1) + "`");
                     }
                 }

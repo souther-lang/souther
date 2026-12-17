@@ -17,6 +17,7 @@ import souther.compiler.inputs.TermPath;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
+import souther.compiler.TheCompilersSources;
 import souther.test.RepositoryJavaSources;
 
 import java.nio.file.Path;
@@ -325,16 +326,16 @@ class AnAbsenceIsWhatCompletingAPositionProducesTest {
         for (Path source : sources) {
             String text = RepositoryJavaSources.forThisFork().mainText(source);
             if (text.contains("Absent.PROVEN")) {
-                naming.add(source.getFileName().toString());
+                naming.add(TheCompilersSources.nameOf(source));
             }
             if (text.contains("absentAfter(")) {
-                producing.add(source.getFileName().toString());
+                producing.add(TheCompilersSources.nameOf(source));
             }
         }
 
-        assertEquals(Set.of("UndividedPosition.java"), naming,
+        assertEquals(Set.of("partition/UndividedPosition.java"), naming,
                 "the one absence is named where it is declared");
-        assertEquals(Set.of("UndividedPosition.java", "PendingPosition.java"), producing,
+        assertEquals(Set.of("partition/UndividedPosition.java", "partition/PendingPosition.java"), producing,
                 "and is produced by completing a position, which is what makes it a conclusion");
     }
 }

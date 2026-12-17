@@ -2,6 +2,7 @@ package souther.compiler.check;
 
 import souther.compiler.diag.EveryShippedMessageCatalogIsCompleteAndValidTest;
 import souther.test.RepositoryJavaSources;
+import souther.test.RepositoryLayout;
 
 import org.junit.jupiter.api.Test;
 
@@ -41,7 +42,11 @@ class AScopeIsAssembledWithoutSayingAnythingToAnyoneTest {
             List.of("Diagnostic", "CompileException", "Report", "Message");
 
     /** What the scope of a module is derived from, and where it is derived. */
-    private static final List<String> ASSEMBLY = List.of("Scoping.java", "ModuleUniverse.java");
+    private static final List<String> ASSEMBLY = List.of(
+            "souther-compiler/src/main/java/souther/compiler/check/Scoping.java",
+            "souther-compiler/src/main/java/souther/compiler/check/ModuleUniverse.java");
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
 
     @Test
     void theAssemblyNamesNothingAReaderIsToldWith() {
@@ -50,7 +55,7 @@ class AScopeIsAssembledWithoutSayingAnythingToAnyoneTest {
             String text = RepositoryJavaSources.forThisFork().mainText(source);
             for (String said : SAYING) {
                 if (text.contains(said)) {
-                    reaching.add(source.getFileName() + ": " + said);
+                    reaching.add(REPOSITORY.nameOf(source) + ": " + said);
                 }
             }
         }
@@ -63,7 +68,7 @@ class AScopeIsAssembledWithoutSayingAnythingToAnyoneTest {
      *  moved would otherwise leave this passing over nothing. */
     private static List<Path> sources() {
         List<Path> found = EveryShippedMessageCatalogIsCompleteAndValidTest.mainSources().stream()
-                .filter(p -> ASSEMBLY.contains(p.getFileName().toString()))
+                .filter(p -> ASSEMBLY.contains(REPOSITORY.nameOf(p)))
                 .toList();
         assertEquals(ASSEMBLY.size(), found.size(),
                 () -> "every source the scope is assembled in is read: " + found);

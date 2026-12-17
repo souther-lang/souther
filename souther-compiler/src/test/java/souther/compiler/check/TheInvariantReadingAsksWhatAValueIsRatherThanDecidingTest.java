@@ -36,11 +36,11 @@ class TheInvariantReadingAsksWhatAValueIsRatherThanDecidingTest {
 
     /** The files that read a value on the way to discharging an invariant. */
     private static final List<String> THE_READING = List.of(
-            "TypeGuarantees.java",
-            "GuaranteeWalk.java",
-            "PathEngine.java",
-            "UniversalElementFacts.java",
-            "StepInputFacts.java");
+            "souther-compiler/src/main/java/souther/compiler/check/TypeGuarantees.java",
+            "souther-compiler/src/main/java/souther/compiler/check/GuaranteeWalk.java",
+            "souther-compiler/src/main/java/souther/compiler/check/PathEngine.java",
+            "souther-compiler/src/main/java/souther/compiler/check/UniversalElementFacts.java",
+            "souther-compiler/src/main/java/souther/compiler/check/StepInputFacts.java");
 
     /**
      * None of them resolves a name to a declaration.
@@ -56,7 +56,7 @@ class TheInvariantReadingAsksWhatAValueIsRatherThanDecidingTest {
             if (code.contains("declarations().declaration(")
                     || code.contains("instanceof Hir.SumData")
                     || code.contains("instanceof Hir.UnitData")) {
-                resolving.add(source.getFileName().toString());
+                resolving.add(REPOSITORY.nameOf(source));
             }
         }
 
@@ -78,11 +78,11 @@ class TheInvariantReadingAsksWhatAValueIsRatherThanDecidingTest {
         List<String> deriving = new ArrayList<>();
         for (Path source : REPOSITORY.mainJavaSources()) {
             if (code(source).contains("new Shape.CommonProduct.Shared(")) {
-                deriving.add(source.getFileName().toString());
+                deriving.add(REPOSITORY.nameOf(source));
             }
         }
 
-        assertEquals(List.of("TypeOps.java"), deriving,
+        assertEquals(List.of("souther-compiler/src/main/java/souther/compiler/check/TypeOps.java"), deriving,
                 "the shared part of a sum is derived where the spreads are intersected, and read"
                         + " off the shape everywhere else");
     }
@@ -90,7 +90,7 @@ class TheInvariantReadingAsksWhatAValueIsRatherThanDecidingTest {
     private static List<Path> theReading() {
         List<Path> found = new ArrayList<>();
         for (Path source : REPOSITORY.mainJavaSources()) {
-            if (THE_READING.contains(source.getFileName().toString())) {
+            if (THE_READING.contains(REPOSITORY.nameOf(source))) {
                 found.add(source);
             }
         }

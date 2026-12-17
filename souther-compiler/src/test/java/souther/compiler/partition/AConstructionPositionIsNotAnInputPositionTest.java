@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
+import souther.compiler.TheCompilersSources;
 import souther.test.RepositoryJavaSources;
 import souther.test.RepositoryLayout;
 
@@ -237,7 +238,7 @@ class AConstructionPositionIsNotAnInputPositionTest {
             if (!text.contains("ConstructionPlan") || !text.contains("InputDomain")) {
                 continue;
             }
-            both.add(source.getParent().getFileName() + "/" + source.getFileName());
+            both.add(TheCompilersSources.nameOf(source));
         }
         assertEquals(List.of(), both,
                 "a coordinate of the plan is not a position of the input, and these could ask");
