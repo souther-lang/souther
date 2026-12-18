@@ -221,7 +221,7 @@ public final class InitCommand {
                         : new Line(line.verb(), line.subject(), notes));
             }
             if (existing != null) {
-                report.add(edit(existing, at, project, here, variables));
+                report.add(edit(existing, at, project, here));
             }
         } catch (IOException e) {
             say(out, report, locale);
@@ -436,8 +436,8 @@ public final class InitCommand {
      * check that answered "already declared" to it would leave a build that stops with the plugin's
      * own refusal.
      */
-    private static Line edit(BuildSystem build, Path at, Project project, Path here,
-                             Map<String, String> variables) throws IOException {
+    private static Line edit(BuildSystem build, Path at, Project project, Path here)
+            throws IOException {
         Path file = build.fileIn(at);
         String was = read(file);
         boolean kotlin = GradleBuild.isKotlin(file.getFileName().toString());
@@ -455,14 +455,11 @@ public final class InitCommand {
         if (now.equals(was)) {
             return new Line(Did.KEPT, display(here, file));
         }
-        List<Note> notes = new ArrayList<>();
         // The copy is wholly in place before the file is touched, so whichever of the two a
         // failure stops at, the author's text is at one of the names.
-        if (Backups.areNeededFor(file, variables, here)) {
-            Path backup = Backups.copyBeside(file);
-            place(backup, was);
-            notes.add(new Note("cli.init.orig", display(here, backup)));
-        }
+        Path backup = Backups.copyBeside(file);
+        place(backup, was);
+        List<Note> notes = List.of(new Note("cli.init.orig", display(here, backup)));
         // Where the build file is a link, the file it leads to is the one edited, as the author's
         // editor would (WholeFile writes through a link).
         place(file, now);

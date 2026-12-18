@@ -12,11 +12,10 @@ import java.util.Optional;
 /**
  * Where a command is found on the {@code PATH} a run was given.
  *
- * <p>The run's {@code PATH} and not this process's. A process started by name is looked for on the
- * {@code PATH} of the JVM that starts it, whatever the environment it is handed, so a command this
- * run starts is found here and started by the file found. A relative entry is read from the
- * directory the run is in, and {@code PATHEXT}, where the run has it, names the endings a command
- * is found under besides its own name.
+ * <p>The run's {@code PATH} and not this process's: what this answers is whether the author, in the
+ * environment the run was given, has the command to run. Nothing found here is started. A relative
+ * entry is read from the directory the run is in, and {@code PATHEXT}, where the run has it, names
+ * the endings a command is found under besides its own name.
  */
 final class SearchPath {
 

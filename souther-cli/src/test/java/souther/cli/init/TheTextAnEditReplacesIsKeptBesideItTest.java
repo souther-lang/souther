@@ -9,6 +9,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 
@@ -17,14 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A build file this command edits leaves its previous text beside it, unless something else is
- * already holding it.
+ * A build file this command edits leaves its previous text beside it, whatever else may hold it.
  *
- * <p>Two answers rather than one, because a {@code .orig} beside a tracked and unmodified file is a
- * copy of what {@code git diff} says better, and it is the author who then deletes it. Which of the
- * two it is depends on the repository the file is in, so both are asked of a real one.
+ * <p>A repository that tracks the file is not asked whether it does. Asking it means running its
+ * version control in the project, and the project's own configuration decides what that runs.
  */
-class TheTextAnEditReplacesIsKeptWhereNothingElseHoldsItTest {
+class TheTextAnEditReplacesIsKeptBesideItTest {
 
     private static final String POM = """
             <project>
@@ -45,44 +45,36 @@ class TheTextAnEditReplacesIsKeptWhereNothingElseHoldsItTest {
     }
 
     /**
-     * A file git is holding is edited without one.
+     * A tracked, unmodified file in a repository whose configuration names a command git runs
+     * while answering whether the file has changed: a clean filter, which {@code git diff} runs
+     * on a file whose time no longer matches the index, as it never does in a project unpacked
+     * from an archive. The copy is left, and the command is not run.
      *
-     * <p>Run against a real repository rather than a stand-in: what decides this is what {@code git}
-     * answers about the file, and a test that asked something else would be asking a different
-     * question from the one the command asks.
+     * <p>Git is run here to lay the repository out, and its configuration is written after the
+     * commit, so nothing this test does runs the filter.
      */
     @Test
-    void aTrackedAndUnmodifiedFileIsEditedWithoutACopy(@TempDir Path directory) throws Exception {
+    void aFileARepositoryHoldsGetsACopyAndTheRepositoryRunsNothing(@TempDir Path directory)
+            throws Exception {
         git(directory, "init", "--quiet");
         Files.writeString(directory.resolve("pom.xml"), POM);
         git(directory, "add", "pom.xml");
         git(directory, "-c", "user.email=t@example.com", "-c", "user.name=T",
                 "commit", "--quiet", "-m", "the pom");
+        Files.writeString(directory.resolve(".gitattributes"), "pom.xml filter=planted\n");
+        git(directory, "config", "filter.planted.clean", "touch ran && cat");
+        Files.setLastModifiedTime(directory.resolve("pom.xml"),
+                FileTime.from(Instant.parse("2020-01-01T00:00:00Z")));
 
         String said = run(directory);
 
-        assertFalse(Files.exists(directory.resolve("pom.xml.orig")),
-                "a copy was left beside a file git is already holding");
-        assertFalse(said.contains(".orig"), said);
+        assertFalse(Files.exists(directory.resolve("ran")),
+                "a command the project's repository names was run");
+        assertEquals(POM, Files.readString(directory.resolve("pom.xml.orig")),
+                "the text a tracked file had is not kept beside it");
+        assertTrue(said.contains("pom.xml.orig"), "the copy is not reported:\n" + said);
         assertFalse(POM.equals(Files.readString(directory.resolve("pom.xml"))),
                 "nothing was edited, so this says nothing about the copy");
-    }
-
-    /** The same file, committed and then edited: what git holds is not what is about to be replaced. */
-    @Test
-    void aTrackedFileWithChangesInItGetsACopy(@TempDir Path directory) throws Exception {
-        git(directory, "init", "--quiet");
-        Files.writeString(directory.resolve("pom.xml"), POM);
-        git(directory, "add", "pom.xml");
-        git(directory, "-c", "user.email=t@example.com", "-c", "user.name=T",
-                "commit", "--quiet", "-m", "the pom");
-        String edited = POM.replace("</project>", "  <!-- mine -->\n</project>");
-        Files.writeString(directory.resolve("pom.xml"), edited);
-
-        run(directory);
-
-        assertEquals(edited, Files.readString(directory.resolve("pom.xml.orig")),
-                "the text that was there is not what was kept");
     }
 
     /** A copy an earlier run left is the text before that run, and this run's goes beside it. */
@@ -101,37 +93,14 @@ class TheTextAnEditReplacesIsKeptWhereNothingElseHoldsItTest {
         assertTrue(said.contains("pom.xml.2.orig"), "the copy is not reported:\n" + said);
     }
 
-    /**
-     * Which git is asked is the one the run's {@code PATH} names. A run whose {@code PATH} names
-     * none has nobody to ask whether git holds the file, whatever this process could find, and
-     * keeps the copy.
-     */
-    @Test
-    void theGitAskedIsTheOneTheRunsPathNames(@TempDir Path directory) throws Exception {
-        git(directory, "init", "--quiet");
-        Files.writeString(directory.resolve("pom.xml"), POM);
-        git(directory, "add", "pom.xml");
-        git(directory, "-c", "user.email=t@example.com", "-c", "user.name=T",
-                "commit", "--quiet", "-m", "the pom");
-
-        run(directory, Map.of());
-
-        assertEquals(POM, Files.readString(directory.resolve("pom.xml.orig")),
-                "git was found on a PATH the run was not given");
-    }
-
-    /** Runs the command in {@code here} with this process's {@code PATH}. */
+    /** Runs the command in {@code here} with this process's {@code PATH}, so a git is on it. */
     private static String run(Path here) {
-        return run(here, Map.of("PATH", System.getenv("PATH")));
-    }
-
-    /** Runs the command in {@code here} and answers with what it wrote to stdout. */
-    private static String run(Path here, Map<String, String> variables) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int code = InitCommand.run(new String[0], Locale.ENGLISH,
                 new PrintStream(out, true, StandardCharsets.UTF_8),
-                new PrintStream(err, true, StandardCharsets.UTF_8), here, "9.9.9", variables);
+                new PrintStream(err, true, StandardCharsets.UTF_8), here, "9.9.9",
+                Map.of("PATH", System.getenv("PATH")));
         assertEquals(0, code, err.toString(StandardCharsets.UTF_8));
         return out.toString(StandardCharsets.UTF_8);
     }
@@ -139,9 +108,8 @@ class TheTextAnEditReplacesIsKeptWhereNothingElseHoldsItTest {
     /**
      * Runs git in {@code directory}, and fails the test where it could not be run.
      *
-     * <p>Not skipped where git is missing. What this covers is a decision the command makes by
-     * asking git, and a run that quietly passed without one would report that the decision holds
-     * having never reached it.
+     * <p>Not skipped where git is missing. A repository this could not lay out would leave the
+     * test asking about a directory with nothing in it to run.
      */
     private static void git(Path directory, String... arguments) throws Exception {
         String[] line = new String[arguments.length + 1];
