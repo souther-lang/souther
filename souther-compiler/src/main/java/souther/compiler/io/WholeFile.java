@@ -12,6 +12,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFileAttributeView;
@@ -19,6 +20,7 @@ import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -38,9 +40,13 @@ import java.util.concurrent.ThreadLocalRandom;
  * hard link, keeps the text it had.
  *
  * <p>A file written in the likeness of another one is given that file's access before a byte is
- * in it: it is made so that only its maker can open it, then given the other's group and
- * permissions or its access list, and only then written. Nobody the other file kept out can read
- * what is written, at any moment, and where the group cannot be given, the group is given nothing.
+ * in it: where the system keeps POSIX permissions it is made so that only its maker can open it,
+ * then given the other's group and permissions, and where the group cannot be given, the group is
+ * given nothing; where the system keeps access lists instead, it is made with the other's list.
+ * What is carried is what Java reads. An access list kept beside POSIX permissions, as macOS and
+ * Linux can keep one, is not read from the other file, and one the directory gives every new file
+ * is given to this one too. A caller that needs the other file's access exactly keeps the other
+ * file itself, under a second name, instead.
  */
 public final class WholeFile {
 
@@ -115,7 +121,7 @@ public final class WholeFile {
         if (there && !Files.isSymbolicLink(target) && !Files.isWritable(target)) {
             throw new AccessDeniedException(target.toString(), null, "is not writable");
         }
-        Path like = there && !Files.isSymbolicLink(target) ? target : null;
+        Path like = (there && !Files.isSymbolicLink(target)) ? target : null;
         for (int attempt = 0; ; attempt++) {
             // Under a name of its own, made rather than taken from a temporary-file call, so a file
             // that did not exist before is made with the permissions any new file of this run's is.
@@ -140,17 +146,22 @@ public final class WholeFile {
      * {@code r--r--r--} or writable through its group alone, is still written through what is open.
      * Made for its maker alone where the system keeps POSIX permissions, so that until the group
      * and permissions of {@code like} are given, nobody else can open it. Where the system keeps an
-     * access list instead, it is given {@code like}'s list. The maker owns it either way, having
-     * been able to read {@code like}.
+     * access list instead, it is made with {@code like}'s list, so there is no moment it has
+     * another.
      *
      * <p>Where the access cannot be given, what was made is removed and nothing is open.
      */
     static OutputStream opened(Path name, Path like) throws IOException {
         PosixFileAttributeView posix = like == null ? null : Files.getFileAttributeView(like,
                 PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        FileAttribute<?>[] atFirst = posix == null ? new FileAttribute<?>[0]
-                : new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(EnumSet.of(
-                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE))};
+        AclFileAttributeView acl = (like == null || posix != null) ? null
+                : Files.getFileAttributeView(like, AclFileAttributeView.class,
+                        LinkOption.NOFOLLOW_LINKS);
+        FileAttribute<?>[] atFirst = posix != null
+                ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(EnumSet.of(
+                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE))}
+                : acl != null ? new FileAttribute<?>[] {new AccessList(acl.getAcl())}
+                : new FileAttribute<?>[0];
         SeekableByteChannel channel = Files.newByteChannel(name, Set.of(
                 StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
                 LinkOption.NOFOLLOW_LINKS), atFirst);
@@ -158,13 +169,6 @@ public final class WholeFile {
             if (posix != null) {
                 givenTheAccessOf(posix.readAttributes(), Files.getFileAttributeView(name,
                         PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS));
-            } else if (like != null) {
-                AclFileAttributeView acl = Files.getFileAttributeView(like,
-                        AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-                if (acl != null) {
-                    Files.getFileAttributeView(name, AclFileAttributeView.class,
-                            LinkOption.NOFOLLOW_LINKS).setAcl(acl.getAcl());
-                }
             }
             return Channels.newOutputStream(channel);
         } catch (IOException | RuntimeException e) {
@@ -175,6 +179,14 @@ public final class WholeFile {
             }
             removing(name, e);
             throw e;
+        }
+    }
+
+    /** An access list given to a file as it is made, under the name the JDK reads it by. */
+    private record AccessList(List<AclEntry> value) implements FileAttribute<List<AclEntry>> {
+        @Override
+        public String name() {
+            return "acl:acl";
         }
     }
 

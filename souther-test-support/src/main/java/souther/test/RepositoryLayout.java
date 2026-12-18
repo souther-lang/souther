@@ -212,17 +212,19 @@ public final class RepositoryLayout {
     }
 
     /**
-     * The modules no release carries: each sets {@code souther.publish.skip}, shades nothing into a
-     * jar of its own, and is depended on by some module of the reactor and by every one of them at
-     * {@code test} scope.
+     * The modules no release carries: each sets {@code souther.publish.skip}, shades no jar of its
+     * own, and is depended on by some pom of the reactor and by every one of them at {@code test}
+     * scope — at the top of a pom, in a profile, or for a plugin, the root's own included.
      *
-     * <p>A release carries what is published and what a module shades its dependencies into. Such
-     * a module is neither, and a module it is a dependency of takes it only to run its tests, which
-     * puts it in no published artifact and in no shaded jar. Read from the poms that decide it, so a
-     * module that comes to be depended on to run drops out of this answer the moment its pom says so.
+     * <p>A release carries what is published and the jars a module shades its dependencies into.
+     * Such a module is not published, makes no shaded jar itself, and a module it is a dependency
+     * of takes it only to run its tests, which no shaded jar takes. Refused where a pom copies or
+     * assembles dependencies, which can take a test-scoped one too. Read from the poms that decide
+     * it, so a module that comes to be depended on to run drops out of this answer the moment its
+     * pom says so.
      *
-     * <p>A module nothing depends on is not among them, and nor is one that shades: the command line
-     * is both, and every release carries it.
+     * <p>A module nothing depends on is not among them, and nor is one that shades: the command
+     * line shades, is depended on by tests alone, and every release carries it.
      */
     public List<Path> carriedByNoRelease() {
         Map<String, Path> byArtifact = new LinkedHashMap<>();
@@ -230,17 +232,34 @@ public final class RepositoryLayout {
             byArtifact.put(childText(parse(module.resolve("pom.xml")).getDocumentElement(),
                     "artifactId"), module);
         }
+        List<Path> poms = new ArrayList<>(List.of(root.resolve("pom.xml")));
+        modules.forEach(module -> poms.add(module.resolve("pom.xml")));
         Map<Path, Set<String>> scopesDependedOnAt = new LinkedHashMap<>();
-        for (Path module : modules) {
-            Element project = parse(module.resolve("pom.xml")).getDocumentElement();
-            for (Element dependencies : childElements(project, "dependencies")) {
-                for (Element dependency : childElements(dependencies, "dependency")) {
-                    Path on = byArtifact.get(childText(dependency, "artifactId"));
-                    if (on != null) {
-                        String scope = childText(dependency, "scope");
-                        scopesDependedOnAt.computeIfAbsent(on, _ -> new LinkedHashSet<>())
-                                .add(scope.isEmpty() ? "compile" : scope);
-                    }
+        for (Path pom : poms) {
+            Element project = parse(pom).getDocumentElement();
+            NodeList goals = project.getElementsByTagName("goal");
+            for (int i = 0; i < goals.getLength(); i++) {
+                String goal = goals.item(i).getTextContent().trim();
+                if (goal.endsWith("-dependencies") || goal.equals("single")) {
+                    throw new IllegalStateException(pom + " runs " + goal + ", which can put a"
+                            + " dependency of any scope into what it builds; which modules a"
+                            + " release carries is then not read from scopes");
+                }
+            }
+            // Every dependency the pom declares, in a profile or a plugin as much as at the top,
+            // and none it only manages.
+            NodeList dependencies = project.getElementsByTagName("dependency");
+            for (int i = 0; i < dependencies.getLength(); i++) {
+                Element dependency = (Element) dependencies.item(i);
+                if ("dependencyManagement".equals(
+                        ((Element) dependency.getParentNode().getParentNode()).getTagName())) {
+                    continue;
+                }
+                Path on = byArtifact.get(childText(dependency, "artifactId"));
+                if (on != null) {
+                    String scope = childText(dependency, "scope");
+                    scopesDependedOnAt.computeIfAbsent(on, _ -> new LinkedHashSet<>())
+                            .add(scope.isEmpty() ? "compile" : scope);
                 }
             }
         }

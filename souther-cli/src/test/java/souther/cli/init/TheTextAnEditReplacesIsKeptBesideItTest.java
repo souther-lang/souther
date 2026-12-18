@@ -11,6 +11,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -105,18 +106,26 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
     /**
      * The copy is open to nobody the build file keeps out. A build file can hold a credential, and
      * a copy made with the permissions any new file gets would hand it to everyone the directory
-     * lets read.
+     * lets read. The copy is the file itself under a second name, so whatever access the system
+     * keeps on it — an access list as much as the permissions — is the copy's without being copied.
      */
     @Test
-    void theCopyIsReadableByNobodyTheFileKeepsOut(@TempDir Path directory) throws IOException {
+    void theCopyIsTheFileItselfAndReadableByNobodyItKeepsOut(@TempDir Path directory)
+            throws IOException {
         assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
         Path pom = Files.writeString(directory.resolve("pom.xml"), POM);
         Files.setPosixFilePermissions(pom, PosixFilePermissions.fromString("rw-------"));
+        Object file = Files.readAttributes(pom, BasicFileAttributes.class).fileKey();
+        assumeTrue(file != null, "this system names no file apart from its path");
 
         run(directory);
 
-        assertEquals("rw-------", PosixFilePermissions.toString(
-                Files.getPosixFilePermissions(directory.resolve("pom.xml.orig"))));
+        Path copy = directory.resolve("pom.xml.orig");
+        assertEquals(file, Files.readAttributes(copy, BasicFileAttributes.class).fileKey(),
+                "the copy is a new file, which carries only the access Java can copy");
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(copy)));
+        assertFalse(file.equals(Files.readAttributes(pom, BasicFileAttributes.class).fileKey()),
+                "the edit was written into the file the copy is");
     }
 
     /**

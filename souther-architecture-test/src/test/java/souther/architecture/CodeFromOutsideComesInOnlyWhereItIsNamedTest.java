@@ -38,14 +38,28 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
 
     private static final String START = "java/lang/ProcessBuilder";
 
-    /** The ways in, by the class that answers. */
+    /**
+     * The ways in that are a call, by the class that answers: starting a process, loading a native
+     * library, defining a class through a lookup, and making a class path out of what is on disk.
+     */
     private static final Map<String, Set<String>> WAYS_IN = Map.of(
             START, Set.of("<init>", "start", "startPipeline"),
-            "java/lang/Runtime", Set.of("exec"),
+            "java/lang/Runtime", Set.of("exec", "load", "loadLibrary"),
+            "java/lang/System", Set.of("load", "loadLibrary"),
+            "java/lang/invoke/MethodHandles$Lookup",
+                    Set.of("defineClass", "defineHiddenClass", "defineHiddenClassWithClassData"),
             "java/net/URLClassLoader", Set.of("<init>", "newInstance"),
             "souther/compiler/meta/ModulePath", Set.of("ofClassPath"),
             "souther/compiler/meta/ModulePath$ClassPath", Set.of("<init>"),
             "souther/compiler/meta/ModulePath$Withholding", Set.of("<init>"));
+
+    /**
+     * The other way in is a class loader of this repository's own: whatever bytes it is handed, it
+     * runs, and the call that defines them is its own method, spelled against itself. So the class
+     * is the row, whatever it calls.
+     */
+    private static final Set<String> LOADERS = Set.of(
+            "java/lang/ClassLoader", "java/security/SecureClassLoader", "java/net/URLClassLoader");
 
     /**
      * Who takes one, and which.
@@ -54,8 +68,11 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
      * command line's {@code --class-path}, and the build's own class path, which the build already
      * runs. {@code ModulePath} makes the two kinds of path it reads. A backend is a jar from the
      * user's own {@code SOUTHER_HOME} or home directory, put there by the user or fetched by a
-     * command they ran. {@code GitIndex} asks git which files this repository holds, for its own
-     * tests, in the checkout they run from — and is carried by no release, which
+     * command they ran. The three loaders define what a compile produced in memory
+     * ({@code MemoryClassLoader}) and what a {@code ModulePath} holds ({@code ModulePath}'s own, and
+     * {@code Output}'s, which counts the path's loops), so what they run is the compile's own or
+     * came in at one of the rows above. {@code GitIndex} asks git which files this repository
+     * holds, for its own tests, in the checkout they run from — and is carried by no release, which
      * {@link #aProcessIsStartedOnlyWhereNoReleaseCarriesIt} holds.
      */
     private static final List<String> TAKEN = List.of(
@@ -63,8 +80,11 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
             "souther/cli/Main -> souther/compiler/meta/ModulePath#ofClassPath",
             "souther/cli/Runner -> souther/compiler/meta/ModulePath#ofClassPath",
             "souther/cli/backend/BackendCommand -> java/net/URLClassLoader#<init>",
+            "souther/compiler/generated/MemoryClassLoader extends java/lang/ClassLoader",
             "souther/compiler/meta/ModulePath -> souther/compiler/meta/ModulePath$ClassPath#<init>",
             "souther/compiler/meta/ModulePath -> souther/compiler/meta/ModulePath$Withholding#<init>",
+            "souther/compiler/meta/ModulePath$1 extends java/lang/ClassLoader",
+            "souther/compiler/query/Output$1 extends java/lang/ClassLoader",
             "souther/test/GitIndex -> java/lang/ProcessBuilder#<init>",
             "souther/test/GitIndex -> java/lang/ProcessBuilder#start");
 
@@ -112,6 +132,8 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
     private static List<String> waysIn(List<ClassModel> classes) {
         Set<String> out = new TreeSet<>();
         for (ClassModel each : classes) {
+            each.superclass().map(s -> s.asInternalName()).filter(LOADERS::contains).ifPresent(
+                    loader -> out.add(each.thisClass().asInternalName() + " extends " + loader));
             for (PoolEntry entry : each.constantPool()) {
                 if (entry instanceof MemberRefEntry member) {
                     String owner = member.owner().asInternalName();

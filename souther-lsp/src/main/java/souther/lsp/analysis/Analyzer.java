@@ -483,7 +483,7 @@ public final class Analyzer {
      * the compile of everything nobody edited, which a client that does not come back for an edit
      * would otherwise pay in full on every cursor move.
      */
-    private Compilation composingRowsOf(ModuleGraph graph, Sorted sorted) {
+    private Compilation composingRowsOf(Sorted sorted) {
         if (composingCompile == null) {
             composingCompile = Compilation.ofDocuments(sorted.joining(), sorted.broken(),
                     ModulePath.EMPTY, terms());
@@ -1343,7 +1343,7 @@ public final class Analyzer {
         //
         // An id stands for itself here: a workspace compilation is keyed on the document URIs this
         // server was given, so what identifies a source is already what this server calls it.
-        Compilation composing = composingRowsOf(graph, sorted);
+        Compilation composing = composingRowsOf(sorted);
         souther.compiler.report.GeneratedRows.Block block =
                 souther.compiler.report.GeneratedRows.of(composing, offer.module(),
                         offer.behavior(),
