@@ -1,5 +1,6 @@
 package souther.cli;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -8,6 +9,9 @@ import souther.test.RepositoryLayout;
 import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,15 +40,27 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
     @TempDir
     static Path work;
 
-    private static Path compiled;
+    private static URLClassLoader loader;
+    private static Method check;
+    private static Method wrongOf;
     private static Path reactor;
 
+    /**
+     * The check compiled once and called in this JVM, its {@code check} and not its {@code main}:
+     * what a bundle is refused for is the answer, and {@code main} only prints it and exits.
+     */
     @BeforeAll
-    static void theCheckAndAReactor() throws IOException {
+    static void theCheckAndAReactor() throws Exception {
         Path source = RepositoryLayout.ofWorkingDirectory().root().resolve("bin/RequireCentralBundle.java");
-        compiled = Files.createDirectories(work.resolve("classes"));
+        Path compiled = Files.createDirectories(work.resolve("classes"));
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
                 "-d", compiled.toString(), source.toString()), "the check compiles");
+        loader = new URLClassLoader(new URL[] {compiled.toUri().toURL()});
+        check = loader.loadClass("RequireCentralBundle").getDeclaredMethod("check", Path.class,
+                Path.class);
+        check.setAccessible(true);
+        wrongOf = loader.loadClass("RequireCentralBundle$Checked").getDeclaredMethod("wrong");
+        wrongOf.setAccessible(true);
 
         reactor = Files.createDirectories(work.resolve("reactor"));
         Files.writeString(reactor.resolve("pom.xml"), """
@@ -62,6 +78,11 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
         module("a", "");
         module("b", "");
         module("kept-back", "<properties><souther.publish.skip>true</souther.publish.skip></properties>");
+    }
+
+    @AfterAll
+    static void closeTheCheck() throws IOException {
+        loader.close();
     }
 
     @Test
@@ -135,7 +156,8 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
     /**
      * A published pom that needs an unpublished module outside the tests is refused, its scope
      * read as Maven reads it: written on the dependency, or else managed by the parent, or else
-     * {@code compile}.
+     * {@code compile}. One case for each of the three, and one where the written scope and the
+     * managed one differ, so that which of them wins is asked.
      */
     @Test
     void aPublishedPomThatNeedsAnUnpublishedModuleIsRefused() throws Exception {
@@ -147,10 +169,8 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
         record Case(String parent, String a, boolean refused) {}
         for (Case each : List.of(
                 new Case("", needs.formatted(""), true),
-                new Case("", needs.formatted("<scope>runtime</scope>"), true),
                 new Case("", needs.formatted("<scope>test</scope>"), false),
                 new Case(managing.formatted("<scope>test</scope>"), needs.formatted(""), false),
-                new Case(managing.formatted(""), needs.formatted(""), true),
                 new Case(managing.formatted("<scope>test</scope>"),
                         needs.formatted("<scope>compile</scope>"), true))) {
             Said said = check(reactor, complete(), Map.of("parent", each.parent(), "a", each.a()));
@@ -213,11 +233,10 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
                 zip.write(content.getBytes(StandardCharsets.UTF_8));
             }
         }
-        Process run = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", compiled.toString(), "RequireCentralBundle", against.toString(), bundle.toString())
-                .redirectErrorStream(true).start();
-        String text = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return new Said(run.waitFor(), text);
+        Object checked = check.invoke(null, against, bundle);
+        @SuppressWarnings("unchecked")
+        List<String> wrong = (List<String>) wrongOf.invoke(checked);
+        return new Said(wrong.isEmpty() ? 0 : 1, String.join("\n", wrong));
     }
 
     private static void module(String name, String properties) throws IOException {

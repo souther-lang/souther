@@ -92,7 +92,22 @@ public final class RequireCentralBundle {
             System.err.println("usage: java bin/RequireCentralBundle.java <reactor> <central-bundle.zip>");
             System.exit(2);
         }
-        Path reactor = Path.of(args[0]);
+        Checked checked = check(Path.of(args[0]), Path.of(args[1]));
+        if (!checked.wrong().isEmpty()) {
+            System.err.println(args[1] + " is not what " + args[0] + " publishes at "
+                    + checked.version() + ":");
+            checked.wrong().forEach(line -> System.err.println("  " + line));
+            System.exit(1);
+        }
+        System.out.println(args[1] + " holds what " + checked.publications() + " publish at "
+                + checked.version() + ", unsigned");
+    }
+
+    /** What {@code reactor} publishes at {@code version}, and what is wrong with the bundle. */
+    record Checked(String version, Set<String> publications, List<String> wrong) {}
+
+    /** Holds the bundle at {@code bundlePath} to {@code reactor}; empty {@code wrong} is a pass. */
+    static Checked check(Path reactor, Path bundlePath) throws Exception {
         Element root = pom(reactor.resolve("pom.xml"));
         String version = text(root, "version");
         TreeMap<String, Publication> publications = new TreeMap<>();
@@ -114,7 +129,7 @@ public final class RequireCentralBundle {
         }
 
         TreeMap<String, Set<String>> held = new TreeMap<>();
-        try (ZipFile bundle = new ZipFile(args[1])) {
+        try (ZipFile bundle = new ZipFile(bundlePath.toFile())) {
             wrong.addAll(needingWhatIsNotPublished(bundle, text(root, "artifactId"),
                     publications.keySet(), unpublished, version));
             for (Enumeration<? extends ZipEntry> all = bundle.entries(); all.hasMoreElements();) {
@@ -153,13 +168,7 @@ public final class RequireCentralBundle {
                 }
             }
         }
-        if (!wrong.isEmpty()) {
-            System.err.println(args[1] + " is not what " + reactor + " publishes at " + version + ":");
-            wrong.forEach(line -> System.err.println("  " + line));
-            System.exit(1);
-        }
-        System.out.println(args[1] + " holds what " + publications.keySet() + " publish at "
-                + version + ", unsigned");
+        return new Checked(version, publications.keySet(), wrong);
     }
 
     private static void add(Map<String, Publication> publications, Element pom) {

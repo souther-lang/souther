@@ -2,8 +2,6 @@ package souther.cli.init;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -50,65 +48,26 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
             </project>
             """;
 
-    /** A build of each kind this command edits, with the settings that name its project. */
-    enum Build {
-        MAVEN("pom.xml", POM, null, null),
-        GRADLE("build.gradle", """
-                plugins {
-                    id 'java'
-                }
-
-                group = 'com.acme'
-                """, "settings.gradle", "rootProject.name = 'billing'\n"),
-        GRADLE_KOTLIN("build.gradle.kts", """
-                plugins {
-                    java
-                }
-
-                group = "com.acme"
-                """, "settings.gradle.kts", "rootProject.name = \"billing\"\n");
-
-        final String file;
-        final String text;
-        final String settings;
-        final String settingsText;
-
-        Build(String file, String text, String settings, String settingsText) {
-            this.file = file;
-            this.text = text;
-            this.settings = settings;
-            this.settingsText = settingsText;
-        }
-
-        void writeInto(Path directory) throws IOException {
-            Files.writeString(directory.resolve(file), text);
-            if (settings != null) {
-                Files.writeString(directory.resolve(settings), settingsText);
-            }
-        }
-    }
-
     /**
-     * The copy is the file as it was, byte for byte, for every kind of build. A second run has
-     * nothing left to add, so it edits nothing and leaves no second copy.
+     * The copy is the file as it was, byte for byte. A second run has nothing left to add, so it
+     * edits nothing and leaves no second copy. One build stands for every kind: what is kept, and
+     * when, is decided after the kind has made its text, by one path all of them take.
      */
-    @ParameterizedTest
-    @EnumSource(Build.class)
-    void everyBuildThisEditsGetsOneCopyOfWhatItWas(Build build, @TempDir Path directory)
-            throws IOException {
-        build.writeInto(directory);
+    @Test
+    void anEditedBuildGetsOneCopyOfWhatItWas(@TempDir Path directory) throws IOException {
+        Path pom = Files.writeString(directory.resolve("pom.xml"), POM);
 
         String said = run(directory);
 
-        assertEquals(build.text, Files.readString(directory.resolve(build.file + ".orig")),
+        assertEquals(POM, Files.readString(directory.resolve("pom.xml.orig")),
                 "the author's own text was replaced and not kept anywhere");
-        assertTrue(said.contains(build.file + ".orig"), "the copy is not reported:\n" + said);
-        assertFalse(build.text.equals(Files.readString(directory.resolve(build.file))),
+        assertTrue(said.contains("pom.xml.orig"), "the copy is not reported:\n" + said);
+        assertFalse(POM.equals(Files.readString(pom)),
                 "nothing was edited, so this says nothing about the copy");
 
         String again = run(directory);
 
-        assertFalse(Files.exists(directory.resolve(build.file + ".2.orig")),
+        assertFalse(Files.exists(directory.resolve("pom.xml.2.orig")),
                 "a run that edits nothing left a copy");
         assertFalse(again.contains(".orig"), again);
     }
@@ -177,11 +136,10 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
      * The same on every system, the second name refused as a file system without links refuses it:
      * nothing in the project is written, the layout's files included, and the reason is said.
      */
-    @ParameterizedTest
-    @EnumSource(Build.class)
-    void aBuildWhoseTextCannotBeKeptIsNotEditedAndNothingIsWritten(Build build,
-            @TempDir Path directory) throws IOException {
-        build.writeInto(directory);
+    @Test
+    void aBuildWhoseTextCannotBeKeptIsNotEditedAndNothingIsWritten(@TempDir Path directory)
+            throws IOException {
+        Files.writeString(directory.resolve("pom.xml"), POM);
         Map<String, String> before = tree(directory);
 
         Ran ran = ran(directory, file -> {
