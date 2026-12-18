@@ -183,6 +183,14 @@ public final class RequireCentralBundle {
      * a build depending on the publication resolves and Central cannot answer. Read from the poms
      * the bundle carries, the scope a dependency leaves out taken from the root pom's
      * {@code dependencyManagement}, as Maven takes it. A pom the bundle lacks is said elsewhere.
+     *
+     * <p>Read for the shape this reactor's poms have, and not a resolver of Maven's model: a
+     * dependency is known by its artifactId, its scope is the one written on it or managed in the
+     * root pom, and an imported BOM, a parent other than the root or a property standing for a
+     * scope is not followed. What it cannot read errs toward refusal — a scope it cannot read is
+     * not {@code test}, and an artifact of another group with a module's name is taken for the
+     * module. Should the poms take a shape beyond this, the check reads the model Maven resolved
+     * rather than growing a second one here.
      */
     private static List<String> needingWhatIsNotPublished(ZipFile bundle, String rootId,
             Set<String> published, Set<String> unpublished, String version) throws Exception {

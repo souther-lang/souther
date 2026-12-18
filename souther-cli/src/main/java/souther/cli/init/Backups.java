@@ -44,7 +44,7 @@ final class Backups {
      * kept is that file and not a snapshot of it: a name the file already had besides this one
      * still names it, and what is written through that name is what this one reads.
      *
-     * <p>Where the system makes no second name — a file system without links, or a link to a file
+     * <p>Where no second name is made — a file system Java makes no link on, or a link to a file
      * on another device — nothing is kept and this refuses, so the caller edits nothing. A copy
      * would be a new file, which can be given no more of the file's access than Java reads.
      */
@@ -60,8 +60,8 @@ final class Backups {
                 // an earlier copy, or anything else at the name: the next one
             } catch (UnsupportedOperationException e) {
                 throw new FileSystemException(copy.toString(), reached.toString(),
-                        "this file system makes no second name for a file, so the previous text"
-                                + " cannot be kept");
+                        "no second name can be made for a file here, so the previous text cannot"
+                                + " be kept");
             }
         }
     }

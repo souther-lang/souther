@@ -494,12 +494,16 @@ public final class InitCommand {
             }
             // The file has its second name before it is replaced, so whichever of the two a
             // failure stops at, the author's text is at one of the names. Where the move fails,
-            // the name is this run's and names the file as it still is, so it is taken back.
+            // the name is this run's and is taken back while the build file is still the file it
+            // names; where something else has been put at the build file's name meanwhile, it is
+            // the only name the author's text has, and it stays.
             try {
                 written.moveIntoPlace();
             } catch (IOException e) {
                 try {
-                    Files.deleteIfExists(backup);
+                    if (Files.isSameFile(backup, file)) {
+                        Files.delete(backup);
+                    }
                 } catch (IOException left) {
                     e.addSuppressed(left);
                 }

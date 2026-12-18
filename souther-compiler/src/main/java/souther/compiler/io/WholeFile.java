@@ -40,8 +40,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * place is replaced and not written into. One the run may not write to is refused as writing over
  * it would be. A second name for the same file, a hard link, keeps the text it had.
  *
- * <p>The file put in place of another has the other's access: its owner, group and permissions
- * where the system keeps POSIX permissions, its owner and access list where it keeps access lists.
+ * <p>The file put in place of another has the other's access as Java reads it: its owner, group
+ * and permissions where Java reads POSIX permissions, its owner and access list where it reads an
+ * access list, and where it reads neither, nothing is replaced ({@link Access}).
  * All of it is given before a byte is written — the file is made so that only its maker can open
  * it, or made with the other's list — and read back; where any of it cannot be given, such as a
  * file another user owns or a group the run is not in, nothing is replaced and the refusal says
@@ -153,16 +154,19 @@ public final class WholeFile {
     /**
      * What a file is given as it is made, by what it is put in place of.
      *
-     * <p>Four cases, and which one a file is decided once, from the file it replaces and the file
-     * system it is on. A file that replaces nothing gets what any new file of this run gets. One
-     * that replaces a file is given that file's access, whole, or is not made: its owner, group and
-     * permissions where the system keeps POSIX permissions, its owner and access list where it keeps
-     * access lists, and nothing where it keeps no access on any file at all, as FAT keeps none —
-     * there every file is open to whoever reaches the disk, the one replaced as much as the new one.
+     * <p>Three cases, and which one a file is decided once, from the file it replaces. A file that
+     * replaces nothing gets what any new file of this run gets. One that replaces a file is given
+     * that file's access as Java reads it, whole, or is not made: its owner, group and permissions
+     * where Java reads POSIX permissions, its owner and access list where it reads an access list.
+     *
+     * <p>What is given is what Java reads, and nothing it does not: an access list kept beside
+     * POSIX permissions, as macOS and Linux can keep one, is not read and not given. Where Java
+     * reads neither, the file's access is unknown here — which is not the same as its having none
+     * — and the file is not replaced.
      */
     sealed interface Access {
 
-        /** The access of {@code file}, which is there, as this system keeps it and Java reads it. */
+        /** The access of {@code file}, which is there, as Java reads it; refused where it reads none. */
         static Access of(Path file) throws IOException {
             PosixFileAttributeView posix = Files.getFileAttributeView(file,
                     PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
@@ -174,7 +178,9 @@ public final class WholeFile {
             if (acl != null) {
                 return new Listed(acl.getOwner(), acl.getAcl());
             }
-            return new KeptByNoFile();
+            throw new FileSystemException(file.toString(), null, "Java reads no access of this"
+                    + " file, neither POSIX permissions nor an access list, so a file put in its"
+                    + " place could not be given it and it is not replaced");
         }
 
         /** What the file is made with, before anything else is given. */
@@ -194,19 +200,6 @@ public final class WholeFile {
         @Override
         public void giveTo(Path made) {
             // what any new file of this run gets, which it got as it was made
-        }
-    }
-
-    /** A file on a system that keeps access on no file. */
-    record KeptByNoFile() implements Access {
-        @Override
-        public FileAttribute<?>[] atFirst() {
-            return new FileAttribute<?>[0];
-        }
-
-        @Override
-        public void giveTo(Path made) {
-            // nothing to give: no file here has any
         }
     }
 

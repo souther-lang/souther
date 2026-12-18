@@ -11,6 +11,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
@@ -173,6 +174,56 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
 
         assertEquals(before, tree(directory), "the run left something: " + ran);
         assertFalse(ran.code() == 0, "a run that edited nothing said it succeeded: " + ran);
+    }
+
+    /**
+     * A move into place that fails once the second name is made takes the name back, so the
+     * project is as it was. The move is failed by taking away what it moves, which every system
+     * refuses the same way.
+     */
+    @Test
+    void aMoveThatFailsAfterTheCopyTakesTheCopyBack(@TempDir Path directory) throws IOException {
+        Files.writeString(directory.resolve("pom.xml"), POM);
+        Map<String, String> before = tree(directory);
+
+        Ran ran = ran(directory, file -> {
+            Path kept = Backups.preserve(file);
+            withoutWhatIsMoved(directory);
+            return kept;
+        });
+
+        assertEquals(before, tree(directory), "the run left something: " + ran);
+        assertFalse(ran.code() == 0, "a run that edited nothing said it succeeded: " + ran);
+    }
+
+    /**
+     * Where the build file's name no longer names the file the copy does when the move fails, the
+     * copy is the only name the author's text has, and it is kept.
+     */
+    @Test
+    void aCopyThatIsTheOnlyNameOfTheTextIsKept(@TempDir Path directory) throws IOException {
+        Path pom = Files.writeString(directory.resolve("pom.xml"), POM);
+
+        Ran ran = ran(directory, file -> {
+            Path kept = Backups.preserve(file);
+            Files.move(Files.writeString(directory.resolve("other"), "other"), pom,
+                    StandardCopyOption.REPLACE_EXISTING);
+            withoutWhatIsMoved(directory);
+            return kept;
+        });
+
+        assertEquals(POM, Files.readString(directory.resolve("pom.xml.orig")), ran.toString());
+        assertFalse(ran.code() == 0, "a run that edited nothing said it succeeded: " + ran);
+    }
+
+    /** Deletes the text written beside a file in {@code directory} and not yet moved. */
+    private static void withoutWhatIsMoved(Path directory) throws IOException {
+        try (Stream<Path> all = Files.list(directory)) {
+            List<Path> parts = all.filter(path -> path.getFileName().toString().endsWith(".part"))
+                    .toList();
+            assertEquals(1, parts.size(), "what is moved: " + parts);
+            Files.delete(parts.getFirst());
+        }
     }
 
     /** What a run printed and answered, to be said wherever an assertion about it fails. */

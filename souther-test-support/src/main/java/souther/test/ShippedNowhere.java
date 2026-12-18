@@ -14,8 +14,10 @@ import java.util.zip.ZipFile;
  * artifacts hold, which plugins, profiles and the release workflow decide beside the poms, and a
  * reading of the build model would be a second build model to keep in step with the first. So
  * the list is the claim, and every jar a release ships with its dependencies inside it asks
- * {@link #carriedBy} of itself where that jar is built. A module's own published jar holds its own
- * classes and nothing else, so the jars that take other modules in are the ones to ask.
+ * {@link #carriedBy} of itself where that jar is built. Maven Central is held to the list through
+ * {@code souther.publish.skip}: each module here sets it ({@code WhatShipsNowhereIsPublishedNowhereTest}),
+ * and {@code bin/RequireCentralBundle.java} refuses a bundle with a file of such a module, a
+ * published pom that needs one outside the tests, or a published module that shades.
  *
  * <p>A rule that lets a module of this list do what shipped code may not — start a process, say —
  * reads the list from here, so what it lets through is what the artifacts are held to.

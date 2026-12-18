@@ -269,7 +269,8 @@ is not formatted with `--check`.
 leaves the file as it was or wholly rewritten. The new file is given the old one's owner, group and
 permissions, or its owner and ACL on Windows, before anything is written into it; a file whose owner
 or group this run cannot give, such as one another user owns, is left as it was, and the reason is
-printed. On a file system that keeps no access on any file, such as FAT, there is none to give.
+printed. What is carried is the access Java reads: an ACL kept beside POSIX permissions on macOS or
+Linux is not carried, and a file whose access Java reads none of is left as it was.
 
 `--check` prints each file it rejects as the rules it differs by: a line naming the rule, the place
 in your own source, and the two answers — what the canonical form does there and what your file

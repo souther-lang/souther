@@ -8,6 +8,9 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystemException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -210,6 +213,29 @@ class AFileIsWrittenWholeOrLeftAsItWasTest {
         assertArrayEquals(text("replaced"), Files.readAllBytes(like));
         assertEquals(ownerOnly, likeView.getAcl(), "the file put in its place has its list");
         assertEquals(owner, likeView.getOwner());
+    }
+
+    /**
+     * A file whose access Java reads none of is not written over: its access is unknown, not
+     * none, and a file put in its place could not be given it. A zip file system, which offers
+     * neither POSIX permissions nor an access list, is such a place on every system.
+     */
+    @Test
+    void aFileWhoseAccessJavaCannotReadIsRefusedAndKept(@TempDir Path directory)
+            throws IOException {
+        try (FileSystem zip = FileSystems.newFileSystem(directory.resolve("a.zip"),
+                Map.of("create", "true"))) {
+            Path file = Files.writeString(zip.getPath("/kept.txt"), "before");
+
+            FileSystemException refused = assertThrows(FileSystemException.class,
+                    () -> WholeFile.replace(file, "after".getBytes(StandardCharsets.UTF_8)));
+
+            assertTrue(refused.getMessage().contains("Java reads no access"), refused.getMessage());
+            assertEquals("before", Files.readString(file));
+            try (Stream<Path> names = Files.list(zip.getPath("/"))) {
+                assertEquals(List.of("/kept.txt"), names.map(Path::toString).toList());
+            }
+        }
     }
 
     /**
