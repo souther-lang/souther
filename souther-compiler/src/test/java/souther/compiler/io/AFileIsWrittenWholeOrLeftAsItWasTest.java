@@ -11,9 +11,15 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -161,9 +167,49 @@ class AFileIsWrittenWholeOrLeftAsItWasTest {
             }
 
             assertArrayEquals(text("secret"), Files.readAllBytes(made));
-            assertEquals(Files.readAttributes(like, PosixFileAttributes.class).group(),
-                    Files.readAttributes(made, PosixFileAttributes.class).group());
+            PosixFileAttributes was = Files.readAttributes(like, PosixFileAttributes.class);
+            PosixFileAttributes is = Files.readAttributes(made, PosixFileAttributes.class);
+            assertEquals(was.owner(), is.owner());
+            assertEquals(was.group(), is.group());
         }
+    }
+
+    /**
+     * Where the system keeps access lists, a file made in the likeness of another has its owner
+     * and exactly its list, one that lets only its owner in included, while it is still empty.
+     */
+    @Test
+    void aFileMadeInTheLikenessOfAnotherHasItsAccessListBeforeAByteIsInIt(@TempDir Path directory)
+            throws IOException {
+        assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("acl")
+                && !Files.getFileStore(directory).supportsFileAttributeView("posix"),
+                "this system keeps no access lists in place of permissions");
+        Path like = Files.write(directory.resolve("like"), text("secret"));
+        AclFileAttributeView likeView = Files.getFileAttributeView(like, AclFileAttributeView.class);
+        UserPrincipal owner = likeView.getOwner();
+        List<AclEntry> ownerOnly = List.of(AclEntry.newBuilder()
+                .setType(AclEntryType.ALLOW)
+                .setPrincipal(owner)
+                .setPermissions(EnumSet.allOf(AclEntryPermission.class))
+                .build());
+        likeView.setAcl(ownerOnly);
+        Path made = directory.resolve("made");
+
+        try (OutputStream out = WholeFile.opened(made, like)) {
+            AclFileAttributeView madeView =
+                    Files.getFileAttributeView(made, AclFileAttributeView.class);
+            assertEquals(ownerOnly, madeView.getAcl(), "before anything is written");
+            assertEquals(owner, madeView.getOwner());
+            out.write(text("secret"));
+        }
+
+        assertArrayEquals(text("secret"), Files.readAllBytes(made));
+
+        WholeFile.replace(like, text("replaced"));
+
+        assertArrayEquals(text("replaced"), Files.readAllBytes(like));
+        assertEquals(ownerOnly, likeView.getAcl(), "the file put in its place has its list");
+        assertEquals(owner, likeView.getOwner());
     }
 
     /**

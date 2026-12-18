@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,6 +50,17 @@ class NoCheckGoesLookingForACompiledOutputTest {
 
     private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
 
+    /**
+     * The checks that spell a build's output and look for none of this repository's, each with
+     * what it spells it for. The words are the same and the thing is not, and telling them apart
+     * is the distinction nothing here models; so each is named here, and a name that no longer
+     * says the words is refused as much as a new one that does.
+     */
+    private static final Map<String, String> SPELLING_ONE_NOT_LOOKING = Map.of(
+            "souther.lsp.analysis.AClassOutputInTheWorkspaceIsNeverRunTest"
+                    + "#aClassOutputThatWouldRunSomethingWhenLoadedRunsNothing(Ljava/nio/file/Path;)V",
+            "writes a workspace under its own temporary directory with classes where a Maven"
+                    + " build would leave them, to hold that the editor never loads them");
 
     @Test
     void nothingWorksOutWhereTheCompiledClassesAre() {
@@ -68,6 +80,10 @@ class NoCheckGoesLookingForACompiledOutputTest {
             });
         }
 
+        assertEquals(SPELLING_ONE_NOT_LOOKING.keySet(), Set.copyOf(SPELLING_ONE_NOT_LOOKING.keySet()
+                        .stream().filter(working::containsKey).toList()),
+                "a check named as spelling a build's output no longer spells it; take it off");
+        working.keySet().removeAll(SPELLING_ONE_NOT_LOOKING.keySet());
         assertEquals(Map.of(), working,
                 "a check works out where the compiled classes are instead of asking for them, so it"
                         + " answers about wherever the build was invoked from and reads files a"

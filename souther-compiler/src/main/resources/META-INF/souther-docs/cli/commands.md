@@ -70,8 +70,10 @@ something it can tell.
 Where a `pom.xml` or a `build.gradle.kts` is already there, the coordinate is read out of it rather
 than written on the line, `--build` is not read — the build that is there is the build — and what is
 added is a source directory and the plugin declaration. The previous contents of the build file are
-left in a `.orig` beside it, with the build file's own permissions, and an earlier `.orig` is never
-written over: the next copy goes to `.2.orig`. The file is edited only once the copy is there. What it says to run there is `mvn
+kept as `.orig` beside it: the build file itself under a second name, a hard link, so it is open
+to exactly whom the build file was. An earlier `.orig` is never written over; the next goes to
+`.2.orig`. The file is edited only once the `.orig` is there, and where the file system makes no
+hard link, nothing is edited and `init` says why. What it says to run there is `mvn
 test` — the build has whatever tests its author wrote, and a run of them is what says the model now
 beside them compiles and breaks nothing. A project this command laid out has none of its own, so that
 one is sent to `mvn compile`, which is where its `example` rows are checked.
@@ -261,6 +263,12 @@ souther fmt <file.sou>... [-w|--write] [--check]
 
 Prints the canonical form to stdout, rewrites in place with `-w`, or exits non-zero on a file that
 is not formatted with `--check`.
+
+`-w` writes the new text beside the file and moves it into place in one step, so a run that stops
+leaves the file as it was or wholly rewritten. The new file is given the old one's owner, group and
+permissions, or its owner and ACL on Windows, before anything is written into it; a file whose owner
+or group this run cannot give, such as one another user owns, is left as it was, and the reason is
+printed.
 
 `--check` prints each file it rejects as the rules it differs by: a line naming the rule, the place
 in your own source, and the two answers — what the canonical form does there and what your file

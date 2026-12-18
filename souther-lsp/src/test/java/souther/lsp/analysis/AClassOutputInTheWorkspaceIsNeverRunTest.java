@@ -23,6 +23,9 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import souther.lsp.protocol.LspDiagnostic;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
@@ -56,24 +59,38 @@ class AClassOutputInTheWorkspaceIsNeverRunTest {
               | "twice twice": (1) -> 4
             """;
 
+    /**
+     * The module's classes where a Maven build and where a Gradle build leave them. The editor runs
+     * none of them, and says what it says of any import no source here declares: that the module
+     * is unknown. Said, and not an internal error the analysis caught, so the file was analysed
+     * and the silence about the classes is the analysis's own.
+     */
     @Test
     void aClassOutputThatWouldRunSomethingWhenLoadedRunsNothing(@TempDir Path root) throws Exception {
         Path ran = root.resolve("ran");
-        Path output = Files.createDirectories(root.resolve("lib/target/classes"));
-        for (Map.Entry<String, ClassFileImage> built : Compiler.compileModules(List.of(LIB)).entrySet()) {
-            Path file = output.resolve(JvmClassName.classFile(built.getKey()));
-            Files.createDirectories(file.getParent());
-            Files.write(file, announcingItsLoading(built.getValue().bytes(), ran));
+        for (String output : List.of("lib-maven/target/classes", "lib-gradle/build/classes/java/main")) {
+            for (Map.Entry<String, ClassFileImage> built
+                    : Compiler.compileModules(List.of(LIB)).entrySet()) {
+                Path file = root.resolve(output).resolve(JvmClassName.classFile(built.getKey()));
+                Files.createDirectories(file.getParent());
+                Files.write(file, announcingItsLoading(built.getValue().bytes(), ran));
+            }
         }
         Path app = Files.createDirectories(root.resolve("app")).resolve("app.sou");
         Files.writeString(app, APP);
 
         Workspace workspace = new Workspace();
         workspace.setRoots(List.of(root.toUri().toString()));
-        new Analyzer().diagnostics(workspace.snapshot(Map.of()));
+        Map<String, List<LspDiagnostic>> said = new Analyzer().diagnostics(workspace.snapshot(Map.of()));
 
         assertFalse(Files.exists(ran), "a class the workspace holds was loaded and run");
+        List<LspDiagnostic> onApp = said.get(app.toUri().toString());
+        assertEquals(List.of(UNKNOWN_MODULE), onApp.stream().map(LspDiagnostic::code).toList(),
+                () -> "what the importer was told: " + onApp);
     }
+
+    /** What an import of a module no source declares is told. */
+    private static final String UNKNOWN_MODULE = "E1504";
 
     /** {@code bytes} with a static initializer that writes {@code marker} before anything else. */
     private static byte[] announcingItsLoading(byte[] bytes, Path marker) {

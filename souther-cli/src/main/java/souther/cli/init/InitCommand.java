@@ -455,12 +455,11 @@ public final class InitCommand {
         if (now.equals(was)) {
             return new Line(Did.KEPT, display(here, file));
         }
-        // The copy is wholly in place before the file is touched, so whichever of the two a
-        // failure stops at, the author's text is at one of the names. The bytes are the file's:
-        // read refuses a file that is not UTF-8, and UTF-8 it reads encodes back as it was.
+        // The file has its second name before it is touched, so whichever of the two a failure
+        // stops at, the author's text is at one of the names.
         Path backup;
         try {
-            backup = Backups.preserve(file, was.getBytes(StandardCharsets.UTF_8));
+            backup = Backups.preserve(file);
         } catch (IOException e) {
             throw new IOException(file + ": " + Why.of(e), e);
         }

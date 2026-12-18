@@ -2,6 +2,7 @@ package souther.cli.init;
 
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import souther.compiler.io.Place;
@@ -22,44 +23,41 @@ final class Backups {
     private Backups() {}
 
     /**
-     * Keeps what {@code file} holds before it is edited beside it, and answers where. Answered only
-     * once they are there, so a caller that edits after this returns has the previous contents at
-     * the name it is handed. {@code contents} is what the caller read from the file.
+     * Gives the file {@code file} reaches a second name beside {@code file}, and answers it.
+     * Answered only once the name is there, so a caller that edits after this returns has the
+     * file as it was at the name it is handed.
      *
      * <p>At {@code <name>.orig}, or where that is taken, the first of {@code <name>.2.orig},
      * {@code <name>.3.orig} and on that is not. A name is taken when the system finds anything
-     * there as the copy is made, so a copy an earlier run left is the text the author had before
+     * there as the link is made, so a copy an earlier run left is the text the author had before
      * that run and is never written over by this one's.
      *
-     * <p>The copy is the file itself under a second name, a hard link, so it is open to exactly
-     * whom the file is — permissions, group, access lists and whatever else the system keeps on the
-     * file, none of which is copied, because nothing is. The edit then puts a new file at the
-     * build file's name ({@link WholeFile#replace}), and the link keeps the file as it was. Where
-     * the system makes no second name — a file system without links, a file on another device than
-     * the name beside the link — the contents are written into a new file given the file's access
-     * before a byte is in it ({@link WholeFile#create}).
+     * <p>A second name for the file and not a copy of it, a hard link: open to exactly whom the
+     * file was — owner, group, permissions, access lists and whatever else the system keeps on it,
+     * none of it copied, because nothing is. The edit then puts a new file at the build file's
+     * name ({@link WholeFile#replace}), which leaves the file this name holds as it was. What is
+     * kept is that file and not a snapshot of it: a name the file already had besides this one
+     * still names it, and what is written through that name is what this one reads.
+     *
+     * <p>Where the system makes no second name — a file system without links, or a link to a file
+     * on another device — nothing is kept and this refuses, so the caller edits nothing. A copy
+     * would be a new file, which can be given no more of the file's access than Java reads.
      */
-    static Path preserve(Path file, byte[] contents) throws IOException {
+    static Path preserve(Path file) throws IOException {
         Path reached = Place.fileReachedBy(file);
         String name = file.getFileName().toString();
         for (int n = 1; ; n++) {
             Path copy = file.resolveSibling(n == 1 ? name + ".orig" : name + "." + n + ".orig");
             try {
-                kept(copy, reached, contents);
+                Files.createLink(copy, reached);
                 return copy;
             } catch (FileAlreadyExistsException _) {
                 // an earlier copy, or anything else at the name: the next one
+            } catch (UnsupportedOperationException e) {
+                throw new FileSystemException(copy.toString(), reached.toString(),
+                        "this file system makes no second name for a file, so the previous text"
+                                + " cannot be kept");
             }
-        }
-    }
-
-    private static void kept(Path copy, Path reached, byte[] contents) throws IOException {
-        try {
-            Files.createLink(copy, reached);
-        } catch (FileAlreadyExistsException taken) {
-            throw taken;
-        } catch (IOException | UnsupportedOperationException noSecondName) {
-            WholeFile.create(copy, contents, reached);
         }
     }
 }

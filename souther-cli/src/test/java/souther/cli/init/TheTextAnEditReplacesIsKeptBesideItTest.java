@@ -9,13 +9,21 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -110,33 +118,39 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
      * keeps on it — an access list as much as the permissions — is the copy's without being copied.
      */
     @Test
-    void theCopyIsTheFileItselfAndReadableByNobodyItKeepsOut(@TempDir Path directory)
+    void theCopyIsTheFileItselfAndReadableByNobodyItKeepsOut(@TempDir Path root)
             throws IOException {
-        assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
+        Path directory = Files.createDirectories(root.resolve("project"));
         Path pom = Files.writeString(directory.resolve("pom.xml"), POM);
-        Files.setPosixFilePermissions(pom, PosixFilePermissions.fromString("rw-------"));
-        Object file = Files.readAttributes(pom, BasicFileAttributes.class).fileKey();
-        assumeTrue(file != null, "this system names no file apart from its path");
+        boolean posix = Files.getFileStore(directory).supportsFileAttributeView("posix");
+        if (posix) {
+            Files.setPosixFilePermissions(pom, PosixFilePermissions.fromString("rw-------"));
+        }
+        // A name of the test's own for the file as it was, to ask afterwards which file is which.
+        Path witness = Files.createLink(root.resolve("witness"), pom);
 
         run(directory);
 
         Path copy = directory.resolve("pom.xml.orig");
-        assertEquals(file, Files.readAttributes(copy, BasicFileAttributes.class).fileKey(),
+        assertTrue(Files.isSameFile(copy, witness),
                 "the copy is a new file, which carries only the access Java can copy");
-        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(copy)));
-        assertFalse(file.equals(Files.readAttributes(pom, BasicFileAttributes.class).fileKey()),
-                "the edit was written into the file the copy is");
+        assertFalse(Files.isSameFile(pom, witness), "the edit was written into the file the copy is");
+        assertEquals(POM, Files.readString(copy));
+        if (posix) {
+            assertEquals("rw-------",
+                    PosixFilePermissions.toString(Files.getPosixFilePermissions(copy)));
+        }
     }
 
     /**
-     * A copy that cannot be kept leaves the build file as it was. The build file here is a link to
-     * a file elsewhere, which is the one edited, and the copy goes beside the link, in a directory
-     * nothing can be made in: were the file edited first, the edit would succeed and the author's
-     * text would be nowhere.
+     * A copy that cannot be kept leaves the build file as it was, and nothing else is kept in its
+     * place. The build file here is a link to a file elsewhere, which is the one edited, and the
+     * second name goes beside the link, in a directory no name can be made in — as no second name
+     * can be made on a file system without links: were the file edited first, the edit would
+     * succeed and the author's text would be nowhere.
      */
     @Test
     void aCopyThatCannotBeKeptLeavesTheBuildFileAsItWas(@TempDir Path root) throws IOException {
-        assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
         Path elsewhere = Files.createDirectories(root.resolve("elsewhere"));
         Path pom = Files.writeString(elsewhere.resolve("pom.xml"), POM);
         Path project = Files.createDirectories(root.resolve("project"));
@@ -146,12 +160,7 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
         } catch (UnsupportedOperationException | IOException e) {
             assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
-        Set<PosixFilePermission> was = Files.getPosixFilePermissions(project);
-        Files.setPosixFilePermissions(project, PosixFilePermissions.fromString("r-x------"));
-        try {
-            assumeTrue(!Files.isWritable(project),
-                    "this user writes a directory whatever its permissions");
-
+        try (ClosedToNewNames _ = ClosedToNewNames.of(project)) {
             int code = InitCommand.run(new String[0], Locale.ENGLISH,
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
@@ -159,8 +168,61 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
 
             assertFalse(code == 0, "a run that kept no copy said it succeeded");
             assertEquals(POM, Files.readString(pom), "the build file was edited with no copy kept");
-        } finally {
-            Files.setPosixFilePermissions(project, was);
+            assertFalse(Files.exists(project.resolve("pom.xml.orig"), LinkOption.NOFOLLOW_LINKS));
+        }
+    }
+
+    /**
+     * A directory no name can be made in for as long as this is open, by whichever access the
+     * system keeps: its permissions, or an entry ahead of the rest of its access list refusing its
+     * owner a new file. Skipped where a name can be made in it all the same, as for a user every
+     * permission lets in.
+     */
+    private record ClosedToNewNames(Reopening reopening) implements AutoCloseable {
+
+        interface Reopening {
+            void reopen() throws IOException;
+        }
+
+        static ClosedToNewNames of(Path directory) throws IOException {
+            ClosedToNewNames closed;
+            PosixFileAttributeView posix =
+                    Files.getFileAttributeView(directory, PosixFileAttributeView.class);
+            AclFileAttributeView acl =
+                    Files.getFileAttributeView(directory, AclFileAttributeView.class);
+            if (posix != null) {
+                Set<PosixFilePermission> was = posix.readAttributes().permissions();
+                closed = new ClosedToNewNames(() -> posix.setPermissions(was));
+                posix.setPermissions(PosixFilePermissions.fromString("r-x------"));
+            } else if (acl != null) {
+                List<AclEntry> list = acl.getAcl();
+                closed = new ClosedToNewNames(() -> acl.setAcl(list));
+                List<AclEntry> refusing = new ArrayList<>();
+                refusing.add(AclEntry.newBuilder()
+                        .setType(AclEntryType.DENY)
+                        .setPrincipal(acl.getOwner())
+                        .setPermissions(AclEntryPermission.ADD_FILE,
+                                AclEntryPermission.ADD_SUBDIRECTORY)
+                        .build());
+                refusing.addAll(list);
+                acl.setAcl(refusing);
+            } else {
+                assumeTrue(false, "this system keeps no access a test can close a directory with");
+                throw new IllegalStateException();
+            }
+            try {
+                Files.delete(Files.createFile(directory.resolve("probe")));
+                closed.close();
+                assumeTrue(false, "this user makes a name in a directory whatever its access");
+            } catch (AccessDeniedException refused) {
+                // closed, as meant
+            }
+            return closed;
+        }
+
+        @Override
+        public void close() throws IOException {
+            reopening.reopen();
         }
     }
 

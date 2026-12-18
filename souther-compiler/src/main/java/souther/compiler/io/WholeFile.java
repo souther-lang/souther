@@ -7,6 +7,7 @@ import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -19,6 +20,7 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -35,18 +37,20 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>The file goes where a write through the path would put it ({@link Place#fileReachedBy}): a
  * link at the name or on the way to it is followed, so a link to a file is left as it is and the
  * file it leads to is replaced, and a {@code ..} is taken where the system takes it. What is at that
- * place is replaced and not written into. A file that is there keeps its permissions, and one the
- * run may not write to is refused as writing over it would be. A second name for the same file, a
- * hard link, keeps the text it had.
+ * place is replaced and not written into. One the run may not write to is refused as writing over
+ * it would be. A second name for the same file, a hard link, keeps the text it had.
  *
- * <p>A file written in the likeness of another one is given that file's access before a byte is
- * in it: where the system keeps POSIX permissions it is made so that only its maker can open it,
- * then given the other's group and permissions, and where the group cannot be given, the group is
- * given nothing; where the system keeps access lists instead, it is made with the other's list.
- * What is carried is what Java reads. An access list kept beside POSIX permissions, as macOS and
- * Linux can keep one, is not read from the other file, and one the directory gives every new file
- * is given to this one too. A caller that needs the other file's access exactly keeps the other
- * file itself, under a second name, instead.
+ * <p>The file put in place of another has the other's access: its owner, group and permissions
+ * where the system keeps POSIX permissions, its owner and access list where it keeps access lists.
+ * All of it is given before a byte is written — the file is made so that only its maker can open
+ * it, or made with the other's list — and read back; where any of it cannot be given, such as a
+ * file another user owns or a group the run is not in, nothing is replaced and the refusal says
+ * which. Access is neither widened nor narrowed in silence.
+ *
+ * <p>What is carried is what Java reads. An access list kept beside POSIX permissions, as macOS
+ * and Linux can keep one, is not read, and one the directory gives every new file is given to the
+ * file made here too, so on such a file system the access is the same as far as the permissions
+ * and the owner say and no further.
  */
 public final class WholeFile {
 
@@ -64,13 +68,15 @@ public final class WholeFile {
     }
 
     /**
-     * Puts {@code bytes} at {@code name}, where nothing is yet, in the likeness of {@code like}.
+     * Puts {@code bytes} at {@code name}, where nothing is yet, with the access of {@code like}, or
+     * with what any new file of this run gets where {@code like} is null.
      *
      * <p>Nothing at the name is written over or through: a file, a link or anything else there is
      * refused with {@link FileAlreadyExistsException}, decided by the system as the file is made and
-     * not by a look beforehand. What was made is removed again where it could not be written whole.
+     * not by a look beforehand. What was made is removed again where it could not be written whole
+     * or given that access.
      */
-    public static void create(Path name, byte[] bytes, Path like) throws IOException {
+    static void create(Path name, byte[] bytes, Path like) throws IOException {
         OutputStream opened = opened(name, like);
         try (OutputStream out = opened) {
             out.write(bytes);
@@ -144,12 +150,12 @@ public final class WholeFile {
      *
      * <p>Opened before the access is given, so a file whose access does not let its maker write,
      * {@code r--r--r--} or writable through its group alone, is still written through what is open.
-     * Made for its maker alone where the system keeps POSIX permissions, so that until the group
-     * and permissions of {@code like} are given, nobody else can open it. Where the system keeps an
-     * access list instead, it is made with {@code like}'s list, so there is no moment it has
-     * another.
+     * Made for its maker alone where the system keeps POSIX permissions, so that until the access
+     * of {@code like} is given, nobody else can open it. Where the system keeps an access list
+     * instead, it is made with {@code like}'s list.
      *
-     * <p>Where the access cannot be given, what was made is removed and nothing is open.
+     * <p>Where the access cannot be given whole, what was made is removed, nothing is open, and
+     * what is thrown names what could not be given.
      */
     static OutputStream opened(Path name, Path like) throws IOException {
         PosixFileAttributeView posix = like == null ? null : Files.getFileAttributeView(like,
@@ -167,8 +173,9 @@ public final class WholeFile {
                 LinkOption.NOFOLLOW_LINKS), atFirst);
         try {
             if (posix != null) {
-                givenTheAccessOf(posix.readAttributes(), Files.getFileAttributeView(name,
-                        PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS));
+                givenTheAccessOf(posix.readAttributes(), name);
+            } else if (acl != null) {
+                givenTheAccessOf(acl, name);
             }
             return Channels.newOutputStream(channel);
         } catch (IOException | RuntimeException e) {
@@ -191,23 +198,62 @@ public final class WholeFile {
     }
 
     /**
-     * Gives {@code made} the group and permissions {@code was} has. Where the group cannot be given
-     * — its maker is not in it — the group is given no permission at all, rather than the
-     * permissions {@code was} gives a group of other people.
+     * Gives {@code name} the owner, group and permissions {@code was} has, and reads them back.
+     * The owner first, so a file another user owns is refused before it is given anything else.
      */
-    private static void givenTheAccessOf(PosixFileAttributes was, PosixFileAttributeView made)
-            throws IOException {
-        Set<PosixFilePermission> permissions = EnumSet.noneOf(PosixFilePermission.class);
-        permissions.addAll(was.permissions());
-        try {
-            if (!made.readAttributes().group().equals(was.group())) {
-                made.setGroup(was.group());
-            }
-        } catch (IOException notAMember) {
-            permissions.removeAll(EnumSet.of(PosixFilePermission.GROUP_READ,
-                    PosixFilePermission.GROUP_WRITE, PosixFilePermission.GROUP_EXECUTE));
+    private static void givenTheAccessOf(PosixFileAttributes was, Path name) throws IOException {
+        PosixFileAttributeView made = Files.getFileAttributeView(name,
+                PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (!made.getOwner().equals(was.owner())) {
+            given(name, "the owner " + was.owner().getName(), () -> made.setOwner(was.owner()));
         }
-        made.setPermissions(permissions);
+        if (!made.readAttributes().group().equals(was.group())) {
+            given(name, "the group " + was.group().getName(), () -> made.setGroup(was.group()));
+        }
+        made.setPermissions(was.permissions());
+        PosixFileAttributes now = made.readAttributes();
+        if (!now.owner().equals(was.owner()) || !now.group().equals(was.group())
+                || !now.permissions().equals(was.permissions())) {
+            throw new FileSystemException(name.toString(), null, "was given "
+                    + PosixFilePermissions.toString(was.permissions()) + " for "
+                    + was.owner().getName() + ":" + was.group().getName() + " and reads back "
+                    + PosixFilePermissions.toString(now.permissions()) + " for "
+                    + now.owner().getName() + ":" + now.group().getName());
+        }
+    }
+
+    /** Gives {@code name} the owner and access list {@code was} has, and reads them back. */
+    private static void givenTheAccessOf(AclFileAttributeView was, Path name) throws IOException {
+        AclFileAttributeView made = Files.getFileAttributeView(name,
+                AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        UserPrincipal owner = was.getOwner();
+        if (!made.getOwner().equals(owner)) {
+            given(name, "the owner " + owner.getName(), () -> made.setOwner(owner));
+        }
+        List<AclEntry> list = was.getAcl();
+        if (!made.getAcl().equals(list)) {
+            // What the directory hands every new file is added to the list it was made with;
+            // set again, the list is the one given and nothing more.
+            made.setAcl(list);
+        }
+        if (!made.getOwner().equals(owner) || !made.getAcl().equals(list)) {
+            throw new FileSystemException(name.toString(), null, "was given the owner and access"
+                    + " list of the file it replaces and does not read them back");
+        }
+    }
+
+    /** One part of the access, given, or refused with what it was and why it could not be. */
+    private static void given(Path name, String what, Giving giving) throws IOException {
+        try {
+            giving.give();
+        } catch (IOException e) {
+            throw new FileSystemException(name.toString(), null, what + " cannot be given to a file"
+                    + " this run makes (" + e.getMessage() + "), so the file is not replaced");
+        }
+    }
+
+    private interface Giving {
+        void give() throws IOException;
     }
 
     /** Written beside its target, and moved there or let go of. */

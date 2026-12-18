@@ -348,9 +348,10 @@ public final class Analyzer {
      * compiled together, and each semantic diagnostic is published on the file of the module that owns
      * it — so an error in an imported module lands on that module's document, not on its importer.
      *
-     * <p>An import that names no module in the workspace is resolved against the graph's path —
-     * what the projects beside this one have already built — so an import the build resolves is
-     * not reported here as unknown.
+     * <p>An import is resolved against the sources in the graph and nothing else. One that names a
+     * module no source here declares is reported as unknown, even where a build resolves it from
+     * classes: a class file in a workspace is code somebody else may have put there, and this
+     * server runs what it compiles.
      */
     public Map<String, List<LspDiagnostic>> diagnostics(ModuleGraph graph) {
         Map<String, List<LspDiagnostic>> out = new LinkedHashMap<>();
