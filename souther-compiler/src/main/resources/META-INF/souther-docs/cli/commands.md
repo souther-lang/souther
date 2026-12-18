@@ -72,8 +72,9 @@ than written on the line, `--build` is not read — the build that is there is t
 added is a source directory and the plugin declaration. The previous contents of the build file are
 kept as `.orig` beside it: the build file itself under a second name, a hard link, so it is open
 to exactly whom the build file was. An earlier `.orig` is never written over; the next goes to
-`.2.orig`. The file is edited only once the `.orig` is there, and where the file system makes no
-hard link, nothing is edited and `init` says why. What it says to run there is `mvn
+`.2.orig`. The build file is edited before any other file is written, and only once the `.orig` is
+there; where the file system makes no hard link, or the build file cannot be written over, nothing
+in the project is written and `init` says why. What it says to run there is `mvn
 test` — the build has whatever tests its author wrote, and a run of them is what says the model now
 beside them compiles and breaks nothing. A project this command laid out has none of its own, so that
 one is sent to `mvn compile`, which is where its `example` rows are checked.
@@ -268,7 +269,7 @@ is not formatted with `--check`.
 leaves the file as it was or wholly rewritten. The new file is given the old one's owner, group and
 permissions, or its owner and ACL on Windows, before anything is written into it; a file whose owner
 or group this run cannot give, such as one another user owns, is left as it was, and the reason is
-printed.
+printed. On a file system that keeps no access on any file, such as FAT, there is none to give.
 
 `--check` prints each file it rejects as the rules it differs by: a line naming the rule, the place
 in your own source, and the two answers — what the canonical form does there and what your file

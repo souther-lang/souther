@@ -68,8 +68,8 @@ public final class WholeFile {
     }
 
     /**
-     * Puts {@code bytes} at {@code name}, where nothing is yet, with the access of {@code like}, or
-     * with what any new file of this run gets where {@code like} is null.
+     * Puts {@code bytes} at {@code name}, where nothing is yet, with the access of the file
+     * {@code like}.
      *
      * <p>Nothing at the name is written over or through: a file, a link or anything else there is
      * refused with {@link FileAlreadyExistsException}, decided by the system as the file is made and
@@ -77,7 +77,11 @@ public final class WholeFile {
      * or given that access.
      */
     static void create(Path name, byte[] bytes, Path like) throws IOException {
-        OutputStream opened = opened(name, like);
+        create(name, bytes, Access.of(like));
+    }
+
+    private static void create(Path name, byte[] bytes, Access access) throws IOException {
+        OutputStream opened = opened(name, access);
         try (OutputStream out = opened) {
             out.write(bytes);
         } catch (IOException | RuntimeException e) {
@@ -127,14 +131,16 @@ public final class WholeFile {
         if (there && !Files.isSymbolicLink(target) && !Files.isWritable(target)) {
             throw new AccessDeniedException(target.toString(), null, "is not writable");
         }
-        Path like = (there && !Files.isSymbolicLink(target)) ? target : null;
+        // A link at the name is replaced and not followed here, so it is no file whose access the
+        // new one takes: what is put there is a new file.
+        Access access = (there && !Files.isSymbolicLink(target)) ? Access.of(target) : new New();
         for (int attempt = 0; ; attempt++) {
             // Under a name of its own, made rather than taken from a temporary-file call, so a file
             // that did not exist before is made with the permissions any new file of this run's is.
             Path part = target.resolveSibling(".souther-"
                     + Long.toHexString(ThreadLocalRandom.current().nextLong()) + ".part");
             try {
-                create(part, bytes, like);
+                create(part, bytes, access);
                 return new Beside(part, target);
             } catch (FileAlreadyExistsException e) {
                 if (attempt == 8) {
@@ -145,38 +151,149 @@ public final class WholeFile {
     }
 
     /**
-     * {@code name} made, refusing anything already there, open to be written, and given the access
-     * of {@code like} where that is not null — all before a byte is in it.
+     * What a file is given as it is made, by what it is put in place of.
+     *
+     * <p>Four cases, and which one a file is decided once, from the file it replaces and the file
+     * system it is on. A file that replaces nothing gets what any new file of this run gets. One
+     * that replaces a file is given that file's access, whole, or is not made: its owner, group and
+     * permissions where the system keeps POSIX permissions, its owner and access list where it keeps
+     * access lists, and nothing where it keeps no access on any file at all, as FAT keeps none —
+     * there every file is open to whoever reaches the disk, the one replaced as much as the new one.
+     */
+    sealed interface Access {
+
+        /** The access of {@code file}, which is there, as this system keeps it and Java reads it. */
+        static Access of(Path file) throws IOException {
+            PosixFileAttributeView posix = Files.getFileAttributeView(file,
+                    PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (posix != null) {
+                return new Permissions(posix.readAttributes());
+            }
+            AclFileAttributeView acl = Files.getFileAttributeView(file,
+                    AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (acl != null) {
+                return new Listed(acl.getOwner(), acl.getAcl());
+            }
+            return new KeptByNoFile();
+        }
+
+        /** What the file is made with, before anything else is given. */
+        FileAttribute<?>[] atFirst();
+
+        /** Gives {@code made} the rest, and reads it back; refused where it cannot be given. */
+        void giveTo(Path made) throws IOException;
+    }
+
+    /** A file that replaces nothing. */
+    record New() implements Access {
+        @Override
+        public FileAttribute<?>[] atFirst() {
+            return new FileAttribute<?>[0];
+        }
+
+        @Override
+        public void giveTo(Path made) {
+            // what any new file of this run gets, which it got as it was made
+        }
+    }
+
+    /** A file on a system that keeps access on no file. */
+    record KeptByNoFile() implements Access {
+        @Override
+        public FileAttribute<?>[] atFirst() {
+            return new FileAttribute<?>[0];
+        }
+
+        @Override
+        public void giveTo(Path made) {
+            // nothing to give: no file here has any
+        }
+    }
+
+    /**
+     * The owner, group and permissions of a file on a system that keeps POSIX permissions. Made
+     * for its maker alone, so until they are given nobody else can open it; the owner is given
+     * first, so a file another user owns is refused before it is given anything else.
+     */
+    record Permissions(PosixFileAttributes was) implements Access {
+        @Override
+        public FileAttribute<?>[] atFirst() {
+            return new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(EnumSet.of(
+                    PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE))};
+        }
+
+        @Override
+        public void giveTo(Path name) throws IOException {
+            PosixFileAttributeView made = Files.getFileAttributeView(name,
+                    PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (!made.getOwner().equals(was.owner())) {
+                given(name, "the owner " + was.owner().getName(),
+                        () -> made.setOwner(was.owner()));
+            }
+            if (!made.readAttributes().group().equals(was.group())) {
+                given(name, "the group " + was.group().getName(),
+                        () -> made.setGroup(was.group()));
+            }
+            made.setPermissions(was.permissions());
+            PosixFileAttributes now = made.readAttributes();
+            if (!now.owner().equals(was.owner()) || !now.group().equals(was.group())
+                    || !now.permissions().equals(was.permissions())) {
+                throw new FileSystemException(name.toString(), null, "was given "
+                        + PosixFilePermissions.toString(was.permissions()) + " for "
+                        + was.owner().getName() + ":" + was.group().getName() + " and reads back "
+                        + PosixFilePermissions.toString(now.permissions()) + " for "
+                        + now.owner().getName() + ":" + now.group().getName());
+            }
+        }
+    }
+
+    /**
+     * The owner and access list of a file on a system that keeps access lists. Made with the
+     * list, and the list set again where the directory added to it what it gives every new file.
+     */
+    record Listed(UserPrincipal owner, List<AclEntry> list) implements Access {
+        @Override
+        public FileAttribute<?>[] atFirst() {
+            return new FileAttribute<?>[] {new AccessList(list)};
+        }
+
+        @Override
+        public void giveTo(Path name) throws IOException {
+            AclFileAttributeView made = Files.getFileAttributeView(name,
+                    AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (!made.getOwner().equals(owner)) {
+                given(name, "the owner " + owner.getName(), () -> made.setOwner(owner));
+            }
+            if (!made.getAcl().equals(list)) {
+                made.setAcl(list);
+            }
+            if (!made.getOwner().equals(owner) || !made.getAcl().equals(list)) {
+                throw new FileSystemException(name.toString(), null, "was given the owner and"
+                        + " access list of the file it replaces and does not read them back");
+            }
+        }
+    }
+
+    /** {@code name} made with the access of the file {@code like}, which is there. */
+    static OutputStream opened(Path name, Path like) throws IOException {
+        return opened(name, Access.of(like));
+    }
+
+    /**
+     * {@code name} made, refusing anything already there, open to be written, and given
+     * {@code access} — all before a byte is in it.
      *
      * <p>Opened before the access is given, so a file whose access does not let its maker write,
      * {@code r--r--r--} or writable through its group alone, is still written through what is open.
-     * Made for its maker alone where the system keeps POSIX permissions, so that until the access
-     * of {@code like} is given, nobody else can open it. Where the system keeps an access list
-     * instead, it is made with {@code like}'s list.
-     *
-     * <p>Where the access cannot be given whole, what was made is removed, nothing is open, and
-     * what is thrown names what could not be given.
+     * Where the access cannot be given whole, what was made is removed, nothing is open, and what
+     * is thrown names what could not be given.
      */
-    static OutputStream opened(Path name, Path like) throws IOException {
-        PosixFileAttributeView posix = like == null ? null : Files.getFileAttributeView(like,
-                PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        AclFileAttributeView acl = (like == null || posix != null) ? null
-                : Files.getFileAttributeView(like, AclFileAttributeView.class,
-                        LinkOption.NOFOLLOW_LINKS);
-        FileAttribute<?>[] atFirst = posix != null
-                ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(EnumSet.of(
-                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE))}
-                : acl != null ? new FileAttribute<?>[] {new AccessList(acl.getAcl())}
-                : new FileAttribute<?>[0];
+    private static OutputStream opened(Path name, Access access) throws IOException {
         SeekableByteChannel channel = Files.newByteChannel(name, Set.of(
                 StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
-                LinkOption.NOFOLLOW_LINKS), atFirst);
+                LinkOption.NOFOLLOW_LINKS), access.atFirst());
         try {
-            if (posix != null) {
-                givenTheAccessOf(posix.readAttributes(), name);
-            } else if (acl != null) {
-                givenTheAccessOf(acl, name);
-            }
+            access.giveTo(name);
             return Channels.newOutputStream(channel);
         } catch (IOException | RuntimeException e) {
             try {
@@ -194,51 +311,6 @@ public final class WholeFile {
         @Override
         public String name() {
             return "acl:acl";
-        }
-    }
-
-    /**
-     * Gives {@code name} the owner, group and permissions {@code was} has, and reads them back.
-     * The owner first, so a file another user owns is refused before it is given anything else.
-     */
-    private static void givenTheAccessOf(PosixFileAttributes was, Path name) throws IOException {
-        PosixFileAttributeView made = Files.getFileAttributeView(name,
-                PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (!made.getOwner().equals(was.owner())) {
-            given(name, "the owner " + was.owner().getName(), () -> made.setOwner(was.owner()));
-        }
-        if (!made.readAttributes().group().equals(was.group())) {
-            given(name, "the group " + was.group().getName(), () -> made.setGroup(was.group()));
-        }
-        made.setPermissions(was.permissions());
-        PosixFileAttributes now = made.readAttributes();
-        if (!now.owner().equals(was.owner()) || !now.group().equals(was.group())
-                || !now.permissions().equals(was.permissions())) {
-            throw new FileSystemException(name.toString(), null, "was given "
-                    + PosixFilePermissions.toString(was.permissions()) + " for "
-                    + was.owner().getName() + ":" + was.group().getName() + " and reads back "
-                    + PosixFilePermissions.toString(now.permissions()) + " for "
-                    + now.owner().getName() + ":" + now.group().getName());
-        }
-    }
-
-    /** Gives {@code name} the owner and access list {@code was} has, and reads them back. */
-    private static void givenTheAccessOf(AclFileAttributeView was, Path name) throws IOException {
-        AclFileAttributeView made = Files.getFileAttributeView(name,
-                AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        UserPrincipal owner = was.getOwner();
-        if (!made.getOwner().equals(owner)) {
-            given(name, "the owner " + owner.getName(), () -> made.setOwner(owner));
-        }
-        List<AclEntry> list = was.getAcl();
-        if (!made.getAcl().equals(list)) {
-            // What the directory hands every new file is added to the list it was made with;
-            // set again, the list is the one given and nothing more.
-            made.setAcl(list);
-        }
-        if (!made.getOwner().equals(owner) || !made.getAcl().equals(list)) {
-            throw new FileSystemException(name.toString(), null, "was given the owner and access"
-                    + " list of the file it replaces and does not read them back");
         }
     }
 

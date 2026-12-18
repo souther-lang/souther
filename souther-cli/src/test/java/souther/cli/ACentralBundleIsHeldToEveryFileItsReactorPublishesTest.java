@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -131,25 +132,100 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
         return files;
     }
 
+    /**
+     * A published pom that needs an unpublished module outside the tests is refused, its scope
+     * read as Maven reads it: written on the dependency, or else managed by the parent, or else
+     * {@code compile}.
+     */
+    @Test
+    void aPublishedPomThatNeedsAnUnpublishedModuleIsRefused() throws Exception {
+        String needs = "<dependencies><dependency><groupId>org.souther-lang</groupId>"
+                + "<artifactId>kept-back</artifactId>%s</dependency></dependencies>";
+        String managing = "<dependencyManagement><dependencies><dependency>"
+                + "<groupId>org.souther-lang</groupId><artifactId>kept-back</artifactId>%s"
+                + "</dependency></dependencies></dependencyManagement>";
+        record Case(String parent, String a, boolean refused) {}
+        for (Case each : List.of(
+                new Case("", needs.formatted(""), true),
+                new Case("", needs.formatted("<scope>runtime</scope>"), true),
+                new Case("", needs.formatted("<scope>test</scope>"), false),
+                new Case(managing.formatted("<scope>test</scope>"), needs.formatted(""), false),
+                new Case(managing.formatted(""), needs.formatted(""), true),
+                new Case(managing.formatted("<scope>test</scope>"),
+                        needs.formatted("<scope>compile</scope>"), true))) {
+            Said said = check(reactor, complete(), Map.of("parent", each.parent(), "a", each.a()));
+
+            assertEquals(each.refused() ? 1 : 0, said.code(), each + ": " + said.text());
+            assertEquals(each.refused(), said.text().contains("a depends on kept-back"),
+                    each + ": " + said.text());
+        }
+    }
+
+    /** A published module that shades is refused: its jar could carry any class at all. */
+    @Test
+    void aPublishedModuleThatShadesIsRefused() throws Exception {
+        Path shading = Files.createDirectories(work.resolve("shading"));
+        Files.writeString(shading.resolve("pom.xml"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <artifactId>parent</artifactId>
+                    <version>%s</version>
+                    <packaging>pom</packaging>
+                    <modules><module>a</module><module>b</module></modules>
+                </project>
+                """.formatted(VERSION));
+        module(shading, "a", "<profiles><profile><build><plugins><plugin>"
+                + "<artifactId>maven-shade-plugin</artifactId></plugin></plugins></build>"
+                + "</profile></profiles>");
+        module(shading, "b", "");
+        List<String> files = complete();
+        files.removeIf(file -> file.endsWith("-tests.jar") || file.endsWith("-tests.jar.sha1"));
+
+        Said said = check(shading, files, Map.of());
+
+        assertEquals(1, said.code(), said.text());
+        assertTrue(said.text().contains("a is published and shades"), said.text());
+    }
+
     private record Said(int code, String text) {}
 
     private static Said check(List<String> files) throws Exception {
+        return check(reactor, files, Map.of());
+    }
+
+    /**
+     * Runs the check on a bundle of {@code files} against {@code against}. A pom in it is a pom
+     * of its artifact holding what {@code poms} gives for that artifact; any other file holds its
+     * own name.
+     */
+    private static Said check(Path against, List<String> files, Map<String, String> poms)
+            throws Exception {
         Path bundle = Files.createTempFile(work, "bundle", ".zip");
         try (OutputStream out = Files.newOutputStream(bundle); ZipOutputStream zip = new ZipOutputStream(out)) {
             for (String file : files) {
                 zip.putNextEntry(new ZipEntry(file));
-                zip.write(file.getBytes(StandardCharsets.UTF_8));
+                String artifact = file.split("/")[2];
+                String content = file.endsWith(".pom") ? """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                            <artifactId>%s</artifactId>
+                            %s
+                        </project>
+                        """.formatted(artifact, poms.getOrDefault(artifact, "")) : file;
+                zip.write(content.getBytes(StandardCharsets.UTF_8));
             }
         }
         Process run = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", compiled.toString(), "RequireCentralBundle", reactor.toString(), bundle.toString())
+                "-cp", compiled.toString(), "RequireCentralBundle", against.toString(), bundle.toString())
                 .redirectErrorStream(true).start();
         String text = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         return new Said(run.waitFor(), text);
     }
 
     private static void module(String name, String properties) throws IOException {
-        Files.writeString(Files.createDirectories(reactor.resolve(name)).resolve("pom.xml"), """
+        module(reactor, name, properties);
+    }
+
+    private static void module(Path in, String name, String properties) throws IOException {
+        Files.writeString(Files.createDirectories(in.resolve(name)).resolve("pom.xml"), """
                 <project xmlns="http://maven.apache.org/POM/4.0.0">
                     <artifactId>%s</artifactId>
                     %s

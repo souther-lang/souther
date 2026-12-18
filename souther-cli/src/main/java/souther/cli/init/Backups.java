@@ -22,6 +22,11 @@ final class Backups {
 
     private Backups() {}
 
+    /** How the text of a file about to be edited is kept, answering where. */
+    interface Keeping {
+        Path keep(Path file) throws IOException;
+    }
+
     /**
      * Gives the file {@code file} reaches a second name beside {@code file}, and answers it.
      * Answered only once the name is there, so a caller that edits after this returns has the

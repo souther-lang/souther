@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -160,23 +162,100 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
         } catch (UnsupportedOperationException | IOException e) {
             assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
-        try (ClosedToNewNames _ = ClosedToNewNames.of(project)) {
-            int code = InitCommand.run(new String[0], Locale.ENGLISH,
-                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
-                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
-                    project, "9.9.9", Map.of("PATH", System.getenv("PATH")));
+        try (ClosedToNewNames _ = ClosedToNewNames.of(project, pom)) {
+            Ran ran = ran(project, Backups::preserve);
 
-            assertFalse(code == 0, "a run that kept no copy said it succeeded");
-            assertEquals(POM, Files.readString(pom), "the build file was edited with no copy kept");
-            assertFalse(Files.exists(project.resolve("pom.xml.orig"), LinkOption.NOFOLLOW_LINKS));
+            assertEquals(POM, Files.readString(pom),
+                    "the build file was edited with no copy kept: " + ran);
+            assertFalse(Files.exists(project.resolve("pom.xml.orig"), LinkOption.NOFOLLOW_LINKS),
+                    ran.toString());
+            assertFalse(ran.code() == 0, "a run that kept no copy said it succeeded: " + ran);
         }
     }
 
     /**
-     * A directory no name can be made in for as long as this is open, by whichever access the
-     * system keeps: its permissions, or an entry ahead of the rest of its access list refusing its
-     * owner a new file. Skipped where a name can be made in it all the same, as for a user every
-     * permission lets in.
+     * The same on every system, the second name refused as a file system without links refuses it:
+     * nothing in the project is written, the layout's files included, and the reason is said.
+     */
+    @ParameterizedTest
+    @EnumSource(Build.class)
+    void aBuildWhoseTextCannotBeKeptIsNotEditedAndNothingIsWritten(Build build,
+            @TempDir Path directory) throws IOException {
+        build.writeInto(directory);
+        Map<String, String> before = tree(directory);
+
+        Ran ran = ran(directory, file -> {
+            throw new FileSystemException(file.toString(), null, "no second name is made here");
+        });
+
+        assertEquals(before, tree(directory), "the run wrote something: " + ran);
+        assertTrue(ran.err().contains("no second name is made here"), ran.toString());
+        assertFalse(ran.code() == 0, "a run that kept no copy said it succeeded: " + ran);
+    }
+
+    /**
+     * A build file the run may not write over is not edited and is given no second name, so the
+     * project is as it was: the name would say the file was edited. Refused before the name is
+     * made, because a second name of a file Windows marks read-only is read-only too and could not
+     * be taken back.
+     */
+    @Test
+    void aBuildFileThatCannotBeWrittenOverLeavesNoSecondNameBehind(@TempDir Path directory)
+            throws IOException {
+        Path pom = Files.writeString(directory.resolve("pom.xml"), POM);
+        if (Files.getFileStore(pom).supportsFileAttributeView("posix")) {
+            Files.setPosixFilePermissions(pom, PosixFilePermissions.fromString("r--r--r--"));
+        } else {
+            Files.setAttribute(pom, "dos:readonly", true);
+        }
+        assumeTrue(!Files.isWritable(pom), "this user writes a file whatever its access");
+        Map<String, String> before = tree(directory);
+
+        Ran ran = ran(directory, Backups::preserve);
+
+        assertEquals(before, tree(directory), "the run left something: " + ran);
+        assertFalse(ran.code() == 0, "a run that edited nothing said it succeeded: " + ran);
+    }
+
+    /** What a run printed and answered, to be said wherever an assertion about it fails. */
+    private record Ran(int code, String out, String err) {
+        @Override
+        public String toString() {
+            return "exit " + code + "\n--- out\n" + out + "--- err\n" + err;
+        }
+    }
+
+    private static Ran ran(Path here, Backups.Keeping keeping) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        int code = InitCommand.run(new String[0], Locale.ENGLISH,
+                new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8), here, "9.9.9",
+                Map.of("PATH", System.getenv("PATH")), keeping);
+        return new Ran(code, out.toString(StandardCharsets.UTF_8),
+                err.toString(StandardCharsets.UTF_8));
+    }
+
+    /** Every name under {@code directory}, with what a file holds, so a write of any kind shows. */
+    private static Map<String, String> tree(Path directory) throws IOException {
+        Map<String, String> found = new TreeMap<>();
+        try (Stream<Path> all = Files.walk(directory)) {
+            for (Path each : (Iterable<Path>) all::iterator) {
+                found.put(directory.relativize(each).toString(),
+                        Files.isRegularFile(each, LinkOption.NOFOLLOW_LINKS)
+                                ? Files.readString(each) : "");
+            }
+        }
+        return found;
+    }
+
+    /**
+     * A directory no second name for {@code linked} can be made in for as long as this is open, by
+     * whichever access the system keeps: its permissions, or an entry ahead of the rest of its
+     * access list refusing its owner a new file. Skipped where the name is made all the same — for
+     * a user every permission lets in, or where the system checks a link against something else —
+     * and then {@link #aBuildWhoseTextCannotBeKeptIsNotEditedAndNothingIsWritten} is what holds the
+     * run to a refused name there.
      */
     private record ClosedToNewNames(Reopening reopening) implements AutoCloseable {
 
@@ -184,7 +263,7 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
             void reopen() throws IOException;
         }
 
-        static ClosedToNewNames of(Path directory) throws IOException {
+        static ClosedToNewNames of(Path directory, Path linked) throws IOException {
             ClosedToNewNames closed;
             PosixFileAttributeView posix =
                     Files.getFileAttributeView(directory, PosixFileAttributeView.class);
@@ -210,12 +289,14 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
                 assumeTrue(false, "this system keeps no access a test can close a directory with");
                 throw new IllegalStateException();
             }
+            // Asked with the very thing the run does there, a second name for {@code linked}: a
+            // system can refuse a new file and make a link all the same, as Windows does here.
             try {
-                Files.delete(Files.createFile(directory.resolve("probe")));
+                Files.delete(Files.createLink(directory.resolve("probe"), linked));
                 closed.close();
-                assumeTrue(false, "this user makes a name in a directory whatever its access");
-            } catch (AccessDeniedException refused) {
-                // closed, as meant
+                assumeTrue(false, "a second name is made in this directory whatever its access");
+            } catch (IOException refused) {
+                // closed to it, as meant
             }
             return closed;
         }
