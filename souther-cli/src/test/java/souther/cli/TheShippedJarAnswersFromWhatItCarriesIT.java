@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.lsp.ToolingMetadata;
+import souther.test.ShippedNowhere;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -62,6 +63,12 @@ class TheShippedJarAnswersFromWhatItCarriesIT {
 
         assertEquals(0, answer.code(), answer.err());
         assertEquals("souther " + System.getProperty("souther.version"), answer.out().strip());
+    }
+
+    /** The jar carries no class of a module no release carries ({@link ShippedNowhere}). */
+    @Test
+    void theShippedJarCarriesNothingOnlyTheTestsUse() throws Exception {
+        assertEquals(List.of(), ShippedNowhere.carriedBy(jar));
     }
 
     /**

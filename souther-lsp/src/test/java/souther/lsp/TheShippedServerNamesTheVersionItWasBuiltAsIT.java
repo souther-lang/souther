@@ -1,6 +1,7 @@
 package souther.lsp;
 
 import souther.lsp.transport.MessageConnection;
+import souther.test.ShippedNowhere;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,12 @@ class TheShippedServerNamesTheVersionItWasBuiltAsIT {
         jar = Path.of(System.getProperty("souther.lsp.jar", "target/souther-lsp-all.jar"));
         assertTrue(Files.isRegularFile(jar),
                 "the uber jar is built before this runs: " + jar.toAbsolutePath());
+    }
+
+    /** The uber jar carries no class of a module no release carries ({@link ShippedNowhere}). */
+    @Test
+    void theUberJarCarriesNothingOnlyTheTestsUse() throws Exception {
+        assertEquals(List.of(), ShippedNowhere.carriedBy(jar));
     }
 
     @Test

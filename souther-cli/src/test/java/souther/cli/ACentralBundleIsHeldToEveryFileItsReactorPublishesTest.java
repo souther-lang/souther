@@ -1,5 +1,6 @@
 package souther.cli;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -8,11 +9,15 @@ import souther.test.RepositoryLayout;
 import javax.tools.ToolProvider;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -35,15 +40,27 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
     @TempDir
     static Path work;
 
-    private static Path compiled;
+    private static URLClassLoader loader;
+    private static Method check;
+    private static Method wrongOf;
     private static Path reactor;
 
+    /**
+     * The check compiled once and called in this JVM, its {@code check} and not its {@code main}:
+     * what a bundle is refused for is the answer, and {@code main} only prints it and exits.
+     */
     @BeforeAll
-    static void theCheckAndAReactor() throws IOException {
+    static void theCheckAndAReactor() throws Exception {
         Path source = RepositoryLayout.ofWorkingDirectory().root().resolve("bin/RequireCentralBundle.java");
-        compiled = Files.createDirectories(work.resolve("classes"));
+        Path compiled = Files.createDirectories(work.resolve("classes"));
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
                 "-d", compiled.toString(), source.toString()), "the check compiles");
+        loader = new URLClassLoader(new URL[] {compiled.toUri().toURL()});
+        check = loader.loadClass("RequireCentralBundle").getDeclaredMethod("check", Path.class,
+                Path.class);
+        check.setAccessible(true);
+        wrongOf = loader.loadClass("RequireCentralBundle$Checked").getDeclaredMethod("wrong");
+        wrongOf.setAccessible(true);
 
         reactor = Files.createDirectories(work.resolve("reactor"));
         Files.writeString(reactor.resolve("pom.xml"), """
@@ -61,6 +78,11 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
         module("a", "");
         module("b", "");
         module("kept-back", "<properties><souther.publish.skip>true</souther.publish.skip></properties>");
+    }
+
+    @AfterAll
+    static void closeTheCheck() throws IOException {
+        loader.close();
     }
 
     @Test
@@ -131,25 +153,98 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
         return files;
     }
 
+    /**
+     * A published pom that needs an unpublished module outside the tests is refused, its scope
+     * read as Maven reads it: written on the dependency, or else managed by the parent, or else
+     * {@code compile}. One case for each of the three, and one where the written scope and the
+     * managed one differ, so that which of them wins is asked.
+     */
+    @Test
+    void aPublishedPomThatNeedsAnUnpublishedModuleIsRefused() throws Exception {
+        String needs = "<dependencies><dependency><groupId>org.souther-lang</groupId>"
+                + "<artifactId>kept-back</artifactId>%s</dependency></dependencies>";
+        String managing = "<dependencyManagement><dependencies><dependency>"
+                + "<groupId>org.souther-lang</groupId><artifactId>kept-back</artifactId>%s"
+                + "</dependency></dependencies></dependencyManagement>";
+        record Case(String parent, String a, boolean refused) {}
+        for (Case each : List.of(
+                new Case("", needs.formatted(""), true),
+                new Case("", needs.formatted("<scope>test</scope>"), false),
+                new Case(managing.formatted("<scope>test</scope>"), needs.formatted(""), false),
+                new Case(managing.formatted("<scope>test</scope>"),
+                        needs.formatted("<scope>compile</scope>"), true))) {
+            Said said = check(reactor, complete(), Map.of("parent", each.parent(), "a", each.a()));
+
+            assertEquals(each.refused() ? 1 : 0, said.code(), each + ": " + said.text());
+            assertEquals(each.refused(), said.text().contains("a depends on kept-back"),
+                    each + ": " + said.text());
+        }
+    }
+
+    /** A published module that shades is refused: its jar could carry any class at all. */
+    @Test
+    void aPublishedModuleThatShadesIsRefused() throws Exception {
+        Path shading = Files.createDirectories(work.resolve("shading"));
+        Files.writeString(shading.resolve("pom.xml"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <artifactId>parent</artifactId>
+                    <version>%s</version>
+                    <packaging>pom</packaging>
+                    <modules><module>a</module><module>b</module></modules>
+                </project>
+                """.formatted(VERSION));
+        module(shading, "a", "<profiles><profile><build><plugins><plugin>"
+                + "<artifactId>maven-shade-plugin</artifactId></plugin></plugins></build>"
+                + "</profile></profiles>");
+        module(shading, "b", "");
+        List<String> files = complete();
+        files.removeIf(file -> file.endsWith("-tests.jar") || file.endsWith("-tests.jar.sha1"));
+
+        Said said = check(shading, files, Map.of());
+
+        assertEquals(1, said.code(), said.text());
+        assertTrue(said.text().contains("a is published and shades"), said.text());
+    }
+
     private record Said(int code, String text) {}
 
     private static Said check(List<String> files) throws Exception {
+        return check(reactor, files, Map.of());
+    }
+
+    /**
+     * Runs the check on a bundle of {@code files} against {@code against}. A pom in it is a pom
+     * of its artifact holding what {@code poms} gives for that artifact; any other file holds its
+     * own name.
+     */
+    private static Said check(Path against, List<String> files, Map<String, String> poms)
+            throws Exception {
         Path bundle = Files.createTempFile(work, "bundle", ".zip");
         try (OutputStream out = Files.newOutputStream(bundle); ZipOutputStream zip = new ZipOutputStream(out)) {
             for (String file : files) {
                 zip.putNextEntry(new ZipEntry(file));
-                zip.write(file.getBytes(StandardCharsets.UTF_8));
+                String artifact = file.split("/")[2];
+                String content = file.endsWith(".pom") ? """
+                        <project xmlns="http://maven.apache.org/POM/4.0.0">
+                            <artifactId>%s</artifactId>
+                            %s
+                        </project>
+                        """.formatted(artifact, poms.getOrDefault(artifact, "")) : file;
+                zip.write(content.getBytes(StandardCharsets.UTF_8));
             }
         }
-        Process run = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", compiled.toString(), "RequireCentralBundle", reactor.toString(), bundle.toString())
-                .redirectErrorStream(true).start();
-        String text = new String(run.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return new Said(run.waitFor(), text);
+        Object checked = check.invoke(null, against, bundle);
+        @SuppressWarnings("unchecked")
+        List<String> wrong = (List<String>) wrongOf.invoke(checked);
+        return new Said(wrong.isEmpty() ? 0 : 1, String.join("\n", wrong));
     }
 
     private static void module(String name, String properties) throws IOException {
-        Files.writeString(Files.createDirectories(reactor.resolve(name)).resolve("pom.xml"), """
+        module(reactor, name, properties);
+    }
+
+    private static void module(Path in, String name, String properties) throws IOException {
+        Files.writeString(Files.createDirectories(in.resolve(name)).resolve("pom.xml"), """
                 <project xmlns="http://maven.apache.org/POM/4.0.0">
                     <artifactId>%s</artifactId>
                     %s

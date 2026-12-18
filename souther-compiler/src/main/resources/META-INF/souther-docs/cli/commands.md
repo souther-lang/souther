@@ -70,7 +70,11 @@ something it can tell.
 Where a `pom.xml` or a `build.gradle.kts` is already there, the coordinate is read out of it rather
 than written on the line, `--build` is not read — the build that is there is the build — and what is
 added is a source directory and the plugin declaration. The previous contents of the build file are
-left in a `.orig` beside it, unless git is already holding them. What it says to run there is `mvn
+kept as `.orig` beside it: the build file itself under a second name, a hard link, so it is open
+to exactly whom the build file was. An earlier `.orig` is never written over; the next goes to
+`.2.orig`. The build file is edited before any other file is written, and only once the `.orig` is
+there; where the file system makes no hard link, or the build file cannot be written over, nothing
+in the project is written and `init` says why. What it says to run there is `mvn
 test` — the build has whatever tests its author wrote, and a run of them is what says the model now
 beside them compiles and breaks nothing. A project this command laid out has none of its own, so that
 one is sent to `mvn compile`, which is where its `example` rows are checked.
@@ -260,6 +264,13 @@ souther fmt <file.sou>... [-w|--write] [--check]
 
 Prints the canonical form to stdout, rewrites in place with `-w`, or exits non-zero on a file that
 is not formatted with `--check`.
+
+`-w` writes the new text beside the file and moves it into place in one step, so a run that stops
+leaves the file as it was or wholly rewritten. The new file is given the old one's owner, group and
+permissions, or its owner and ACL on Windows, before anything is written into it; a file whose owner
+or group this run cannot give, such as one another user owns, is left as it was, and the reason is
+printed. What is carried is the access Java reads: an ACL kept beside POSIX permissions on macOS or
+Linux is not carried, and a file whose access Java reads none of is left as it was.
 
 `--check` prints each file it rejects as the rules it differs by: a line naming the rule, the place
 in your own source, and the two answers — what the canonical form does there and what your file
@@ -733,6 +744,11 @@ outline, hover, go-to-definition, find-references, name completion, quick-fix co
 formatting, code lenses and semantic tokens. Names are resolved over the workspace the client
 announces, so a definition, a reference and a rename reach the module that imported the name and
 the module that exposed it alike.
+
+The workspace is read as sources and nothing else. A module a source imports is found as the `.sou`
+it is under the workspace folders and compiled by this server; a class file in the workspace, such
+as one a build left in `target/classes`, is never loaded, since a workspace can be a repository
+somebody else wrote and a class loaded is code run.
 
 The same server the shaded `souther-lsp.jar` runs, in this command line's own process. An editor
 that already has this compiler on the path has the server too, and cannot end up running one built

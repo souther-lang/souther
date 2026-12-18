@@ -480,20 +480,7 @@ public final class Compiler {
      */
     public static Map<SourceId, List<Located>> diagnoseModules(Map<String, String> sourcesById,
                                                                Set<String> brokenModuleNames) {
-        return diagnoseModules(sourcesById, brokenModuleNames, ModulePath.EMPTY);
-    }
-
-    /**
-     * As {@link #diagnoseModules(Map, Set)}, resolving an import that names no module among
-     * {@code sourcesById} against {@code path}, the way a build does. Without this an editor reports
-     * an unknown module for an import the build resolves, which is the wrong answer twice over.
-     *
-     * <p>A path that is itself wrong — a module missing behind a module — is not reported here. The
-     * editor's job is the source in front of the author, and a broken path is the build's to say.
-     */
-    public static Map<SourceId, List<Located>> diagnoseModules(Map<String, String> sourcesById,
-                                                               Set<String> brokenModuleNames,
-                                                               ModulePath path) {
-        return Compilation.ofDocuments(sourcesById, brokenModuleNames, path).diagnostics();
+        return Compilation.ofDocuments(sourcesById, brokenModuleNames, ModulePath.EMPTY)
+                .diagnostics();
     }
 }

@@ -8,6 +8,7 @@ import souther.compiler.diag.Messages;
 import souther.compiler.io.NameOnEveryDisk;
 import souther.compiler.io.Place;
 import souther.compiler.io.WholeFile;
+import souther.compiler.io.WholeFile.Beside;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.text.DisplayColumns;
 import souther.compiler.meta.ModuleMetadata;
@@ -29,6 +30,12 @@ import java.util.Map;
  * called, which build runs it and how much of a model it starts with are read off the line and off
  * the directory, and only then is a file created — so what this reports and what it wrote are one
  * answer rather than two walks that agree.
+ *
+ * <p>A build file that is there is edited before anything else is written, its text kept beside it
+ * before that. Whether either can be done is found out only by doing it — a file system that makes
+ * no second name, a file this run cannot give its own access to — and where one cannot, nothing has
+ * been written. What fails after it, a file of the layout that cannot be written, leaves the build
+ * edited with its previous text beside it, and the files written up to there.
  *
  * <p>Nothing already there is overwritten, and what was left alone is reported. Re-running is how a
  * half-finished project is finished, and a command that silently wrote over a model somebody had
@@ -66,6 +73,16 @@ public final class InitCommand {
      */
     static int run(String[] args, Locale locale, PrintStream out, PrintStream err, Path here,
                    String souther, Map<String, String> variables) {
+        return run(args, locale, out, err, here, souther, variables, Backups::preserve);
+    }
+
+    /**
+     * As above, keeping the text a build file had before it is edited by {@code keeping}: beside
+     * it ({@link Backups#preserve}), or, for a test, by whatever it is asked to hold this command
+     * to — that a build file it cannot keep the text of is not edited, on any file system.
+     */
+    static int run(String[] args, Locale locale, PrintStream out, PrintStream err, Path here,
+                   String souther, Map<String, String> variables, Backups.Keeping keeping) {
         String coordinateAsWritten = null;
         Path directory = null;
         String buildAsWritten = null;
@@ -214,14 +231,17 @@ public final class InitCommand {
             return refuse(err, locale, "cli.init.disk", String.join(", ", unkept));
         }
         try {
+            // The build that is there first: what editing it needs — its text kept, the file
+            // written over with its own access — is known only by doing it, and where it cannot be
+            // done nothing else has been written yet.
+            if (existing != null) {
+                report.add(edit(existing, at, project, here, keeping));
+            }
             for (Templates.File file : files) {
                 Line line = write(target.resolve(file.path()), file.content(), here);
                 List<Note> notes = notesUnder(file.path(), project, module);
                 report.add(notes.isEmpty() ? line
                         : new Line(line.verb(), line.subject(), notes));
-            }
-            if (existing != null) {
-                report.add(edit(existing, at, project, here, variables));
             }
         } catch (IOException e) {
             say(out, report, locale);
@@ -437,7 +457,7 @@ public final class InitCommand {
      * own refusal.
      */
     private static Line edit(BuildSystem build, Path at, Project project, Path here,
-                             Map<String, String> variables) throws IOException {
+                             Backups.Keeping keeping) throws IOException {
         Path file = build.fileIn(at);
         String was = read(file);
         boolean kotlin = GradleBuild.isKotlin(file.getFileName().toString());
@@ -455,18 +475,43 @@ public final class InitCommand {
         if (now.equals(was)) {
             return new Line(Did.KEPT, display(here, file));
         }
-        List<Note> notes = new ArrayList<>();
-        // The copy is wholly in place before the file is touched, so whichever of the two a
-        // failure stops at, the author's text is at one of the names.
-        if (Backups.areNeededFor(file, variables, here)) {
-            Path backup = Backups.copyBeside(file);
-            place(backup, was);
-            notes.add(new Note("cli.init.orig", display(here, backup)));
+        // The new text is written beside the build file first, which is where whether the file
+        // can be written over and given its own access is settled, so a file that cannot be is
+        // refused before it has a second name. Where the build file is a link, the file it leads
+        // to is the one edited, as the author's editor would (WholeFile writes through a link).
+        Beside written;
+        try {
+            written = WholeFile.beside(file, now.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new IOException(file + ": " + Why.of(e), e);
         }
-        // Where the build file is a link, the file it leads to is the one edited, as the author's
-        // editor would (WholeFile writes through a link).
-        place(file, now);
-        return new Line(Did.EDITED, display(here, file), notes);
+        Path backup;
+        try (written) {
+            try {
+                backup = keeping.keep(file);
+            } catch (IOException e) {
+                throw new IOException(file + ": " + Why.of(e), e);
+            }
+            // The file has its second name before it is replaced, so whichever of the two a
+            // failure stops at, the author's text is at one of the names. Where the move fails,
+            // the name is this run's and is taken back while the build file is still the file it
+            // names; where something else has been put at the build file's name meanwhile, it is
+            // the only name the author's text has, and it stays.
+            try {
+                written.moveIntoPlace();
+            } catch (IOException e) {
+                try {
+                    if (Files.isSameFile(backup, file)) {
+                        Files.delete(backup);
+                    }
+                } catch (IOException left) {
+                    e.addSuppressed(left);
+                }
+                throw new IOException(file + ": " + Why.of(e), e);
+            }
+        }
+        return new Line(Did.EDITED, display(here, file),
+                List.of(new Note("cli.init.orig", display(here, backup))));
     }
 
     /**
