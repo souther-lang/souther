@@ -131,6 +131,10 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
                     + " program.CheckedProgramAssembler for the snapshot an output outside this"
                     + " compiler reads — CheckedProgram.of has no caller among this project's own"
                     + " operations, so nothing a batch run performs builds one",
+            Calls.Structures.class.getName(),
+            "the calls each body of a module makes, which `souther query calls` writes for a tool"
+                    + " outside the compiler. It is asked where that document is asked for and by"
+                    + " nothing a compile, a report or a run produces",
             Output.SayingWhereRunsStop.class.getName(),
             "the classes generated to say where each step that may end a run is written, for a"
                     + " test that holds what a report says of a step to where the program stops."
