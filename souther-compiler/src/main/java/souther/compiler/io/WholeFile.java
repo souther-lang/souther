@@ -2,6 +2,8 @@ package souther.compiler.io;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
@@ -10,7 +12,14 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -27,6 +36,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * place is replaced and not written into. A file that is there keeps its permissions, and one the
  * run may not write to is refused as writing over it would be. A second name for the same file, a
  * hard link, keeps the text it had.
+ *
+ * <p>A file written in the likeness of another one is given that file's access before a byte is
+ * in it: it is made so that only its maker can open it, then given the other's group and
+ * permissions or its access list, and only then written. Nobody the other file kept out can read
+ * what is written, at any moment, and where the group cannot be given, the group is given nothing.
  */
 public final class WholeFile {
 
@@ -40,6 +54,32 @@ public final class WholeFile {
     public static Path replace(Path target, byte[] bytes) throws IOException {
         try (Beside written = beside(target, bytes)) {
             return written.moveIntoPlace();
+        }
+    }
+
+    /**
+     * Puts {@code bytes} at {@code name}, where nothing is yet, in the likeness of {@code like}.
+     *
+     * <p>Nothing at the name is written over or through: a file, a link or anything else there is
+     * refused with {@link FileAlreadyExistsException}, decided by the system as the file is made and
+     * not by a look beforehand. What was made is removed again where it could not be written whole.
+     */
+    public static void create(Path name, byte[] bytes, Path like) throws IOException {
+        OutputStream opened = opened(name, like);
+        try (OutputStream out = opened) {
+            out.write(bytes);
+        } catch (IOException | RuntimeException e) {
+            removing(name, e);
+            throw e;
+        }
+    }
+
+    /** Deletes {@code name}, which this made, after {@code failure}, which carries what is left. */
+    private static void removing(Path name, Throwable failure) {
+        try {
+            Files.deleteIfExists(name);
+        } catch (IOException left) {
+            failure.addSuppressed(left);
         }
     }
 
@@ -75,45 +115,87 @@ public final class WholeFile {
         if (there && !Files.isSymbolicLink(target) && !Files.isWritable(target)) {
             throw new AccessDeniedException(target.toString(), null, "is not writable");
         }
-        Path part = created(target);
-        Beside beside = new Beside(part, target);
-        try {
-            try (OutputStream out = Files.newOutputStream(part, StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS)) {
-                out.write(bytes);
-            }
-            if (there && !Files.isSymbolicLink(target)
-                    && Files.getFileStore(part).supportsFileAttributeView(
-                            PosixFileAttributeView.class)) {
-                Files.setPosixFilePermissions(part,
-                        Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS));
-            }
-            return beside;
-        } catch (IOException | RuntimeException e) {
-            letGo(beside, e);
-            throw e;
-        }
-    }
-
-    /**
-     * A new, empty file in the directory {@code target} is in, under a name of its own. Created
-     * rather than taken from a temporary-file call, so a file that did not exist before is made
-     * with the permissions any new file of this run's is.
-     */
-    private static Path created(Path target) throws IOException {
+        Path like = there && !Files.isSymbolicLink(target) ? target : null;
         for (int attempt = 0; ; attempt++) {
+            // Under a name of its own, made rather than taken from a temporary-file call, so a file
+            // that did not exist before is made with the permissions any new file of this run's is.
             Path part = target.resolveSibling(".souther-"
                     + Long.toHexString(ThreadLocalRandom.current().nextLong()) + ".part");
             try {
-                Files.newOutputStream(part, StandardOpenOption.CREATE_NEW,
-                        StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS).close();
-                return part;
+                create(part, bytes, like);
+                return new Beside(part, target);
             } catch (FileAlreadyExistsException e) {
                 if (attempt == 8) {
                     throw e;
                 }
             }
         }
+    }
+
+    /**
+     * {@code name} made, refusing anything already there, open to be written, and given the access
+     * of {@code like} where that is not null — all before a byte is in it.
+     *
+     * <p>Opened before the access is given, so a file whose access does not let its maker write,
+     * {@code r--r--r--} or writable through its group alone, is still written through what is open.
+     * Made for its maker alone where the system keeps POSIX permissions, so that until the group
+     * and permissions of {@code like} are given, nobody else can open it. Where the system keeps an
+     * access list instead, it is given {@code like}'s list. The maker owns it either way, having
+     * been able to read {@code like}.
+     *
+     * <p>Where the access cannot be given, what was made is removed and nothing is open.
+     */
+    static OutputStream opened(Path name, Path like) throws IOException {
+        PosixFileAttributeView posix = like == null ? null : Files.getFileAttributeView(like,
+                PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        FileAttribute<?>[] atFirst = posix == null ? new FileAttribute<?>[0]
+                : new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(EnumSet.of(
+                        PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE))};
+        SeekableByteChannel channel = Files.newByteChannel(name, Set.of(
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
+                LinkOption.NOFOLLOW_LINKS), atFirst);
+        try {
+            if (posix != null) {
+                givenTheAccessOf(posix.readAttributes(), Files.getFileAttributeView(name,
+                        PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS));
+            } else if (like != null) {
+                AclFileAttributeView acl = Files.getFileAttributeView(like,
+                        AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+                if (acl != null) {
+                    Files.getFileAttributeView(name, AclFileAttributeView.class,
+                            LinkOption.NOFOLLOW_LINKS).setAcl(acl.getAcl());
+                }
+            }
+            return Channels.newOutputStream(channel);
+        } catch (IOException | RuntimeException e) {
+            try {
+                channel.close();
+            } catch (IOException unclosed) {
+                e.addSuppressed(unclosed);
+            }
+            removing(name, e);
+            throw e;
+        }
+    }
+
+    /**
+     * Gives {@code made} the group and permissions {@code was} has. Where the group cannot be given
+     * — its maker is not in it — the group is given no permission at all, rather than the
+     * permissions {@code was} gives a group of other people.
+     */
+    private static void givenTheAccessOf(PosixFileAttributes was, PosixFileAttributeView made)
+            throws IOException {
+        Set<PosixFilePermission> permissions = EnumSet.noneOf(PosixFilePermission.class);
+        permissions.addAll(was.permissions());
+        try {
+            if (!made.readAttributes().group().equals(was.group())) {
+                made.setGroup(was.group());
+            }
+        } catch (IOException notAMember) {
+            permissions.removeAll(EnumSet.of(PosixFilePermission.GROUP_READ,
+                    PosixFilePermission.GROUP_WRITE, PosixFilePermission.GROUP_EXECUTE));
+        }
+        made.setPermissions(permissions);
     }
 
     /** Written beside its target, and moved there or let go of. */

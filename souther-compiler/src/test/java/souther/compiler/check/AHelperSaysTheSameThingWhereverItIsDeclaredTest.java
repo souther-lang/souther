@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.WhereItSits;
 import souther.compiler.diag.Primary;
 
+import souther.compiler.query.Compilation;
 import souther.compiler.source.SourceId;
 import souther.compiler.diag.QuotedFrom;
 
@@ -214,7 +215,7 @@ class AHelperSaysTheSameThingWhereverItIsDeclaredTest {
 
     private static Map<SourceId, List<Located>> diagnosticsOf(Map<String, String> sources,
                                                             ModulePath path) {
-        return Compiler.diagnoseModules(sources, Set.of(), path);
+        return Compilation.ofDocuments(sources, Set.of(), path).diagnostics();
     }
 
     /** The declaring module as another project built it: classes alone, no source. */

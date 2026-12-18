@@ -4,10 +4,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
@@ -133,6 +137,59 @@ class AFileIsWrittenWholeOrLeftAsItWasTest {
 
         assertTrue(Files.isSymbolicLink(link));
         assertArrayEquals(text("after"), Files.readAllBytes(file));
+    }
+
+    /**
+     * A file made in the likeness of another has that file's permissions while it is still empty,
+     * and is written all the same where those permissions do not let its maker write — a file
+     * read-only to everyone is copied as read-only to everyone.
+     */
+    @Test
+    void aFileMadeInTheLikenessOfAnotherHasItsAccessBeforeAByteIsInIt(@TempDir Path directory)
+            throws IOException {
+        assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
+        for (String access : List.of("rw-------", "r--r-----", "rw-rw-r--")) {
+            Path like = Files.write(directory.resolve("like-" + access), text("secret"));
+            Files.setPosixFilePermissions(like, PosixFilePermissions.fromString(access));
+            Path made = directory.resolve("made-" + access);
+
+            try (OutputStream out = WholeFile.opened(made, like)) {
+                assertEquals(access, PosixFilePermissions.toString(
+                        Files.getPosixFilePermissions(made)), "before anything is written");
+                assertEquals(0, Files.size(made));
+                out.write(text("secret"));
+            }
+
+            assertArrayEquals(text("secret"), Files.readAllBytes(made));
+            assertEquals(Files.readAttributes(like, PosixFileAttributes.class).group(),
+                    Files.readAttributes(made, PosixFileAttributes.class).group());
+        }
+    }
+
+    /**
+     * What is already at a name a file is created at is refused as the file is made, a link
+     * leading nowhere as much as a file, and nothing is written over it or through it.
+     */
+    @Test
+    void aNameThatIsTakenIsRefusedAndNothingIsWrittenThroughIt(@TempDir Path directory)
+            throws IOException {
+        Path like = Files.write(directory.resolve("like"), text("like"));
+        Path taken = Files.write(directory.resolve("taken"), text("earlier"));
+        assertThrows(FileAlreadyExistsException.class,
+                () -> WholeFile.create(taken, text("later"), like));
+        assertArrayEquals(text("earlier"), Files.readAllBytes(taken));
+
+        Path link = directory.resolve("link");
+        Path nowhere = directory.resolve("nowhere");
+        try {
+            Files.createSymbolicLink(link, nowhere.getFileName());
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "symbolic links cannot be made here: " + e);
+        }
+        assertThrows(FileAlreadyExistsException.class,
+                () -> WholeFile.create(link, text("later"), like));
+        assertTrue(Files.notExists(nowhere, LinkOption.NOFOLLOW_LINKS),
+                "the link was written through");
     }
 
     /** A file the run may not write to is refused, as writing over it in place would be. */

@@ -70,7 +70,8 @@ something it can tell.
 Where a `pom.xml` or a `build.gradle.kts` is already there, the coordinate is read out of it rather
 than written on the line, `--build` is not read — the build that is there is the build — and what is
 added is a source directory and the plugin declaration. The previous contents of the build file are
-left in a `.orig` beside it, unless git is already holding them. What it says to run there is `mvn
+left in a `.orig` beside it, with the build file's own permissions, and an earlier `.orig` is never
+written over: the next copy goes to `.2.orig`. The file is edited only once the copy is there. What it says to run there is `mvn
 test` — the build has whatever tests its author wrote, and a run of them is what says the model now
 beside them compiles and breaks nothing. A project this command laid out has none of its own, so that
 one is sent to `mvn compile`, which is where its `example` rows are checked.
@@ -733,6 +734,11 @@ outline, hover, go-to-definition, find-references, name completion, quick-fix co
 formatting, code lenses and semantic tokens. Names are resolved over the workspace the client
 announces, so a definition, a reference and a rename reach the module that imported the name and
 the module that exposed it alike.
+
+The workspace is read as sources and nothing else. A module a source imports is found as the `.sou`
+it is under the workspace folders and compiled by this server; a class file in the workspace, such
+as one a build left in `target/classes`, is never loaded, since a workspace can be a repository
+somebody else wrote and a class loaded is code run.
 
 The same server the shaded `souther-lsp.jar` runs, in this command line's own process. An editor
 that already has this compiler on the path has the server too, and cannot end up running one built

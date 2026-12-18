@@ -456,14 +456,19 @@ public final class InitCommand {
             return new Line(Did.KEPT, display(here, file));
         }
         // The copy is wholly in place before the file is touched, so whichever of the two a
-        // failure stops at, the author's text is at one of the names.
-        Path backup = Backups.copyBeside(file);
-        place(backup, was);
-        List<Note> notes = List.of(new Note("cli.init.orig", display(here, backup)));
+        // failure stops at, the author's text is at one of the names. The bytes are the file's:
+        // read refuses a file that is not UTF-8, and UTF-8 it reads encodes back as it was.
+        Path backup;
+        try {
+            backup = Backups.preserve(file, was.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new IOException(file + ": " + Why.of(e), e);
+        }
         // Where the build file is a link, the file it leads to is the one edited, as the author's
         // editor would (WholeFile writes through a link).
         place(file, now);
-        return new Line(Did.EDITED, display(here, file), notes);
+        return new Line(Did.EDITED, display(here, file),
+                List.of(new Note("cli.init.orig", display(here, backup))));
     }
 
     /**

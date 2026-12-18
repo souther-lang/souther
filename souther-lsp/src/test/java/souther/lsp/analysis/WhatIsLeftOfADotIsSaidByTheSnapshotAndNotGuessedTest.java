@@ -383,7 +383,7 @@ class WhatIsLeftOfADotIsSaidByTheSnapshotAndNotGuessedTest {
         Map<String, String> joining = new LinkedHashMap<>();
         joining.put(LIB_URI, LIB);
         int cursor = text.lastIndexOf(".\n") + 1;
-        SemanticProbe.Reading reading = new SemanticProbe().of(joining, Set.of(), ModulesOnThePath.NONE,
+        SemanticProbe.Reading reading = new SemanticProbe().of(joining, Set.of(),
                 MODEL_URI, text, cursor, WrittenOn.DAY, Abandonment.NEVER);
         if (reading == null) {
             throw new AssertionError("the half-written line is one the probe finishes off");

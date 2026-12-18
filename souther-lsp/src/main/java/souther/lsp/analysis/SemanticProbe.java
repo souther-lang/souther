@@ -10,6 +10,7 @@ import souther.compiler.cst.SyntaxNode;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.execute.EvaluationPolicy;
+import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Abandonment;
 import souther.compiler.query.Compilation;
 import souther.compiler.source.SourceId;
@@ -125,7 +126,6 @@ final class SemanticProbe {
     }
 
     private Compilation compile;
-    private ModulesOnThePath compiledAgainst;
 
     /**
      * What every row this probe's compile evaluates is held to, fixed when the probe is made.
@@ -305,14 +305,14 @@ final class SemanticProbe {
      * <p>{@code writtenOn} is the day the rows the compile writes are written on, handed over with
      * the sources because the compile is kept from one request to the next.
      */
-    Reading of(Map<String, String> joining, Set<String> broken, ModulesOnThePath path, String uri,
+    Reading of(Map<String, String> joining, Set<String> broken, String uri,
                String text, int cursor, LocalDate writtenOn, Abandonment abandonment) {
-        return of(joining, broken, path, uri, text, text != null && parses(text) != null, cursor,
+        return of(joining, broken, uri, text, text != null && parses(text) != null, cursor,
                 writtenOn, abandonment);
     }
 
     /** The same, for a caller that has already parsed the buffer and says whether it parsed. */
-    Reading of(Map<String, String> joining, Set<String> broken, ModulesOnThePath path, String uri,
+    Reading of(Map<String, String> joining, Set<String> broken, String uri,
                String text, boolean parses, int cursor, LocalDate writtenOn,
                Abandonment abandonment) {
         Repair repair = repair(text, parses, cursor);
@@ -321,10 +321,9 @@ final class SemanticProbe {
         }
         Map<String, String> sources = new LinkedHashMap<>(joining);
         sources.put(uri, repair.text());
-        if (compile == null || !path.equals(compiledAgainst)) {
-            compile = Compilation.ofDocuments(sources, broken, path.path(),
+        if (compile == null) {
+            compile = Compilation.ofDocuments(sources, broken, ModulePath.EMPTY,
                     new CompileTerms(writtenOn, policy));
-            compiledAgainst = path;
         } else {
             compile.update(sources, broken, writtenOn);
         }

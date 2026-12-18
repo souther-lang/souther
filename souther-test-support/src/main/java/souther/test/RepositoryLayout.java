@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -206,6 +207,60 @@ public final class RepositoryLayout {
             Element project = parse(module.resolve("pom.xml")).getDocumentElement();
             out.add(ownOrInherited(project, "groupId") + ":" + childText(project, "artifactId") + ":"
                     + ownOrInherited(project, "version"));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * The modules no release carries: each sets {@code souther.publish.skip}, shades nothing into a
+     * jar of its own, and is depended on by some module of the reactor and by every one of them at
+     * {@code test} scope.
+     *
+     * <p>A release carries what is published and what a module shades its dependencies into. Such
+     * a module is neither, and a module it is a dependency of takes it only to run its tests, which
+     * puts it in no published artifact and in no shaded jar. Read from the poms that decide it, so a
+     * module that comes to be depended on to run drops out of this answer the moment its pom says so.
+     *
+     * <p>A module nothing depends on is not among them, and nor is one that shades: the command line
+     * is both, and every release carries it.
+     */
+    public List<Path> carriedByNoRelease() {
+        Map<String, Path> byArtifact = new LinkedHashMap<>();
+        for (Path module : modules) {
+            byArtifact.put(childText(parse(module.resolve("pom.xml")).getDocumentElement(),
+                    "artifactId"), module);
+        }
+        Map<Path, Set<String>> scopesDependedOnAt = new LinkedHashMap<>();
+        for (Path module : modules) {
+            Element project = parse(module.resolve("pom.xml")).getDocumentElement();
+            for (Element dependencies : childElements(project, "dependencies")) {
+                for (Element dependency : childElements(dependencies, "dependency")) {
+                    Path on = byArtifact.get(childText(dependency, "artifactId"));
+                    if (on != null) {
+                        String scope = childText(dependency, "scope");
+                        scopesDependedOnAt.computeIfAbsent(on, _ -> new LinkedHashSet<>())
+                                .add(scope.isEmpty() ? "compile" : scope);
+                    }
+                }
+            }
+        }
+        List<Path> out = new ArrayList<>();
+        for (Path module : modules) {
+            Element project = parse(module.resolve("pom.xml")).getDocumentElement();
+            String skipped = "";
+            for (Element properties : childElements(project, "properties")) {
+                skipped = childText(properties, "souther.publish.skip");
+            }
+            boolean shades = false;
+            NodeList plugins = project.getElementsByTagName("plugin");
+            for (int i = 0; i < plugins.getLength(); i++) {
+                shades |= "maven-shade-plugin".equals(
+                        childText((Element) plugins.item(i), "artifactId"));
+            }
+            if (Set.of("test").equals(scopesDependedOnAt.get(module)) && "true".equals(skipped)
+                    && !shades) {
+                out.add(module);
+            }
         }
         return List.copyOf(out);
     }

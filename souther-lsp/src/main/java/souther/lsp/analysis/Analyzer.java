@@ -137,11 +137,6 @@ public final class Analyzer {
      * one, because it is a compile of one file with nothing else in sight.
      */
     private Compilation workspaceCompile;
-    /** Which modules on the path {@link #workspaceCompile} was built for, and only that: the modules
-     * a compile uses are the ones the graph it is asked about carries. Different ones — another
-     * place, or the same place written again — are a different set of modules to resolve an import
-     * against, so the compile is started again. */
-    private ModulesOnThePath compiledAgainst;
 
     /** What each open document reaches from outside itself, as the last compile that could answer
      * said. Held across edits so completion has something to offer while the document being typed in
@@ -430,11 +425,9 @@ public final class Analyzer {
         elsewhere.forgetAllBut(graph.uris());
         behaviorsOwed.forgetAllBut(graph.uris());
         readings.keySet().retainAll(graph.uris());
-        ModulesOnThePath path = graph.onThePath();
-        if (workspaceCompile == null || !path.equals(compiledAgainst)) {
-            workspaceCompile = Compilation.ofDocuments(sources, broken, path.path(), terms());
+        if (workspaceCompile == null) {
+            workspaceCompile = Compilation.ofDocuments(sources, broken, ModulePath.EMPTY, terms());
             workspaceCompile.measure(measure);
-            compiledAgainst = path;
         } else {
             workspaceCompile.update(sources, broken, writtenOn);
         }
@@ -491,13 +484,11 @@ public final class Analyzer {
      * would otherwise pay in full on every cursor move.
      */
     private Compilation composingRowsOf(ModuleGraph graph, Sorted sorted) {
-        ModulesOnThePath path = graph.onThePath();
-        if (composingCompile == null || !path.equals(composedAgainst)) {
+        if (composingCompile == null) {
             composingCompile = Compilation.ofDocuments(sorted.joining(), sorted.broken(),
-                    path.path(), terms());
+                    ModulePath.EMPTY, terms());
             composingCompile.observe(RowObservation.RECORD_ARMS);
             composingCompile.measure(measure);
-            composedAgainst = path;
         } else {
             composingCompile.update(sorted.joining(), sorted.broken(), writtenOn);
         }
@@ -505,10 +496,9 @@ public final class Analyzer {
         return composingCompile;
     }
 
-    /** The compile {@link #composingRowsOf} keeps, and the modules on the path it was built for.
-     *  Null until a block is first composed, and again once what is measured changes. */
+    /** The compile {@link #composingRowsOf} keeps. Null until a block is first composed, and again
+     *  once what is measured changes. */
     private Compilation composingCompile;
-    private ModulesOnThePath composedAgainst;
 
     /** The workspace as a compile takes it: what can join one, and the modules of what cannot. */
     private record Sorted(Map<String, String> joining, Set<String> broken) {}
@@ -1793,7 +1783,7 @@ public final class Analyzer {
      *
      * <p>Only what a document of this workspace declares is renamed: a local, or a type, helper or
      * behavior of a module whose source the workspace holds. What is declared anywhere else — by
-     * the library, by the language, by a module off the path — is named here and declared where
+     * the library or by the language — is named here and declared where
      * no edit reaches, so rewriting where it is named would rename nothing and break every place
      * that named it. Which kind of name it is does not say this; where it is declared does.
      *
@@ -2176,7 +2166,7 @@ public final class Analyzer {
         // The buffer as it stands where it parses, and finished off where it does not: a call is
         // asked about while its closing bracket is not typed, which is most of the time.
         SemanticProbe.Reading reading =
-                probe.of(rest, sorted.broken(), graph.onThePath(), uri, text, buffer.parses(),
+                probe.of(rest, sorted.broken(), uri, text, buffer.parses(),
                         cursor, writtenOn, abandonment);
         Compilation compilation = reading == null ? compileOf(graph) : reading.compilation();
         String module = moduleOf(compilation, graph, uri);
@@ -2497,7 +2487,7 @@ public final class Analyzer {
         Map<String, String> rest = new LinkedHashMap<>(sorted.joining());
         rest.remove(uri);
         SemanticProbe.Reading reading =
-                probe.of(rest, sorted.broken(), graph.onThePath(), uri, text, buffer.parses(),
+                probe.of(rest, sorted.broken(), uri, text, buffer.parses(),
                         cursor, writtenOn, abandonment);
         if (reading == null) {
             return List.of();

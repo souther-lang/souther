@@ -2,6 +2,8 @@ package souther.cli.init;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,13 +12,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * A build file this command edits leaves its previous text beside it, whatever else may hold it.
@@ -33,15 +39,120 @@ class TheTextAnEditReplacesIsKeptBesideItTest {
             </project>
             """;
 
-    @Test
-    void aFileNoRepositoryHoldsGetsACopyBesideIt(@TempDir Path directory) throws IOException {
-        Files.writeString(directory.resolve("pom.xml"), POM);
+    /** A build of each kind this command edits, with the settings that name its project. */
+    enum Build {
+        MAVEN("pom.xml", POM, null, null),
+        GRADLE("build.gradle", """
+                plugins {
+                    id 'java'
+                }
+
+                group = 'com.acme'
+                """, "settings.gradle", "rootProject.name = 'billing'\n"),
+        GRADLE_KOTLIN("build.gradle.kts", """
+                plugins {
+                    java
+                }
+
+                group = "com.acme"
+                """, "settings.gradle.kts", "rootProject.name = \"billing\"\n");
+
+        final String file;
+        final String text;
+        final String settings;
+        final String settingsText;
+
+        Build(String file, String text, String settings, String settingsText) {
+            this.file = file;
+            this.text = text;
+            this.settings = settings;
+            this.settingsText = settingsText;
+        }
+
+        void writeInto(Path directory) throws IOException {
+            Files.writeString(directory.resolve(file), text);
+            if (settings != null) {
+                Files.writeString(directory.resolve(settings), settingsText);
+            }
+        }
+    }
+
+    /**
+     * The copy is the file as it was, byte for byte, for every kind of build. A second run has
+     * nothing left to add, so it edits nothing and leaves no second copy.
+     */
+    @ParameterizedTest
+    @EnumSource(Build.class)
+    void everyBuildThisEditsGetsOneCopyOfWhatItWas(Build build, @TempDir Path directory)
+            throws IOException {
+        build.writeInto(directory);
 
         String said = run(directory);
 
-        assertEquals(POM, Files.readString(directory.resolve("pom.xml.orig")),
+        assertEquals(build.text, Files.readString(directory.resolve(build.file + ".orig")),
                 "the author's own text was replaced and not kept anywhere");
-        assertTrue(said.contains("pom.xml.orig"), "the copy is not reported:\n" + said);
+        assertTrue(said.contains(build.file + ".orig"), "the copy is not reported:\n" + said);
+        assertFalse(build.text.equals(Files.readString(directory.resolve(build.file))),
+                "nothing was edited, so this says nothing about the copy");
+
+        String again = run(directory);
+
+        assertFalse(Files.exists(directory.resolve(build.file + ".2.orig")),
+                "a run that edits nothing left a copy");
+        assertFalse(again.contains(".orig"), again);
+    }
+
+    /**
+     * The copy is open to nobody the build file keeps out. A build file can hold a credential, and
+     * a copy made with the permissions any new file gets would hand it to everyone the directory
+     * lets read.
+     */
+    @Test
+    void theCopyIsReadableByNobodyTheFileKeepsOut(@TempDir Path directory) throws IOException {
+        assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
+        Path pom = Files.writeString(directory.resolve("pom.xml"), POM);
+        Files.setPosixFilePermissions(pom, PosixFilePermissions.fromString("rw-------"));
+
+        run(directory);
+
+        assertEquals("rw-------", PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(directory.resolve("pom.xml.orig"))));
+    }
+
+    /**
+     * A copy that cannot be kept leaves the build file as it was. The build file here is a link to
+     * a file elsewhere, which is the one edited, and the copy goes beside the link, in a directory
+     * nothing can be made in: were the file edited first, the edit would succeed and the author's
+     * text would be nowhere.
+     */
+    @Test
+    void aCopyThatCannotBeKeptLeavesTheBuildFileAsItWas(@TempDir Path root) throws IOException {
+        assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
+        Path elsewhere = Files.createDirectories(root.resolve("elsewhere"));
+        Path pom = Files.writeString(elsewhere.resolve("pom.xml"), POM);
+        Path project = Files.createDirectories(root.resolve("project"));
+        Files.createDirectories(project.resolve("src"));
+        try {
+            Files.createSymbolicLink(project.resolve("pom.xml"), pom);
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "symbolic links cannot be made here: " + e);
+        }
+        Set<PosixFilePermission> was = Files.getPosixFilePermissions(project);
+        Files.setPosixFilePermissions(project, PosixFilePermissions.fromString("r-x------"));
+        try {
+            assumeTrue(!Files.isWritable(project),
+                    "this user writes a directory whatever its permissions");
+
+            int code = InitCommand.run(new String[0], Locale.ENGLISH,
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    project, "9.9.9", Map.of("PATH", System.getenv("PATH")));
+
+            assertFalse(code == 0, "a run that kept no copy said it succeeded");
+            assertEquals(POM, Files.readString(pom), "the build file was edited with no copy kept");
+        } finally {
+            Files.setPosixFilePermissions(project, was);
+        }
     }
 
     /**

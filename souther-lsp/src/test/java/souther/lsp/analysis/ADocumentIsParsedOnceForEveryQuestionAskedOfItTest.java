@@ -180,8 +180,7 @@ class ADocumentIsParsedOnceForEveryQuestionAskedOfItTest {
     }
 
     private static ModuleGraph withTheLibraryClosed() {
-        return ModuleGraph.overlaying(Map.of(LIB_URI, LIB), Map.of(MODEL_URI, MODEL),
-                ModulesOnThePath.NONE);
+        return ModuleGraph.overlaying(Map.of(LIB_URI, LIB), Map.of(MODEL_URI, MODEL));
     }
 
     private static Map<String, String> sources(String model) {
