@@ -69,6 +69,13 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- The build driver's own interface, which it takes as provided: whether a class that
+             ships is of a type is read through all of its supertypes, this one among them. -->
+        <dependency>
+            <groupId>org.souther-lang</groupId>
+            <artifactId>souther-build-api</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.souther-lang</groupId>
             <artifactId>souther-fmt</artifactId>

@@ -38,7 +38,12 @@ public final class ClassFileImage {
         this.contents = contents;
     }
 
-    /** The class file in {@code bytes}, which this takes a copy of. */
+    /**
+     * The class file in {@code bytes}, which this takes a copy of.
+     *
+     * <p>A loader defines an image's bytes as they are, so an image is made only of what the code
+     * generator emitted, and where one is made is listed with the other ways code comes to run.
+     */
     public static ClassFileImage of(byte[] bytes) {
         Objects.requireNonNull(bytes, "a class file is its bytes");
         return new ClassFileImage(new String(bytes, StandardCharsets.ISO_8859_1));

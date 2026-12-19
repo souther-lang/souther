@@ -466,10 +466,6 @@ final class AnswerClosure {
                     m(ANSWER, "value"), m("souther.compiler.check.Scoping$Scoped", "values"), m("souther.compiler.check.Resolve$Values", "elsewhere"),
                     m("souther.compiler.check.Scoping$OfTheUniverse", "universe"), m("souther.compiler.query.CompilationUniverse", "db")),
                     A_STORE, BOTH_EVERYWHERE),
-            // A function is not compared, so two of them never come apart under a walk that holds
-            // one against another; only the walk that asks each object what it is meets this.
-            new Known(at(Q + "Front$Path", "souther.compiler.meta.ModulePath$$Lambda",
-                    m(ANSWER, "value")), MODULE_PATH, ONLY_WALKED),
             new Known(at(Q + "Front$Library", "souther.compiler.stdlib.Stdlib",
                     m(ANSWER, "value")), STDLIB, ONLY_WALKED),
             // Where a module's places are, on the answer that walked its bodies for them. Only the
