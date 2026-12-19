@@ -26,10 +26,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * rather than what a directory holds. What a way in is, is {@link WaysIn}'s to say, and
  * {@link WaysInAreReadAsTypesTest} holds that reading to the shapes a way in can take.
  *
- * <p>Read off the main output of every module, so a reference is a row here however it is spelled.
- * What this holds is the references this repository's own classes make; what a library they call
- * does inside itself is not read here, and what the classes do when they run is held by the tests
- * of the commands and the editor.
+ * <p>Read off the main output of every module, by class: the types each class is and the
+ * references its constant pool holds, so a reference is a row here however it is spelled. What this
+ * holds is which classes reach a way in. What a library they call does inside itself, a member
+ * reached by reflection, and what bytes a class hands over when it runs are not read here; what
+ * the classes do when they run is held by the tests of the commands and the editor.
  */
 class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
 
@@ -54,9 +55,12 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
      *
      * <p>The loaders define what a compile produced in memory ({@code MemoryClassLoader}) and what
      * a {@code ModulePath} holds ({@code ModulePath}'s own, and {@code Output}'s, which counts the
-     * path's loops). A class file image is made only by the code generator, of what it emitted, so
-     * what {@code MemoryClassLoader} and the held path define is the compile's own, wherever they
-     * are made. {@code GitIndex} asks git which files this repository holds, for its own tests, in
+     * path's loops); each names its supertype's constructor in its own. What
+     * {@code MemoryClassLoader} and the held path define is class file images, and the rows here
+     * hold which classes make one: the code generator's {@code Emissions} and
+     * {@code BehaviorStandIns}. That what those two hand over is what the generator emitted is
+     * their contract, kept by them and by the tests of the generator, not something this list can
+     * say. {@code GitIndex} asks git which files this repository holds, for its own tests, in
      * the checkout they run from; that it starts a process is let through by
      * {@link #aProcessIsStartedOnlyWhereNoReleaseCarriesIt}, not by this list alone.
      */
@@ -87,7 +91,11 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
                     "souther/compiler/jvm/ClassFileImage#of", Kind.CLASS_LOADING),
             // The loaders, and where they are made.
             new WayIn(MEMORY, "is a java/lang/ClassLoader", Kind.CLASS_LOADING),
+            new WayIn(MEMORY, "java/lang/ClassLoader#<init>", Kind.CLASS_LOADING),
             new WayIn(MODULE_PATH + "$1", "is a java/lang/ClassLoader", Kind.CLASS_LOADING),
+            new WayIn(MODULE_PATH + "$1", "java/lang/ClassLoader#<init>", Kind.CLASS_LOADING),
+            new WayIn("souther/compiler/query/Output$1", "java/lang/ClassLoader#<init>",
+                    Kind.CLASS_LOADING),
             new WayIn(MODULE_PATH, MODULE_PATH + "$1#<init>", Kind.CLASS_LOADING),
             new WayIn("souther/compiler/query/Output$1", "is a java/lang/ClassLoader",
                     Kind.CLASS_LOADING),

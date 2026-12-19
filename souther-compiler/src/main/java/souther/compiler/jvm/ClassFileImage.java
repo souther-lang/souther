@@ -41,8 +41,9 @@ public final class ClassFileImage {
     /**
      * The class file in {@code bytes}, which this takes a copy of.
      *
-     * <p>A loader defines an image's bytes as they are, so an image is made only of what the code
-     * generator emitted, and where one is made is listed with the other ways code comes to run.
+     * <p>Takes whatever bytes it is given, and a loader defines an image's bytes as they are. Which
+     * classes of this repository call this is held with the other ways code comes to run; that
+     * those classes hand it only what the code generator emitted is theirs to keep.
      */
     public static ClassFileImage of(byte[] bytes) {
         Objects.requireNonNull(bytes, "a class file is its bytes");

@@ -287,10 +287,14 @@ final class AnswerClosure {
                             + " which is a way of asking the store rather than an answer, and never"
                             + " equals the same way of asking built again");
 
-    /** How a module is found, which is something run rather than something said. */
+    /**
+     * How a module is found. The interface asks nothing of equals, so a path may be compared by
+     * identity; and two paths that are equal are the same entries, not the same classes, since a
+     * build writes new ones into them.
+     */
     private static final Reading MODULE_PATH = new Reading("MODULE_PATH", CAPABILITY,
-            "a module path resolves a module by running something, and a function never equals the "
-                    + "same function computed again");
+            "a module path is not held to compare as a value, and two equal paths are the same "
+                    + "entries, not the same classes read from them");
 
     /**
      * A way of asking the modules around this one, reached through a scope that was taken apart

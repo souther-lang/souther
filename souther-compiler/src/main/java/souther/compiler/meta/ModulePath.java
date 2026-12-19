@@ -36,10 +36,10 @@ public interface ModulePath {
     /**
      * The path with nothing on it.
      *
-     * <p>A record and not a lambda, because every path a release carries is one of the kinds
-     * declared here: the bytes a path hands over are what compile-time code runs, so where they
-     * come from is decided in this file and by the callers of its factories, not by whoever writes
-     * a lambda.
+     * <p>A record and not a lambda, because the bytes a path hands over are what compile-time code
+     * runs, and this repository keeps every path it ships to the kinds declared here and the
+     * classes that make them to a list its architecture tests hold. The interface itself does not
+     * close them: a test may still implement it.
      */
     record Empty() implements ModulePath {
         @Override
