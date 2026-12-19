@@ -5,6 +5,9 @@ import souther.compiler.io.ConfinedTree;
 import souther.compiler.io.ConfinementException;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.JvmClassName;
+
+import javax.annotation.processing.Filer;
+import javax.tools.StandardLocation;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,7 +31,22 @@ import java.util.zip.ZipFile;
 public interface ModulePath {
 
     /** Nothing is on the path: every module has to be among the sources being compiled. */
-    ModulePath EMPTY = _ -> null;
+    ModulePath EMPTY = new Empty();
+
+    /**
+     * The path with nothing on it.
+     *
+     * <p>A record and not a lambda, because the bytes a path hands over are what compile-time code
+     * runs, and this repository keeps every path it ships to the kinds declared here and the
+     * classes that make them to a list its architecture tests hold. The interface itself does not
+     * close them: a test may still implement it.
+     */
+    record Empty() implements ModulePath {
+        @Override
+        public byte[] bytes(String binaryName) {
+            return null;
+        }
+    }
 
     /** The class file of {@code binaryName}, or null when this path has none. */
     byte[] bytes(String binaryName);
@@ -71,6 +89,37 @@ public interface ModulePath {
      */
     static ModulePath ofClassPath(List<Path> entries, BiPredicate<Path, String> withheld) {
         return new Withholding(List.copyOf(entries), withheld);
+    }
+
+    /**
+     * The compile class path javac hands an annotation processor, read through its {@code filer}.
+     * javac has already resolved it from the build, so nothing here is told where the jars are.
+     */
+    static ModulePath ofCompileClassPath(Filer filer) {
+        return new CompileClassPath(filer);
+    }
+
+    /**
+     * A compile class path, as an annotation processor reads it; see {@link #ofCompileClassPath}.
+     *
+     * <p>A class the class path does not have reads as absent, and so does one the filer cannot
+     * hand over or one that is not the class it is found as, which is how an import of a module
+     * that is not there stays an unknown-module error where it is written.
+     */
+    record CompileClassPath(Filer filer) implements ModulePath {
+        @Override
+        public byte[] bytes(String binaryName) {
+            int lastDot = binaryName.lastIndexOf('.');
+            String pkg = lastDot < 0 ? "" : binaryName.substring(0, lastDot);
+            String simple = binaryName.substring(lastDot + 1) + ".class";
+            try (InputStream in = filer.getResource(StandardLocation.CLASS_PATH, pkg, simple)
+                    .openInputStream()) {
+                byte[] bytes = BoundedRead.bytes(in, BoundedRead.CLASS_FILE_BYTES);
+                return JvmClassName.declaredBy(bytes, binaryName) ? bytes : null;
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException _) {
+                return null;
+            }
+        }
     }
 
     /** A class path, with what {@code withheld} names read as absent; see {@link #ofClassPath(List, BiPredicate)}. */
