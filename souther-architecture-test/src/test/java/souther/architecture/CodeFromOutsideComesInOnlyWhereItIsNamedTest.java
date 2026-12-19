@@ -4,7 +4,9 @@ import org.junit.jupiter.api.Test;
 import souther.test.ShippedNowhere;
 
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.constantpool.InvokeDynamicEntry;
 import java.lang.classfile.constantpool.MemberRefEntry;
+import java.lang.constant.ClassDesc;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -67,14 +69,35 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
             new Call("java/lang/invoke/MethodHandles$Lookup",
                     Set.of("defineClass", "defineHiddenClass", "defineHiddenClassWithClassData"),
                     Kind.CLASS_LOADING),
+            new Call("java/lang/foreign/SymbolLookup", Set.of("libraryLookup"),
+                    Kind.NATIVE_LOADING),
             new Call("java/net/URLClassLoader", Set.of("<init>", "newInstance"),
                     Kind.CLASS_LOADING),
-            new Call("souther/compiler/meta/ModulePath", Set.of("ofClassPath"),
+            new Call("java/lang/ModuleLayer", Set.of("defineModules",
+                    "defineModulesWithOneLoader", "defineModulesWithManyLoaders"),
+                    Kind.CLASS_LOADING),
+            new Call("souther/compiler/meta/ModulePath",
+                    Set.of("ofClassPath", "ofCompileClassPath", "of"), Kind.CLASS_LOADING),
+            new Call("souther/compiler/meta/ModulePath$CompileClassPath", Set.of("<init>"),
                     Kind.CLASS_LOADING),
             new Call("souther/compiler/meta/ModulePath$ClassPath", Set.of("<init>"),
                     Kind.CLASS_LOADING),
             new Call("souther/compiler/meta/ModulePath$Withholding", Set.of("<init>"),
+                    Kind.CLASS_LOADING),
+            new Call("souther/compiler/meta/ModulePath$Held", Set.of("<init>"),
                     Kind.CLASS_LOADING));
+
+    /** What a module path is, by its binary name. */
+    private static final String MODULE_PATH = "souther/compiler/meta/ModulePath";
+
+    /**
+     * The kinds of module path there are. A path's bytes are what compile-time code runs, so the
+     * rows of {@link #CALLS} that make a path say where code comes in only if these are all the
+     * paths there are.
+     */
+    private static final Set<String> PATHS = Set.of(
+            MODULE_PATH + "$Empty", MODULE_PATH + "$Held", MODULE_PATH + "$ClassPath",
+            MODULE_PATH + "$Withholding", MODULE_PATH + "$CompileClassPath");
 
     /**
      * A class loader of this repository's own is a way in by being one: whatever bytes it is
@@ -87,8 +110,10 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
      * Who takes one.
      *
      * <p>The class path a compile runs code from is named by whoever asked for the compile: the
-     * command line's {@code --class-path}, and the build's own class path, which the build already
-     * runs. {@code ModulePath} makes the two kinds of path it reads. A backend is a jar from the
+     * command line's {@code --class-path}, the build's own class path, which the build already
+     * runs, and the compile class path javac hands the annotation processor, which is the same
+     * build's. {@code ModulePath} makes the kinds of path it reads, and the one over classes a caller
+     * already holds. A backend is a jar from the
      * user's own {@code SOUTHER_HOME} or home directory, put there by the user or fetched by a
      * command they ran. The three loaders define what a compile produced in memory
      * ({@code MemoryClassLoader}) and what a {@code ModulePath} holds ({@code ModulePath}'s own, and
@@ -112,6 +137,12 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
                     "souther/compiler/meta/ModulePath$ClassPath#<init>", Kind.CLASS_LOADING),
             new WayIn("souther/compiler/meta/ModulePath",
                     "souther/compiler/meta/ModulePath$Withholding#<init>", Kind.CLASS_LOADING),
+            new WayIn("souther/compiler/meta/ModulePath",
+                    "souther/compiler/meta/ModulePath$Held#<init>", Kind.CLASS_LOADING),
+            new WayIn("souther/compiler/meta/ModulePath",
+                    "souther/compiler/meta/ModulePath$CompileClassPath#<init>", Kind.CLASS_LOADING),
+            new WayIn("souther/compiler/apt/SoutherProcessor",
+                    "souther/compiler/meta/ModulePath#ofCompileClassPath", Kind.CLASS_LOADING),
             new WayIn("souther/compiler/meta/ModulePath$1",
                     "extends java/lang/ClassLoader", Kind.CLASS_LOADING),
             new WayIn("souther/compiler/query/Output$1",
@@ -126,6 +157,35 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
         assertEquals(shown(TAKEN), shown(waysIn(COMPILED.all())),
                 "what a command or the editor runs is what somebody named to run, never what the"
                         + " directory it reads holds; answer the question from the files instead");
+    }
+
+    /**
+     * Every module path is one of the kinds {@code ModulePath} declares.
+     *
+     * <p>Compile-time code runs the bytes a path hands over, so a path is a way in, and the rows
+     * above name the callers that make one. A class or a lambda elsewhere that is a path would hand
+     * over bytes from wherever it reads them, through a loader already listed, and no row would
+     * change. So the paths are held here as a set: the declared kinds, and nothing else that is one.
+     */
+    @Test
+    void everyModulePathIsOneOfTheKindsDeclaredBesideIt() {
+        ClassDesc path = ClassDesc.ofInternalName(MODULE_PATH);
+        Set<String> paths = new TreeSet<>();
+        for (ClassModel each : COMPILED.all()) {
+            String name = each.thisClass().asInternalName();
+            if (each.interfaces().stream().anyMatch(i -> i.asInternalName().equals(MODULE_PATH))) {
+                paths.add(name);
+            }
+            for (PoolEntry entry : each.constantPool()) {
+                if (entry instanceof InvokeDynamicEntry made
+                        && made.typeSymbol().returnType().equals(path)) {
+                    paths.add(name + " (a lambda)");
+                }
+            }
+        }
+        assertEquals(new TreeSet<>(PATHS), paths,
+                "a module path that is not one of ModulePath's own kinds hands compile-time code"
+                        + " bytes no row here names; make it one of them, or add a kind there");
     }
 
     /**

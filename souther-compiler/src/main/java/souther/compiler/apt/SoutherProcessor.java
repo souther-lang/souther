@@ -2,14 +2,12 @@ package souther.compiler.apt;
 
 import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
-import souther.compiler.io.BoundedRead;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.DiagnosticRenderer;
 import souther.compiler.diag.HumanRenderer;
 import souther.compiler.diag.Located;
 import souther.compiler.diag.Messages;
 import souther.compiler.jvm.ClassFileImage;
-import souther.compiler.jvm.JvmClassName;
 import souther.compiler.Compiler;
 import souther.compiler.query.Compilation;
 import souther.compiler.meta.ModulePath;
@@ -23,9 +21,7 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
-import javax.tools.StandardLocation;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -87,7 +83,7 @@ public final class SoutherProcessor extends AbstractProcessor {
             // A module these sources import but do not contain is looked for on the compile
             // classpath — which is what depending on another project's jar already puts there, so
             // there is nothing to configure.
-            ModulePath path = compileClassPath();
+            ModulePath path = ModulePath.ofCompileClassPath(processingEnv.getFiler());
             List<Located> warnings = new ArrayList<>();
             Compilation compilation = Compiler.compiled(sources, path, warnings);
             // A warning is the whole of what the checker has to say about an unproven construction,
@@ -176,28 +172,6 @@ public final class SoutherProcessor extends AbstractProcessor {
         return Messages.resolveLocale(processingEnv.getOptions().get("souther.lang"));
     }
 
-
-    /**
-     * The classes of the projects this compilation depends on, read through the {@link Filer}: javac
-     * has already resolved the compile classpath, so nothing here has to be told where the jars are.
-     * A class the classpath does not have reads as absent, which is how an import of a module that is
-     * genuinely not there stays an unknown-module error where it is written.
-     */
-    private ModulePath compileClassPath() {
-        Filer filer = processingEnv.getFiler();
-        return binaryName -> {
-            int lastDot = binaryName.lastIndexOf('.');
-            String pkg = lastDot < 0 ? "" : binaryName.substring(0, lastDot);
-            String simple = binaryName.substring(lastDot + 1) + ".class";
-            try (InputStream in = filer.getResource(StandardLocation.CLASS_PATH, pkg, simple)
-                    .openInputStream()) {
-                byte[] bytes = BoundedRead.bytes(in, BoundedRead.CLASS_FILE_BYTES);
-                return JvmClassName.declaredBy(bytes, binaryName) ? bytes : null;
-            } catch (IOException | IllegalArgumentException | UnsupportedOperationException _) {
-                return null;
-            }
-        };
-    }
 
     /** Reads a single {@code .sou} file, or every {@code .sou} under a directory (path-sorted). */
     private static CompilationSources readSources(Path path) throws IOException {
