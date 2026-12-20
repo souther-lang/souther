@@ -12,13 +12,13 @@ one step per run, in this order:
 
 | Step | Does | Done when | Below |
 | --- | --- | --- | --- |
-| `check` | Refuses unless develop's tip has the notes, is at `<version>-SNAPSHOT` in the root pom and as the parent of every module it names, holds all of main, and CI and the slow tests passed on it | the same | before 2 |
+| `check` | Refuses unless develop's tip has the notes, is at `<version>-SNAPSHOT` in the root pom and as the parent of every module it names (no module declaring another version of its own), holds all of main, and CI and the slow tests passed on it | the same | before 2 |
 | `pr` | Opens the release pull request, then stops until a person merges it at the commit it checked | main holds the merge, the merge's tree is the checked commit's, and the commit after it on main, if any, sets the version on it | 2, 3 |
 | `set-version` | Sets the version on the merge, which must be main's tip, and pushes it | the commit after the merge on main holds exactly what setting the version on the merge makes | 4 |
 | `tag` | Tags that commit and pushes the tag | origin has `v<version>` annotated on it | 5 |
 | `build` | Waits for the release workflow, and runs a failed run's failed jobs again until the run has had three attempts. Starts the workflow if the tag's push has not, five minutes after the tag was made | the release holds every asset, and a run keeps the bundle whose digest it records | 5 |
 | `central` | Uploads that bundle to the Central Portal, records the deployment, and waits until Maven Central serves the version | Maven Central serves the compiler's pom | 6 |
-| `develop` | Takes main into develop and moves develop to the snapshot of the next patch version; a minor release next sets its own by hand | develop holds the tag, and its root pom and every module's parent are at one snapshot of a later version | 7 |
+| `develop` | Takes main into develop and moves develop to the snapshot of the next patch version, holding the commit to exactly what setting that snapshot on the merge makes; a minor release next sets its own by hand | develop holds the tag, and its root pom and every module's parent are at one snapshot of a later version | 7 |
 
 What a step is done at is what the next one starts from, asked by the same function in both; the
 exception is `central`, which asks for the bundle only when it uploads, since a run that goes on
@@ -39,11 +39,13 @@ What a step has done that only it can say it records as a comment on the release
 beginning `release-step: `, and the steps read only such comments written as the GitHub user they
 run as: anyone can comment on a pull request, and anyone with write access can edit its body. A
 comment beginning so by another user stops a step for a person, as it may be another person running
-the steps. A step goes on, and ends, only once GitHub lists the comment it made, so the run after it
-reads it, and stops for a person when GitHub has not listed it by its limit.
+the steps. Every such comment is made the same way: a step goes on, and ends, only once GitHub
+lists the comment it made, so the run after it reads it, and refuses when GitHub has not listed it
+by its limit. What a step does after a record, it does only once the record is listed.
 
-What is released is what was checked. `pr` records the commit it checked in such a comment and
-says to merge with `gh pr merge <number> --merge --match-head-commit <commit>`, so nothing pushed to
+What is released is what was checked. `pr` records each commit it checked in such a comment, and
+the body of the pull request names none, so nothing there says a commit was checked that no record
+says was. It says to merge with `gh pr merge <number> --merge --match-head-commit <commit>`, so nothing pushed to
 develop since goes in, and refuses to leave it to be merged while main holds a commit it does not.
 The steps after it refuse a merge whose tree is not that commit's, and a commit after the merge on
 main that is anything but the version set on it. They ask this of the commit after the merge and not
@@ -54,7 +56,15 @@ each module its `<modules>` names, with each line that is `<version>X.Y.Z-SNAPSH
 `<version>X.Y.Z</version>`; the schema the compiler ships, copied under the version's name unless
 the merge keeps one for it; and every other file as the merge has it. A commit that sets the version
 in part is refused as one that does more is. `tag` asks this before tagging, and `set-version` of
-its own commit before pushing it. A refusal once something is on main that should not be gives the
+its own commit before pushing it. `develop` holds its commit to the same, worked out from main
+taken into develop: every line `<version>X.Y.Z</version>` made the next snapshot, and nothing else.
+
+The poms are read as XML, by the elements Maven reads: the root's version, the modules its
+`<modules>` names, each module's parent version and any version of its own. What setting a
+version is expected to make is read back the same way, so a pom that declares the version
+otherwise than on a line of its own is refused before anything is pushed rather than set in part.
+Modules named in a profile, and a module with modules of its own, are refused: the steps read the
+one reactor every build has. A refusal once something is on main that should not be gives the
 version up, as a tag on the wrong commit does, and says so. `set-version`'s own refusal before its
 push is not one: it says which of `bin/set-version.sh` and the step's expectation to look at.
 
@@ -65,27 +75,36 @@ main's `ci.yml`, so its jobs are found this way only once main has it.
 
 `build` finds the bundle by the digest the release records, whatever the run that kept it
 concluded: the bundle is kept before the assets are attached, so a run can fail after attaching
-them, and its bundle is the release's all the same.
+them, and its bundle is the release's all the same. Every list a step decides something is missing
+from, the runs of the tag, each run's artifacts and the release's assets among them, is read page
+by page to its end, so what was not read is never taken for what is not there.
 
 `central` writes three comments on the release pull request: that it is uploading, the id of the
 deployment the Portal took the upload as, and that the Portal has published it. The first two are
-written by `bin/publish-to-central.sh --submit` itself, through `SOUTHER_BEFORE_UPLOAD` once
+made while `bin/publish-to-central.sh --submit` runs, through `SOUTHER_BEFORE_UPLOAD` once
 everything that can fail without uploading is done (the bundle's attestation, its contents, the
 signatures and the token), and through `SOUTHER_AFTER_UPLOAD` once the Portal has answered with
-the id. So a failure before the upload leaves no comment, and the step is run again once what
-failed is put right; when GitHub made the comment and answered with a failure all the same, the step
-says to delete it first. The run keeps the id besides, and writes the second comment itself when
-`SOUTHER_AFTER_UPLOAD` could not. A run that finds the id asks the Portal how that deployment is
-(`bin/publish-to-central.sh --state <id>`) and never uploads again; it waits two hours at most, as
-`build` does, and stops for a person when the Portal has not finished. A deployment the Portal
-failed is refused, with where to read why. Only a run that ended after the upload began and before
-the second comment was listed leaves an upload nothing names, and stops for a person: what it became is then only on the Portal,
-under the deployment `souther-<version>`.
+the id. Both run `bin/release-step --record`, which makes the comment as every record is made and
+returns once GitHub lists it, so the upload begins only once a later run would read that it did. A
+failure before the upload is refused with what to do: delete the comment saying it was uploading,
+if GitHub came to list one, and run the step again once what failed is put right. The run keeps the
+id besides, and writes the second comment itself when `SOUTHER_AFTER_UPLOAD` could not. A run that
+finds the id asks the Portal how that deployment is (`bin/publish-to-central.sh --state <id>`) and
+never uploads again; it waits two hours at most, as `build` does, and stops for a person when the
+Portal has not finished. A deployment the Portal failed is refused, with where to read why. A run
+that ended after the first comment was listed and before the second was leaves an upload nothing
+names, and the run after it stops for a person: what it became is then only on the Portal, under
+the deployment `souther-<version>`. An upload the Portal did not answer is one of those: whether
+it was taken is not known, and the script says so rather than that it was refused.
 
 A step that waits stops for a person at its limit: an hour each for CI and for the slow tests in
-`check` and `pr`, two hours for `build` and `central`, two minutes for GitHub to list a comment a
-step made. `RELEASE_STEP_WAIT` caps each of them. A command that fails while it waits, a
-network error among them, ends the run with status 1, and the step is run again.
+`check` and `pr`, two hours for `build` and `central`. A comment a step made that GitHub has not
+listed in two minutes is refused. `RELEASE_STEP_WAIT` caps each of them. Every request to another
+service has a limit of its own, so none holds a step past every limit: five minutes for GitHub and
+for git's fetch and push, a minute for asking Maven Central or the Portal, half an hour for the
+upload. A wait can go past its limit by one request's. A command that fails while it waits, a
+network error or a request past its limit among them, ends the run with status 1, and the step is
+run again.
 
 The numbered steps below are what the steps do, and what to do by hand when one stops.
 

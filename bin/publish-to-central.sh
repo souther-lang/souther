@@ -75,9 +75,21 @@ server_field() {
     xmllint --xpath "string(//*[local-name()='server'][*[local-name()='id']='central']/*[local-name()='$2'])" "$1"
 }
 
-# curl reads the header from its standard input (-K -), so the token is on no command line.
+# Runs <command> for at most <seconds>, and ends it with SIGALRM after. An alarm outlives exec.
+limited() {
+    local seconds="$1"
+    shift
+    perl -e 'alarm shift @ARGV; exec @ARGV or die "cannot run $ARGV[0]: $!\n"' "$seconds" "$@"
+}
+
+# curl reads the header from its standard input (-K -), so the token is on no command line. Every
+# request has a limit, given first: a Portal that never answers would otherwise hold a wait past
+# every limit it has.
 central() {
-    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --silent --show-error --fail-with-body -K - "$@"
+    local limit="$1"
+    shift
+    printf 'header = "Authorization: Bearer %s"\n' "$token" \
+        | curl -q --silent --show-error --fail-with-body --connect-timeout 30 --max-time "$limit" -K - "$@"
 }
 
 # The state a status answer of the Portal says, or nothing.
@@ -94,7 +106,7 @@ if [ "${1:-}" = --state ]; then
         exit 2
     fi
     read_token
-    if ! status="$(central -X POST "$api/status?id=$2")"; then
+    if ! status="$(central 60 -X POST "$api/status?id=$2")"; then
         echo "the Portal did not say how deployment $2 is: ${status:-it said nothing}" >&2
         exit 1
     fi
@@ -176,7 +188,7 @@ esac
 # that tag; and the job that attached the release's assets wrote the bundle's digest beside them,
 # which holds it to the one run whose assets the release carries, of however many ran on the tag.
 if [ "$untagged" = false ]; then
-    if ! said="$(gh attestation verify "$given" --repo souther-lang/souther \
+    if ! said="$(limited 300 gh attestation verify "$given" --repo souther-lang/souther \
             --signer-workflow souther-lang/souther/.github/workflows/release.yml \
             --source-ref "refs/tags/v$version" 2>&1)"; then
         echo "$given is not attested as the bundle release.yml built on v$version:" >&2
@@ -185,7 +197,7 @@ if [ "$untagged" = false ]; then
     fi
     echo "attested: built by release.yml on v$version"
     mkdir "$scratch/record"
-    if ! said="$(gh release download "v$version" --repo souther-lang/souther \
+    if ! said="$(limited 300 gh release download "v$version" --repo souther-lang/souther \
             -p central-bundle.zip.sha256 -D "$scratch/record" 2>&1)"; then
         echo "the release v$version holds no record of its bundle:" >&2
         printf '%s\n' "$said" >&2
@@ -297,9 +309,18 @@ if [ -n "${SOUTHER_BEFORE_UPLOAD:-}" ]; then
 fi
 
 echo "uploading $(basename "$bundle")"
-# What the Portal answers a refusal with is its reason, and is said rather than dropped.
-if ! deployment="$(central -X POST -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=souther-$version")"; then
-    echo "the Portal did not take the upload: ${deployment:-it said nothing}" >&2
+# What the Portal answers a refusal with is its reason, and is said rather than dropped. A refusal is
+# an answer (curl's 22); any other failure, a limit reached among them, leaves the upload unanswered,
+# and whether the Portal took it is then only on the Portal.
+if deployment="$(central 1800 -X POST -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=souther-$version")"; then
+    :
+else
+    status=$?
+    if [ "$status" -eq 22 ]; then
+        echo "the Portal did not take the upload: ${deployment:-it said nothing}" >&2
+    else
+        echo "the upload had no answer (curl ended with $status), so whether the Portal took it is not known: look for souther-$version on https://central.sonatype.com/publishing/deployments" >&2
+    fi
     exit 1
 fi
 echo "deployment: $deployment"
@@ -320,7 +341,7 @@ fi
 # its state is on https://central.sonatype.com/publishing/deployments.
 last=""
 while true; do
-    if ! status="$(central -X POST "$api/status?id=$deployment")"; then
+    if ! status="$(central 60 -X POST "$api/status?id=$deployment")"; then
         echo "the Portal did not say how deployment $deployment is: ${status:-it said nothing}" >&2
         exit 1
     fi

@@ -23,6 +23,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -83,6 +84,11 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
                     if [ "${FAKE_PORTAL_REFUSES:-}" = true ]; then
                         printf '{"error": "the namespace is not yours"}'
                         exit 22
+                    fi
+                    # As curl ends when --max-time is reached.
+                    if [ "${FAKE_PORTAL_SILENT:-}" = true ]; then
+                        echo "curl: (28) Operation timed out" >&2
+                        exit 28
                     fi
                     printf '%s' "${FAKE_DEPLOYMENT:-dep-1}" ;;
                 *) printf '%s' "${FAKE_STATUS:-{\\"deploymentState\\": \\"PUBLISHED\\"\\}}" ;;
@@ -217,6 +223,16 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
         assertTrue(published.err().contains("the Portal did not take the upload: {\"error\": \"the namespace is not yours\"}"),
                 published.err());
         assertEquals(List.of("before-upload", "curl"), published.log());
+    }
+
+    /** An upload with no answer may have been taken, and is not said to have been refused. */
+    @Test
+    void anUploadThePortalDidNotAnswerIsNotKnownToHaveFailed() {
+        Published published = publish(Map.of("FAKE_PORTAL_SILENT", "true"), "--submit", bundle.toString());
+        assertEquals(1, published.status(), published.err());
+        assertTrue(published.err().contains("the upload had no answer (curl ended with 28), so whether the Portal took it is not known"),
+                published.err());
+        assertFalse(published.err().contains("did not take the upload"), published.err());
     }
 
     @Test
