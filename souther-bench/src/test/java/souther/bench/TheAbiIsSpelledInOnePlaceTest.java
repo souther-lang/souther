@@ -15,7 +15,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -156,6 +159,40 @@ class TheAbiIsSpelledInOnePlaceTest {
         });
     }
 
+    /** The kinds of class {@link #abiSpellings} asked a spelling of. */
+    private static final Set<String> SPELLED = ConcurrentHashMap.newKeySet();
+
+    /** The kinds of class whose name the ABI adds nothing to, and what holds each instead. */
+    private static final Map<String, String> SPELLED_AS_THE_DECLARATION = Map.of(
+            "Value", "a declared type's own name",
+            "BehaviorInterface", "the behavior's name capitalized, which the test above holds");
+
+    /**
+     * Every kind of class this compiler generates is asked for its spelling, or is named as the
+     * declaration it is generated for. A kind added to the compiler and not to {@link #abiSpellings}
+     * would be a name the scan does not look for.
+     */
+    @Test
+    void andEveryKindOfGeneratedClassIsAskedItsSpelling() {
+        abiSpellings();
+        Set<String> placed = new TreeSet<>(SPELLED);
+        placed.addAll(SPELLED_AS_THE_DECLARATION.keySet());
+        assertEquals(kinds(GeneratedClass.class), placed);
+    }
+
+    /** The records under {@code type}, through every sealed interface between. */
+    private static Set<String> kinds(Class<?> type) {
+        Set<String> out = new TreeSet<>();
+        for (Class<?> each : type.getPermittedSubclasses()) {
+            if (each.isSealed()) {
+                out.addAll(kinds(each));
+            } else {
+                out.add(each.getSimpleName());
+            }
+        }
+        return out;
+    }
+
     /**
      * What this ABI adds to a name, asked of the ABI. A derived class is its base plus a suffix, and a
      * module-level one is the module plus a suffix, so the difference is the spelling in both cases.
@@ -182,10 +219,13 @@ class TheAbiIsSpelledInOnePlaceTest {
             out.add(beyond(new GeneratedClass.Decoder(value, kind), value));
         }
         out.add(beyond(new GeneratedClass.Ctfe(value), value));
+        out.add(beyond(new GeneratedClass.Codec(value), value));
         GeneratedClass.BehaviorInterface behavior = new GeneratedClass.BehaviorInterface("m", "x");
         out.add(beyond(new GeneratedClass.BehaviorStandIn(behavior), behavior));
+        out.add(beyond(new GeneratedClass.Ensures(behavior), behavior));
         out.add(afterTheModule(new GeneratedClass.ModuleDeclarations("m")));
         out.add(afterTheModule(new GeneratedClass.Helpers("m")));
+        out.add(afterTheModule(new GeneratedClass.Values("m")));
         // A lambda is numbered, and the number is not part of the spelling.
         out.add(afterTheModule(new GeneratedClass.Lambda("m", 0)).replaceAll("\\d+$", ""));
         return out;
@@ -206,6 +246,7 @@ class TheAbiIsSpelledInOnePlaceTest {
     }
 
     private static String beyond(GeneratedClass derived, GeneratedClass base) {
+        SPELLED.add(derived.getClass().getSimpleName());
         String name = SoutherJvmAbi.nameOf(derived).binaryName();
         String of = SoutherJvmAbi.nameOf(base).binaryName();
         assertTrue(name.startsWith(of), name + " is not " + of + " with something after it");
@@ -220,6 +261,7 @@ class TheAbiIsSpelledInOnePlaceTest {
      * dot here left the scan looking for something no recipe holds, and two of these went unseen.
      */
     private static String afterTheModule(GeneratedClass generated) {
+        SPELLED.add(generated.getClass().getSimpleName());
         return SoutherJvmAbi.nameOf(generated).binaryName().substring("m".length());
     }
 

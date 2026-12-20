@@ -1,7 +1,7 @@
 package souther.compiler;
 
 import souther.compiler.jvm.ClassFileImage;
-import souther.compiler.jvm.DecoderKind;
+import souther.compiler.jvm.DeclarationClasses;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.SoutherJvmAbi;
@@ -335,22 +335,12 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
         for (TypeSymbol type : List.of(declared("shared", "Money"), declared("demo", "Range"),
                 declared("demo", "Circle"), declared("demo", "Square"), declared("demo", "Empty"),
                 declared("demo", "Shape"), declared("demo", "Chain"))) {
-            GeneratedClass.Value value = new GeneratedClass.Value(type);
-            possible.addAll(List.of(value, new GeneratedClass.Encoder(value),
-                    new GeneratedClass.Codec(value), new GeneratedClass.Ctfe(value)));
-            for (DecoderKind kind : DecoderKind.values()) {
-                possible.add(new GeneratedClass.Decoder(value, kind));
-            }
+            possible.addAll(DeclarationClasses.ofType(type));
             possible.add(new GeneratedClass.BridgeCase("demo", type));
         }
         possible.add(new GeneratedClass.BridgeCase("demo", TypeSymbol.primitive("String")));
         for (String behavior : List.of("make", "twice", "fetch", "use", "choose", "deep")) {
-            GeneratedClass.BehaviorInterface declared =
-                    new GeneratedClass.BehaviorInterface("demo", behavior);
-            GeneratedClass.BehaviorResult result = new GeneratedClass.BehaviorResult("demo", behavior);
-            possible.addAll(List.of(declared, new GeneratedClass.BehaviorImpl("demo", behavior),
-                    result, new GeneratedClass.Encoder(result), new GeneratedClass.Codec(result),
-                    new GeneratedClass.Ensures(declared)));
+            possible.addAll(DeclarationClasses.ofBehavior("demo", behavior));
         }
         Map<String, Class<? extends GeneratedClass>> out = new LinkedHashMap<>();
         for (GeneratedClass each : possible) {

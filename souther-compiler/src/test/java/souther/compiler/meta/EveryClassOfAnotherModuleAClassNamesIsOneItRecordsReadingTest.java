@@ -3,14 +3,13 @@ package souther.compiler.meta;
 import souther.compiler.ACompiledModel;
 import souther.compiler.conformance.RepositoryModels;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.DeclarationClasses;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageRecord;
 import souther.compiler.jvm.LinkageTarget;
-import souther.compiler.jvm.DecoderKind;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Output;
-import souther.compiler.types.TypeSymbols;
 import souther.test.ClosedWorldContract;
 import souther.test.Nightly;
 
@@ -162,7 +161,7 @@ class EveryClassOfAnotherModuleAClassNamesIsOneItRecordsReadingTest {
                 PublishedLinkages.read(d.module().requiredLinkages());
         Set<String> out = new LinkedHashSet<>();
         requires.forEach((target, record) -> {
-            for (GeneratedClass generated : classesOf(target)) {
+            for (GeneratedClass generated : DeclarationClasses.of(target)) {
                 out.add(SoutherJvmAbi.nameOf(generated).binaryName());
             }
             for (String said : record.facts().values()) {
@@ -176,32 +175,6 @@ class EveryClassOfAnotherModuleAClassNamesIsOneItRecordsReadingTest {
     }
 
     private static final Pattern DESCRIPTOR = Pattern.compile("L([^;()\\[]+);");
-
-    /** The classes this compiler generates for {@code target}, by its naming rules. */
-    private static List<GeneratedClass> classesOf(LinkageTarget target) {
-        return switch (target) {
-            case LinkageTarget.Data data -> {
-                GeneratedClass.Value value =
-                        new GeneratedClass.Value(TypeSymbols.declared(data.key()));
-                List<GeneratedClass> out = new ArrayList<>(List.of(value,
-                        new GeneratedClass.Encoder(value), new GeneratedClass.Ctfe(value)));
-                for (DecoderKind kind : DecoderKind.values()) {
-                    out.add(new GeneratedClass.Decoder(value, kind));
-                }
-                yield out;
-            }
-            case LinkageTarget.Behavior behavior -> {
-                GeneratedClass.BehaviorInterface declared = new GeneratedClass.BehaviorInterface(
-                        behavior.module(), behavior.name());
-                GeneratedClass.BehaviorResult result = new GeneratedClass.BehaviorResult(
-                        behavior.module(), behavior.name());
-                yield List.of(declared, new GeneratedClass.BehaviorImpl(behavior.module(),
-                                behavior.name()), result, new GeneratedClass.Encoder(result),
-                        new GeneratedClass.Ensures(declared));
-            }
-            case LinkageTarget.Value value -> List.of(new GeneratedClass.Values(value.module()));
-        };
-    }
 
     /** Every class {@code image}'s constant pool names, by its binary name. */
     private static Set<String> classesNamed(ClassFileImage image) {
