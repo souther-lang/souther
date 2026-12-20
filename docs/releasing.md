@@ -7,6 +7,50 @@ more, and both existed only because develop had been made to claim a number it w
 
 ## Cutting one
 
+The notes are written by hand. Everything after them is done by `bin/release-step <step> <version>`,
+one step per run, in this order:
+
+| Step | Does | Below |
+| --- | --- | --- |
+| `check` | Refuses unless develop's tip has the notes, is at `<version>-SNAPSHOT`, holds all of main, and CI and the slow tests passed on it | before 2 |
+| `pr` | Opens the release pull request, then stops until a person merges it at the commit it checked | 2, 3 |
+| `set-version` | Sets the version on the merge, which must be main's tip and hold what was checked, and pushes it | 4 |
+| `tag` | Tags the commit that set the version, if it changes nothing else, and pushes the tag | 5 |
+| `build` | Waits for the release workflow, and runs a failed run's failed jobs again until the run has had three attempts. Starts the workflow if the tag's push has not, five minutes after the tag was made | 5 |
+| `central` | Publishes the bundle the release records to Maven Central and waits until Central serves it | 6 |
+| `develop` | Takes main into develop and moves develop to the next snapshot | 7 |
+
+Run it in a clone kept for releasing, with develop's tip checked out: the steps are the checkout's
+`bin/release-step`. A step that changes files does so in a worktree of its own at the commit origin
+has, so the clone's checkout is not changed, and two steps do not run at once in one clone. A step
+decides what to do from what GitHub,
+origin and Maven Central say has already happened, and keeps nothing on the machine. So a step that
+stopped is run again, and goes on from where it stopped. It ends with status 0 when it is done, 3
+when it stopped for a person (the last line says what to do), and 1 when it refused.
+
+What is released is what was checked. `pr` writes the commit it checked into the pull request and
+says to merge with `gh pr merge <number> --merge --match-head-commit <commit>`, so nothing pushed to
+develop since goes in, and refuses to leave it to be merged while main holds a commit it does not.
+The steps after it refuse a merge whose tree is not that commit's, a main that moved past the merge
+before the version was set, a version set anywhere but on the merge, and a commit setting it that
+changes anything but the poms' version lines and the schema kept for the version. Any of these
+gives the version up, as a tag on the wrong commit does.
+
+The slow tests are the ones the nightly job runs. The job checks its branch out by name, so it writes
+the commit it tested as an annotation titled `Tested`. `check` reads that annotation, and when no job
+has tested develop's tip it starts the nightly job on develop and waits for it. A scheduled run uses
+main's `ci.yml`, so its jobs are found this way only once main has it.
+
+`central` writes a comment on the release pull request saying it is uploading, and another once
+Central has published. The first is written by `bin/publish-to-central.sh` itself, through
+`SOUTHER_BEFORE_UPLOAD`, once everything that can fail without uploading is done: the bundle's
+attestation, its contents, the signatures and the token. So a failure before it leaves no comment,
+and the step is run again once what failed is put right. A run that finds the first comment and not
+the second does not upload again, and says where to look: what an upload became is only on the
+Portal, under the deployment `souther-<version>`.
+
+The numbered steps below are what the steps do, and what to do by hand when one stops.
+
 1. Write the release notes in `docs/releases/<version>.md` and land them on develop through a pull
    request of their own, so they are reviewed like anything else a reader is handed. They are the
    text of the GitHub Release: the release workflow refuses a tag whose commit has no notes for its
@@ -107,7 +151,8 @@ more, and both existed only because develop had been made to claim a number it w
 
    A publishing job that fails part way leaves a release holding some of its assets, and no run
    of the tag finishes it: the version is given up, as for a tag pushed for the wrong commit, and
-   the next is released.
+   the next is released. One that failed before attaching anything leaves a release holding
+   nothing, and running its failed jobs again attaches to it.
 
    The build reads the commit from git and writes it into every jar's manifest as
    `Implementation-Revision`, so a consumer that resolved `souther-compiler` can read the commit

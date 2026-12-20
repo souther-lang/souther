@@ -1,0 +1,730 @@
+#!/usr/bin/env bash
+# One step of releasing Souther.
+#
+#   bin/release-step <step> <version>
+#
+# The steps, in order: check, pr, set-version, tag, build, central, develop. docs/releasing.md says
+# what each one does. A version is three numbers: a release candidate or a snapshot is not released
+# this way.
+#
+# A step first looks at what GitHub, origin and Maven Central say has already happened. It finishes
+# at once if its work is already done. It waits if the work is still going on. It does its one thing
+# if the work has not started. It stops and says what a person has to do when only a person can do
+# it. What a step goes by is what those three say, not anything kept on this machine, so running a
+# step again goes on from where the last run stopped. A run killed with SIGKILL leaves its lock, its
+# scratch directory and any worktree it made; the next run names the lock, and nothing else left is
+# read. A step makes at most one change that cannot be taken
+# back: a push, a tag, a pull request, an upload. Asking GitHub to run a workflow it may do besides.
+#
+# What is released is what was checked. check and pr look at develop's tip. The merge of the
+# release pull request must hold the same tree as the commit they looked at. The version is set on
+# that merge and nothing after it, the commit that sets it changes nothing but what setting a
+# version changes, and the tag goes on that commit.
+#
+# Exit status:
+#   0  the step is done.
+#   3  the step stopped for a person. The last line printed says what to do, and macOS is asked to
+#      show it.
+#   1  the step refused or failed.
+#   2  the arguments are not a step and a version.
+#
+# Run it in one clone kept for releasing, not one being worked in, and run the bin/release-step of
+# develop's tip: the steps are this file as the checkout has it. A step that changes files does so
+# in a worktree of that clone at the commit origin has, and removes the worktree when it ends, so
+# the clone's own checkout is not changed, and the scripts a step runs besides this one are those of
+# the commit it works on. Two steps do not run at once in one clone.
+#
+# RELEASE_STEP_POLL is the number of seconds between two asks while waiting (30 by default).
+# RELEASE_STEP_WAIT caps every wait at that many seconds, so 0 asks once. A run of release.yml is
+# asked for only when none has appeared five minutes after the tag was made.
+#
+# Written for the bash macOS ships, 3.2, which does not keep `set -e` inside a command
+# substitution. So a function that works something out sets a variable named for what it works out,
+# and is called as a command of its own; `$(...)` is used for a command or one pipeline, whose
+# status the assignment carries.
+set -euo pipefail
+
+repo="souther-lang/souther"
+release_version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+here=""
+scratch=""
+work=""
+lock=""
+version=""
+poll="${RELEASE_STEP_POLL:-30}"
+
+usage() {
+    echo "usage: $0 <check|pr|set-version|tag|build|central|develop> <version>" >&2
+    exit 2
+}
+
+refuse() {
+    printf 'refused: %s\n' "$*" >&2
+    exit 1
+}
+
+for_a_person() {
+    printf 'stopped: %s\n' "$*" >&2
+    if command -v osascript > /dev/null; then
+        osascript -e 'on run argv' \
+            -e 'display notification (item 1 of argv) with title "Souther release"' \
+            -e 'end run' "$*" > /dev/null || true
+    fi
+    exit 3
+}
+
+finished() {
+    printf 'done: %s\n' "$*"
+    exit 0
+}
+
+cleanup() {
+    if [ -n "$work" ]; then
+        git -C "$here" worktree remove --force "$work" || true
+    fi
+    if [ -n "$scratch" ]; then
+        rm -rf "$scratch"
+    fi
+    if [ -n "$lock" ]; then
+        rmdir "$lock" || true
+    fi
+}
+
+# The REST API, the answer on standard output as it came, bytes included. Any failure refuses.
+github() {
+    if gh api "$@" > "$scratch/gh.out" 2> "$scratch/gh.err"; then
+        cat "$scratch/gh.out"
+        return 0
+    fi
+    cat "$scratch/gh.err" >&2
+    refuse "GitHub did not answer: gh api $*"
+}
+
+# The same, where not found is an answer: it returns 4 then.
+github_or_absent() {
+    if gh api "$@" > "$scratch/gh.out" 2> "$scratch/gh.err"; then
+        cat "$scratch/gh.out"
+        return 0
+    fi
+    if grep -q 'HTTP 404' "$scratch/gh.err"; then
+        return 4
+    fi
+    cat "$scratch/gh.err" >&2
+    refuse "GitHub did not answer: gh api $*"
+}
+
+# A wait's deadline in seconds since the epoch: the step's own limit, or RELEASE_STEP_WAIT if less.
+deadline_after() {
+    local limit="$1"
+    if [ -n "${RELEASE_STEP_WAIT:-}" ] && [ "$RELEASE_STEP_WAIT" -lt "$limit" ]; then
+        limit="$RELEASE_STEP_WAIT"
+    fi
+    echo $(( $(date +%s) + limit ))
+}
+
+past() {
+    [ "$(date +%s)" -ge "$1" ]
+}
+
+# A worktree of this clone at <commit>, as $work. One per run.
+at() {
+    work="$scratch/work"
+    git -C "$here" worktree add --quiet --detach "$work" "$1"
+}
+
+# pom_version: the version the root pom of <commit> declares. The root pom has no parent, so its
+# first <version> is the project's; a parent before it is refused rather than read as the version.
+pom_version() {
+    git -C "$here" show "$1:pom.xml" > "$scratch/pom.xml"
+    pom_version="$(awk -F'[<>]' '
+        /<parent>/ { exit 2 }
+        /<version>/ { print $3; found = 1; exit }
+        END { if (!found) exit 3 }
+    ' "$scratch/pom.xml")" || refuse "cannot read the version of the root pom at $1"
+}
+
+# ci: what CI said of a push of <sha>: passed, failed, running, or none.
+ci() {
+    local runs
+    runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=push&head_sha=$1&per_page=20")"
+    ci="$(printf '%s' "$runs" | jq -r '
+        [.workflow_runs[]] | sort_by(.created_at) | last
+        | if . == null then "none"
+          elif .status != "completed" then "running"
+          elif .conclusion == "success" then "passed"
+          else "failed" end')"
+}
+
+# nightly: what the slow tests said of <sha> on develop: passed, failed, running, or none, from the
+# newest runs, scheduled or started by hand. The nightly job checks develop out by name and writes
+# the commit it checked out as an annotation titled Tested, which is what ties a job to a commit. A
+# job still running may be testing <sha>, and so may a run not finished that lists no job yet, so
+# either makes the answer running. A run started by hand on another branch has no develop job.
+nightly() {
+    local sha="$1" runs id status jobs job annotations tested
+    runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=schedule&per_page=5")"
+    printf '%s' "$runs" | jq -c '.workflow_runs[]' > "$scratch/nightly-runs"
+    runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=5")"
+    printf '%s' "$runs" | jq -c '.workflow_runs[] | select(.head_branch == "develop")' >> "$scratch/nightly-runs"
+    jq -rs 'sort_by(.created_at) | reverse | .[] | "\(.id) \(.status)"' "$scratch/nightly-runs" > "$scratch/nightly-ids"
+    while read -r id status; do
+        jobs="$(github "repos/$repo/actions/runs/$id/jobs?per_page=100")"
+        if [ "$status" != completed ] && [ "$(printf '%s' "$jobs" | jq '.jobs | length')" -eq 0 ]; then
+            nightly=running
+            return 0
+        fi
+        job="$(printf '%s' "$jobs" | jq -c '[.jobs[] | select(.name == "nightly (develop)")] | first')"
+        if [ "$job" = null ]; then
+            continue
+        fi
+        if [ "$(printf '%s' "$job" | jq -r .status)" != completed ]; then
+            nightly=running
+            return 0
+        fi
+        annotations="$(github "repos/$repo/check-runs/$(printf '%s' "$job" | jq -r .id)/annotations?per_page=100")"
+        tested="$(printf '%s' "$annotations" | jq -r '[.[] | select(.title == "Tested")] | first | .message // ""')"
+        if [ "$tested" = "$sha" ]; then
+            if [ "$(printf '%s' "$job" | jq -r .conclusion)" = success ]; then
+                nightly=passed
+            else
+                nightly=failed
+            fi
+            return 0
+        fi
+    done < "$scratch/nightly-ids"
+    nightly=none
+}
+
+# What a release of develop at <sha> needs of it: the notes, the version develop carries, nothing on
+# main that develop does not have, CI passed on it, and the slow tests passed on it. Waits for CI
+# and for the slow tests, and asks once for the slow tests when no run of them checked <sha>.
+require_ready() {
+    local sha="$1" behind deadline asked=false
+    if ! git -C "$here" cat-file -e "$sha^{commit}" 2> /dev/null; then
+        refuse "this clone has not fetched $sha from origin yet: run the step again"
+    fi
+    if ! git -C "$here" cat-file -e "$sha:docs/releases/$version.md" 2> /dev/null \
+            || [ "$(git -C "$here" cat-file -s "$sha:docs/releases/$version.md")" -eq 0 ]; then
+        refuse "develop has no notes for $version: docs/releases/$version.md is missing or empty"
+    fi
+    pom_version "$sha"
+    if [ "$pom_version" != "$version-SNAPSHOT" ]; then
+        refuse "develop is at $pom_version, and a release of $version is cut from $version-SNAPSHOT"
+    fi
+    behind="$(git -C "$here" rev-list --count "$sha..origin/main")"
+    if [ "$behind" -ne 0 ]; then
+        refuse "main has $behind commits develop does not: take main into develop first"
+    fi
+
+    deadline="$(deadline_after 3600)"
+    while true; do
+        ci "$sha"
+        case "$ci" in
+            passed) break ;;
+            failed) refuse "CI failed on develop at $sha" ;;
+        esac
+        if past "$deadline"; then
+            for_a_person "CI has not finished on develop at $sha ($ci): run this step again later"
+        fi
+        sleep "$poll"
+    done
+    echo "CI passed on $sha"
+
+    deadline="$(deadline_after 3600)"
+    while true; do
+        nightly "$sha"
+        case "$nightly" in
+            passed) break ;;
+            failed) refuse "the slow tests failed on develop at $sha, or were cancelled: fix develop, or start them again on it with \`gh workflow run ci.yml --repo $repo --ref develop\`" ;;
+            none)
+                if [ "$asked" = false ]; then
+                    echo "no run of the slow tests checked $sha: asking for one"
+                    github -X POST "repos/$repo/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null
+                    asked=true
+                fi
+                ;;
+        esac
+        if past "$deadline"; then
+            for_a_person "the slow tests have not finished on develop at $sha ($nightly): run this step again later"
+        fi
+        sleep "$poll"
+    done
+    echo "the slow tests passed on $sha"
+}
+
+# pr: the release pull request, develop into main titled "Souther <version>", as JSON, or empty.
+pr() {
+    local prs count
+    prs="$(github --paginate "repos/$repo/pulls?state=all&base=main&head=souther-lang:develop&per_page=100")"
+    printf '%s' "$prs" | jq -s --arg t "Souther $version" '[.[][] | select(.title == $t)]' > "$scratch/prs"
+    count="$(jq length "$scratch/prs")"
+    if [ "$count" -gt 1 ]; then
+        refuse "$count pull requests are titled Souther $version: retitle all but the one to release"
+    fi
+    pr="$(jq -c '.[]' "$scratch/prs")"
+}
+
+# The commit of develop the pr step checked, as the body of the pull request <json> says.
+checked_in() {
+    printf '%s' "$1" | jq -r '.body // ""' | tr -d '\r' \
+        | sed -n 's/^release-step-checked: \([0-9a-f]\{40\}\)$/\1/p'
+}
+
+pr_body() {
+    printf '%s\n' \
+        "The notes are [docs/releases/$version.md](https://github.com/$repo/blob/develop/docs/releases/$version.md)." \
+        "" \
+        "\`bin/release-step pr $version\` checked the commit below: the notes are there, develop is at $version-SNAPSHOT, main holds nothing develop does not, and CI and the slow tests passed on it." \
+        "" \
+        "release-step-checked: $1"
+}
+
+# How a person merges #<number> so that what is merged is <sha> and nothing pushed since.
+merge_command() {
+    echo "gh pr merge $1 --repo $repo --merge --match-head-commit $2"
+}
+
+# merge: the merge commit of the release pull request, once it is merged at the commit checked and
+# holds what that commit holds and nothing else.
+merge() {
+    local checked head
+    pr
+    if [ -z "$pr" ] || [ "$(printf '%s' "$pr" | jq -r '.merged_at // ""')" = "" ]; then
+        refuse "the release pull request Souther $version is not merged: run the pr step"
+    fi
+    checked="$(checked_in "$pr")"
+    head="$(printf '%s' "$pr" | jq -r .head.sha)"
+    if [ "$checked" != "$head" ]; then
+        refuse "the release pull request was merged at $head, and what was checked is ${checked:-nothing}"
+    fi
+    merge="$(printf '%s' "$pr" | jq -r .merge_commit_sha)"
+    if ! git -C "$here" merge-base --is-ancestor "$merge" origin/main 2> /dev/null; then
+        refuse "main does not hold the merge of the release pull request, $merge"
+    fi
+    if [ "$(git -C "$here" rev-parse "$merge^{tree}")" != "$(git -C "$here" rev-parse "$checked^{tree}")" ]; then
+        refuse "the merge of the release pull request, $merge, holds something the commit checked, $checked, does not: something reached main that was not checked, so this version is not released"
+    fi
+}
+
+# bump: the commit on main that set the release version, the earliest of the commits back along
+# main's first parents from its tip that all declare it. Empty when main's tip does not.
+bump() {
+    local commit
+    bump=""
+    git -C "$here" rev-list --first-parent origin/main > "$scratch/main"
+    while read -r commit; do
+        pom_version "$commit"
+        if [ "$pom_version" != "$version" ]; then
+            break
+        fi
+        bump="$commit"
+    done < "$scratch/main"
+}
+
+# Refuses a <bump> that changes anything of <merge> but what bin/set-version.sh changes: the version
+# lines of the poms, and the copy of the schema kept for the version.
+only_the_version() {
+    local path
+    git -C "$here" diff --name-only "$1" "$2" > "$scratch/bumped"
+    while read -r path; do
+        case "$path" in
+            pom.xml | */pom.xml) ;;
+            "souther-compiler/src/test/resources/souther/compiler/schema/released/$version/"*) ;;
+            *) refuse "the commit that set $version on main, $2, changes $path, which setting the version does not: this version is not released, and the next is" ;;
+        esac
+    done < "$scratch/bumped"
+    git -C "$here" diff -U0 "$1" "$2" -- pom.xml '*/pom.xml' > "$scratch/bumped.diff"
+    if ! awk '/^(\+\+\+|---) / { next } /^[-+]/ && !/<version>/ { other = 1 } END { exit other }' "$scratch/bumped.diff"; then
+        refuse "the commit that set $version on main, $2, changes a line of a pom that is not a version: this version is not released, and the next is"
+    fi
+}
+
+# tagged: the commit v<version> is on, once origin has it as an annotated tag on the bump; empty
+# when origin has no such tag. A tag anywhere else is refused.
+tagged() {
+    local refs peeled
+    merge
+    bump
+    if [ -z "$bump" ]; then
+        refuse "main is not at $version: run the set-version step"
+    fi
+    if [ "$(git -C "$here" rev-parse "$bump^1")" != "$merge" ]; then
+        refuse "the commit that set $version on main, $bump, is not made on the merge of the release pull request, $merge: this version is not released, and the next is"
+    fi
+    only_the_version "$merge" "$bump"
+    tagged=""
+    refs="$(git -C "$here" ls-remote origin "refs/tags/v$version" "refs/tags/v$version^{}")"
+    if [ -z "$refs" ]; then
+        return 0
+    fi
+    peeled="$(printf '%s\n' "$refs" | awk -v ref="refs/tags/v$version^{}" '$2 == ref { print $1 }')"
+    if [ -z "$peeled" ]; then
+        refuse "v$version on origin is not an annotated tag, and a tag is not moved or deleted: release the next version instead"
+    fi
+    if [ "$peeled" != "$bump" ]; then
+        refuse "v$version is on $peeled and not on $bump, the commit that set the version. A tag is not moved: release the next version instead"
+    fi
+    tagged="$bump"
+}
+
+require_tagged() {
+    tagged
+    if [ -z "$tagged" ]; then
+        refuse "origin has no tag v$version: run the tag step"
+    fi
+}
+
+# runs: the runs of release.yml on <commit>, oldest first, as a JSON array.
+runs() {
+    local found
+    found="$(github "repos/$repo/actions/workflows/release.yml/runs?branch=v$version&per_page=20")"
+    runs="$(printf '%s' "$found" | jq -c --arg sha "$1" '[.workflow_runs[] | select(.head_sha == $sha)] | sort_by(.created_at)')"
+}
+
+# release: what the release v<version> holds: complete, partial, or none. Complete is every file
+# SHA256SUMS names, SHA256SUMS itself, and central-bundle.zip.sha256. A draft is none: GitHub does
+# not give a draft by its tag.
+release() {
+    local found status id name
+    if found="$(github_or_absent "repos/$repo/releases/tags/v$version")"; then
+        :
+    else
+        status=$?
+        if [ "$status" -ne 4 ]; then
+            exit "$status"
+        fi
+        release=none
+        return 0
+    fi
+    printf '%s' "$found" | jq -r '.assets[].name' > "$scratch/assets"
+    # A release holding nothing is one a publishing job made and failed to attach to, and running
+    # that job again attaches to it: release.yml attaches to a release only while it holds nothing.
+    if [ ! -s "$scratch/assets" ]; then
+        release=none
+        return 0
+    fi
+    id="$(printf '%s' "$found" | jq -r '.assets[] | select(.name == "SHA256SUMS") | .id')"
+    release=partial
+    if [ -z "$id" ]; then
+        return 0
+    fi
+    github "repos/$repo/releases/assets/$id" -H "Accept: application/octet-stream" > "$scratch/SHA256SUMS"
+    awk '{ sub(/^\*/, "", $2); print $2 }' "$scratch/SHA256SUMS" > "$scratch/wanted"
+    printf '%s\n' SHA256SUMS central-bundle.zip.sha256 >> "$scratch/wanted"
+    while read -r name; do
+        if ! grep -qxF "$name" "$scratch/assets"; then
+            return 0
+        fi
+    done < "$scratch/wanted"
+    release=complete
+}
+
+# central: served when Maven Central serves the release's compiler pom, absent when it answers that
+# it has none. Any other answer refuses: it says nothing about whether the release is there.
+central() {
+    local url code
+    url="https://repo1.maven.org/maven2/org/souther-lang/souther-compiler/$version/souther-compiler-$version.pom"
+    code="$(curl -q -sS -L -I -o /dev/null -w '%{http_code}' "$url")" || refuse "Maven Central did not answer for $url"
+    case "$code" in
+        200) central=served ;;
+        404) central=absent ;;
+        *) refuse "Maven Central answered $code for $url" ;;
+    esac
+}
+
+# bundle: the central-bundle.zip of the run of <commit> whose digest the release records,
+# downloaded into the scratch directory.
+bundle() {
+    local found id recorded run artifacts artifact actual
+    found="$(github "repos/$repo/releases/tags/v$version")"
+    id="$(printf '%s' "$found" | jq -r '.assets[] | select(.name == "central-bundle.zip.sha256") | .id')"
+    github "repos/$repo/releases/assets/$id" -H "Accept: application/octet-stream" > "$scratch/recorded"
+    recorded="$(awk '{ print $1; exit }' "$scratch/recorded")"
+    runs "$1"
+    printf '%s' "$runs" | jq -r 'reverse | .[] | select(.conclusion == "success") | .id' > "$scratch/runs"
+    while read -r run; do
+        artifacts="$(github "repos/$repo/actions/runs/$run/artifacts")"
+        artifact="$(printf '%s' "$artifacts" \
+            | jq -r '[.artifacts[] | select(.name == "central-bundle" and .expired == false)] | first | .id // ""')"
+        if [ -z "$artifact" ]; then
+            continue
+        fi
+        github "repos/$repo/actions/artifacts/$artifact/zip" > "$scratch/$run.zip"
+        unzip -q -o "$scratch/$run.zip" -d "$scratch/$run"
+        actual="$(openssl dgst -sha256 -r "$scratch/$run/central-bundle.zip")"
+        if [ "${actual%% *}" = "$recorded" ]; then
+            bundle="$scratch/$run/central-bundle.zip"
+            return 0
+        fi
+    done < "$scratch/runs"
+    refuse "no run of v$version kept the bundle the release records, and a run keeps it 90 days"
+}
+
+# said: how many comments on <issue> are exactly <text>, of all its comments.
+said() {
+    local comments
+    comments="$(github --paginate "repos/$repo/issues/$1/comments?per_page=100")"
+    said="$(printf '%s' "$comments" | jq -s --arg text "$2" '[.[][] | select(.body == $text)] | length')"
+}
+
+step_check() {
+    require_ready "$(git -C "$here" rev-parse origin/develop)"
+    finished "develop's tip can be released as $version"
+}
+
+step_pr() {
+    local tip created number head checked state
+    pr
+    if [ -z "$pr" ]; then
+        tip="$(git -C "$here" rev-parse origin/develop)"
+        require_ready "$tip"
+        pr_body "$tip" > "$scratch/body"
+        created="$(github -X POST "repos/$repo/pulls" -f title="Souther $version" -f head=develop \
+            -f base=main -F body=@"$scratch/body")"
+        number="$(printf '%s' "$created" | jq -r .number)"
+        for_a_person "opened $(printf '%s' "$created" | jq -r .html_url). Merge it as the commit checked, \`$(merge_command "$number" "$tip")\`, then run the pr step again"
+    fi
+    number="$(printf '%s' "$pr" | jq -r .number)"
+    head="$(printf '%s' "$pr" | jq -r .head.sha)"
+    checked="$(checked_in "$pr")"
+    state="$(printf '%s' "$pr" | jq -r 'if .merged_at then "merged" else .state end')"
+    case "$state" in
+        merged)
+            if [ "$checked" != "$head" ]; then
+                refuse "#$number was merged at $head, and what was checked is ${checked:-nothing}: this version is not released"
+            fi
+            finished "#$number is merged at $head, the commit that was checked"
+            ;;
+        closed)
+            refuse "#$number was closed without being merged: reopen it, or retitle it so this step opens another"
+            ;;
+    esac
+    # Open. develop moved since it was checked, so the pull request now holds what was not.
+    if [ "$checked" != "$head" ]; then
+        require_ready "$head"
+        pr_body "$head" > "$scratch/body"
+        github -X PATCH "repos/$repo/pulls/$number" -F body=@"$scratch/body" > /dev/null
+    fi
+    # Asked again on every run, as main can move while the pull request waits for a person.
+    if [ "$(git -C "$here" rev-list --count "$head..origin/main")" -ne 0 ]; then
+        refuse "main has commits #$number does not, so its merge would hold what was not checked: take main into develop first"
+    fi
+    for_a_person "merge #$number as the commit checked, \`$(merge_command "$number" "$head")\`, then run the pr step again"
+}
+
+step_set_version() {
+    local tip
+    merge
+    pom_version origin/main
+    if [ "$pom_version" = "$version" ]; then
+        bump
+        finished "main is at $version, set by $bump"
+    fi
+    if [ "$pom_version" != "$version-SNAPSHOT" ]; then
+        refuse "main is at $pom_version, which is neither $version nor the snapshot it is set from"
+    fi
+    tip="$(git -C "$here" rev-parse origin/main)"
+    if [ "$tip" != "$merge" ]; then
+        refuse "main has moved past the merge of the release pull request, $merge, to $tip, which was not checked: this version is not released"
+    fi
+    at "$tip"
+    "$work/bin/set-version.sh" "$version"
+    git -C "$work" commit --quiet -am "Bump the reactor to $version"
+    git -C "$work" push --quiet origin "HEAD:refs/heads/main"
+    finished "main is at $version"
+}
+
+step_tag() {
+    tagged
+    if [ -n "$tagged" ]; then
+        finished "v$version is on $tagged"
+    fi
+    git -C "$here" tag -a "v$version" -m "Souther $version" "$bump"
+    git -C "$here" push --quiet origin "refs/tags/v$version"
+    finished "v$version is on $bump"
+}
+
+step_build() {
+    local deadline appear active last url attempt asked=""
+    require_tagged
+    deadline="$(deadline_after 7200)"
+    # Counted from the tag, so a step run again later or with a short wait asks only once the push
+    # of the tag has had its time to start a run.
+    appear="$(git -C "$here" for-each-ref --format='%(taggerdate:unix)' "refs/tags/v$version")"
+    appear=$(( appear + 300 ))
+    while true; do
+        runs "$tagged"
+        active="$(printf '%s' "$runs" | jq '[.[] | select(.status != "completed")] | length')"
+        if [ "$active" -eq 0 ]; then
+            release
+            case "$release" in
+                complete)
+                    finished "the release v$version holds every asset"
+                    ;;
+                partial)
+                    refuse "the release v$version holds some of its assets and no run is going on. Give the version up: make the release a prerelease so it is not the latest, and release the next version"
+                    ;;
+            esac
+            last="$(printf '%s' "$runs" | jq -c 'last')"
+            if [ "$last" = null ]; then
+                # The tag's push starts a run. If none has appeared five minutes after the tag was
+                # made, one is asked for.
+                if [ -z "$asked" ] && past "$appear"; then
+                    echo "no run of release.yml on v$version: asking for one"
+                    github -X POST "repos/$repo/actions/workflows/release.yml/dispatches" -f ref="v$version" > /dev/null
+                    asked=dispatched
+                fi
+            else
+                url="$(printf '%s' "$last" | jq -r .html_url)"
+                if [ "$(printf '%s' "$last" | jq -r .conclusion)" = success ]; then
+                    refuse "$url passed and the release v$version holds nothing"
+                fi
+                attempt="$(printf '%s' "$last" | jq -r '"\(.id) \(.run_attempt)"')"
+                if [ "${attempt##* }" -ge 3 ]; then
+                    refuse "$url failed three times"
+                fi
+                if [ "$asked" != "$attempt" ]; then
+                    echo "$url failed: running its failed jobs again"
+                    github -X POST "repos/$repo/actions/runs/${attempt%% *}/rerun-failed-jobs" > /dev/null
+                    asked="$attempt"
+                fi
+            fi
+        fi
+        if past "$deadline"; then
+            for_a_person "release.yml has not finished on v$version: run the build step again later"
+        fi
+        sleep "$poll"
+    done
+}
+
+# Uploading is said on the release pull request just before it starts and once Central has
+# published, so a run that finds the first without the second does not upload again. The first is
+# said by bin/publish-to-central.sh's SOUTHER_BEFORE_UPLOAD, after everything that can fail without
+# uploading, so a failure there says nothing.
+step_central() {
+    local number uploading published deadline
+    require_tagged
+    release
+    if [ "$release" != complete ]; then
+        refuse "the release v$version does not hold every asset: run the build step"
+    fi
+    central
+    if [ "$central" = served ]; then
+        finished "Maven Central serves $version"
+    fi
+    number="$(printf '%s' "$pr" | jq -r .number)"
+    uploading="release-step: uploading souther-$version to Maven Central"
+    published="release-step: Maven Central has published souther-$version"
+    said "$number" "$published"
+    if [ "$said" -eq 0 ]; then
+        said "$number" "$uploading"
+        if [ "$said" -ne 0 ]; then
+            for_a_person "an upload of souther-$version was started and nothing says it was published. Look for it on https://central.sonatype.com/publishing/deployments. Published: run the central step again once Maven Central serves it. Failed: delete the comment on #$number that says it was uploading, then run the central step again"
+        fi
+        bundle "$tagged"
+        at "$tagged"
+        printf '#!/usr/bin/env bash\nset -euo pipefail\ngh api -X POST %q -f %q > /dev/null\n' \
+            "repos/$repo/issues/$number/comments" "body=$uploading" > "$scratch/before-upload"
+        chmod +x "$scratch/before-upload"
+        if ! SOUTHER_BEFORE_UPLOAD="$scratch/before-upload" "$work/bin/publish-to-central.sh" "$bundle"; then
+            said "$number" "$uploading"
+            if [ "$said" -eq 0 ]; then
+                refuse "bin/publish-to-central.sh failed before it uploaded anything: run the central step again once what it says is put right"
+            fi
+            refuse "the upload of souther-$version did not end as published. Look for it on https://central.sonatype.com/publishing/deployments. Published: run the central step again once Maven Central serves it. Not there, or failed: delete the comment on #$number that says it was uploading, then run the central step again"
+        fi
+        github -X POST "repos/$repo/issues/$number/comments" -f body="$published" > /dev/null
+    fi
+    deadline="$(deadline_after 7200)"
+    while true; do
+        central
+        if [ "$central" = served ]; then
+            finished "Maven Central serves $version"
+        fi
+        if past "$deadline"; then
+            for_a_person "Maven Central has published $version and does not serve it yet: run the central step again later"
+        fi
+        sleep "$poll"
+    done
+}
+
+step_develop() {
+    local tip next major minor patch
+    require_tagged
+    central
+    if [ "$central" != served ]; then
+        refuse "Maven Central does not serve $version yet: run the central step"
+    fi
+    if git -C "$here" merge-base --is-ancestor "$tagged" origin/develop; then
+        pom_version origin/develop
+        if [ "$pom_version" = "$version" ] || [ "$pom_version" = "$version-SNAPSHOT" ]; then
+            refuse "develop holds v$version and is at $pom_version: set it to the next snapshot by hand"
+        fi
+        finished "develop holds v$version and is at $pom_version"
+    fi
+    IFS=. read -r major minor patch <<< "$version"
+    next="$major.$minor.$((patch + 1))-SNAPSHOT"
+    tip="$(git -C "$here" rev-parse origin/develop)"
+    at "$tip"
+    if ! git -C "$work" merge --quiet --no-commit --no-ff origin/main; then
+        git -C "$work" merge --abort || true
+        refuse "main does not merge into develop without a conflict: take it in by hand, as docs/releasing.md says"
+    fi
+    "$work/bin/set-version.sh" "$next"
+    git -C "$work" commit --quiet -am "Take develop to the snapshot after the release"
+    git -C "$work" push --quiet origin "HEAD:refs/heads/develop"
+    finished "develop holds v$version and is at $next"
+}
+
+main() {
+    local step tool common name value
+    if [ "$#" -ne 2 ]; then
+        usage
+    fi
+    step="$1"
+    version="$2"
+    case "$step" in
+        check | pr | set-version | tag | build | central | develop) ;;
+        *) usage ;;
+    esac
+    if [[ ! "$version" =~ $release_version ]]; then
+        refuse "$version is not a version released this way: three numbers, nothing after them"
+    fi
+    for name in RELEASE_STEP_POLL RELEASE_STEP_WAIT; do
+        eval "value=\${$name:-0}"
+        # No leading zero: bash would read the number as octal.
+        if [[ ! "$value" =~ ^(0|[1-9][0-9]*)$ ]]; then
+            refuse "$name is $value, and it is a number of seconds"
+        fi
+    done
+    for tool in git gh jq curl openssl unzip awk; do
+        if ! command -v "$tool" > /dev/null; then
+            refuse "$tool is not on the PATH"
+        fi
+    done
+
+    here="$(cd "$(dirname "$0")/.." && pwd)"
+    common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)"
+    if ! mkdir "$common/release-step.lock" 2> /dev/null; then
+        refuse "another release step is running in this clone. If none is, remove $common/release-step.lock"
+    fi
+    lock="$common/release-step.lock"
+    trap cleanup EXIT
+    scratch="$(mktemp -d "${TMPDIR:-/tmp}/release-step.XXXXXX")"
+    git -C "$here" worktree prune
+    # origin says what has happened, so a tag here that origin does not have, or has elsewhere, goes.
+    git -C "$here" fetch --quiet --prune --prune-tags --force --tags origin
+
+    case "$step" in
+        check) step_check ;;
+        pr) step_pr ;;
+        set-version) step_set_version ;;
+        tag) step_tag ;;
+        build) step_build ;;
+        central) step_central ;;
+        develop) step_develop ;;
+    esac
+}
+
+main "$@"

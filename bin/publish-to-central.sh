@@ -27,6 +27,8 @@
 # rehearses on a pull request: the attestation and the release's record are not asked, and the
 # poms are this checkout's. Nothing is uploaded without both.
 #
+# SOUTHER_BEFORE_UPLOAD names a program to run just before the upload; see where it is run.
+#
 # usage: bin/publish-to-central.sh [--rehearse [--untagged]] <central-bundle.zip>
 set -euo pipefail
 
@@ -124,17 +126,20 @@ fi
 
 # What the release must hold is the reactor's to say, as its tag holds it. Its poms are read from
 # the tag, whatever this checkout is at; a rehearsal has no tag, and is run in the tree it built.
+# git is run at the top of the clone, as it reads a path in a pathspec from where it runs.
 here="$(cd "$(dirname "$0")" && pwd)"
+top="$(cd "$here/.." && pwd)"
 if [ "$untagged" = false ]; then
-    if ! git -C "$here" rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+    if ! git -C "$top" rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
         echo "this clone has no tag v$version: fetch the tags, whose poms say what it publishes" >&2
         exit 1
     fi
     reactor="$scratch/reactor"
     mkdir "$reactor"
-    git -C "$here" archive "v$version" -- pom.xml ':(glob)*/pom.xml' | tar -x -C "$reactor"
+    git -C "$top" archive -o "$scratch/poms.tar" "v$version" -- pom.xml ':(glob)*/pom.xml'
+    tar -x -C "$reactor" -f "$scratch/poms.tar"
 else
-    reactor="$(cd "$here/.." && pwd)"
+    reactor="$top"
 fi
 java "$here/RequireCentralBundle.java" "$reactor" "$given"
 
@@ -222,6 +227,16 @@ unset username password
 central() {
     printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --silent --show-error --fail-with-body -K - "$@"
 }
+
+# What a caller has to know before an upload may have begun, it says in SOUTHER_BEFORE_UPLOAD: a
+# program run here, after everything that can fail without uploading, and nothing is uploaded if it
+# fails. bin/release-step records there that an upload is starting.
+if [ -n "${SOUTHER_BEFORE_UPLOAD:-}" ]; then
+    if ! "$SOUTHER_BEFORE_UPLOAD"; then
+        echo "$SOUTHER_BEFORE_UPLOAD failed, and nothing was uploaded" >&2
+        exit 1
+    fi
+fi
 
 echo "uploading $(basename "$bundle")"
 deployment="$(central -X POST -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=souther-$version")"
