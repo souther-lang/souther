@@ -62,9 +62,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             #!/usr/bin/env bash
             set -euo pipefail
             [ "${FAKE_FAILS:-}" != set-version ]
-            printf '<project>\\n    <version>%s</version>\\n</project>\\n' "$1" > "$(dirname "$0")/../pom.xml"
+            top="$(dirname "$(dirname "$0")")"
+            printf '<project>\\n    <version>%s</version>\\n</project>\\n' "$1" > "$top/pom.xml"
             if [ "${FAKE_SETS_MORE:-}" = true ]; then
-                printf 'and more\\n' >> "$(dirname "$0")/../docs/releases/0.5.2.md"
+                printf 'and more\\n' >> "$top/docs/releases/0.5.2.md"
             fi
             """;
 
