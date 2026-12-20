@@ -8,6 +8,7 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.TypeSymbol;
 import souther.test.CompiledClasses;
+import souther.test.SealedHierarchy;
 
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.constantpool.StringEntry;
@@ -178,20 +179,7 @@ class TheAbiIsSpelledInOnePlaceTest {
 
         Set<Class<?>> placed = new HashSet<>(spelled);
         placed.addAll(SPELLED_AS_THE_DECLARATION);
-        assertEquals(kinds(GeneratedClass.class), placed);
-    }
-
-    /** The records under {@code type}, through every sealed interface between. */
-    private static Set<Class<?>> kinds(Class<?> type) {
-        Set<Class<?>> out = new HashSet<>();
-        for (Class<?> each : type.getPermittedSubclasses()) {
-            if (each.isSealed()) {
-                out.addAll(kinds(each));
-            } else {
-                out.add(each);
-            }
-        }
-        return out;
+        assertEquals(SealedHierarchy.leaves(GeneratedClass.class), placed);
     }
 
     /** What the ABI adds to the name of a kind of class, as the scan looks for it. */

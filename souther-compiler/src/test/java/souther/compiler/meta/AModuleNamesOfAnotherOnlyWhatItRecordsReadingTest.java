@@ -2,7 +2,9 @@ package souther.compiler.meta;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.query.Compilation;
+import souther.compiler.types.TypeSymbol;
 
 import org.junit.jupiter.api.Test;
 
@@ -18,7 +20,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * class can: calling a behavior by name, building a stage, holding a dependency, reading a field,
  * reading a published value, taking an answer apart through a bridge case, and holding a value of
  * the other module's data in a data of its own, which its codecs read and write through the other
- * data's.
+ * data's. The module reached is {@code lib.class}, whose package is {@code lib.class$}, so a class
+ * is held to its module by the module its package is written for and not by the package itself.
+ *
+ * <p>A class named is accounted for by a recorded declaration or by a recorded fact, and the fixture
+ * goes both ways: what it reaches is said of each.
  *
  * <p>One direction only, and on purpose. A class can depend on another module's declaration without
  * naming any class of it — one holding a behavior of one input keeps it as the runtime's unary
@@ -34,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AModuleNamesOfAnotherOnlyWhatItRecordsReadingTest {
 
     private static final List<String> REACHING_EVERY_WAY = List.of("""
-            module lib.c exposing ( Money, Late, rate, twice, step : Int, limit, pick )
+            module lib.class exposing ( Money, Late, rate, twice, step : Int, limit, pick )
             data Money = { amount: Int }
             data Late
             behavior rate : (n: Int, m: Int) -> Int
@@ -48,7 +54,7 @@ class AModuleNamesOfAnotherOnlyWhatItRecordsReadingTest {
             let pick (n) = if n > 0 then n else Late
             """, """
             module lib.b exposing ( Wallet, read, use, again : Int, capped, charged, chosen )
-            import lib.c ( Money, Late, rate, twice, step, limit, pick )
+            import lib.class ( Money, Late, rate, twice, step, limit, pick )
             data Wallet = { cash: Money }
             behavior read : (m: Money) -> Int
             let read (m) = m.amount
@@ -69,7 +75,7 @@ class AModuleNamesOfAnotherOnlyWhatItRecordsReadingTest {
     void everyClassOfAnotherModuleNamedIsOfADeclarationRecordedAsRead() {
         Compilation compiled = ACompiledModel.compiles(
                 Compilation.ofSources(REACHING_EVERY_WAY, ModulePath.of(Map.of())));
-        assertEquals(Set.of("lib.b", "lib.c"), Set.copyOf(compiled.modules()),
+        assertEquals(Set.of("lib.b", "lib.class"), Set.copyOf(compiled.modules()),
                 "the fixture compiles, or it reaches nothing");
 
         WhatAModuleNamesOfAnother named = WhatAModuleNamesOfAnother.in(compiled);
@@ -80,6 +86,11 @@ class AModuleNamesOfAnotherOnlyWhatItRecordsReadingTest {
         assertEquals(Set.of(GeneratedClass.Value.class, GeneratedClass.Codec.class,
                         GeneratedClass.Behaviors.class, GeneratedClass.BehaviorInterface.class,
                         GeneratedClass.BehaviorImpl.class, GeneratedClass.Values.class),
-                named.kindsNamed(), "the kinds of lib.c's classes the fixture reaches");
+                named.kindsNamed(), "the kinds of lib.class's classes the fixture reaches");
+        // The bridge case through which chosen takes pick's answer apart is lib.class's, as the union
+        // is, and no declaration accounts for it: the fact chosen records of pick names it.
+        assertEquals(Set.of(SoutherJvmAbi.nameOf(new GeneratedClass.BridgeCase("lib.class",
+                        TypeSymbol.primitive("Int"))).binaryName()),
+                named.namedThroughFacts(), "the classes of lib.class a recorded fact accounts for");
     }
 }

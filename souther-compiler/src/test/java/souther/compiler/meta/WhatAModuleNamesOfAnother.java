@@ -27,16 +27,21 @@ import java.util.regex.Pattern;
  * The classes of another module that each module of a compilation names in its constant pools, held
  * to the declarations the module records it was built against.
  *
- * <p>A named class is accounted for when it is one {@link DeclarationClasses} gives for a recorded
- * declaration, or a class a recorded fact names.
+ * <p>A named class is accounted for in one of two ways: it is one {@link DeclarationClasses} gives
+ * for a recorded declaration, or a recorded fact names it. Which class went which way is kept, so a
+ * fixture can say it took both. The module a class is of is the one its package is written for
+ * ({@link SoutherJvmAbi#moduleIn}), which is not the package where a part of the module's name is a
+ * word Java keeps.
  *
- * @param unrecorded each class naming another module's class that nothing recorded accounts for,
- *                   as "{@code <class> names <class>}"
- * @param kindsNamed the kinds of the classes named that a recorded declaration accounts for
- * @param named      how many times a class named a class of another module
+ * @param unrecorded         each class naming another module's class that nothing recorded
+ *                           accounts for, as "{@code <class> names <class>}"
+ * @param kindsNamed         the kinds of the classes named that a recorded declaration accounts for
+ * @param namedThroughFacts  the classes named that a recorded fact accounts for, and no declaration
+ * @param named              how many times a class named a class of another module
  */
 record WhatAModuleNamesOfAnother(List<String> unrecorded,
-                                 Set<Class<? extends GeneratedClass>> kindsNamed, int named) {
+                                 Set<Class<? extends GeneratedClass>> kindsNamed,
+                                 Set<String> namedThroughFacts, int named) {
 
     private static final Pattern DESCRIPTOR = Pattern.compile("L([^;()\\[]+);");
 
@@ -54,6 +59,7 @@ record WhatAModuleNamesOfAnother(List<String> unrecorded,
         }
         List<String> unrecorded = new ArrayList<>();
         Set<Class<? extends GeneratedClass>> kinds = new HashSet<>();
+        Set<String> throughFacts = new HashSet<>();
         int named = 0;
         PublishedClasses published = ModulePath.of(all).declarations();
         for (Map.Entry<String, Map<String, ClassFileImage>> module : byModule.entrySet()) {
@@ -68,13 +74,16 @@ record WhatAModuleNamesOfAnother(List<String> unrecorded,
                     GeneratedClass generated = recorded.generated().get(each);
                     if (generated != null) {
                         kinds.add(generated.getClass());
-                    } else if (!recorded.said().contains(each)) {
+                    } else if (recorded.said().contains(each)) {
+                        throughFacts.add(each);
+                    } else {
                         unrecorded.add(clazz.getKey() + " names " + each);
                     }
                 }
             }
         }
-        return new WhatAModuleNamesOfAnother(List.copyOf(unrecorded), Set.copyOf(kinds), named);
+        return new WhatAModuleNamesOfAnother(List.copyOf(unrecorded), Set.copyOf(kinds),
+                Set.copyOf(throughFacts), named);
     }
 
     /** The names declarations a module records reading account for. */
@@ -122,7 +131,7 @@ record WhatAModuleNamesOfAnother(List<String> unrecorded,
     /** The module among {@code modules} whose package {@code binaryName} is in, or null. */
     private static String moduleOf(String binaryName, Set<String> modules) {
         int dot = binaryName.lastIndexOf('.');
-        String pkg = dot < 0 ? "" : binaryName.substring(0, dot);
-        return modules.contains(pkg) ? pkg : null;
+        String module = SoutherJvmAbi.moduleIn(dot < 0 ? "" : binaryName.substring(0, dot));
+        return modules.contains(module) ? module : null;
     }
 }

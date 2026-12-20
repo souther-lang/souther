@@ -4,6 +4,7 @@ import souther.architecture.WhatASignatureReaches.Scope;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.ExpandedClauseLookup;
 import souther.compiler.check.Symbols;
+import souther.test.SealedHierarchy;
 import souther.test.Signatures;
 
 import org.junit.jupiter.api.Test;
@@ -74,7 +75,7 @@ class HowARuleThatGovernsADeclarationIsAskedForTest {
     private static Set<String> worlds() {
         Set<String> out = new LinkedHashSet<>();
         out.add(internal(Symbols.class));
-        for (Class<?> each : Symbols.class.getPermittedSubclasses()) {
+        for (Class<?> each : SealedHierarchy.under(Symbols.class)) {
             out.add(internal(each));
         }
         return out;
@@ -84,7 +85,7 @@ class HowARuleThatGovernsADeclarationIsAskedForTest {
     private static Set<String> declarationNodes() {
         Set<String> out = new LinkedHashSet<>();
         out.add(A_DECLARATION);
-        for (Class<?> each : Hir.Def.class.getPermittedSubclasses()) {
+        for (Class<?> each : SealedHierarchy.under(Hir.Def.class)) {
             out.add(internal(each));
         }
         return out;

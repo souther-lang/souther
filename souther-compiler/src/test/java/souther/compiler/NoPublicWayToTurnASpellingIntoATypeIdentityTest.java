@@ -13,6 +13,7 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.TypeSymbol;
 import souther.test.RepositoryJavaSources;
+import souther.test.SealedHierarchy;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -146,9 +147,7 @@ class NoPublicWayToTurnASpellingIntoATypeIdentityTest {
                 souther.compiler.types.TypeSymbols.class,
                 souther.compiler.check.Declarations.class, souther.compiler.check.TypeScope.class,
                 souther.compiler.check.Registry.class, Symbols.class, Hir.Def.class));
-        java.util.Collections.addAll(read, TypeSymbol.class.getPermittedSubclasses());
-        java.util.Collections.addAll(read,
-                TypeSymbol.OfLanguage.class.getPermittedSubclasses());
+        read.addAll(SealedHierarchy.under(TypeSymbol.class));
         for (Class<?> c : read) {
             for (Method m : c.getMethods()) {
                 if (!List.of(m.getParameterTypes()).contains(souther.compiler.types.TypeKey.class)) {

@@ -11,6 +11,7 @@ import souther.compiler.query.Linkages;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
+import souther.test.SealedHierarchy;
 
 import org.junit.jupiter.api.Test;
 
@@ -370,11 +371,7 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
         assertEquals(Set.of(), unaccounted, "classes emitted of no kind this test names");
 
         Set<Class<?>> emitted = CLASSES.keySet().stream().map(kinds::get).collect(Collectors.toSet());
-        Set<Class<?>> every = new HashSet<>();
-        for (Class<?> each : GeneratedClass.class.getPermittedSubclasses()) {
-            every.addAll(each.isInterface() ? Arrays.asList(each.getPermittedSubclasses())
-                    : List.of(each));
-        }
+        Set<Class<?>> every = new HashSet<>(SealedHierarchy.leaves(GeneratedClass.class));
         every.remove(GeneratedClass.BehaviorStandIn.class);
         Set<Class<?>> missing = new HashSet<>(every);
         missing.removeAll(emitted);

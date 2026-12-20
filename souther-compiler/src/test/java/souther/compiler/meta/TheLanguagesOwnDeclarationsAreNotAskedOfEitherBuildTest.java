@@ -7,6 +7,7 @@ import souther.compiler.DefaultStdlib;
 import souther.compiler.Reserved;
 import souther.compiler.query.Compilation;
 import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.query.Output;
 
 import java.util.ArrayList;
@@ -207,11 +208,11 @@ class TheLanguagesOwnDeclarationsAreNotAskedOfEitherBuildTest {
             return asked.stream().filter(name -> Reserved.isNamespace(moduleOf(name))).toList();
         }
 
-        /** The module part of a binary name — everything before the last dot, which is where the
-         *  class the declarations are stamped on hangs. */
+        /** The module a binary name is of: the one its package — everything before the last dot,
+         *  which is where the class the declarations are stamped on hangs — is written for. */
         private static String moduleOf(String binaryName) {
             int dot = binaryName.lastIndexOf('.');
-            return dot < 0 ? binaryName : binaryName.substring(0, dot);
+            return SoutherJvmAbi.moduleIn(dot < 0 ? binaryName : binaryName.substring(0, dot));
         }
     }
 
