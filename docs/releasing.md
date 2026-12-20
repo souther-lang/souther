@@ -18,7 +18,7 @@ one step per run, in this order:
 | `tag` | Tags the commit that set the version, if it changes nothing else, and pushes the tag | 5 |
 | `build` | Waits for the release workflow, and runs a failed run's failed jobs again until the run has had three attempts. Starts the workflow if the tag's push has not, five minutes after the tag was made | 5 |
 | `central` | Publishes the bundle the release records to Maven Central and waits until Central serves it | 6 |
-| `develop` | Takes main into develop and moves develop to the next snapshot | 7 |
+| `develop` | Takes main into develop and moves develop to the snapshot of the next patch version; a minor release next sets its own by hand | 7 |
 
 Run it in a clone kept for releasing, with develop's tip checked out: the steps are the checkout's
 `bin/release-step`. A step that changes files does so in a worktree of its own at the commit origin
@@ -26,14 +26,17 @@ has, so the clone's checkout is not changed, and two steps do not run at once in
 decides what to do from what GitHub,
 origin and Maven Central say has already happened, and keeps nothing on the machine. So a step that
 stopped is run again, and goes on from where it stopped. It ends with status 0 when it is done, 3
-when it stopped for a person (the last line says what to do), and 1 when it refused.
+when it stopped for a person (the last line says what to do), and 1 when it refused or a command it
+ran failed (the last line says which). The lock is the clone's, so run the steps from one clone
+only: two clones running `central` at once could both upload.
 
 What is released is what was checked. `pr` writes the commit it checked into the pull request and
 says to merge with `gh pr merge <number> --merge --match-head-commit <commit>`, so nothing pushed to
 develop since goes in, and refuses to leave it to be merged while main holds a commit it does not.
 The steps after it refuse a merge whose tree is not that commit's, a main that moved past the merge
 before the version was set, a version set anywhere but on the merge, and a commit setting it that
-changes anything but the poms' version lines and the schema kept for the version. Any of these
+changes anything but pom lines from `<version>X.Y.Z-SNAPSHOT</version>` to `<version>X.Y.Z</version>`
+and a new copy of the shipped schema kept for the version. Any of these
 gives the version up, as a tag on the wrong commit does.
 
 The slow tests are the ones the nightly job runs. The job checks its branch out by name, so it writes

@@ -25,7 +25,8 @@
 #   0  the step is done.
 #   3  the step stopped for a person. The last line printed says what to do, and macOS is asked to
 #      show it.
-#   1  the step refused or failed.
+#   1  the step refused, and the last line says why; or a command it ran failed, and the last line
+#      says so after what the command said.
 #   2  the arguments are not a step and a version.
 #
 # Run it in one clone kept for releasing, not one being worked in, and run the bin/release-step of
@@ -59,12 +60,23 @@ usage() {
     exit 2
 }
 
+# How a run ended is said by one of the three below, and they leave a mark in the scratch directory,
+# where a command substitution they run in can leave it too. A run that ends with no mark ended
+# where a command failed, and cleanup says so.
+said_how_it_ended() {
+    if [ -n "$scratch" ]; then
+        : > "$scratch/ended"
+    fi
+}
+
 refuse() {
+    said_how_it_ended
     printf 'refused: %s\n' "$*" >&2
     exit 1
 }
 
 for_a_person() {
+    said_how_it_ended
     printf 'stopped: %s\n' "$*" >&2
     if command -v osascript > /dev/null; then
         osascript -e 'on run argv' \
@@ -75,11 +87,16 @@ for_a_person() {
 }
 
 finished() {
+    said_how_it_ended
     printf 'done: %s\n' "$*"
     exit 0
 }
 
 cleanup() {
+    local status=$? ended=true
+    if [ ! -e "$scratch/ended" ]; then
+        ended=false
+    fi
     if [ -n "$work" ]; then
         git -C "$here" worktree remove --force "$work" || true
     fi
@@ -88,6 +105,10 @@ cleanup() {
     fi
     if [ -n "$lock" ]; then
         rmdir "$lock" || true
+    fi
+    if [ "$ended" = false ]; then
+        printf 'failed: a command this step ran ended with status %s, as the lines above say\n' "$status" >&2
+        exit 1
     fi
 }
 
@@ -158,42 +179,46 @@ ci() {
 
 # nightly: what the slow tests said of <sha> on develop: passed, failed, running, or none, from the
 # newest runs, scheduled or started by hand. The nightly job checks develop out by name and writes
-# the commit it checked out as an annotation titled Tested, which is what ties a job to a commit. A
-# job still running may be testing <sha>, and so may a run not finished that lists no job yet, so
-# either makes the answer running. A run started by hand on another branch has no develop job.
+# the commit it checked out as an annotation titled Tested, which is what ties a job to a commit.
+# The newest finished job that tested <sha> answers. A job newer than it still running, or a run
+# not finished that lists no job yet, may be testing <sha> again, so it makes a failure, or finding
+# none, running instead.
 nightly() {
-    local sha="$1" runs id status jobs job annotations tested
+    local sha="$1" runs id status jobs job annotations tested going=false
     runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=schedule&per_page=5")"
     printf '%s' "$runs" | jq -c '.workflow_runs[]' > "$scratch/nightly-runs"
-    runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=5")"
-    printf '%s' "$runs" | jq -c '.workflow_runs[] | select(.head_branch == "develop")' >> "$scratch/nightly-runs"
+    runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=develop&per_page=5")"
+    printf '%s' "$runs" | jq -c '.workflow_runs[]' >> "$scratch/nightly-runs"
     jq -rs 'sort_by(.created_at) | reverse | .[] | "\(.id) \(.status)"' "$scratch/nightly-runs" > "$scratch/nightly-ids"
+    nightly=none
     while read -r id status; do
         jobs="$(github "repos/$repo/actions/runs/$id/jobs?per_page=100")"
         if [ "$status" != completed ] && [ "$(printf '%s' "$jobs" | jq '.jobs | length')" -eq 0 ]; then
-            nightly=running
-            return 0
+            going=true
+            continue
         fi
         job="$(printf '%s' "$jobs" | jq -c '[.jobs[] | select(.name == "nightly (develop)")] | first')"
         if [ "$job" = null ]; then
             continue
         fi
         if [ "$(printf '%s' "$job" | jq -r .status)" != completed ]; then
-            nightly=running
-            return 0
+            going=true
+            continue
         fi
         annotations="$(github "repos/$repo/check-runs/$(printf '%s' "$job" | jq -r .id)/annotations?per_page=100")"
         tested="$(printf '%s' "$annotations" | jq -r '[.[] | select(.title == "Tested")] | first | .message // ""')"
         if [ "$tested" = "$sha" ]; then
             if [ "$(printf '%s' "$job" | jq -r .conclusion)" = success ]; then
                 nightly=passed
-            else
-                nightly=failed
+                return 0
             fi
-            return 0
+            nightly=failed
+            break
         fi
     done < "$scratch/nightly-ids"
-    nightly=none
+    if [ "$going" = true ]; then
+        nightly=running
+    fi
 }
 
 # What a release of develop at <sha> needs of it: the notes, the version develop carries, nothing on
@@ -246,7 +271,7 @@ require_ready() {
                 ;;
         esac
         if past "$deadline"; then
-            for_a_person "the slow tests have not finished on develop at $sha ($nightly): run this step again later"
+            for_a_person "the slow tests have not finished on develop at $sha ($nightly): run this step again later, and cancel a run of ci.yml that stays queued"
         fi
         sleep "$poll"
     done
@@ -322,22 +347,53 @@ bump() {
     done < "$scratch/main"
 }
 
-# Refuses a <bump> that changes anything of <merge> but what bin/set-version.sh changes: the version
-# lines of the poms, and the copy of the schema kept for the version.
+# Refuses a <bump> that changes anything of <merge> but what bin/set-version.sh changes: in a pom,
+# every line that is <version>$version-SNAPSHOT</version> alone made <version>$version</version>,
+# and nothing else; and the schema the compiler ships, kept under the version's name. What is
+# compared is the files' contents, as git stores them, so no setting of git's diff output decides.
 only_the_version() {
-    local path
-    git -C "$here" diff --name-only "$1" "$2" > "$scratch/bumped"
-    while read -r path; do
-        case "$path" in
-            pom.xml | */pom.xml) ;;
-            "souther-compiler/src/test/resources/souther/compiler/schema/released/$version/"*) ;;
-            *) refuse "the commit that set $version on main, $2, changes $path, which setting the version does not: this version is not released, and the next is" ;;
+    local status path schema released="souther-compiler/src/test/resources/souther/compiler/schema/released/$version"
+    local given="this version is not released, and the next is"
+    schema="$(git -C "$here" cat-file blob "$1:souther-compiler/src/main/java/souther/compiler/report/AdequacyReport.java" \
+        | awk 'match($0, /int SCHEMA_VERSION = [0-9]+/) { print substr($0, RSTART + 21, RLENGTH - 21); exit }')"
+    git -C "$here" diff-tree -r --no-renames --name-status "$1" "$2" > "$scratch/bumped"
+    while read -r status path; do
+        case "$status $path" in
+            "M pom.xml" | "M "*/pom.xml)
+                git -C "$here" cat-file blob "$1:$path" > "$scratch/pom.before"
+                git -C "$here" cat-file blob "$2:$path" > "$scratch/pom.after"
+                awk -v from="<version>$version-SNAPSHOT</version>" -v to="<version>$version</version>" '{
+                    line = $0; cr = ""
+                    if (sub(/\r$/, "", line)) cr = "\r"
+                    indent = line; sub(/[^ \t].*$/, "", indent)
+                    if (substr(line, length(indent) + 1) == from) line = indent to
+                    print line cr
+                }' "$scratch/pom.before" > "$scratch/pom.expected"
+                if ! cmp -s "$scratch/pom.expected" "$scratch/pom.after"; then
+                    refuse "the commit that set $version on main, $2, changes $path other than by setting each <version>$version-SNAPSHOT</version> to $version: $given"
+                fi
+                ;;
+            "A $released/adequacy-schema-$schema.json")
+                if [ "$(git -C "$here" rev-parse "$2:$path")" \
+                        != "$(git -C "$here" rev-parse "$1:souther-compiler/src/main/resources/souther/adequacy-schema-$schema.json")" ]; then
+                    refuse "the commit that set $version on main, $2, adds $path, which is not the schema the compiler ships: $given"
+                fi
+                ;;
+            *) refuse "the commit that set $version on main, $2, changes $path, which setting the version does not: $given" ;;
         esac
     done < "$scratch/bumped"
-    git -C "$here" diff -U0 "$1" "$2" -- pom.xml '*/pom.xml' > "$scratch/bumped.diff"
-    if ! awk '/^(\+\+\+|---) / { next } /^[-+]/ && !/<version>/ { other = 1 } END { exit other }' "$scratch/bumped.diff"; then
-        refuse "the commit that set $version on main, $2, changes a line of a pom that is not a version: this version is not released, and the next is"
+}
+
+# bump, and refuses it unless it is made on the merge <merge> and changes only the version.
+bump_on() {
+    bump
+    if [ -z "$bump" ]; then
+        return 0
     fi
+    if [ "$(git -C "$here" rev-parse "$bump^1")" != "$1" ]; then
+        refuse "the commit that set $version on main, $bump, is not made on the merge of the release pull request, $1: this version is not released, and the next is"
+    fi
+    only_the_version "$1" "$bump"
 }
 
 # tagged: the commit v<version> is on, once origin has it as an annotated tag on the bump; empty
@@ -345,14 +401,10 @@ only_the_version() {
 tagged() {
     local refs peeled
     merge
-    bump
+    bump_on "$merge"
     if [ -z "$bump" ]; then
         refuse "main is not at $version: run the set-version step"
     fi
-    if [ "$(git -C "$here" rev-parse "$bump^1")" != "$merge" ]; then
-        refuse "the commit that set $version on main, $bump, is not made on the merge of the release pull request, $merge: this version is not released, and the next is"
-    fi
-    only_the_version "$merge" "$bump"
     tagged=""
     refs="$(git -C "$here" ls-remote origin "refs/tags/v$version" "refs/tags/v$version^{}")"
     if [ -z "$refs" ]; then
@@ -518,7 +570,7 @@ step_set_version() {
     merge
     pom_version origin/main
     if [ "$pom_version" = "$version" ]; then
-        bump
+        bump_on "$merge"
         finished "main is at $version, set by $bump"
     fi
     if [ "$pom_version" != "$version-SNAPSHOT" ]; then
@@ -531,6 +583,8 @@ step_set_version() {
     at "$tip"
     "$work/bin/set-version.sh" "$version"
     git -C "$work" commit --quiet -am "Bump the reactor to $version"
+    # Asked here as tag asks it, so a bump tag would refuse never reaches main.
+    only_the_version "$merge" "$(git -C "$work" rev-parse HEAD)"
     git -C "$work" push --quiet origin "HEAD:refs/heads/main"
     finished "main is at $version"
 }
@@ -620,7 +674,7 @@ step_central() {
     if [ "$said" -eq 0 ]; then
         said "$number" "$uploading"
         if [ "$said" -ne 0 ]; then
-            for_a_person "an upload of souther-$version was started and nothing says it was published. Look for it on https://central.sonatype.com/publishing/deployments. Published: run the central step again once Maven Central serves it. Failed: delete the comment on #$number that says it was uploading, then run the central step again"
+            for_a_person "an upload of souther-$version was started and nothing says it was published. Look for it on https://central.sonatype.com/publishing/deployments. Published: run the central step again once Maven Central serves it. Not there, or failed: delete the comment on #$number that says it was uploading, then run the central step again"
         fi
         bundle "$tagged"
         at "$tagged"

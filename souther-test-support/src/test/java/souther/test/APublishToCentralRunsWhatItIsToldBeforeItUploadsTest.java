@@ -161,6 +161,15 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
         assertTrue(published.err().contains("failed, and nothing was uploaded"), published.err());
     }
 
+    /** The token is the last thing asked before the upload: a run without it never gets there. */
+    @Test
+    void whatItIsToldIsNotRunWhenACheckBeforeTheUploadFails() {
+        Published published = publish(Map.of("HOME", here.toString()));
+        assertEquals(1, published.status(), published.err());
+        assertEquals(List.of(), published.log());
+        assertTrue(published.err().contains("holds the token of the server central"), published.err());
+    }
+
     private record Published(int status, String err, List<String> log) {
     }
 

@@ -45,7 +45,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>The script is run by {@code /bin/bash}, the bash a Mac has, 3.2 there.
  *
  * <p>Every wait asks once, so a step that would wait stops for a person at once, except in the
- * cases about what a step asks for only once, which wait long enough to ask twice. The cases run at the same time:
+ * cases about what a step asks for only once, where GitHub says the work is done the third time it
+ * is asked ({@link Run#fromTheThirdAsk}). The cases run at the same time:
  * each is a process of the script with a clone and a GitHub of its own, and what they share, the
  * origins, is only read or copied.
  */
@@ -54,11 +55,6 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     private static final String API = "repos/souther-lang/souther/";
     private static final String VERSION = "0.5.1";
-    /** A wait that ends a second after the second it starts in asks at least twice when one ask
-     *  takes under a second, as there is no pause between asks: what a step asks for only once is
-     *  then seen asked for once. */
-    private static final String ASKS_TWICE = "2";
-
     private static final String POM = "https://repo1.maven.org/maven2/org/souther-lang/souther-compiler/"
             + VERSION + "/souther-compiler-" + VERSION + ".pom";
 
@@ -67,6 +63,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             set -euo pipefail
             [ "${FAKE_FAILS:-}" != set-version ]
             printf '<project>\\n    <version>%s</version>\\n</project>\\n' "$1" > "$(dirname "$0")/../pom.xml"
+            if [ "${FAKE_SETS_MORE:-}" = true ]; then
+                printf 'and more\\n' >> "$(dirname "$0")/../docs/releases/0.5.2.md"
+            fi
             """;
 
     private static final String PUBLISH = """
@@ -85,7 +84,8 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     private static final String GH = """
             #!/usr/bin/env bash
             # gh api, answered from the files under $FAKE_GH/<method>/, named for the path with / as ~.
-            # Every call that changes something is written down in $FAKE_GH/calls.
+            # Every call that changes something is written down in $FAKE_GH/calls, every other in
+            # $FAKE_GH/asked.
             set -euo pipefail
             [ "$1" = api ] || { echo "only gh api is faked" >&2; exit 2; }
             shift
@@ -108,6 +108,8 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             done
             if [ "$method" != GET ]; then
                 printf '%s %s%s\\n' "$method" "$path" "$fields" >> "$FAKE_GH/calls"
+            else
+                printf '%s\\n' "$path" >> "$FAKE_GH/asked"
             fi
             # A comment, once made, is among the comments GitHub gives.
             if [ "$method" = POST ] && [ "${path%/comments}" != "$path" ]; then
@@ -117,6 +119,17 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 mv "$list.new" "$list"
             fi
             answer="$FAKE_GH/$method/$(printf '%s' "$path" | tr / '~')"
+            # The k-th ask of a path and every later one is answered from <file>#k when there is one.
+            if [ "$method" = GET ]; then
+                k="$(grep -cxF "$path" "$FAKE_GH/asked")"
+                while [ "$k" -gt 0 ]; do
+                    if [ -f "$answer#$k" ]; then
+                        answer="$answer#$k"
+                        break
+                    fi
+                    k=$((k - 1))
+                done
+            fi
             if [ -f "$answer" ]; then
                 cat "$answer"
             elif [ "$method" = GET ]; then
@@ -167,6 +180,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         git(shared, "init", "--quiet", "--initial-branch=main", seed.toString());
         write(seed.resolve("pom.xml"), pom("0.5.0"));
         write(seed.resolve("souther-compiler/pom.xml"), pom("0.5.0"));
+        write(seed.resolve("souther-compiler/src/main/resources/souther/adequacy-schema-0.json"), "{\"old\": true}\n");
+        write(seed.resolve("souther-compiler/src/main/resources/souther/adequacy-schema-1.json"), "{}\n");
+        write(seed.resolve("souther-compiler/src/main/java/souther/compiler/report/AdequacyReport.java"),
+                "class AdequacyReport {\n    static final int SCHEMA_VERSION = 1;\n}\n");
         executable(seed.resolve("bin/set-version.sh"), SET_VERSION);
         executable(seed.resolve("bin/publish-to-central.sh"), PUBLISH);
         executable(seed.resolve("bin/release-step"),
@@ -249,10 +266,16 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void aTipNoRunOfTheSlowTestsCheckedIsOneTheyAreAskedForOnce() {
         Run run = new Run(seeded).ci("completed", "success").nightly(seeded.main, "success")
-                .env("RELEASE_STEP_WAIT", ASKS_TWICE);
-        run.step("check", VERSION).stopped("the slow tests have not finished on develop at " + seeded.develop + " (none)");
+                .fromTheThirdAsk().nightlies(byHand(2, "develop", "completed", "success", seeded.develop));
+        run.step("check", VERSION).done("can be released as " + VERSION);
         assertEquals(List.of("POST " + API + "actions/workflows/ci.yml/dispatches ref=develop"),
                 run.calls(), "the slow tests are asked for once, on develop, however long the wait");
+    }
+
+    @Test
+    void aTipNoRunOfTheSlowTestsCheckedWaitsForTheOneAskedFor() {
+        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.main, "success");
+        run.step("check", VERSION).stopped("the slow tests have not finished on develop at " + seeded.develop + " (none)");
     }
 
     @Test
@@ -265,6 +288,14 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     @Test
+    void aJobThatPassedOnTheTipIsNotWaitedPastForANewerOneStillGoingOn() {
+        Run run = new Run(seeded).ci("completed", "success").nightlies(
+                nightlyRun(2, "in_progress", null, null),
+                nightlyRun(1, "completed", "success", seeded.develop));
+        run.step("check", VERSION).done("can be released as " + VERSION);
+    }
+
+    @Test
     void aRunOfTheSlowTestsStartedByHandOnDevelopIsReadWithTheScheduledOnes() {
         Run run = new Run(seeded).ci("completed", "success").nightlies(
                 byHand(2, "develop", "completed", "success", seeded.develop),
@@ -273,16 +304,8 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     @Test
-    void aRunStartedByHandOnAnotherBranchIsNotWaitedFor() {
-        Run run = new Run(seeded).ci("completed", "success").nightlies(
-                byHand(2, "feature/x", "queued", null, null),
-                nightlyRun(1, "completed", "success", seeded.develop));
-        run.step("check", VERSION).done("can be released as " + VERSION);
-    }
-
-    @Test
     void aRunOfTheSlowTestsThatListsNoJobYetIsWaitedForAndNoneIsAskedFor() {
-        Run run = new Run(seeded).ci("completed", "success").env("RELEASE_STEP_WAIT", "1").nightlies(
+        Run run = new Run(seeded).ci("completed", "success").nightlies(
                 byHand(2, "develop", "queued", null, null),
                 nightlyRun(1, "completed", "success", seeded.main));
         run.step("check", VERSION).stopped("(running)");
@@ -466,6 +489,15 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     @Test
+    void aSetVersionThatChangesMoreThanTheVersionPushesNothing() {
+        Origin origin = merged.copy(here.resolve("origin.git"));
+        new Run(origin).pulls(pull("closed", merged.develop, merged.develop, merged.main))
+                .env("FAKE_SETS_MORE", "true").step("set-version", VERSION)
+                .refused("changes docs/releases/0.5.2.md, which setting the version does not");
+        assertEquals(merged.main, git(here, "--git-dir=" + origin.bare, "rev-parse", "main").strip());
+    }
+
+    @Test
     void aSetVersionThatFailsPushesNothing() {
         Origin origin = merged.copy(here.resolve("origin.git"));
         new Run(origin).pulls(pull("closed", merged.develop, merged.develop, merged.main))
@@ -530,7 +562,75 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "Bump the reactor to " + VERSION);
         new Run(Origin.of(seed, here.resolve("pom-line.git")))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("tag", VERSION).refused("changes a line of a pom that is not a version");
+                .step("tag", VERSION).refused("changes pom.xml other than by setting each");
+    }
+
+    @Test
+    void aBumpThatAddsALineOfTheVersionIsRefused() {
+        Path seed = from(merged, "main");
+        write(seed.resolve("pom.xml"), pom(VERSION).replace("</project>",
+                "    <plugin>\n        <version>" + VERSION + "</version>\n    </plugin>\n</project>"));
+        commit(seed, "Bump the reactor to " + VERSION);
+        new Run(Origin.of(seed, here.resolve("added.git")))
+                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
+                .step("tag", VERSION).refused("changes pom.xml other than by setting each");
+    }
+
+    @Test
+    void aBumpThatKeepsASchemaOtherThanTheOneTheCompilerWritesIsRefused() {
+        Path seed = from(merged, "main");
+        write(seed.resolve("pom.xml"), pom(VERSION));
+        write(seed.resolve("souther-compiler/src/test/resources/souther/compiler/schema/released/"
+                + VERSION + "/adequacy-schema-0.json"), "{\"old\": true}\n");
+        commit(seed, "Bump the reactor to " + VERSION);
+        new Run(Origin.of(seed, here.resolve("older.git")))
+                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
+                .step("tag", VERSION).refused("changes souther-compiler/src/test/resources/souther/compiler/schema/released/"
+                        + VERSION + "/adequacy-schema-0.json, which setting the version does not");
+    }
+
+    @Test
+    void aBumpThatRaisesTheVersionOfADependencyIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("souther-compiler/pom.xml"), pom(VERSION + "-SNAPSHOT").replace("</project>",
+                "    <dependency>\n        <version>1.0</version>\n    </dependency>\n</project>"));
+        commit(seed, "a dependency");
+        git(seed, "switch", "--quiet", "main");
+        git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
+        Origin depending = Origin.of(seed, here.resolve("depending.git"));
+        write(seed.resolve("pom.xml"), pom(VERSION));
+        write(seed.resolve("souther-compiler/pom.xml"), pom(VERSION).replace("</project>",
+                "    <dependency>\n        <version>2.0</version>\n    </dependency>\n</project>"));
+        commit(seed, "Bump the reactor to " + VERSION);
+        Run run = new Run(Origin.of(seed, here.resolve("raised.git")))
+                .pulls(pull("closed", depending.develop, depending.develop, depending.main));
+        // What the clone makes of a diff is not what is compared.
+        git(run.clone, "config", "color.ui", "always");
+        write(run.clone.resolve(".git/info/attributes"), "pom.xml -diff\n");
+        run.step("tag", VERSION).refused("changes souther-compiler/pom.xml other than by setting each");
+    }
+
+    @Test
+    void aBumpThatKeepsASchemaTheCompilerDoesNotShipIsRefused() {
+        Path seed = from(merged, "main");
+        write(seed.resolve("pom.xml"), pom(VERSION));
+        write(seed.resolve("souther-compiler/src/test/resources/souther/compiler/schema/released/"
+                + VERSION + "/adequacy-schema-1.json"), "{\"type\": \"object\"}\n");
+        commit(seed, "Bump the reactor to " + VERSION);
+        new Run(Origin.of(seed, here.resolve("schema.git")))
+                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
+                .step("tag", VERSION).refused("which is not the schema the compiler ships");
+    }
+
+    @Test
+    void aBumpThatChangesAFileSettingTheVersionDoesNotIsNotSaidToHaveSetIt() {
+        Path seed = from(merged, "main");
+        write(seed.resolve("pom.xml"), pom(VERSION));
+        write(seed.resolve("hotfix"), "in with the bump\n");
+        commit(seed, "Bump the reactor to " + VERSION);
+        new Run(Origin.of(seed, here.resolve("extra.git")))
+                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
+                .step("set-version", VERSION).refused("changes hotfix, which setting the version does not");
     }
 
     @Test
@@ -586,8 +686,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aRunThatFailedHasItsFailedJobsRunAgainOnce() {
-        Run run = released().releaseRuns(run(5, "completed", "failure", 1)).env("RELEASE_STEP_WAIT", ASKS_TWICE);
-        run.step("build", VERSION).stopped("release.yml has not finished");
+        Run run = released().releaseRuns(run(5, "completed", "failure", 1))
+                .fromTheThirdAsk().releaseRuns(run(5, "completed", "success", 2)).release(true);
+        run.step("build", VERSION).done("holds every asset");
         assertEquals(List.of("POST " + API + "actions/runs/5/rerun-failed-jobs"), run.calls(),
                 "an attempt is run again once, however long the wait");
     }
@@ -608,8 +709,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aTagNoRunWasStartedOnHasOneAskedForOnce() {
-        Run run = released().releaseRuns().env("RELEASE_STEP_WAIT", ASKS_TWICE);
-        run.step("build", VERSION).stopped("release.yml has not finished");
+        Run run = released().releaseRuns()
+                .fromTheThirdAsk().releaseRuns(run(5, "completed", "success", 1)).release(true);
+        run.step("build", VERSION).done("holds every asset");
         assertEquals(List.of("POST " + API + "actions/workflows/release.yml/dispatches ref=v" + VERSION),
                 run.calls(), "a run is asked for once, however long the wait");
     }
@@ -619,15 +721,14 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Origin origin = bumped.copy(here.resolve("origin.git"));
         git(here, "--git-dir=" + origin.bare, "tag", "-a", "v" + VERSION, "-m", "Souther " + VERSION, bumped.main);
         Run run = new Run(origin).pulls(pull("closed", bumped.develop, bumped.develop, merged.main))
-                .releaseRuns().env("RELEASE_STEP_WAIT", "1");
+                .releaseRuns();
         run.step("build", VERSION).stopped("release.yml has not finished");
         assertEquals(List.of(), run.calls());
     }
 
     @Test
     void aReleaseARunMadeAndAttachedNothingToIsLeftForItsFailedJobsRunAgain() {
-        Run run = released().releaseRuns(run(5, "completed", "failure", 1)).releaseHoldingNothing()
-                .env("RELEASE_STEP_WAIT", "1");
+        Run run = released().releaseRuns(run(5, "completed", "failure", 1)).releaseHoldingNothing();
         run.step("build", VERSION).stopped("release.yml has not finished");
         assertEquals(List.of("POST " + API + "actions/runs/5/rerun-failed-jobs"), run.calls());
     }
@@ -735,10 +836,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void aDevelopHoldingTheTagAtTheNextSnapshotIsLeftAsItIs() {
         Origin origin = tagged.copy(here.resolve("origin.git"));
-        new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
-                .step("develop", VERSION).done("and is at 0.5.2-SNAPSHOT");
-        new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
-                .step("develop", VERSION).done("develop holds v" + VERSION + " and is at 0.5.2-SNAPSHOT");
+        Run run = new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("");
+        run.step("develop", VERSION).done("and is at 0.5.2-SNAPSHOT");
+        run.step("develop", VERSION).done("develop holds v" + VERSION + " and is at 0.5.2-SNAPSHOT");
     }
 
     @Test
@@ -837,7 +937,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         }
 
         String runStatus() {
-            return status == null || status.equals("completed") ? "completed" : "in_progress";
+            return (status == null || status.equals("completed")) ? "completed" : "in_progress";
         }
     }
 
@@ -877,6 +977,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         final Path central;
         final Path log;
         private final Map<String, String> environment = new HashMap<>();
+        private String ask = "";
 
         Run(Origin origin) {
             Path at;
@@ -902,12 +1003,19 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         }
 
         Run answer(String method, String path, String body) {
-            write(github.resolve(method).resolve((API + path).replace('/', '~')), body);
+            write(answerOf(method, path), body);
             return this;
         }
 
+        /** The file of an answer. What a waiting step asks again, a list of runs or a release, is
+         *  numbered for the ask it answers; what those lead to is answered alike every time. */
+        private Path answerOf(String method, String path) {
+            boolean askedAgain = path.contains("/runs?") || path.startsWith("releases/tags/");
+            return github.resolve(method).resolve((API + path).replace('/', '~') + (askedAgain ? ask : ""));
+        }
+
         Run answer(String method, String path, byte[] body) {
-            Path file = github.resolve(method).resolve((API + path).replace('/', '~'));
+            Path file = answerOf(method, path);
             try {
                 Files.write(file, body);
             } catch (IOException e) {
@@ -959,7 +1067,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             }
             answer("GET", "actions/workflows/ci.yml/runs?event=schedule&per_page=5",
                     "{\"workflow_runs\": [" + String.join(",", scheduled) + "]}");
-            return answer("GET", "actions/workflows/ci.yml/runs?event=workflow_dispatch&per_page=5",
+            return answer("GET", "actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=develop&per_page=5",
                     "{\"workflow_runs\": [" + String.join(",", byHand) + "]}");
         }
 
@@ -1033,6 +1141,14 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             Path calls = github.resolve("calls");
             return Files.exists(calls) ? lines(calls) : List.of();
         }
+
+        /** What is answered after this is GitHub's answer the third time it is asked, so a step
+         *  that waits asks twice before it sees the work done, and what it asks for only once is
+         *  seen asked for once. The wait is long, as the answers end it. */
+        Run fromTheThirdAsk() {
+            ask = "#3";
+            return env("RELEASE_STEP_WAIT", "60");
+        }
     }
 
     /** What a run of the script printed and how it ended. */
@@ -1071,8 +1187,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
         /** Ended with a failure of something it ran, which is not a refusal it wrote. */
         void failed() {
-            assertEquals(1, status, shown());
-            assertFalse(err.contains("done: ") || out.contains("done: "), shown());
+            ended(1, err, "failed: ", "ended with status");
         }
 
         private void ended(int expected, String where, String prefix, String says) {
