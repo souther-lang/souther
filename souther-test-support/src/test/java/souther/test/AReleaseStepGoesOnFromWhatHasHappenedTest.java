@@ -59,7 +59,9 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     private static final String API = "repos/souther-lang/souther/";
     private static final String VERSION = "0.5.1";
     private static final String RELEASED = "souther-compiler/src/test/resources/souther/compiler/schema/released/" + VERSION + "/";
-    private static final String OTHERWISE = "holds otherwise than setting the version on the merge makes, in ";
+    /** A pom's root element as the repository's poms open it, in Maven's namespace. */
+    private static final String PROJECT = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">";
+    private static final String OTHERWISE ="holds otherwise than setting the version on the merge makes, in ";
     private static final String POM = "https://repo1.maven.org/maven2/org/souther-lang/souther-compiler/"
             + VERSION + "/souther-compiler-" + VERSION + ".pom";
 
@@ -346,8 +348,8 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void aModuleNamedOverSeveralLinesIsReadAsOne() {
         Path seed = from(seeded, "develop");
-        write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace("<module>souther-compiler</module>",
-                "<module>\n            souther-compiler\n        </module>"));
+        write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT",
+                "\n        <module>\n            souther-compiler\n        </module>\n    "));
         write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.0"));
         commit(seed, "a module named over three lines");
         new Run(Origin.of(seed, here.resolve("lines.git"))).step("check", VERSION)
@@ -362,6 +364,27 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "a module in a profile");
         new Run(Origin.of(seed, here.resolve("profile.git"))).step("check", VERSION)
                 .refused("names modules in a profile");
+    }
+
+    /** The release's version is the root's own, so a root that inherits one is not read. */
+    @Test
+    void aRootPomWithAParentIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace(PROJECT,
+                PROJECT + "\n    <parent><version>1.0</version></parent>"));
+        commit(seed, "a root with a parent");
+        new Run(Origin.of(seed, here.resolve("parented.git"))).step("check", VERSION)
+                .refused("has a parent, and the release's version is read as the root's own");
+    }
+
+    @Test
+    void aPomThatIsNotXmlIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT").replace("</project>", ""));
+        commit(seed, "a module pom cut short");
+        new Run(Origin.of(seed, here.resolve("cut.git"))).step("check", VERSION)
+                .refused("souther-compiler/pom.xml at ")
+                .refused(" is not a pom this can read");
     }
 
     @Test
@@ -1551,13 +1574,17 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     /** The root pom at {@code version}, naming the one module. */
     private static String pom(String version) {
-        return "<project>\n    <version>" + version + "</version>\n    <modules>\n        <module>souther-compiler</module>\n"
-                + "    </modules>\n</project>\n";
+        return pom(version, "\n        <module>souther-compiler</module>\n    ");
+    }
+
+    /** The root pom at {@code version}, whose {@code <modules>} holds {@code modules}. */
+    private static String pom(String version, String modules) {
+        return PROJECT + "\n    <version>" + version + "</version>\n    <modules>" + modules + "</modules>\n</project>\n";
     }
 
     /** The module's pom, whose parent is the root at {@code version}. */
     private static String modulePom(String version) {
-        return "<project>\n    <parent>\n        <version>" + version + "</version>\n    </parent>\n</project>\n";
+        return PROJECT + "\n    <parent>\n        <version>" + version + "</version>\n    </parent>\n</project>\n";
     }
 
     /** What bin/set-version.sh makes of the merge: every pom's version, and the schema kept for the release. */

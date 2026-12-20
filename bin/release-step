@@ -177,67 +177,86 @@ at() {
     git -C "$here" worktree add --quiet --detach "$work" "$1"
 }
 
-# The poms are read as XML, by the elements Maven reads, and not by how they are laid out.
+# The poms are read as XML, by the elements Maven reads, and not by how they are laid out. The
+# reader is Python's own XML parser, which every machine that runs this has, the runners that
+# test it among them.
 #
-# pom_value <file> <element>...: the text of the element at that path below the pom's <project>,
-# whitespace trimmed, or empty when there is none. A file that is not XML is refused.
-pom_value() {
-    local file="$1" path="/*[local-name()='project']" name
-    shift
-    for name; do
-        path="$path/*[local-name()='$name']"
-    done
-    xmllint --xpath "normalize-space($path)" "$file" 2> /dev/null \
-        || refuse "$file is not a pom this can read"
-}
+# pom <file> <name>: what this reads of the pom <file>, read once: how many <parent> it has into
+# pom_parents, its own <version> into pom_own, its parent's into pom_parent, how many profiles
+# name <modules> into pom_profiled, and the text of each <module> of its <modules>, a line each,
+# into $scratch/modules. Elements are matched by name whatever their namespace, a text has its
+# whitespace made single spaces, and what is not there is empty. A file that is not XML is refused
+# as <name>.
+pom() {
+    local facts
+    facts="$(python3 -I -c '
+import sys
+import xml.etree.ElementTree as tree
 
-# pom_count <file> <element>...: how many elements are at that path below the pom's <project>.
-pom_count() {
-    local file="$1" path="/*[local-name()='project']" name
-    shift
-    for name; do
-        path="$path/*[local-name()='$name']"
-    done
-    xmllint --xpath "count($path)" "$file" 2> /dev/null || refuse "$file is not a pom this can read"
+try:
+    root = tree.parse(sys.argv[1]).getroot()
+except (tree.ParseError, OSError):
+    sys.exit(2)
+
+def local(element):
+    return element.tag.rsplit("}", 1)[-1]
+
+def at(*names):
+    found = [root] if local(root) == "project" else []
+    for name in names:
+        found = [child for element in found for child in element if local(child) == name]
+    return found
+
+def text(element):
+    return " ".join("".join(element.itertext()).split())
+
+def first(*names):
+    found = at(*names)
+    return text(found[0]) if found else ""
+
+print(len(at("parent")))
+print(first("version"))
+print(first("parent", "version"))
+print(len(at("profiles", "profile", "modules")))
+for module in at("modules", "module"):
+    print(text(module))
+' "$1")" || refuse "$2 is not a pom this can read"
+    {
+        read -r pom_parents
+        read -r pom_own
+        read -r pom_parent
+        read -r pom_profiled
+        cat > "$scratch/modules"
+    } <<< "$facts"
 }
 
 # pom_version: the version the root pom of <commit> declares. The root pom has no parent, so the
-# version it declares is the project's.
-#
-# Each is assigned before it is compared: a command substitution inside a test has its failure
-# dropped, where an assignment carries it to set -e.
+# version it declares is the project's. What else it reads of the root is left as pom leaves it.
 pom_version() {
-    local parents
-    git -C "$here" cat-file blob "$1:pom.xml" > "$scratch/pom.xml"
-    parents="$(pom_count "$scratch/pom.xml" parent)"
-    if [ "$parents" -ne 0 ]; then
+    git -C "$here" cat-file blob "$1:pom.xml" > "$scratch/root.xml"
+    pom "$scratch/root.xml" "the root pom at $1"
+    if [ "$pom_parents" -ne 0 ]; then
         refuse "the root pom at $1 has a parent, and the release's version is read as the root's own"
     fi
-    pom_version="$(pom_value "$scratch/pom.xml" version)"
-    if [ -z "$pom_version" ]; then
+    if [ -z "$pom_own" ]; then
         refuse "the root pom at $1 declares no version"
     fi
+    pom_version="$pom_own"
 }
 
 # The reactor's poms at <commit>, into $scratch/poms: the root's, and the pom of each module the
 # root's <modules> names, as Maven reads the reactor. Modules named in a profile are refused: which
 # profiles are on is not known here, so the reactor they make is not either.
 reactor_poms() {
-    local count i profiled module
-    git -C "$here" cat-file blob "$1:pom.xml" > "$scratch/root.xml"
-    profiled="$(pom_count "$scratch/root.xml" profiles profile modules)"
-    if [ "$profiled" -ne 0 ]; then
+    local module
+    pom_version "$1"
+    if [ "$pom_profiled" -ne 0 ]; then
         refuse "the root pom at $1 names modules in a profile, and this reads only the reactor every build has"
     fi
     printf 'pom.xml\n' > "$scratch/poms"
-    count="$(pom_count "$scratch/root.xml" modules module)"
-    i=1
-    while [ "$i" -le "$count" ]; do
-        module="$(xmllint --xpath "normalize-space((/*[local-name()='project']/*[local-name()='modules']/*[local-name()='module'])[$i])" \
-            "$scratch/root.xml")"
+    while read -r module; do
         printf '%s/pom.xml\n' "$module" >> "$scratch/poms"
-        i=$((i + 1))
-    done
+    done < "$scratch/modules"
 }
 
 # reactor_version: the version the whole reactor of <commit> is at: the root pom's, once every
@@ -245,8 +264,7 @@ reactor_poms() {
 # with modules of its own is refused: this reads one level of them. A reactor at more than one is
 # refused as the reactor <where>, "at <commit>" unless said.
 reactor_version() {
-    local path parent own nested where="${2:-at $1}"
-    pom_version "$1"
+    local path where="${2:-at $1}"
     reactor_poms "$1"
     while read -r path; do
         if [ "$path" = pom.xml ]; then
@@ -254,16 +272,14 @@ reactor_version() {
         fi
         git -C "$here" cat-file blob "$1:$path" > "$scratch/module.xml" 2> /dev/null \
             || refuse "the root pom at $1 names a module whose pom, $path, it does not hold"
-        parent="$(pom_value "$scratch/module.xml" parent version)"
-        if [ "$parent" != "$pom_version" ]; then
+        pom "$scratch/module.xml" "$path at $1"
+        if [ "$pom_parent" != "$pom_version" ]; then
             refuse "the reactor $where is not at one version: the root is at $pom_version, and the parent of $path is not"
         fi
-        own="$(pom_value "$scratch/module.xml" version)"
-        if [ -n "$own" ] && [ "$own" != "$pom_version" ]; then
-            refuse "the reactor $where is not at one version: the root is at $pom_version, and $path declares $own"
+        if [ -n "$pom_own" ] && [ "$pom_own" != "$pom_version" ]; then
+            refuse "the reactor $where is not at one version: the root is at $pom_version, and $path declares $pom_own"
         fi
-        nested="$(pom_count "$scratch/module.xml" modules)"
-        if [ "$nested" -ne 0 ]; then
+        if [ -s "$scratch/modules" ]; then
             refuse "$path at $1 has modules of its own, and this reads the reactor one level deep"
         fi
     done < "$scratch/poms"
@@ -1102,7 +1118,7 @@ main() {
     if [[ ! "$poll" =~ ^([1-9][0-9]*(\.[0-9]+)?|0\.[0-9]*[1-9][0-9]*)$ ]]; then
         refuse "RELEASE_STEP_POLL is $poll, and it is a number of seconds more than none"
     fi
-    for tool in git gh jq curl openssl unzip awk xmllint perl; do
+    for tool in git gh jq curl openssl unzip awk python3 perl; do
         if ! command -v "$tool" > /dev/null; then
             refuse "$tool is not on the PATH"
         fi
