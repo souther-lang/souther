@@ -225,10 +225,12 @@ jobs:
           java-version: '25'
       # A cache of this job's own for each branch, whose POMs may resolve different things. The
       # actions are read from the branch checked out above. A scheduled run takes this workflow
-      # from the default branch, so the branch that carries this workflow carries them as well.
+      # from the default branch, so the branch that carries this workflow carries them as well. A
+      # cache's name takes letters, digits, - and _ alone, which a branch's name need not keep to, so
+      # any branch but develop and main shares one, `other`.
       - uses: ./.github/actions/maven-repository-restore
         with:
-          cache: nightly-${{ matrix.branch }}
+          cache: nightly-${{ (matrix.branch == 'develop' || matrix.branch == 'main') && matrix.branch || 'other' }}
       - name: Say which commit is tested
         run: echo "::notice title=Tested::$(git rev-parse HEAD)"
       - name: Build and test ${{ matrix.branch }}, the slow tests included
@@ -241,4 +243,4 @@ jobs:
       - if: success() || failure()
         uses: ./.github/actions/maven-repository-save
         with:
-          cache: nightly-${{ matrix.branch }}
+          cache: nightly-${{ (matrix.branch == 'develop' || matrix.branch == 'main') && matrix.branch || 'other' }}
