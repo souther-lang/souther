@@ -55,7 +55,7 @@ version itself:
 
 ```kotlin
 souther {
-    southerVersion = "0.5.0"
+    southerVersion = "@project.version@"
 }
 ```
 
