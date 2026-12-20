@@ -33,13 +33,15 @@
 # develop's tip: the steps are this file as the checkout has it. A step that changes files does so
 # in a worktree of that clone at the commit origin has, and removes the worktree when it ends, so
 # the clone's own checkout is not changed, and bin/set-version.sh is that of the commit it works on;
-# bin/publish-to-central.sh is the checkout's, as this file is. Two steps do not run at once in one
-# clone.
+# bin/publish-to-central.sh, bin/reactor.py and bin/limited.pl are the checkout's, as this file is.
+# Two steps do not run at once in one clone.
 #
 # RELEASE_STEP_POLL is the number of seconds between two asks while waiting (30 by default), more
 # than none and a fraction if need be.
 # RELEASE_STEP_WAIT caps every wait at that many seconds, so 0 asks once. A run of release.yml is
 # asked for only when none has appeared five minutes after the tag was made.
+# RELEASE_STEP_REQUEST_LIMIT is how many seconds a request to another service may take (300 by
+# default) before it is ended and the step with it.
 #
 # Written for the bash macOS ships, 3.2, which does not keep `set -e` inside a command
 # substitution. So a function that works something out sets a variable named for what it works out,
@@ -121,17 +123,16 @@ cleanup() {
     fi
 }
 
-# Runs <command> for at most <seconds>, and ends it with SIGALRM after: a service that never
-# answers would otherwise hold a step past every limit it has. An alarm outlives exec.
+# Runs <command> for at most <seconds>, and ends it then, whatever it does with signals: a service
+# that never answers would otherwise hold a step past every limit it has. bin/limited.pl says how.
 limited() {
-    local seconds="$1"
-    shift
-    perl -e 'alarm shift @ARGV; exec @ARGV or die "cannot run $ARGV[0]: $!\n"' "$seconds" "$@"
+    perl "$here/bin/limited.pl" "$@"
 }
 
 # Every request to another service is limited so, and one that did not end in time has no answer:
-# what it asked is not known to have happened or not.
-request_limit=300
+# what it asked is not known to have happened or not. RELEASE_STEP_REQUEST_LIMIT is that many
+# seconds, 300 by default.
+request_limit="${RELEASE_STEP_REQUEST_LIMIT:-300}"
 
 # The REST API, the answer on standard output as it came, bytes included. Any failure refuses.
 github() {
@@ -177,112 +178,47 @@ at() {
     git -C "$here" worktree add --quiet --detach "$work" "$1"
 }
 
-# The poms are read as XML, by the elements Maven reads, and not by how they are laid out. The
-# reader is Python's own XML parser, which every machine that runs this has, the runners that
-# test it among them.
-#
-# pom <file> <name>: what this reads of the pom <file>, read once: how many <parent> it has into
-# pom_parents, its own <version> into pom_own, its parent's into pom_parent, how many profiles
-# name <modules> into pom_profiled, and the text of each <module> of its <modules>, a line each,
-# into $scratch/modules. Elements are matched by name whatever their namespace, a text has its
-# whitespace made single spaces, and what is not there is empty. A file that is not XML is refused
-# as <name>.
-pom() {
-    local facts
-    facts="$(python3 -I -c '
-import sys
-import xml.etree.ElementTree as tree
-
-try:
-    root = tree.parse(sys.argv[1]).getroot()
-except (tree.ParseError, OSError):
-    sys.exit(2)
-
-def local(element):
-    return element.tag.rsplit("}", 1)[-1]
-
-def at(*names):
-    found = [root] if local(root) == "project" else []
-    for name in names:
-        found = [child for element in found for child in element if local(child) == name]
-    return found
-
-def text(element):
-    return " ".join("".join(element.itertext()).split())
-
-def first(*names):
-    found = at(*names)
-    return text(found[0]) if found else ""
-
-print(len(at("parent")))
-print(first("version"))
-print(first("parent", "version"))
-print(len(at("profiles", "profile", "modules")))
-for module in at("modules", "module"):
-    print(text(module))
-' "$1")" || refuse "$2 is not a pom this can read"
-    {
-        read -r pom_parents
-        read -r pom_own
-        read -r pom_parent
-        read -r pom_profiled
-        cat > "$scratch/modules"
-    } <<< "$facts"
+# reactor <tree-ish>: the reactor at <tree-ish> as bin/reactor.py reads it, the one reader every
+# step and bin/publish-to-central.sh ask, a line each into $scratch/reactor, the paths of its poms
+# into $scratch/poms, and the root's version into pom_version. What it cannot read as Maven would
+# it refuses, and this refuses with its reason. It is the checkout's, as this file is.
+reactor() {
+    local said
+    if ! python3 -I "$here/bin/reactor.py" "$here" "$1" > "$scratch/reactor" 2> "$scratch/reactor.err"; then
+        said="$(cat "$scratch/reactor.err")"
+        refuse "$said"
+    fi
+    cut -d'|' -f1 "$scratch/reactor" > "$scratch/poms"
+    IFS='|' read -r _ pom_version _ < "$scratch/reactor"
 }
 
-# pom_version: the version the root pom of <commit> declares. The root pom has no parent, so the
-# version it declares is the project's. What else it reads of the root is left as pom leaves it.
+# pom_version: the version the root pom of <tree-ish> declares, the project's.
 pom_version() {
-    git -C "$here" cat-file blob "$1:pom.xml" > "$scratch/root.xml"
-    pom "$scratch/root.xml" "the root pom at $1"
-    if [ "$pom_parents" -ne 0 ]; then
-        refuse "the root pom at $1 has a parent, and the release's version is read as the root's own"
-    fi
-    if [ -z "$pom_own" ]; then
-        refuse "the root pom at $1 declares no version"
-    fi
-    pom_version="$pom_own"
+    reactor "$1"
 }
 
-# The reactor's poms at <commit>, into $scratch/poms: the root's, and the pom of each module the
-# root's <modules> names, as Maven reads the reactor. Modules named in a profile are refused: which
-# profiles are on is not known here, so the reactor they make is not either.
+# reactor_poms: the reactor's poms at <tree-ish>, into $scratch/poms.
 reactor_poms() {
-    local module
-    pom_version "$1"
-    if [ "$pom_profiled" -ne 0 ]; then
-        refuse "the root pom at $1 names modules in a profile, and this reads only the reactor every build has"
-    fi
-    printf 'pom.xml\n' > "$scratch/poms"
-    while read -r module; do
-        printf '%s/pom.xml\n' "$module" >> "$scratch/poms"
-    done < "$scratch/modules"
+    reactor "$1"
 }
 
-# reactor_version: the version the whole reactor of <commit> is at: the root pom's, once every
-# module's parent is the root at that version and no module declares another of its own. A module
-# with modules of its own is refused: this reads one level of them. A reactor at more than one is
-# refused as the reactor <where>, "at <commit>" unless said.
+# reactor_version: the version the whole reactor of <tree-ish> is at: the root pom's, once every
+# module's parent is the root at that version and no module declares another of its own. A reactor
+# at more than one is refused as the reactor <where>, "at <tree-ish>" unless said.
 reactor_version() {
-    local path where="${2:-at $1}"
-    reactor_poms "$1"
-    while read -r path; do
+    local path own parent where="${2:-at $1}"
+    reactor "$1"
+    while IFS='|' read -r path own parent; do
         if [ "$path" = pom.xml ]; then
             continue
         fi
-        git -C "$here" cat-file blob "$1:$path" > "$scratch/module.xml" 2> /dev/null \
-            || refuse "the root pom at $1 names a module whose pom, $path, it does not hold"
-        pom "$scratch/module.xml" "$path at $1"
-        if [ "$pom_parent" != "$pom_version" ]; then
+        if [ "$parent" != "$pom_version" ]; then
             refuse "the reactor $where is not at one version: the root is at $pom_version, and the parent of $path is not"
         fi
-        if [ -n "$pom_own" ] && [ "$pom_own" != "$pom_version" ]; then
-            refuse "the reactor $where is not at one version: the root is at $pom_version, and $path declares $pom_own"
+        if [ -n "$own" ] && [ "$own" != "$pom_version" ]; then
+            refuse "the reactor $where is not at one version: the root is at $pom_version, and $path declares $own"
         fi
-        if [ -s "$scratch/modules" ]; then
-            refuse "$path at $1 has modules of its own, and this reads the reactor one level deep"
-        fi
-    done < "$scratch/poms"
+    done < "$scratch/reactor"
     reactor_version="$pom_version"
 }
 
@@ -1093,6 +1029,11 @@ record() {
 
 main() {
     local step tool common
+    # The checkout, whose bin/limited.pl and bin/reactor.py every mode asks, --record among them.
+    here="$(cd "$(dirname "$0")/.." && pwd)"
+    if [[ ! "$request_limit" =~ ^[1-9][0-9]*$ ]]; then
+        refuse "RELEASE_STEP_REQUEST_LIMIT is $request_limit, and it is a whole number of seconds more than none"
+    fi
     if [ "${1:-}" = --record ]; then
         shift
         record "$@"
@@ -1124,7 +1065,6 @@ main() {
         fi
     done
 
-    here="$(cd "$(dirname "$0")/.." && pwd)"
     common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)"
     if ! mkdir "$common/release-step.lock" 2> /dev/null; then
         refuse "another release step is running in this clone. If none is, remove $common/release-step.lock"

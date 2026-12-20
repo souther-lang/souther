@@ -35,6 +35,12 @@ when it stopped for a person (the last line says what to do), and 1 when it refu
 ran failed (the last line says which). The lock is the clone's, so run the steps from one clone
 only: two clones running `central` at once could both upload.
 
+The machine needs `git`, `gh` signed in, `jq`, `curl`, `openssl`, `unzip`, `awk`, `python3` and
+`perl` on the PATH, and `gpg` and `java` for `central`; a step refuses to start without the first
+eight. macOS with the Command Line Tools has all but `gh`, `jq`, `gpg` and `java`, and so do the
+GitHub runners that test the steps. Nothing a step runs asks anything on the terminal, so git's and
+gh's credentials must be at hand without a prompt: a command that would ask fails instead.
+
 What a step has done that only it can say it records as a comment on the release pull request
 beginning `release-step: `, and the steps read only such comments written as the GitHub user they
 run as: anyone can comment on a pull request, and anyone with write access can edit its body. A
@@ -59,12 +65,16 @@ in part is refused as one that does more is. `tag` asks this before tagging, and
 its own commit before pushing it. `develop` holds its commit to the same, worked out from main
 taken into develop: every line `<version>X.Y.Z</version>` made the next snapshot, and nothing else.
 
-The poms are read as XML, by the elements Maven reads: the root's version, the modules its
-`<modules>` names, each module's parent version and any version of its own. What setting a
-version is expected to make is read back the same way, so a pom that declares the version
-otherwise than on a line of its own is refused before anything is pushed rather than set in part.
-Modules named in a profile, and a module with modules of its own, are refused: the steps read the
-one reactor every build has. A refusal once something is on main that should not be gives the
+The reactor has one reader, `bin/reactor.py`, which every step asks and which
+`bin/publish-to-central.sh` asks of the tag it publishes, handing the modules it read to
+`bin/RequireCentralBundle.java`. So what is checked, set, tagged and published is one reactor, and
+a pom written in a way one of them would read otherwise than another cannot arise. It reads the poms
+as XML, by the elements Maven reads: the root's version, the modules its `<modules>` names, each
+module's parent version and any version of its own. What setting a version is expected to make is
+read back the same way, so a pom that declares the version otherwise than on a line of its own is
+refused before anything is pushed rather than set in part. What it cannot read as Maven would is
+refused: modules named in a profile, a module with modules of its own, a root with a parent or no
+version, and a module named by anything but a relative path within the repository. A refusal once something is on main that should not be gives the
 version up, as a tag on the wrong commit does, and says so. `set-version`'s own refusal before its
 push is not one: it says which of `bin/set-version.sh` and the step's expectation to look at.
 
@@ -94,15 +104,20 @@ never uploads again; it waits two hours at most, as `build` does, and stops for 
 Portal has not finished. A deployment the Portal failed is refused, with where to read why. A run
 that ended after the first comment was listed and before the second was leaves an upload nothing
 names, and the run after it stops for a person: what it became is then only on the Portal, under
-the deployment `souther-<version>`. An upload the Portal did not answer is one of those: whether
-it was taken is not known, and the script says so rather than that it was refused.
+the deployment `souther-<version>`. An upload is said to be refused only when the Portal answers
+with a status that refuses the request as it was made (400, 401, 403, 413, 429). An upload with no
+answer, or with any other error, a 502 or 504 a proxy gives for a request the Portal may have taken
+among them, is one whose outcome is not known, and the script says so rather than either.
 
 A step that waits stops for a person at its limit: an hour each for CI and for the slow tests in
 `check` and `pr`, two hours for `build` and `central`. A comment a step made that GitHub has not
 listed in two minutes is refused. `RELEASE_STEP_WAIT` caps each of them. Every request to another
 service has a limit of its own, so none holds a step past every limit: five minutes for GitHub and
-for git's fetch and push, a minute for asking Maven Central or the Portal, half an hour for the
-upload. A wait can go past its limit by one request's. A command that fails while it waits, a
+for git's fetch and push (`RELEASE_STEP_REQUEST_LIMIT` sets it), a minute for asking Maven Central
+or the Portal, half an hour for the upload. curl keeps its own limit; `gh` and git are run by
+`bin/limited.pl`, which waits outside them and ends what is still running at the limit, its
+children with it, whether or not it takes signals (`gh` ignores the alarm a limit inside it would
+send). A wait can go past its limit by one request's. A command that fails while it waits, a
 network error or a request past its limit among them, ends the run with status 1, and the step is
 run again.
 
@@ -193,7 +208,7 @@ The numbered steps below are what the steps do, and what to do by hand when one 
    `bin/publish-to-central.sh` refuses a bundle `gh attestation verify` does not find attested as
    built by `release.yml` on the tag of its version, and one whose digest is not the one the
    release records. It holds the bundle to `bin/RequireCentralBundle.java` with the poms of the
-   tag, so a clone without the tag is refused. It holds every file to the checksums the build wrote
+   tag, read by `bin/reactor.py` as the steps read them, so a clone without the tag is refused. It holds every file to the checksums the build wrote
    beside it, refuses a snapshot and more than one version, signs every file with your gpg key
    (`SOUTHER_GPG_KEY` names one other than the default), and uploads it to the Central Portal as
    the user token of the server `central` in `~/.m2/settings.xml`. By itself it waits until the

@@ -67,30 +67,26 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
             done
             """;
 
-    private static final String XMLLINT = """
-            #!/usr/bin/env bash
-            case "$*" in
-                *username*) printf owner ;;
-                *password*) printf token ;;
-            esac
-            """;
-
     private static final String CURL = """
             #!/usr/bin/env bash
-            cat > /dev/null
+            # The header curl reads from its standard input bears the token of the server central:
+            # base64 of owner:token.
+            if ! grep -q 'Authorization: Bearer b3duZXI6dG9rZW4=' ; then
+                echo "curl was not given the token of the server central" >&2
+                exit 2
+            fi
             echo curl >> "$FAKE_LOG"
             case "$*" in
                 *upload*)
-                    if [ "${FAKE_PORTAL_REFUSES:-}" = true ]; then
-                        printf '{"error": "the namespace is not yours"}'
-                        exit 22
-                    fi
                     # As curl ends when --max-time is reached.
                     if [ "${FAKE_PORTAL_SILENT:-}" = true ]; then
                         echo "curl: (28) Operation timed out" >&2
                         exit 28
                     fi
-                    printf '%s' "${FAKE_DEPLOYMENT:-dep-1}" ;;
+                    # The answer into the file after -o, and its status code as -w writes it.
+                    while [ "$1" != -o ]; do shift; done
+                    printf '%s' "${FAKE_ANSWER:-${FAKE_DEPLOYMENT:-dep-1}}" > "$2"
+                    printf '%s' "${FAKE_CODE:-201}" ;;
                 *) printf '%s' "${FAKE_STATUS:-{\\"deploymentState\\": \\"PUBLISHED\\"\\}}" ;;
             esac
             """;
@@ -107,10 +103,15 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
             [ "${FAKE_REFUSES_AFTER:-}" != true ]
             """;
 
-    /** RequireCentralBundle.java, given the reactor and the bundle: the reactor holds the tag's poms. */
+    /**
+     * RequireCentralBundle.java, given the reactor, the bundle and the modules bin/reactor.py read:
+     * the one module, whose pom the reactor holds as the tag does.
+     */
     private static final String JAVA = """
             #!/usr/bin/env bash
             set -euo pipefail
+            test "$#" -eq 4
+            test "$4" = souther-compiler
             test -f "$2/pom.xml"
             test -f "$2/souther-compiler/pom.xml"
             """;
@@ -131,19 +132,45 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
         fakes = shared.resolve("fakes");
         executable(fakes.resolve("gh"), GH);
         executable(fakes.resolve("gpg"), GPG);
-        executable(fakes.resolve("xmllint"), XMLLINT);
         executable(fakes.resolve("curl"), CURL);
         executable(fakes.resolve("java"), JAVA);
         executable(shared.resolve("before-upload"), BEFORE_UPLOAD);
         executable(shared.resolve("after-upload"), AFTER_UPLOAD);
-        write(shared.resolve("home/.m2/settings.xml"), "<settings/>\n");
+        write(shared.resolve("home/.m2/settings.xml"), """
+                <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+                    <servers>
+                        <server><id>other</id><username>someone</username><password>else</password></server>
+                        <server>
+                            <id>central</id>
+                            <username>owner</username>
+                            <password>token</password>
+                        </server>
+                    </servers>
+                </settings>
+                """);
 
         clone = shared.resolve("clone");
         git(shared, "init", "--quiet", clone.toString());
-        executable(clone.resolve("bin/publish-to-central.sh"),
-                read(RepositoryLayout.ofWorkingDirectory().root().resolve("bin/publish-to-central.sh")));
-        write(clone.resolve("pom.xml"), "<project>\n    <modules>\n        <module>souther-compiler</module>\n    </modules>\n</project>\n");
-        write(clone.resolve("souther-compiler/pom.xml"), "<project/>\n");
+        Path root = RepositoryLayout.ofWorkingDirectory().root();
+        for (String script : List.of("publish-to-central.sh", "reactor.py", "limited.pl")) {
+            executable(clone.resolve("bin").resolve(script), read(root.resolve("bin").resolve(script)));
+        }
+        // The module named over several lines, which a pom may: the reactor is read as XML.
+        write(clone.resolve("pom.xml"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <version>%s</version>
+                    <modules>
+                        <module>
+                            souther-compiler
+                        </module>
+                    </modules>
+                </project>
+                """.formatted(VERSION));
+        write(clone.resolve("souther-compiler/pom.xml"), """
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <parent><version>%s</version></parent>
+                </project>
+                """.formatted(VERSION));
         // A pom an archive of the tag would leave out is still one the tag holds.
         write(clone.resolve(".gitattributes"), "souther-compiler/pom.xml export-ignore\n");
         git(clone, "add", "-A");
@@ -218,9 +245,10 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
 
     @Test
     void anUploadThePortalRefusesSaysWhy() {
-        Published published = publish(Map.of("FAKE_PORTAL_REFUSES", "true"), "--submit", bundle.toString());
+        Published published = publish(Map.of("FAKE_CODE", "403", "FAKE_ANSWER", "{\"error\": \"the namespace is not yours\"}"),
+                "--submit", bundle.toString());
         assertEquals(1, published.status(), published.err());
-        assertTrue(published.err().contains("the Portal did not take the upload: {\"error\": \"the namespace is not yours\"}"),
+        assertTrue(published.err().contains("the Portal did not take the upload (403): {\"error\": \"the namespace is not yours\"}"),
                 published.err());
         assertEquals(List.of("before-upload", "curl"), published.log());
     }
@@ -230,7 +258,19 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
     void anUploadThePortalDidNotAnswerIsNotKnownToHaveFailed() {
         Published published = publish(Map.of("FAKE_PORTAL_SILENT", "true"), "--submit", bundle.toString());
         assertEquals(1, published.status(), published.err());
-        assertTrue(published.err().contains("the upload had no answer (curl ended with 28), so whether the Portal took it is not known"),
+        assertTrue(published.err().contains("the upload had no answer, so whether the Portal took it is not known"),
+                published.err());
+        assertFalse(published.err().contains("did not take the upload"), published.err());
+    }
+
+    /** An error answered on the way back, as a proxy gives for a request the Portal may have taken,
+     *  is not a refusal. */
+    @Test
+    void anUploadAnsweredWithAGatewayErrorIsNotKnownToHaveFailed() {
+        Published published = publish(Map.of("FAKE_CODE", "502", "FAKE_ANSWER", "Bad Gateway"),
+                "--submit", bundle.toString());
+        assertEquals(1, published.status(), published.err());
+        assertTrue(published.err().contains("the Portal answered the upload 502 (Bad Gateway), so whether the Portal took it is not known"),
                 published.err());
         assertFalse(published.err().contains("did not take the upload"), published.err());
     }

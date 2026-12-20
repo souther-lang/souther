@@ -19,10 +19,13 @@ import org.w3c.dom.NodeList;
 /**
  * Holds a bundle for Maven Central to the reactor it is the release of:
  *
- * <pre>java bin/RequireCentralBundle.java &lt;reactor&gt; &lt;central-bundle.zip&gt;</pre>
+ * <pre>java bin/RequireCentralBundle.java &lt;reactor&gt; &lt;central-bundle.zip&gt; &lt;module&gt;...</pre>
  *
- * <p>{@code <reactor>} is the directory of the root pom the bundle was built from. The release
- * workflow gives it the tree it built; bin/publish-to-central.sh gives it the poms of the tag.
+ * <p>{@code <reactor>} is the directory of the root pom the bundle was built from, and each
+ * {@code <module>} the directory of a module of it, as bin/reactor.py read the reactor: the check
+ * walks those modules and does not read the root's {@code <modules>} again, so it holds the bundle
+ * to the reactor every release step read. bin/publish-to-central.sh gives it the poms of the tag,
+ * or of the tree a rehearsal built.
  *
  * <p>What the reactor publishes is a set of files, not of artifacts. Each module it lists whose pom
  * does not set {@code souther.publish.skip}, and the root pom, is one publication. What a
@@ -88,11 +91,11 @@ public final class RequireCentralBundle {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2) {
-            System.err.println("usage: java bin/RequireCentralBundle.java <reactor> <central-bundle.zip>");
+        if (args.length < 2) {
+            System.err.println("usage: java bin/RequireCentralBundle.java <reactor> <central-bundle.zip> <module>...");
             System.exit(2);
         }
-        Checked checked = check(Path.of(args[0]), Path.of(args[1]));
+        Checked checked = check(Path.of(args[0]), Path.of(args[1]), List.of(args).subList(2, args.length));
         if (!checked.wrong().isEmpty()) {
             System.err.println(args[1] + " is not what " + args[0] + " publishes at "
                     + checked.version() + ":");
@@ -106,16 +109,19 @@ public final class RequireCentralBundle {
     /** What {@code reactor} publishes at {@code version}, and what is wrong with the bundle. */
     record Checked(String version, Set<String> publications, List<String> wrong) {}
 
-    /** Holds the bundle at {@code bundlePath} to {@code reactor}; empty {@code wrong} is a pass. */
-    static Checked check(Path reactor, Path bundlePath) throws Exception {
+    /**
+     * Holds the bundle at {@code bundlePath} to {@code reactor}, whose modules are {@code modules};
+     * empty {@code wrong} is a pass.
+     */
+    static Checked check(Path reactor, Path bundlePath, List<String> modules) throws Exception {
         Element root = pom(reactor.resolve("pom.xml"));
         String version = text(root, "version");
         TreeMap<String, Publication> publications = new TreeMap<>();
         Set<String> unpublished = new TreeSet<>();
         List<String> wrong = new ArrayList<>();
         add(publications, root);
-        for (Element module : children(element(root, "modules"), "module")) {
-            Element pom = pom(reactor.resolve(module.getTextContent().trim()).resolve("pom.xml"));
+        for (String module : modules) {
+            Element pom = pom(reactor.resolve(module).resolve("pom.xml"));
             Element properties = element(pom, "properties");
             if (!"true".equals(properties == null ? null : text(properties, "souther.publish.skip"))) {
                 add(publications, pom);

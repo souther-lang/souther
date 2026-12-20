@@ -37,6 +37,9 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
 
     private static final String VERSION = "1.2.3";
 
+    /** The modules of the reactor below, as bin/reactor.py reads them for the check. */
+    private static final List<String> MODULES = List.of("a", "b", "kept-back");
+
     @TempDir
     static Path work;
 
@@ -57,7 +60,7 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
                 "-d", compiled.toString(), source.toString()), "the check compiles");
         loader = new URLClassLoader(new URL[] {compiled.toUri().toURL()});
         check = loader.loadClass("RequireCentralBundle").getDeclaredMethod("check", Path.class,
-                Path.class);
+                Path.class, List.class);
         check.setAccessible(true);
         wrongOf = loader.loadClass("RequireCentralBundle$Checked").getDeclaredMethod("wrong");
         wrongOf.setAccessible(true);
@@ -173,7 +176,7 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
                 new Case(managing.formatted("<scope>test</scope>"), needs.formatted(""), false),
                 new Case(managing.formatted("<scope>test</scope>"),
                         needs.formatted("<scope>compile</scope>"), true))) {
-            Said said = check(reactor, complete(), Map.of("parent", each.parent(), "a", each.a()));
+            Said said = check(reactor, MODULES, complete(), Map.of("parent", each.parent(), "a", each.a()));
 
             assertEquals(each.refused() ? 1 : 0, said.code(), each + ": " + said.text());
             assertEquals(each.refused(), said.text().contains("a depends on kept-back"),
@@ -200,7 +203,7 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
         List<String> files = complete();
         files.removeIf(file -> file.endsWith("-tests.jar") || file.endsWith("-tests.jar.sha1"));
 
-        Said said = check(shading, files, Map.of());
+        Said said = check(shading, List.of("a", "b"), files, Map.of());
 
         assertEquals(1, said.code(), said.text());
         assertTrue(said.text().contains("a is published and shades"), said.text());
@@ -209,16 +212,16 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
     private record Said(int code, String text) {}
 
     private static Said check(List<String> files) throws Exception {
-        return check(reactor, files, Map.of());
+        return check(reactor, MODULES, files, Map.of());
     }
 
     /**
-     * Runs the check on a bundle of {@code files} against {@code against}. A pom in it is a pom
-     * of its artifact holding what {@code poms} gives for that artifact; any other file holds its
-     * own name.
+     * Runs the check on a bundle of {@code files} against {@code against}, whose modules are
+     * {@code modules}. A pom in it is a pom of its artifact holding what {@code poms} gives for
+     * that artifact; any other file holds its own name.
      */
-    private static Said check(Path against, List<String> files, Map<String, String> poms)
-            throws Exception {
+    private static Said check(Path against, List<String> modules, List<String> files,
+            Map<String, String> poms) throws Exception {
         Path bundle = Files.createTempFile(work, "bundle", ".zip");
         try (OutputStream out = Files.newOutputStream(bundle); ZipOutputStream zip = new ZipOutputStream(out)) {
             for (String file : files) {
@@ -233,7 +236,7 @@ class ACentralBundleIsHeldToEveryFileItsReactorPublishesTest {
                 zip.write(content.getBytes(StandardCharsets.UTF_8));
             }
         }
-        Object checked = check.invoke(null, against, bundle);
+        Object checked = check.invoke(null, against, bundle, modules);
         @SuppressWarnings("unchecked")
         List<String> wrong = (List<String>) wrongOf.invoke(checked);
         return new Said(wrong.isEmpty() ? 0 : 1, String.join("\n", wrong));

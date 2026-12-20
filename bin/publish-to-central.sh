@@ -42,6 +42,8 @@ set -euo pipefail
 
 api="https://central.sonatype.com/api/v1/publisher"
 group_path="org/souther-lang"
+here="$(cd "$(dirname "$0")" && pwd)"
+top="$(cd "$here/.." && pwd)"
 
 usage() {
     echo "usage: $0 [--rehearse [--untagged] | --submit] <central-bundle.zip>" >&2
@@ -71,15 +73,33 @@ read_token() {
     esac
     token="$(printf '%s:%s' "$username" "$password" | base64 | tr -d '\n')"
 }
+# The text of <field> of the server central in the settings <file>, read as XML, or nothing. A file
+# that is not XML is refused.
 server_field() {
-    xmllint --xpath "string(//*[local-name()='server'][*[local-name()='id']='central']/*[local-name()='$2'])" "$1"
+    python3 -I -c '
+import sys
+import xml.etree.ElementTree as tree
+
+def local(element):
+    return element.tag.rsplit("}", 1)[-1]
+
+try:
+    settings = tree.parse(sys.argv[1]).getroot()
+except tree.ParseError:
+    sys.exit(1)
+for servers in (child for child in settings if local(child) == "servers"):
+    for server in (child for child in servers if local(child) == "server"):
+        fields = {local(child): (child.text or "").strip() for child in server}
+        if fields.get("id") == "central":
+            print(fields.get(sys.argv[2], ""))
+            sys.exit(0)
+' "$1" "$2" || { echo "$1 is not XML this can read" >&2; exit 1; }
 }
 
-# Runs <command> for at most <seconds>, and ends it with SIGALRM after. An alarm outlives exec.
+# Runs <command> for at most <seconds>, and ends it then, whatever it does with signals.
+# bin/limited.pl says how.
 limited() {
-    local seconds="$1"
-    shift
-    perl -e 'alarm shift @ARGV; exec @ARGV or die "cannot run $ARGV[0]: $!\n"' "$seconds" "$@"
+    perl "$here/limited.pl" "$@"
 }
 
 # curl reads the header from its standard input (-K -), so the token is on no command line. Every
@@ -191,7 +211,7 @@ if [ "$untagged" = false ]; then
     if ! said="$(limited 300 gh attestation verify "$given" --repo souther-lang/souther \
             --signer-workflow souther-lang/souther/.github/workflows/release.yml \
             --source-ref "refs/tags/v$version" 2>&1)"; then
-        echo "$given is not attested as the bundle release.yml built on v$version:" >&2
+        echo "gh attestation verify did not find $given attested as the bundle release.yml built on v$version, or could not ask:" >&2
         printf '%s\n' "$said" >&2
         exit 1
     fi
@@ -199,7 +219,7 @@ if [ "$untagged" = false ]; then
     mkdir "$scratch/record"
     if ! said="$(limited 300 gh release download "v$version" --repo souther-lang/souther \
             -p central-bundle.zip.sha256 -D "$scratch/record" 2>&1)"; then
-        echo "the release v$version holds no record of its bundle:" >&2
+        echo "the record of the bundle of the release v$version was not downloaded:" >&2
         printf '%s\n' "$said" >&2
         exit 1
     fi
@@ -212,34 +232,35 @@ if [ "$untagged" = false ]; then
     echo "recorded: the bundle of the run whose assets v$version carries"
 fi
 
-# What the release must hold is the reactor's to say, as its tag holds it. Its poms are read from
-# the tag, whatever this checkout is at; a rehearsal has no tag, and is run in the tree it built.
-# They are read as git stores them, the root's and that of each module its <modules> names, each
-# <module> on a line of its own: not through git archive, which leaves out what an attribute says
-# not to export.
-here="$(cd "$(dirname "$0")" && pwd)"
-top="$(cd "$here/.." && pwd)"
+# What the release must hold is the reactor's to say, as its tag holds it. The reactor is the one
+# bin/reactor.py reads, as bin/release-step reads it for every step before this one: from what git
+# stores at the tag, whatever this checkout is at, and not through git archive, which leaves out
+# what an attribute says not to export; a rehearsal has no tag, and reads the tree it built. Its
+# poms are copied as git stores them, and bin/RequireCentralBundle.java is handed the modules it
+# read, so the check walks the reactor this read and no other.
 if [ "$untagged" = false ]; then
     if ! git -C "$top" rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
         echo "this clone has no tag v$version: fetch the tags, whose poms say what it publishes" >&2
         exit 1
     fi
+    python3 -I "$here/reactor.py" "$top" "v$version" > "$scratch/reactor.read"
     reactor="$scratch/reactor"
     mkdir "$reactor"
-    git -C "$top" cat-file blob "v$version:pom.xml" > "$scratch/root.xml"
-    printf 'pom.xml\n' > "$scratch/poms"
-    awk '{
-        line = $0; sub(/\r$/, "", line); sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line)
-        if (line ~ /^<module>[^<>]+<\/module>$/) { sub(/^<module>/, "", line); sub(/<\/module>$/, "", line); print line "/pom.xml" }
-    }' "$scratch/root.xml" >> "$scratch/poms"
-    while read -r pom; do
+    while IFS='|' read -r pom _; do
         mkdir -p "$reactor/$(dirname "$pom")"
         git -C "$top" cat-file blob "v$version:$pom" > "$reactor/$pom"
-    done < "$scratch/poms"
+    done < "$scratch/reactor.read"
 else
+    python3 -I "$here/reactor.py" --dir "$top" > "$scratch/reactor.read"
     reactor="$top"
 fi
-java "$here/RequireCentralBundle.java" "$reactor" "$given"
+modules=()
+while IFS='|' read -r pom _; do
+    if [ "$pom" != pom.xml ]; then
+        modules+=("${pom%/pom.xml}")
+    fi
+done < "$scratch/reactor.read"
+java "$here/RequireCentralBundle.java" "$reactor" "$given" ${modules[@]+"${modules[@]}"}
 
 # What is published, as opposed to what is said about it: the files Central wants a signature and
 # checksums beside.
@@ -309,20 +330,31 @@ if [ -n "${SOUTHER_BEFORE_UPLOAD:-}" ]; then
 fi
 
 echo "uploading $(basename "$bundle")"
-# What the Portal answers a refusal with is its reason, and is said rather than dropped. A refusal is
-# an answer (curl's 22); any other failure, a limit reached among them, leaves the upload unanswered,
-# and whether the Portal took it is then only on the Portal.
-if deployment="$(central 1800 -X POST -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=souther-$version")"; then
-    :
-else
-    status=$?
-    if [ "$status" -eq 22 ]; then
-        echo "the Portal did not take the upload: ${deployment:-it said nothing}" >&2
-    else
-        echo "the upload had no answer (curl ended with $status), so whether the Portal took it is not known: look for souther-$version on https://central.sonatype.com/publishing/deployments" >&2
-    fi
+# What the upload became is said only as far as the answer says it. A success, 201, holds the id of
+# the deployment the Portal took it as. A status that says the request was refused as it was made, before anything of
+# it was kept, says the Portal did not take it: 400, the request was not one it takes; 401 and 403,
+# not as this token; 413, too large; 429, not now. Every other answer, a 502 or 504 that a proxy
+# gives for a request the Portal may have taken among them, and no answer at all, a limit reached
+# among those, leaves whether it took it unknown, and that is said rather than either.
+unknown="so whether the Portal took it is not known: look for souther-$version on https://central.sonatype.com/publishing/deployments"
+if ! code="$(printf 'header = "Authorization: Bearer %s"\n' "$token" \
+        | curl -q --silent --show-error --connect-timeout 30 --max-time 1800 -K - -o "$scratch/answer" \
+            -w '%{http_code}' -X POST -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=souther-$version")"; then
+    echo "the upload had no answer, $unknown" >&2
     exit 1
 fi
+answer="$(cat "$scratch/answer" 2> /dev/null || true)"
+case "$code" in
+    2??) deployment="$answer" ;;
+    400 | 401 | 403 | 413 | 429)
+        echo "the Portal did not take the upload ($code): ${answer:-it said nothing}" >&2
+        exit 1
+        ;;
+    *)
+        echo "the Portal answered the upload $code (${answer:-it said nothing}), $unknown" >&2
+        exit 1
+        ;;
+esac
 echo "deployment: $deployment"
 
 if [ "$submit" = true ]; then

@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -133,6 +134,11 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             # Every call that changes something is written down in $FAKE_GH/calls, every other in
             # $FAKE_GH/asked.
             set -euo pipefail
+            # A request that never ends, by a program that takes no signal a limit could end it with.
+            if [ -n "${FAKE_HANGS:-}" ]; then
+                trap '' ALRM TERM INT
+                sleep 60
+            fi
             [ "$1" = api ] || { echo "only gh api is faked" >&2; exit 2; }
             shift
             method=GET
@@ -271,8 +277,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 "class AdequacyReport {\n    static final int SCHEMA_VERSION = 1;\n}\n");
         executable(seed.resolve("bin/set-version.sh"), SET_VERSION);
         executable(seed.resolve("bin/publish-to-central.sh"), PUBLISH);
-        executable(seed.resolve("bin/release-step"),
-                read(RepositoryLayout.ofWorkingDirectory().root().resolve("bin/release-step")));
+        for (String script : List.of("release-step", "reactor.py", "limited.pl")) {
+            executable(seed.resolve("bin").resolve(script),
+                    read(RepositoryLayout.ofWorkingDirectory().root().resolve("bin").resolve(script)));
+        }
         commit(seed, "released 0.5.0");
         git(seed, "switch", "--quiet", "-c", "develop");
         write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT"));
@@ -378,6 +386,15 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     @Test
+    void aRootPomThatDeclaresNoVersionIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace("<version>" + VERSION + "-SNAPSHOT</version>", ""));
+        commit(seed, "a root with no version");
+        new Run(Origin.of(seed, here.resolve("unversioned.git"))).step("check", VERSION)
+                .refused("declares no version");
+    }
+
+    @Test
     void aPomThatIsNotXmlIsRefused() {
         Path seed = from(seeded, "develop");
         write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT").replace("</project>", ""));
@@ -385,6 +402,27 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         new Run(Origin.of(seed, here.resolve("cut.git"))).step("check", VERSION)
                 .refused("souther-compiler/pom.xml at ")
                 .refused(" is not a pom this can read");
+    }
+
+    /** A module is a directory of the repository: one named past it is not read as one. */
+    @Test
+    void aModuleNamedOutsideTheRepositoryIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT",
+                "\n        <module>souther-compiler</module>\n        <module>../elsewhere</module>\n    "));
+        commit(seed, "a module outside");
+        new Run(Origin.of(seed, here.resolve("outside.git"))).step("check", VERSION)
+                .refused("names a module, '../elsewhere', by other than a relative path of plain names");
+    }
+
+    /** The reactor is read as fields between bars, so a version holding one is refused rather than split. */
+    @Test
+    void aVersionHoldingABarIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT|x"));
+        commit(seed, "a version with a bar");
+        new Run(Origin.of(seed, here.resolve("bar.git"))).step("check", VERSION)
+                .refused("souther-compiler/pom.xml at ").refused("declares a version with a |");
     }
 
     @Test
@@ -1482,6 +1520,24 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         mkdirs(lock);
         run.step("check", VERSION).refused("another release step is running in this clone");
         assertTrue(Files.isDirectory(lock), "the lock of the step running is left where it is");
+    }
+
+    /**
+     * A request that never ends, made by a program that ignores every signal a limit could send it,
+     * is ended at the limit from outside it. The run ends as one whose command failed, and lets the
+     * clone go: the next run is not refused as if this one were still running.
+     */
+    @Test
+    void aRequestThatNeverEndsIsEndedAtItsLimitAndTheLockGoes() {
+        Run run = new Run(seeded).env("RELEASE_STEP_REQUEST_LIMIT", "1").env("FAKE_HANGS", "true");
+        long started = System.nanoTime();
+        Ran ended = run.step("check", VERSION).refused("GitHub did not answer: gh api user");
+        long took = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started);
+        assertTrue(ended.err().contains("gh did not end within 1 seconds, and was ended"), ended.err());
+        assertTrue(took < 30, "ended at the limit and its grace, not by the request: " + took + " s");
+        run.environment.remove("FAKE_HANGS");
+        Ran next = run.step("check", VERSION);
+        assertFalse(next.err().contains("another release step is running"), next.err());
     }
 
     // The fixture

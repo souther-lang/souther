@@ -31,6 +31,8 @@ on:
       - 'bin/require-*.sh'
       - 'bin/RequireCentralBundle.java'
       - 'bin/publish-to-central.sh'
+      - 'bin/reactor.py'
+      - 'bin/limited.pl'
       - 'install.ps1'
       - 'packaging/**'
       - 'souther-cli/src/main/launcher/**'
