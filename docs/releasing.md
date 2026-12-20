@@ -10,15 +10,20 @@ more, and both existed only because develop had been made to claim a number it w
 The notes are written by hand. Everything after them is done by `bin/release-step <step> <version>`,
 one step per run, in this order:
 
-| Step | Does | Below |
-| --- | --- | --- |
-| `check` | Refuses unless develop's tip has the notes, is at `<version>-SNAPSHOT`, holds all of main, and CI and the slow tests passed on it | before 2 |
-| `pr` | Opens the release pull request, then stops until a person merges it at the commit it checked | 2, 3 |
-| `set-version` | Sets the version on the merge, which must be main's tip and hold what was checked, and pushes it | 4 |
-| `tag` | Tags the commit that set the version, if it changes nothing else, and pushes the tag | 5 |
-| `build` | Waits for the release workflow, and runs a failed run's failed jobs again until the run has had three attempts. Starts the workflow if the tag's push has not, five minutes after the tag was made | 5 |
-| `central` | Publishes the bundle the release records to Maven Central and waits until Central serves it | 6 |
-| `develop` | Takes main into develop and moves develop to the snapshot of the next patch version; a minor release next sets its own by hand | 7 |
+| Step | Does | Done when | Below |
+| --- | --- | --- | --- |
+| `check` | Refuses unless develop's tip has the notes, is at `<version>-SNAPSHOT` in the root pom and as the parent of every module it names, holds all of main, and CI and the slow tests passed on it | the same | before 2 |
+| `pr` | Opens the release pull request, then stops until a person merges it at the commit it checked | main holds the merge, the merge's tree is the checked commit's, and the commit after it on main, if any, sets the version on it | 2, 3 |
+| `set-version` | Sets the version on the merge, which must be main's tip, and pushes it | the commit after the merge on main holds exactly what setting the version on the merge makes | 4 |
+| `tag` | Tags that commit and pushes the tag | origin has `v<version>` annotated on it | 5 |
+| `build` | Waits for the release workflow, and runs a failed run's failed jobs again until the run has had three attempts. Starts the workflow if the tag's push has not, five minutes after the tag was made | the release holds every asset, and a run keeps the bundle whose digest it records | 5 |
+| `central` | Uploads that bundle to the Central Portal, records the deployment, and waits until Maven Central serves the version | Maven Central serves the compiler's pom | 6 |
+| `develop` | Takes main into develop and moves develop to the snapshot of the next patch version; a minor release next sets its own by hand | develop holds the tag, and its root pom and every module's parent are at one snapshot of a later version | 7 |
+
+What a step is done at is what the next one starts from, asked by the same function in both; the
+exception is `central`, which asks for the bundle only when it uploads, since a run that goes on
+from a deployment needs none. `build` and `central` are done once Maven Central serves the version,
+whatever has become of the release's assets or the bundle since.
 
 Run it in a clone kept for releasing, with develop's tip checked out: the steps are the checkout's
 `bin/release-step`. A step that changes files does so in a worktree of its own at the commit origin
@@ -30,27 +35,57 @@ when it stopped for a person (the last line says what to do), and 1 when it refu
 ran failed (the last line says which). The lock is the clone's, so run the steps from one clone
 only: two clones running `central` at once could both upload.
 
-What is released is what was checked. `pr` writes the commit it checked into the pull request and
+What a step has done that only it can say it records as a comment on the release pull request
+beginning `release-step: `, and the steps read only such comments written as the GitHub user they
+run as: anyone can comment on a pull request, and anyone with write access can edit its body. A
+comment beginning so by another user stops a step for a person, as it may be another person running
+the steps. A step goes on, and ends, only once GitHub lists the comment it made, so the run after it
+reads it, and stops for a person when GitHub has not listed it by its limit.
+
+What is released is what was checked. `pr` records the commit it checked in such a comment and
 says to merge with `gh pr merge <number> --merge --match-head-commit <commit>`, so nothing pushed to
 develop since goes in, and refuses to leave it to be merged while main holds a commit it does not.
-The steps after it refuse a merge whose tree is not that commit's, a main that moved past the merge
-before the version was set, a version set anywhere but on the merge, and a commit setting it that
-changes anything but pom lines from `<version>X.Y.Z-SNAPSHOT</version>` to `<version>X.Y.Z</version>`
-and a new copy of the shipped schema kept for the version. Any of these
-gives the version up, as a tag on the wrong commit does.
+The steps after it refuse a merge whose tree is not that commit's, and a commit after the merge on
+main that is anything but the version set on it. They ask this of the commit after the merge and not
+of main's tip, so a step run again for a version released before reads it alike once main has moved
+on. What setting the version
+makes is worked out from the merge and compared whole: every reactor pom, the root's and that of
+each module its `<modules>` names, with each line that is `<version>X.Y.Z-SNAPSHOT</version>` made
+`<version>X.Y.Z</version>`; the schema the compiler ships, copied under the version's name unless
+the merge keeps one for it; and every other file as the merge has it. A commit that sets the version
+in part is refused as one that does more is. `tag` asks this before tagging, and `set-version` of
+its own commit before pushing it. A refusal once something is on main that should not be gives the
+version up, as a tag on the wrong commit does, and says so. `set-version`'s own refusal before its
+push is not one: it says which of `bin/set-version.sh` and the step's expectation to look at.
 
 The slow tests are the ones the nightly job runs. The job checks its branch out by name, so it writes
 the commit it tested as an annotation titled `Tested`. `check` reads that annotation, and when no job
 has tested develop's tip it starts the nightly job on develop and waits for it. A scheduled run uses
 main's `ci.yml`, so its jobs are found this way only once main has it.
 
-`central` writes a comment on the release pull request saying it is uploading, and another once
-Central has published. The first is written by `bin/publish-to-central.sh` itself, through
-`SOUTHER_BEFORE_UPLOAD`, once everything that can fail without uploading is done: the bundle's
-attestation, its contents, the signatures and the token. So a failure before it leaves no comment,
-and the step is run again once what failed is put right. A run that finds the first comment and not
-the second does not upload again, and says where to look: what an upload became is only on the
-Portal, under the deployment `souther-<version>`.
+`build` finds the bundle by the digest the release records, whatever the run that kept it
+concluded: the bundle is kept before the assets are attached, so a run can fail after attaching
+them, and its bundle is the release's all the same.
+
+`central` writes three comments on the release pull request: that it is uploading, the id of the
+deployment the Portal took the upload as, and that the Portal has published it. The first two are
+written by `bin/publish-to-central.sh --submit` itself, through `SOUTHER_BEFORE_UPLOAD` once
+everything that can fail without uploading is done (the bundle's attestation, its contents, the
+signatures and the token), and through `SOUTHER_AFTER_UPLOAD` once the Portal has answered with
+the id. So a failure before the upload leaves no comment, and the step is run again once what
+failed is put right; when GitHub made the comment and answered with a failure all the same, the step
+says to delete it first. The run keeps the id besides, and writes the second comment itself when
+`SOUTHER_AFTER_UPLOAD` could not. A run that finds the id asks the Portal how that deployment is
+(`bin/publish-to-central.sh --state <id>`) and never uploads again; it waits two hours at most, as
+`build` does, and stops for a person when the Portal has not finished. A deployment the Portal
+failed is refused, with where to read why. Only a run that ended after the upload began and before
+the second comment was listed leaves an upload nothing names, and stops for a person: what it became is then only on the Portal,
+under the deployment `souther-<version>`.
+
+A step that waits stops for a person at its limit: an hour each for CI and for the slow tests in
+`check` and `pr`, two hours for `build` and `central`, two minutes for GitHub to list a comment a
+step made. `RELEASE_STEP_WAIT` caps each of them. A command that fails while it waits, a
+network error among them, ends the run with status 1, and the step is run again.
 
 The numbered steps below are what the steps do, and what to do by hand when one stops.
 
@@ -112,7 +147,8 @@ The numbered steps below are what the steps do, and what to do by hand when one 
    with a hyphen in it is published as a prerelease, which the workflow reads off the tag rather
    than being told.
 
-6. Publish to Maven Central the bundle the release workflow built, once the workflow has passed:
+6. Publish to Maven Central the bundle the release workflow built, from the run that kept the
+   bundle whose digest the release records, once the release holds every asset:
 
    ```sh
    gh run download <run> -n central-bundle -D <directory>
@@ -141,8 +177,10 @@ The numbered steps below are what the steps do, and what to do by hand when one 
    tag, so a clone without the tag is refused. It holds every file to the checksums the build wrote
    beside it, refuses a snapshot and more than one version, signs every file with your gpg key
    (`SOUTHER_GPG_KEY` names one other than the default), and uploads it to the Central Portal as
-   the user token of the server `central` in `~/.m2/settings.xml`. With `--rehearse` it does
-   everything but the upload.
+   the user token of the server `central` in `~/.m2/settings.xml`. By itself it waits until the
+   Portal says the deployment is published or failed. With `--rehearse` it does everything but the
+   upload; with `--submit` it does not wait, and `--state <id>` asks how a deployment is, which
+   is how `central` uses it.
 
    What is checked and what is a rule kept by hand are these. Checked: the bundle was built by this
    repository's release workflow on the tag of its version, is unchanged since, holds what the
@@ -202,6 +240,39 @@ The numbered steps below are what the steps do, and what to do by hand when one 
    No pull request. The whole of it is a merge and what `set-version.sh` wrote, there is nothing in
    it to review, and it is the tail of a release rather than work anyone is proposing. This is the
    one change to develop that goes straight there; anything carrying a decision still opens one.
+
+## Giving a version up
+
+A version is given up when a step says to give it up: what it refused is on main, on a tag or in a
+release, and cannot be taken back. Every other refusal says what to put right before running the
+step again. Nothing already pushed is taken back: a `v*` tag cannot
+be moved or deleted, and main keeps the commit that set the version. What a person does instead is
+leave the given-up version where nobody takes it for a release, and put develop where `check`
+starts the next one.
+
+1. If the version has a GitHub Release, mark it a prerelease, so it is not the latest, and add a
+   first line to its text saying the version was given up and which version replaces it.
+
+2. If Maven Central serves the version, it was not given up: it is released, and the steps go on
+   from `develop`. A deployment the Portal holds and has not published is dropped on
+   https://central.sonatype.com/publishing/deployments.
+
+3. Take main into develop and set the snapshot of the version that replaces it, as in 7 above:
+
+   ```sh
+   git switch develop && git pull
+   git merge --no-commit --no-ff main
+   bin/set-version.sh <next version>-SNAPSHOT
+   git commit -am "Take develop past the given-up <version>"
+   git push
+   ```
+
+4. Write the notes of the next version, `docs/releases/<next version>.md`, through a pull request
+   as in 1. What the given-up version's notes said goes in them, since nobody got it.
+
+What the next release starts from is then the same as after any release: develop holds main, every
+pom on it is at `<next version>-SNAPSHOT`, and it has the notes for that version. `bin/release-step
+check <next version>` asks exactly this, and refuses until it holds.
 
 ## The snapshot
 

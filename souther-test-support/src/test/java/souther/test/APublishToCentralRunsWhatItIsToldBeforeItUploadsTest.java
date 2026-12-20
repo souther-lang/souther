@@ -30,6 +30,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * everything that can fail without uploading and before the upload, and uploads nothing when it
  * fails. {@code bin/release-step} records there that an upload is starting, so a record made and an
  * upload not begun, or an upload begun and no record, would each send a later run the wrong way.
+ * With {@code --submit} it hands the deployment the Portal took to the program
+ * {@code SOUTHER_AFTER_UPLOAD} names and does not wait; {@code --state} prints the one word the
+ * Portal says of a deployment. The tag's poms are read as the tag holds them, one of them marked
+ * {@code export-ignore}.
  *
  * <p>Everything the script asks besides is a stand-in that agrees: gh says the bundle is attested
  * and recorded, gpg signs, java holds the bundle to the poms, and the settings hold a token. curl,
@@ -75,8 +79,13 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
             cat > /dev/null
             echo curl >> "$FAKE_LOG"
             case "$*" in
-                *upload*) printf deployment ;;
-                *) printf '{"deploymentState": "PUBLISHED"}' ;;
+                *upload*)
+                    if [ "${FAKE_PORTAL_REFUSES:-}" = true ]; then
+                        printf '{"error": "the namespace is not yours"}'
+                        exit 22
+                    fi
+                    printf '%s' "${FAKE_DEPLOYMENT:-dep-1}" ;;
+                *) printf '%s' "${FAKE_STATUS:-{\\"deploymentState\\": \\"PUBLISHED\\"\\}}" ;;
             esac
             """;
 
@@ -84,6 +93,12 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
             #!/usr/bin/env bash
             echo before-upload >> "$FAKE_LOG"
             [ "${FAKE_REFUSES:-}" != true ]
+            """;
+
+    private static final String AFTER_UPLOAD = """
+            #!/usr/bin/env bash
+            echo "after-upload $1" >> "$FAKE_LOG"
+            [ "${FAKE_REFUSES_AFTER:-}" != true ]
             """;
 
     /** RequireCentralBundle.java, given the reactor and the bundle: the reactor holds the tag's poms. */
@@ -114,14 +129,17 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
         executable(fakes.resolve("curl"), CURL);
         executable(fakes.resolve("java"), JAVA);
         executable(shared.resolve("before-upload"), BEFORE_UPLOAD);
+        executable(shared.resolve("after-upload"), AFTER_UPLOAD);
         write(shared.resolve("home/.m2/settings.xml"), "<settings/>\n");
 
         clone = shared.resolve("clone");
         git(shared, "init", "--quiet", clone.toString());
         executable(clone.resolve("bin/publish-to-central.sh"),
                 read(RepositoryLayout.ofWorkingDirectory().root().resolve("bin/publish-to-central.sh")));
-        write(clone.resolve("pom.xml"), "<project/>\n");
+        write(clone.resolve("pom.xml"), "<project>\n    <modules>\n        <module>souther-compiler</module>\n    </modules>\n</project>\n");
         write(clone.resolve("souther-compiler/pom.xml"), "<project/>\n");
+        // A pom an archive of the tag would leave out is still one the tag holds.
+        write(clone.resolve(".gitattributes"), "souther-compiler/pom.xml export-ignore\n");
         git(clone, "add", "-A");
         git(clone, "commit", "--quiet", "-m", "released");
         git(clone, "tag", "v" + VERSION);
@@ -170,27 +188,90 @@ class APublishToCentralRunsWhatItIsToldBeforeItUploadsTest {
         assertTrue(published.err().contains("holds the token of the server central"), published.err());
     }
 
-    private record Published(int status, String err, List<String> log) {
+    @Test
+    void aSubmissionNamesTheDeploymentToWhatItIsToldAndDoesNotWait() {
+        Published published = publish(Map.of(), "--submit", bundle.toString());
+        assertEquals(0, published.status(), published.err());
+        assertEquals(List.of("before-upload", "curl", "after-upload dep-1"), published.log());
+    }
+
+    @Test
+    void aSubmissionWhoseAfterFailsSaysWhatWasUploaded() {
+        Published published = publish(Map.of("FAKE_REFUSES_AFTER", "true"), "--submit", bundle.toString());
+        assertEquals(1, published.status(), published.err());
+        assertTrue(published.err().contains("uploaded as deployment dep-1, and"), published.err());
+    }
+
+    @Test
+    void aSubmissionThePortalAnsweredWithNoIdNamesNone() {
+        Published published = publish(Map.of("FAKE_DEPLOYMENT", "{\"error\": 1}"), "--submit", bundle.toString());
+        assertEquals(1, published.status(), published.err());
+        assertEquals(List.of("before-upload", "curl"), published.log());
+        assertTrue(published.err().contains("which is not the id of a deployment"), published.err());
+    }
+
+    @Test
+    void anUploadThePortalRefusesSaysWhy() {
+        Published published = publish(Map.of("FAKE_PORTAL_REFUSES", "true"), "--submit", bundle.toString());
+        assertEquals(1, published.status(), published.err());
+        assertTrue(published.err().contains("the Portal did not take the upload: {\"error\": \"the namespace is not yours\"}"),
+                published.err());
+        assertEquals(List.of("before-upload", "curl"), published.log());
+    }
+
+    @Test
+    void aStateIsTheOneWordThePortalAnswers() {
+        Published published = publish(Map.of(), "--state", "dep-7");
+        assertEquals(0, published.status(), published.err());
+        assertEquals("PUBLISHED\n", published.out());
+        assertEquals(List.of("curl"), published.log());
+    }
+
+    /** A status that says no state ends the wait, which would otherwise ask it for ever. */
+    @Test
+    void aStatusSayingNoStateEndsTheWait() {
+        Published published = publish(Map.of("FAKE_STATUS", "{\"errors\": []}"));
+        assertEquals(1, published.status(), published.err());
+        assertTrue(published.err().contains("the Portal said no state of deployment dep-1: {\"errors\": []}"),
+                published.err());
+    }
+
+    @Test
+    void aStateIsNotAskedOfWhatIsNoId() {
+        Published published = publish(Map.of(), "--state", "dep 7");
+        assertEquals(2, published.status(), published.err());
+        assertEquals(List.of(), published.log());
+    }
+
+    private record Published(int status, String out, String err, List<String> log) {
     }
 
     private Published publish(Map<String, String> env) {
+        return publish(env, bundle.toString());
+    }
+
+    private Published publish(Map<String, String> env, String... args) {
         Path log = here.resolve("log");
         Path err = here.resolve("err");
-        ProcessBuilder builder = new ProcessBuilder("/bin/bash", clone.resolve("bin/publish-to-central.sh").toString(),
-                bundle.toString()).directory(here.toFile()).redirectError(err.toFile())
-                .redirectOutput(here.resolve("out").toFile());
+        Path out = here.resolve("out");
+        List<String> command = new ArrayList<>(List.of("/bin/bash", clone.resolve("bin/publish-to-central.sh").toString()));
+        command.addAll(List.of(args));
+        ProcessBuilder builder = new ProcessBuilder(command).directory(here.toFile()).redirectError(err.toFile())
+                .redirectOutput(out.toFile());
         Map<String, String> environment = builder.environment();
         environment.put("PATH", fakes + ":" + environment.get("PATH"));
         environment.put("HOME", shared.resolve("home").toString());
         environment.put("FAKE_LOG", log.toString());
         environment.put("FAKE_DIGEST", digest);
         environment.put("SOUTHER_BEFORE_UPLOAD", shared.resolve("before-upload").toString());
+        environment.put("SOUTHER_AFTER_UPLOAD", shared.resolve("after-upload").toString());
         environment.put("TMPDIR", here.toString());
         isolated(environment);
         environment.putAll(env);
         try {
             int status = builder.start().waitFor();
-            return new Published(status, Files.readString(err), Files.exists(log) ? Files.readAllLines(log) : List.of());
+            return new Published(status, Files.readString(out), Files.readString(err),
+                    Files.exists(log) ? Files.readAllLines(log) : List.of());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {

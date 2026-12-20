@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -38,9 +39,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * answers {@code gh api} from files and writes down every call that changes something; Maven Central
  * is a {@code curl} that answers 200 only where a file says the release is there. The repository's
  * own {@code bin/set-version.sh} and {@code bin/publish-to-central.sh} are stand-ins of the commit,
- * as the real ones are what the commit carries: one writes the version, the other writes down what
- * it was given, runs what it is told to run before uploading, and writes down what GitHub had been
- * told by the upload. {@code FAKE_FAILS} makes one of them fail.
+ * as the real ones are what the commit carries. One sets the version as the real one does, on every
+ * reactor pom and with the schema a release keeps, unless told to leave some of it out. The other
+ * writes down what it was given, runs what it is told to run before and after uploading, writes down
+ * what GitHub had been told by the upload, and answers {@code FAKE_STATE} for a deployment's state.
+ * {@code FAKE_FAILS} makes one of them fail.
  *
  * <p>The script is run by {@code /bin/bash}, the bash a Mac has, 3.2 there.
  *
@@ -55,6 +58,8 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     private static final String API = "repos/souther-lang/souther/";
     private static final String VERSION = "0.5.1";
+    private static final String RELEASED = "souther-compiler/src/test/resources/souther/compiler/schema/released/" + VERSION + "/";
+    private static final String OTHERWISE = "holds otherwise than setting the version on the merge makes, in ";
     private static final String POM = "https://repo1.maven.org/maven2/org/souther-lang/souther-compiler/"
             + VERSION + "/souther-compiler-" + VERSION + ".pom";
 
@@ -62,16 +67,53 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             #!/usr/bin/env bash
             set -euo pipefail
             [ "${FAKE_FAILS:-}" != set-version ]
-            top="$(dirname "$(dirname "$0")")"
-            printf '<project>\\n    <version>%s</version>\\n</project>\\n' "$1" > "$top/pom.xml"
+            cd "$(dirname "$(dirname "$0")")"
+            # What the real one does: the version of the root pom and of every module it names, on
+            # a line of its own and its line ending kept, and the schema a release ships.
+            from="$(awk -F'[<>]' '/<version>/ { print $3; exit }' pom.xml)"
+            modules="$(awk -F'[<>]' '$2 == "module" { print $3 "/pom.xml" }' pom.xml)"
+            for pom in pom.xml $modules; do
+                if [ "${FAKE_SETS_ROOT_ONLY:-}" = true ] && [ "$pom" != pom.xml ]; then
+                    continue
+                fi
+                awk -v from="<version>$from</version>" -v to="<version>$1</version>" '{
+                    line = $0; cr = ""
+                    if (sub(/\\r$/, "", line)) cr = "\\r"
+                    indent = line; sub(/[^ \\t].*$/, "", indent)
+                    print (substr(line, length(indent) + 1) == from ? indent to : line) cr
+                }' "$pom" > "$pom.set"
+                mv "$pom.set" "$pom"
+            done
+            case "$1" in
+                *-SNAPSHOT) ;;
+                *)
+                    released="souther-compiler/src/test/resources/souther/compiler/schema/released/$1"
+                    if [ "${FAKE_KEEPS_NO_SCHEMA:-}" != true ] && [ ! -e "$released" ]; then
+                        schema="$(grep -o 'SCHEMA_VERSION = [0-9]*' souther-compiler/src/main/java/souther/compiler/report/AdequacyReport.java | grep -o '[0-9]*$')"
+                        mkdir -p "$released"
+                        cp "souther-compiler/src/main/resources/souther/adequacy-schema-$schema.json" "$released/"
+                        git add "$released"
+                    fi
+                    ;;
+            esac
             if [ "${FAKE_SETS_MORE:-}" = true ]; then
-                printf 'and more\\n' >> "$top/docs/releases/0.5.2.md"
+                printf 'and more\\n' >> docs/releases/0.5.2.md
             fi
             """;
 
     private static final String PUBLISH = """
             #!/usr/bin/env bash
             set -euo pipefail
+            if [ "$1" = --state ]; then
+                # As the real one: what is not the id of a deployment is not asked of the Portal.
+                [[ "$2" =~ ^[A-Za-z0-9-]+$ ]] || exit 2
+                printf 'state %s\\n' "$2" >> "$FAKE_LOG/published"
+                [ "${FAKE_STATE:-}" != gone ] || exit 1
+                printf '%s\\n' "${FAKE_STATE:-PUBLISHED}"
+                exit 0
+            fi
+            [ "$1" = --submit ]
+            shift
             test -f "$1"
             printf 'given %s\\n' "$1" >> "$FAKE_LOG/published"
             [ "${FAKE_FAILS:-}" != before-upload ]
@@ -80,6 +122,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             cp "$FAKE_GH/calls" "$FAKE_LOG/calls-at-upload"
             printf 'uploaded\\n' >> "$FAKE_LOG/published"
             [ "${FAKE_FAILS:-}" != upload ]
+            "$SOUTHER_AFTER_UPLOAD" dep-1
             """;
 
     private static final String GH = """
@@ -112,12 +155,51 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             else
                 printf '%s\\n' "$path" >> "$FAKE_GH/asked"
             fi
-            # A comment, once made, is among the comments GitHub gives.
+            # Whoever asks is the releaser.
+            if [ "$path" = user ]; then
+                echo '{"login": "releaser"}'
+                exit 0
+            fi
+            # A comment, once made, is among the comments GitHub gives, as the releaser's: from the
+            # FAKE_LAGS-th ask of the list after it was made, the first by default. The first comment
+            # whose body holds FAKE_LOSES is not made and the call fails; the first whose body holds
+            # FAKE_MAKES_AND_FAILS is made and the call fails all the same.
             if [ "$method" = POST ] && [ "${path%/comments}" != "$path" ]; then
+                body="${fields# body=}"
+                if [ -n "${FAKE_LOSES:-}" ] && [ "${body#*"$FAKE_LOSES"}" != "$body" ] && [ ! -f "$FAKE_GH/lost" ]; then
+                    touch "$FAKE_GH/lost"
+                    echo "gh: Bad Gateway (HTTP 502)" >&2
+                    exit 1
+                fi
                 list="$FAKE_GH/GET/$(printf '%s?per_page=100' "$path" | tr / '~')"
+                jq -cn --arg body "$body" '{body: $body, user: {login: "releaser"}}' >> "$list.pending"
+                echo "${FAKE_LAGS:-1}" > "$list.lag"
+                if [ -n "${FAKE_MAKES_AND_FAILS:-}" ] && [ "${body#*"$FAKE_MAKES_AND_FAILS"}" != "$body" ] && [ ! -f "$FAKE_GH/failed" ]; then
+                    touch "$FAKE_GH/failed"
+                    echo "gh: Bad Gateway (HTTP 502)" >&2
+                    exit 1
+                fi
+            fi
+            # A pull request nobody commented on has an empty list of comments, and the list is not
+            # given at all under FAKE_LIST_FAILS.
+            if [ "$method" = GET ] && [ "${path%/comments?per_page=100}" != "$path" ] && [ -n "${FAKE_LIST_FAILS:-}" ]; then
+                echo "gh: Bad Gateway (HTTP 502)" >&2
+                exit 1
+            fi
+            if [ "$method" = GET ] && [ "${path%/comments?per_page=100}" != "$path" ]; then
+                list="$FAKE_GH/GET/$(printf '%s' "$path" | tr / '~')"
                 [ -f "$list" ] || echo '[]' > "$list"
-                jq -c --arg body "${fields# body=}" '. + [{body: $body}]' "$list" > "$list.new"
-                mv "$list.new" "$list"
+            fi
+            if [ "$method" = GET ] && [ -f "$FAKE_GH/GET/$(printf '%s' "$path" | tr / '~').pending" ]; then
+                list="$FAKE_GH/GET/$(printf '%s' "$path" | tr / '~')"
+                lag=$(( $(cat "$list.lag") - 1 ))
+                echo "$lag" > "$list.lag"
+                if [ "$lag" -le 0 ]; then
+                    [ -f "$list" ] || echo '[]' > "$list"
+                    jq -cs '.[0] + .[1:]' "$list" "$list.pending" > "$list.new"
+                    mv "$list.new" "$list"
+                    rm "$list.pending"
+                fi
             fi
             answer="$FAKE_GH/$method/$(printf '%s' "$path" | tr / '~')"
             # The k-th ask of a path and every later one is answered from <file>#k when there is one.
@@ -180,7 +262,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = shared.resolve("seed");
         git(shared, "init", "--quiet", "--initial-branch=main", seed.toString());
         write(seed.resolve("pom.xml"), pom("0.5.0"));
-        write(seed.resolve("souther-compiler/pom.xml"), pom("0.5.0"));
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.0"));
         write(seed.resolve("souther-compiler/src/main/resources/souther/adequacy-schema-0.json"), "{\"old\": true}\n");
         write(seed.resolve("souther-compiler/src/main/resources/souther/adequacy-schema-1.json"), "{}\n");
         write(seed.resolve("souther-compiler/src/main/java/souther/compiler/report/AdequacyReport.java"),
@@ -192,7 +274,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         commit(seed, "released 0.5.0");
         git(seed, "switch", "--quiet", "-c", "develop");
         write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT"));
-        write(seed.resolve("souther-compiler/pom.xml"), pom(VERSION + "-SNAPSHOT"));
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT"));
         write(seed.resolve("docs/releases/" + VERSION + ".md"), "What 0.5.1 is for.\n");
         write(seed.resolve("docs/releases/0.5.2.md"), "What 0.5.2 is for.\n");
         commit(seed, "notes");
@@ -202,11 +284,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther 0.5.1", "develop");
         merged = Origin.of(seed, shared.resolve("merged.git"));
 
-        // What bin/set-version.sh changes: the poms' versions, and the schema kept for the release.
-        write(seed.resolve("pom.xml"), pom(VERSION));
-        write(seed.resolve("souther-compiler/pom.xml"), pom(VERSION));
-        write(seed.resolve("souther-compiler/src/test/resources/souther/compiler/schema/released/"
-                + VERSION + "/adequacy-schema-1.json"), "{}\n");
+        setTheVersion(seed);
         commit(seed, "Bump the reactor to " + VERSION);
         bumped = Origin.of(seed, shared.resolve("bumped.git"));
 
@@ -229,6 +307,12 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     @Test
+    void aPollOfNoSecondsIsRefused() {
+        new Run(seeded).env("RELEASE_STEP_POLL", "0").step("check", VERSION)
+                .refused("RELEASE_STEP_POLL is 0, and it is a number of seconds more than none");
+    }
+
+    @Test
     void aVersionDevelopHasNoNotesForIsRefused() {
         new Run(seeded).step("check", "0.5.3").refused("develop has no notes for 0.5.3");
     }
@@ -236,6 +320,35 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void aVersionDevelopIsNotTheSnapshotOfIsRefused() {
         new Run(seeded).step("check", "0.5.2").refused("develop is at 0.5.1-SNAPSHOT");
+    }
+
+    @Test
+    void aDevelopWhoseModuleIsAtAnotherVersionIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.0"));
+        commit(seed, "a module left behind");
+        new Run(Origin.of(seed, here.resolve("behind.git"))).step("check", VERSION).refused(
+                "is not at one version: the root is at " + VERSION + "-SNAPSHOT, and the parent of souther-compiler/pom.xml is not");
+    }
+
+    @Test
+    void aModuleWhoseParentIsBehindIsRefusedWhateverElseItNamesTheVersionOf() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.0").replace("</project>",
+                "    <dependency>\n        <version>" + VERSION + "-SNAPSHOT</version>\n    </dependency>\n</project>"));
+        commit(seed, "a parent left behind");
+        new Run(Origin.of(seed, here.resolve("parent.git"))).step("check", VERSION)
+                .refused("the parent of souther-compiler/pom.xml is not");
+    }
+
+    @Test
+    void aModuleTheRootNamesWithoutAPomIsRefused() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("pom.xml"), pom(VERSION + "-SNAPSHOT").replace("</modules>",
+                "    <module>souther-gone</module>\n    </modules>"));
+        commit(seed, "a module named and not there");
+        new Run(Origin.of(seed, here.resolve("gone.git"))).step("check", VERSION)
+                .refused("names a module whose pom, souther-gone/pom.xml, it does not hold");
     }
 
     @Test
@@ -343,10 +456,46 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         run.step("pr", VERSION).stopped("opened https://github.test/pull/9. Merge it as the commit checked, `"
                 + "gh pr merge 9 --repo souther-lang/souther --merge --match-head-commit " + seeded.develop + "`");
         List<String> calls = run.calls();
-        assertEquals(1, calls.size(), calls::toString);
+        assertEquals(2, calls.size(), calls::toString);
         assertTrue(calls.getFirst().startsWith("POST " + API + "pulls title=Souther 0.5.1 head=develop base=main"),
                 calls::toString);
-        assertTrue(calls.getFirst().contains("release-step-checked: " + seeded.develop), calls::toString);
+        assertEquals(comment(checkedAt(seeded.develop)), calls.get(1));
+    }
+
+    /** The commit checked is what the releaser's comment says, and not what the body says: anyone
+     *  with write access can edit the body. */
+    @Test
+    void anOpenPullRequestNoCommentOfTheReleasersSaysWasCheckedIsCheckedAgain() {
+        Run run = new Run(seeded).ci("completed", "failure").pulls(pull("open", seeded.develop, null, null));
+        run.step("pr", VERSION).refused("CI failed on develop at " + seeded.develop);
+        assertEquals(List.of(), run.calls());
+    }
+
+    @Test
+    void aCommentOfTheStepsWrittenByAnotherLoginStopsTheStep() {
+        new Run(seeded).pulls(pull("open", seeded.develop, null, null)).commentsBy("someone", checkedAt(seeded.develop))
+                .step("pr", VERSION).stopped("written by someone, and this run is signed in as releaser");
+    }
+
+    /** A run waits until GitHub lists what it said, so the run after it reads it. */
+    @Test
+    void aRunEndsOnlyOnceGitHubListsWhatItSaid() {
+        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.develop, "success")
+                .pulls(pull("open", seeded.develop, seeded.main, null)).env("FAKE_LAGS", "3")
+                .env("RELEASE_STEP_WAIT", "60");
+        run.step("pr", VERSION).stopped("--match-head-commit " + seeded.develop);
+        run.step("pr", VERSION).stopped("--match-head-commit " + seeded.develop);
+        assertEquals(1, run.calls().stream().filter(comment(checkedAt(seeded.develop))::equals).count(),
+                run.calls()::toString);
+    }
+
+    @Test
+    void aRunWhoseCommentGitHubDoesNotListRefusesSayingWhichComment() {
+        new Run(seeded).ci("completed", "success").nightly(seeded.develop, "success")
+                .pulls(pull("open", seeded.develop, seeded.main, null)).env("FAKE_LAGS", "1000")
+                .env("RELEASE_STEP_WAIT", "0")
+                .step("pr", VERSION).refused("GitHub does not list the comment on #9 that says \""
+                        + checkedAt(seeded.develop) + "\", which this run made");
     }
 
     @Test
@@ -388,9 +537,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 .pulls(pull("open", seeded.develop, seeded.main, null));
         run.step("pr", VERSION).stopped("--match-head-commit " + seeded.develop);
         List<String> calls = run.calls();
-        assertEquals(1, calls.size(), calls::toString);
+        assertEquals(2, calls.size(), calls::toString);
         assertTrue(calls.getFirst().startsWith("PATCH " + API + "pulls/9 body="), calls::toString);
-        assertTrue(calls.getFirst().contains("release-step-checked: " + seeded.develop), calls::toString);
+        assertTrue(calls.getFirst().contains("checked " + seeded.develop), calls::toString);
+        assertEquals(comment(checkedAt(seeded.develop)), calls.get(1));
     }
 
     @Test
@@ -410,13 +560,34 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void aPullRequestMergedAtTheCheckedCommitIsDone() {
         new Run(merged).pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("pr", VERSION).done("#9 is merged at " + merged.develop);
+                .step("pr", VERSION).done("#9 is merged as " + merged.main + ", which holds what was checked, " + merged.develop);
     }
 
     @Test
     void aPullRequestMergedAtAnotherCommitIsRefused() {
         new Run(merged).pulls(pull("closed", merged.develop, seeded.main, merged.main))
-                .step("pr", VERSION).refused("#9 was merged at " + merged.develop);
+                .step("pr", VERSION).refused("the release pull request was merged at " + merged.develop)
+                .refused("under Giving a version up");
+    }
+
+    @Test
+    void aCloneThatFetchesDevelopAloneStillReadsMainAsOriginHasIt() {
+        Run run = new Run(merged).pulls(pull("closed", merged.develop, merged.develop, merged.main));
+        git(run.clone, "config", "remote.origin.fetch", "+refs/heads/develop:refs/remotes/origin/develop");
+        git(run.clone, "update-ref", "-d", "refs/remotes/origin/main");
+        run.step("pr", VERSION).done("#9 is merged as " + merged.main);
+    }
+
+    /** What the pr step says is done is what the set-version step starts from. */
+    @Test
+    void aPullRequestWhoseMergeHoldsWhatWasNotCheckedIsNotDone() {
+        Path seed = from(seeded, "main");
+        git(seed, "merge", "--quiet", "--no-ff", "--no-commit", "develop");
+        write(seed.resolve("hotfix"), "in with the merge\n");
+        commit(seed, "Souther " + VERSION);
+        Origin extra = Origin.of(seed, here.resolve("extra.git"));
+        new Run(extra).pulls(pull("closed", extra.develop, extra.develop, extra.main))
+                .step("pr", VERSION).refused("holds something the commit checked");
     }
 
     @Test
@@ -469,13 +640,37 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     @Test
+    void aMainThatHoldsTheMergeOffItsFirstParentsIsRefused() {
+        Path seed = from(merged, "main");
+        git(seed, "reset", "--quiet", "--hard", "HEAD^1");
+        write(seed.resolve("aside"), "made beside the release\n");
+        commit(seed, "a commit beside the release");
+        git(seed, "merge", "--quiet", "--no-ff", "-m", "the release, taken in", merged.main);
+        new Run(Origin.of(seed, here.resolve("aside.git")))
+                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
+                .step("set-version", VERSION).refused("main's first parents do not pass through the merge");
+    }
+
+    /** What the pr step says is done is what the set-version step starts from, so a main moved past
+     *  the merge otherwise than by setting the version is not said to be done. */
+    @Test
+    void aPullRequestMergedOnAMainThatMovedPastTheMergeIsNotDone() {
+        Path seed = from(merged, "main");
+        write(seed.resolve("later"), "on main after the merge\n");
+        commit(seed, "a later commit");
+        new Run(Origin.of(seed, here.resolve("later.git")))
+                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
+                .step("pr", VERSION).refused("main has moved past the merge of the release pull request");
+    }
+
+    @Test
     void aMainAtAnotherVersionIsRefused() {
         Path seed = from(merged, "main");
         write(seed.resolve("pom.xml"), pom("0.7.0"));
         commit(seed, "another version");
         new Run(Origin.of(seed, here.resolve("other.git")))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("set-version", VERSION).refused("main is at 0.7.0, which is neither");
+                .step("set-version", VERSION).refused("which does not set " + VERSION);
     }
 
     @Test
@@ -484,18 +679,67 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Run run = new Run(origin).pulls(pull("closed", merged.develop, merged.develop, merged.main));
         run.step("set-version", VERSION).done("main is at " + VERSION);
         String git = "--git-dir=" + origin.bare;
-        assertEquals(pom(VERSION), git(here, git, "show", "main:pom.xml"));
+        assertEquals(git(here, "--git-dir=" + bumped.bare, "rev-parse", "main^{tree}"),
+                git(here, git, "rev-parse", "main^{tree}"));
         assertEquals("Bump the reactor to " + VERSION, git(here, git, "log", "-1", "--format=%s", "main").strip());
         assertEquals(merged.main, git(here, git, "rev-parse", "main~1").strip());
     }
 
     @Test
     void aSetVersionThatChangesMoreThanTheVersionPushesNothing() {
+        aSetVersionThatPushesNothing("FAKE_SETS_MORE", "docs/releases/0.5.2.md");
+    }
+
+    @Test
+    void aSetVersionThatSetsTheRootPomAlonePushesNothing() {
+        aSetVersionThatPushesNothing("FAKE_SETS_ROOT_ONLY", "souther-compiler/pom.xml");
+    }
+
+    @Test
+    void aSetVersionThatKeepsNoSchemaPushesNothing() {
+        aSetVersionThatPushesNothing("FAKE_KEEPS_NO_SCHEMA", RELEASED + "adequacy-schema-1.json");
+    }
+
+    private void aSetVersionThatPushesNothing(String fault, String differs) {
         Origin origin = merged.copy(here.resolve("origin.git"));
         new Run(origin).pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .env("FAKE_SETS_MORE", "true").step("set-version", VERSION)
-                .refused("changes docs/releases/0.5.2.md, which setting the version does not");
+                .env(fault, "true").step("set-version", VERSION)
+                .refused("the merge's bin/set-version.sh made otherwise than this script's expected_bump says setting "
+                        + VERSION + " makes, in " + differs + ", and nothing was pushed");
         assertEquals(merged.main, git(here, "--git-dir=" + origin.bare, "rev-parse", "main").strip());
+    }
+
+    /** What the merge would become, as the module list and the bytes of each pom say it. */
+    @Test
+    void aMergeWithAPomOfNoModuleAndACrlfPomIsSetAsItsModulesSay() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("tools/pom.xml"), pom(VERSION + "-SNAPSHOT"));
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT").replace("\n", "\r\n"));
+        commit(seed, "a pom of no module, and one kept with CRLF");
+        git(seed, "switch", "--quiet", "main");
+        git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
+        Origin other = Origin.of(seed, here.resolve("other.git"));
+        Run run = new Run(other).pulls(pull("closed", other.develop, other.develop, other.main));
+        git(run.clone, "config", "core.autocrlf", "input");
+        run.step("set-version", VERSION).done("main is at " + VERSION);
+        String git = "--git-dir=" + other.bare;
+        assertEquals(modulePom(VERSION).replace("\n", "\r\n"), git(here, git, "show", "main:souther-compiler/pom.xml"));
+        assertEquals(pom(VERSION + "-SNAPSHOT"), git(here, git, "show", "main:tools/pom.xml"));
+    }
+
+    @Test
+    void aMergeThatKeepsTheVersionsSchemaAlreadyIsSetWithoutAnother() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve(RELEASED + "adequacy-schema-0.json"), "{\"old\": true}\n");
+        commit(seed, "the schema kept early");
+        git(seed, "switch", "--quiet", "main");
+        git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
+        Origin kept = Origin.of(seed, here.resolve("kept.git"));
+        new Run(kept).pulls(pull("closed", kept.develop, kept.develop, kept.main))
+                .step("set-version", VERSION).done("main is at " + VERSION);
+        String git = "--git-dir=" + kept.bare;
+        assertEquals("pom.xml\nsouther-compiler/pom.xml\n",
+                git(here, git, "diff-tree", "-r", "--name-only", "main~1", "main"));
     }
 
     @Test
@@ -538,69 +782,96 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Path seed = from(merged, "main");
         write(seed.resolve("later"), "on main after the merge\n");
         commit(seed, "a later commit");
-        write(seed.resolve("pom.xml"), pom(VERSION));
+        setTheVersion(seed);
         commit(seed, "Bump the reactor to " + VERSION);
         new Run(Origin.of(seed, here.resolve("after.git")))
                 .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("tag", VERSION).refused("is not made on the merge of the release pull request, " + merged.main);
+                .step("tag", VERSION).refused("main has moved past the merge of the release pull request, " + merged.main);
     }
 
     @Test
     void aBumpThatChangesAFileSettingTheVersionDoesNotIsRefused() {
-        Path seed = from(merged, "main");
-        write(seed.resolve("pom.xml"), pom(VERSION));
-        write(seed.resolve("hotfix"), "in with the bump\n");
-        commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("extra.git")))
-                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("tag", VERSION).refused("changes hotfix, which setting the version does not");
+        aBump("extra", seed -> write(seed.resolve("hotfix"), "in with the bump\n"))
+                .step("tag", VERSION).refused(OTHERWISE + "hotfix");
+    }
+
+    @Test
+    void aBumpThatSetsTheRootPomAloneIsRefused() {
+        aBump("root-only", seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")))
+                .step("tag", VERSION).refused(OTHERWISE + "souther-compiler/pom.xml");
+    }
+
+    @Test
+    void aBumpThatSetsAModuleToAnotherVersionIsRefused() {
+        aBump("module", seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom("0.5.2")))
+                .step("tag", VERSION).refused(OTHERWISE + "souther-compiler/pom.xml");
+    }
+
+    @Test
+    void aBumpThatKeepsNoSchemaIsRefused() {
+        aBump("no-schema", seed -> {
+            git(seed, "add", "-A");
+            git(seed, "rm", "--quiet", "--force", RELEASED + "adequacy-schema-1.json");
+        }).step("tag", VERSION).refused(OTHERWISE + RELEASED + "adequacy-schema-1.json");
     }
 
     @Test
     void aBumpThatChangesALineOfAPomBesidesTheVersionIsRefused() {
-        Path seed = from(merged, "main");
-        write(seed.resolve("pom.xml"), pom(VERSION).replace("</project>", "    <packaging>pom</packaging>\n</project>"));
-        commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("pom-line.git")))
-                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("tag", VERSION).refused("changes pom.xml other than by setting each");
+        aBump("pom-line", seed -> write(seed.resolve("pom.xml"),
+                pom(VERSION).replace("</project>", "    <packaging>pom</packaging>\n</project>")))
+                .step("tag", VERSION).refused(OTHERWISE + "pom.xml");
     }
 
     @Test
     void aBumpThatAddsALineOfTheVersionIsRefused() {
-        Path seed = from(merged, "main");
-        write(seed.resolve("pom.xml"), pom(VERSION).replace("</project>",
-                "    <plugin>\n        <version>" + VERSION + "</version>\n    </plugin>\n</project>"));
-        commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("added.git")))
-                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("tag", VERSION).refused("changes pom.xml other than by setting each");
+        aBump("added", seed -> write(seed.resolve("pom.xml"), pom(VERSION).replace("</project>",
+                "    <plugin>\n        <version>" + VERSION + "</version>\n    </plugin>\n</project>")))
+                .step("tag", VERSION).refused(OTHERWISE + "pom.xml");
     }
 
     @Test
     void aBumpThatKeepsASchemaOtherThanTheOneTheCompilerWritesIsRefused() {
-        Path seed = from(merged, "main");
-        write(seed.resolve("pom.xml"), pom(VERSION));
-        write(seed.resolve("souther-compiler/src/test/resources/souther/compiler/schema/released/"
-                + VERSION + "/adequacy-schema-0.json"), "{\"old\": true}\n");
+        aBump("older", seed -> write(seed.resolve(RELEASED + "adequacy-schema-0.json"), "{\"old\": true}\n"))
+                .step("tag", VERSION).refused(OTHERWISE + RELEASED + "adequacy-schema-0.json");
+    }
+
+    @Test
+    void aMergeThatSaysNoSchemaVersionIsNotTagged() {
+        Path seed = from(seeded, "develop");
+        write(seed.resolve("souther-compiler/src/main/java/souther/compiler/report/AdequacyReport.java"),
+                "class AdequacyReport {\n}\n");
+        commit(seed, "no schema version");
+        git(seed, "switch", "--quiet", "main");
+        git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
+        Origin unsaid = Origin.of(seed, here.resolve("unsaid.git"));
+        setTheVersion(seed);
         commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("older.git")))
-                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("tag", VERSION).refused("changes souther-compiler/src/test/resources/souther/compiler/schema/released/"
-                        + VERSION + "/adequacy-schema-0.json, which setting the version does not");
+        new Run(Origin.of(seed, here.resolve("unsaid-bumped.git")))
+                .pulls(pull("closed", unsaid.develop, unsaid.develop, unsaid.main))
+                .step("tag", VERSION).refused("says no SCHEMA_VERSION");
+    }
+
+    /** A run over a main whose bump, made on the merge, is what setting the version makes and then <change>. */
+    private Run aBump(String name, Consumer<Path> change) {
+        Path seed = from(merged, "main");
+        setTheVersion(seed);
+        change.accept(seed);
+        commit(seed, "Bump the reactor to " + VERSION);
+        return new Run(Origin.of(seed, here.resolve(name + ".git")))
+                .pulls(pull("closed", merged.develop, merged.develop, merged.main));
     }
 
     @Test
     void aBumpThatRaisesTheVersionOfADependencyIsRefused() {
         Path seed = from(seeded, "develop");
-        write(seed.resolve("souther-compiler/pom.xml"), pom(VERSION + "-SNAPSHOT").replace("</project>",
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT").replace("</project>",
                 "    <dependency>\n        <version>1.0</version>\n    </dependency>\n</project>"));
         commit(seed, "a dependency");
         git(seed, "switch", "--quiet", "main");
         git(seed, "merge", "--quiet", "--no-ff", "-m", "Souther " + VERSION, "develop");
         Origin depending = Origin.of(seed, here.resolve("depending.git"));
-        write(seed.resolve("pom.xml"), pom(VERSION));
-        write(seed.resolve("souther-compiler/pom.xml"), pom(VERSION).replace("</project>",
+        setTheVersion(seed);
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION).replace("</project>",
                 "    <dependency>\n        <version>2.0</version>\n    </dependency>\n</project>"));
         commit(seed, "Bump the reactor to " + VERSION);
         Run run = new Run(Origin.of(seed, here.resolve("raised.git")))
@@ -608,30 +879,25 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         // What the clone makes of a diff is not what is compared.
         git(run.clone, "config", "color.ui", "always");
         write(run.clone.resolve(".git/info/attributes"), "pom.xml -diff\n");
-        run.step("tag", VERSION).refused("changes souther-compiler/pom.xml other than by setting each");
+        run.step("tag", VERSION).refused(OTHERWISE + "souther-compiler/pom.xml");
     }
 
     @Test
     void aBumpThatKeepsASchemaTheCompilerDoesNotShipIsRefused() {
-        Path seed = from(merged, "main");
-        write(seed.resolve("pom.xml"), pom(VERSION));
-        write(seed.resolve("souther-compiler/src/test/resources/souther/compiler/schema/released/"
-                + VERSION + "/adequacy-schema-1.json"), "{\"type\": \"object\"}\n");
-        commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("schema.git")))
-                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("tag", VERSION).refused("which is not the schema the compiler ships");
+        aBump("schema", seed -> write(seed.resolve(RELEASED + "adequacy-schema-1.json"), "{\"type\": \"object\"}\n"))
+                .step("tag", VERSION).refused(OTHERWISE + RELEASED + "adequacy-schema-1.json");
     }
 
     @Test
     void aBumpThatChangesAFileSettingTheVersionDoesNotIsNotSaidToHaveSetIt() {
-        Path seed = from(merged, "main");
-        write(seed.resolve("pom.xml"), pom(VERSION));
-        write(seed.resolve("hotfix"), "in with the bump\n");
-        commit(seed, "Bump the reactor to " + VERSION);
-        new Run(Origin.of(seed, here.resolve("extra.git")))
-                .pulls(pull("closed", merged.develop, merged.develop, merged.main))
-                .step("set-version", VERSION).refused("changes hotfix, which setting the version does not");
+        aBump("extra", seed -> write(seed.resolve("hotfix"), "in with the bump\n"))
+                .step("set-version", VERSION).refused(OTHERWISE + "hotfix");
+    }
+
+    @Test
+    void aBumpThatSetsTheRootPomAloneIsNotSaidToHaveSetIt() {
+        aBump("root-only", seed -> write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION + "-SNAPSHOT")))
+                .step("set-version", VERSION).refused(OTHERWISE + "souther-compiler/pom.xml");
     }
 
     @Test
@@ -656,6 +922,18 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 .step("tag", VERSION).done("v" + VERSION + " is on " + bumped.main);
     }
 
+    /** What the steps read of a release is the commit after its merge, so it reads alike once main
+     *  has moved on to the next one. */
+    @Test
+    void aReleaseMainHasMovedOnFromIsStillDone() {
+        Path seed = from(tagged, "main");
+        write(seed.resolve("pom.xml"), pom("0.5.2-SNAPSHOT"));
+        commit(seed, "the next release");
+        new Run(Origin.of(seed, here.resolve("moved-on.git")))
+                .pulls(pull("closed", tagged.develop, tagged.develop, merged.main))
+                .step("tag", VERSION).done("v" + VERSION + " is on " + bumped.main);
+    }
+
     @Test
     void noTagIsMadeBeforeTheVersionIsSet() {
         new Run(merged).pulls(pull("closed", merged.develop, merged.develop, merged.main))
@@ -673,21 +951,44 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aReleaseHoldingEveryAssetIsBuilt() {
-        Run run = released().releaseRuns(run(5, "completed", "success", 1)).release(true);
-        run.step("build", VERSION).done("holds every asset");
+        Run run = released().bundles(Map.of(5, "another build", 6, "the build")).release(true);
+        run.step("build", VERSION).done("holds every asset, and run 6 keeps the bundle it records");
         assertEquals(List.of(), run.calls());
+    }
+
+    /** The bundle is kept before the assets are attached, so a run can fail after both: what the
+     *  central step uploads is still there, and nothing is run again. */
+    @Test
+    void aRunThatFailedAfterAttachingEveryAssetIsBuilt() {
+        Run run = released().releaseRuns(run(5, "completed", "failure", 1)).keeps(5, "the build").release(true);
+        run.step("build", VERSION).done("run 5 keeps the bundle it records");
+        assertEquals(List.of(), run.calls());
+    }
+
+    @Test
+    void aVersionCentralServesIsBuiltWhateverBecameOfItsBundle() {
+        Run run = released().onCentral("").bundles(Map.of(5, "another build")).release(true);
+        run.step("build", VERSION).done("Maven Central serves " + VERSION);
+        assertEquals(List.of(), run.calls());
+    }
+
+    @Test
+    void aReleaseWhoseBundleNoRunKeepsIsNotBuilt() {
+        released().bundles(Map.of(5, "another build")).release(true)
+                .step("build", VERSION).refused("no run of v" + VERSION + " keeps the bundle the release records");
     }
 
     @Test
     void aReleaseMissingAnAssetWithNoRunGoingOnIsRefused() {
         Run run = released().releaseRuns(run(5, "completed", "failure", 1)).release(false);
-        run.step("build", VERSION).refused("the release v" + VERSION + " holds some of its assets");
+        run.step("build", VERSION).refused("the release v" + VERSION + " holds some of its assets")
+                .refused("give " + VERSION + " up as docs/releasing.md says under Giving a version up");
         assertEquals(List.of(), run.calls());
     }
 
     @Test
     void aRunThatFailedHasItsFailedJobsRunAgainOnce() {
-        Run run = released().releaseRuns(run(5, "completed", "failure", 1))
+        Run run = released().keeps(5, "the build").releaseRuns(run(5, "completed", "failure", 1))
                 .fromTheThirdAsk().releaseRuns(run(5, "completed", "success", 2)).release(true);
         run.step("build", VERSION).done("holds every asset");
         assertEquals(List.of("POST " + API + "actions/runs/5/rerun-failed-jobs"), run.calls(),
@@ -710,7 +1011,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aTagNoRunWasStartedOnHasOneAskedForOnce() {
-        Run run = released().releaseRuns()
+        Run run = released().keeps(5, "the build").releaseRuns()
                 .fromTheThirdAsk().releaseRuns(run(5, "completed", "success", 1)).release(true);
         run.step("build", VERSION).done("holds every asset");
         assertEquals(List.of("POST " + API + "actions/workflows/release.yml/dispatches ref=v" + VERSION),
@@ -777,13 +1078,145 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         Run run = released().release(true).comments().bundles(Map.of(5, "another build", 6, "the build"));
         run.step("central", VERSION).stopped("does not serve it yet");
         List<String> published = lines(run.log.resolve("published"));
-        assertEquals(2, published.size(), published::toString);
-        assertTrue(published.get(0).startsWith("given ") && published.get(0).endsWith("/6/central-bundle.zip"),
+        assertEquals(3, published.size(), published::toString);
+        assertTrue(published.get(0).startsWith("given ") && published.get(0).endsWith("/60/central-bundle.zip"),
                 published::toString);
-        assertEquals("uploaded", published.get(1));
+        assertEquals(List.of("uploaded", "state dep-1"), published.subList(1, 3));
         assertEquals(List.of(comment(uploading())), lines(run.log.resolve("calls-at-upload")),
                 "the upload is said before it starts");
-        assertEquals(List.of(comment(uploading()), comment(published())), run.calls());
+        assertEquals(List.of(comment(uploading()), comment(submitted("dep-1")), comment(published())), run.calls());
+    }
+
+    @Test
+    void aBundleARunKeptAndFailedAfterIsUploaded() {
+        Run run = released().release(true).comments()
+                .releaseRuns(run(5, "completed", "failure", 1)).keeps(5, "the build");
+        run.step("central", VERSION).stopped("does not serve it yet");
+        assertTrue(lines(run.log.resolve("published")).getFirst().endsWith("/50/central-bundle.zip"));
+    }
+
+    @Test
+    void theBundleOfAnyAttemptOfARunIsFound() {
+        Run run = released().release(true).comments()
+                .releaseRuns(run(5, "completed", "success", 2)).keeps(5, "an earlier attempt", "the build");
+        run.step("central", VERSION).stopped("does not serve it yet");
+        assertTrue(lines(run.log.resolve("published")).getFirst().endsWith("/51/central-bundle.zip"));
+    }
+
+    @Test
+    void aCommentSomeoneElseWroteIsNotReadAsWhatHappened() {
+        Run run = released().release(true).commentsBy("someone", uploading(), submitted("dep-7"), published())
+                .bundles(Map.of(6, "the build"));
+        run.step("central", VERSION).stopped("written by someone, and this run is signed in as releaser");
+        assertFalse(Files.exists(run.log.resolve("published")));
+        assertEquals(List.of(), run.calls());
+    }
+
+    @Test
+    void aDeploymentThePortalCannotSayIsRefusedWithWhatToDo() {
+        released().release(true).comments(uploading(), submitted("dep-7")).env("FAKE_STATE", "gone")
+                .step("central", VERSION).refused("did not say how deployment dep-7 of souther-" + VERSION + " is");
+    }
+
+    /** The upload was started once this run said so, whatever GitHub's list of comments shows yet. */
+    @Test
+    void anUploadThatFailsAfterItStartedIsNotSaidToHaveUploadedNothingWhileGitHubLags() {
+        released().release(true).comments().bundles(Map.of(6, "the build"))
+                .env("FAKE_LAGS", "1000").env("FAKE_FAILS", "upload")
+                .step("central", VERSION).refused("did not end with the Portal saying what it took it as");
+    }
+
+    /** A run goes on only once GitHub lists what it said, so the run after it uploads nothing again. */
+    @Test
+    void anUploadIsMadeOnceWhileGitHubsCommentsLagBehind() {
+        Run run = released().release(true).comments().bundles(Map.of(6, "the build"))
+                .env("FAKE_LAGS", "3").env("FAKE_STATE", "FAILED").env("RELEASE_STEP_WAIT", "60");
+        run.step("central", VERSION).refused("the Central Portal failed deployment dep-1");
+        run.step("central", VERSION).refused("the Central Portal failed deployment dep-1");
+        assertEquals(1, lines(run.log.resolve("published")).stream().filter(line -> line.startsWith("given ")).count());
+        assertEquals(List.of(comment(uploading()), comment(submitted("dep-1"))), run.calls());
+    }
+
+    /** The id the Portal gave is said by this run when what it handed the id to could not say it. */
+    @Test
+    void aDeploymentGitHubDidNotTakeTheCommentOfIsSaidAgain() {
+        Run run = released().release(true).comments().bundles(Map.of(6, "the build")).env("FAKE_LOSES", "as deployment");
+        run.step("central", VERSION).stopped("does not serve it yet");
+        assertEquals(List.of(comment(uploading()), comment(submitted("dep-1")), comment(submitted("dep-1")),
+                comment(published())), run.calls());
+        assertEquals("state dep-1", lines(run.log.resolve("published")).getLast());
+    }
+
+    /** A comment GitHub made while it answered with a failure is not said twice. */
+    @Test
+    void aDeploymentGitHubTookTheCommentOfThoughItFailedIsNotSaidAgain() {
+        Run run = released().release(true).comments().bundles(Map.of(6, "the build"))
+                .env("FAKE_MAKES_AND_FAILS", "as deployment");
+        run.step("central", VERSION).stopped("does not serve it yet");
+        assertEquals(List.of(comment(uploading()), comment(submitted("dep-1")), comment(published())), run.calls());
+    }
+
+    @Test
+    void aPublishThatFailsBeforeUploadingWhoseCommentGitHubMadeSaysToDeleteIt() {
+        Run run = released().release(true).comments().bundles(Map.of(6, "the build"))
+                .env("FAKE_MAKES_AND_FAILS", "uploading");
+        run.step("central", VERSION).refused("failed before it uploaded anything, and #9 says it was uploading: delete that comment");
+        assertFalse(lines(run.log.resolve("published")).contains("uploaded"));
+    }
+
+    @Test
+    void aDeploymentSaidIsAskedAfterAndNothingIsUploadedAgain() {
+        Run run = released().release(true).comments(uploading(), submitted("dep-7"));
+        run.step("central", VERSION).stopped("does not serve it yet");
+        assertEquals(List.of("state dep-7"), lines(run.log.resolve("published")));
+        assertEquals(List.of(comment(published())), run.calls());
+    }
+
+    @Test
+    void aDeploymentThePortalIsStillPublishingIsWaitedForUntilTheDeadline() {
+        Run run = released().release(true).comments(uploading(), submitted("dep-7")).env("FAKE_STATE", "PUBLISHING");
+        run.step("central", VERSION)
+                .stopped("deployment dep-7 of souther-" + VERSION + " is PUBLISHING on the Central Portal");
+        assertEquals(List.of("state dep-7"), lines(run.log.resolve("published")));
+        assertEquals(List.of(), run.calls());
+    }
+
+    @Test
+    void aDeploymentThePortalFailedIsRefused() {
+        Run run = released().release(true).comments(uploading(), submitted("dep-7")).env("FAKE_STATE", "FAILED");
+        run.step("central", VERSION).refused("the Central Portal failed deployment dep-7");
+        assertEquals(List.of(), run.calls());
+    }
+
+    @Test
+    void twoDeploymentsSaidAreRefused() {
+        Run run = released().release(true).comments(uploading(), submitted("dep-7"), submitted("dep-8"));
+        run.step("central", VERSION).refused("was uploaded as 2 deployments");
+        assertFalse(Files.exists(run.log.resolve("published")));
+    }
+
+    /** A list of comments GitHub did not give is not read as one without the upload started. */
+    @Test
+    void aListOfCommentsGitHubDidNotGiveUploadsNothing() {
+        Run run = released().release(true).comments(uploading()).bundles(Map.of(6, "the build"))
+                .env("FAKE_LIST_FAILS", "true");
+        run.step("central", VERSION).refused("GitHub did not answer");
+        assertFalse(Files.exists(run.log.resolve("published")));
+    }
+
+    /** A run says the id again when it cannot tell whether GitHub took it, so the same id twice is one deployment. */
+    @Test
+    void oneDeploymentSaidTwiceIsOne() {
+        Run run = released().release(true).comments(uploading(), submitted("dep-7"), submitted("dep-7"));
+        run.step("central", VERSION).stopped("does not serve it yet");
+        assertEquals(List.of("state dep-7"), lines(run.log.resolve("published")));
+    }
+
+    @Test
+    void aDeploymentSaidThatIsNoIdIsRefused() {
+        Run run = released().release(true).comments(uploading(), submitted("dep 7; rm"));
+        run.step("central", VERSION).refused("which is not the id of a deployment");
+        assertFalse(Files.exists(run.log.resolve("published")));
     }
 
     @Test
@@ -796,14 +1229,14 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     @Test
     void anUploadThatFailsSaysWhereToLookAndIsNotSaidToBePublished() {
         Run run = released().release(true).comments().bundles(Map.of(6, "the build")).env("FAKE_FAILS", "upload");
-        run.step("central", VERSION).refused("the upload of souther-" + VERSION + " did not end as published");
+        run.step("central", VERSION).refused("did not end with the Portal saying what it took it as");
         assertEquals(List.of(comment(uploading())), run.calls());
     }
 
     @Test
     void noRunKeepingTheRecordedBundleIsRefusedBeforeAnythingIsSaid() {
         Run run = released().release(true).comments().bundles(Map.of(5, "another build"));
-        run.step("central", VERSION).refused("no run of v" + VERSION + " kept the bundle the release records");
+        run.step("central", VERSION).refused("no run of v" + VERSION + " keeps the bundle the release records");
         assertFalse(Files.exists(run.log.resolve("published")));
         assertEquals(List.of(), run.calls());
     }
@@ -848,7 +1281,57 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         git(seed, "merge", "--quiet", "--no-ff", "-m", "main by hand", "main");
         Origin origin = Origin.of(seed, here.resolve("by-hand.git"));
         new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
-                .step("develop", VERSION).refused("develop holds v" + VERSION + " and is at " + VERSION);
+                .step("develop", VERSION).refused("develop holds v" + VERSION + " and is at " + VERSION
+                        + ", which is not the snapshot of a version after it");
+    }
+
+    @Test
+    void aDevelopHoldingTheTagAtAnOlderSnapshotIsRefused() {
+        aDevelopHoldingTheTagAt("0.5.0-SNAPSHOT", "0.5.0-SNAPSHOT")
+                .refused("is at 0.5.0-SNAPSHOT, which is not the snapshot of a version after it");
+    }
+
+    @Test
+    void aDevelopHoldingTheTagAtTheReleasedSnapshotIsRefused() {
+        aDevelopHoldingTheTagAt(VERSION + "-SNAPSHOT", VERSION + "-SNAPSHOT")
+                .refused("is at " + VERSION + "-SNAPSHOT, which is not the snapshot of a version after it");
+    }
+
+    @Test
+    void aDevelopHoldingTheTagAtALaterVersionThatIsNoSnapshotIsRefused() {
+        aDevelopHoldingTheTagAt("0.6.0", "0.6.0").refused("is at 0.6.0, which is not the snapshot of a version after it");
+    }
+
+    @Test
+    void aDevelopHoldingTheTagAtALaterMinorSnapshotIsLeftAsItIs() {
+        aDevelopHoldingTheTagAt("0.6.0-SNAPSHOT", "0.6.0-SNAPSHOT").done("is at 0.6.0-SNAPSHOT");
+    }
+
+    @Test
+    void aDevelopHoldingTheTagWithAModuleAtAnotherVersionIsRefused() {
+        aDevelopHoldingTheTagAt("0.5.2-SNAPSHOT", VERSION).refused(
+                "is not at one version: the root is at 0.5.2-SNAPSHOT, and the parent of souther-compiler/pom.xml is not");
+    }
+
+    /** The develop step over a develop that took main in by hand and set its poms itself. */
+    private Ran aDevelopHoldingTheTagAt(String root, String module) {
+        Path seed = from(tagged, "develop");
+        git(seed, "merge", "--quiet", "--no-ff", "-m", "main by hand", "main");
+        write(seed.resolve("pom.xml"), pom(root));
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(module));
+        commit(seed, "a version by hand");
+        Origin origin = Origin.of(seed, here.resolve("by-hand.git"));
+        return new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
+                .step("develop", VERSION);
+    }
+
+    @Test
+    void aSetVersionThatLeavesAModuleBehindOnDevelopPushesNothing() {
+        Origin origin = tagged.copy(here.resolve("origin.git"));
+        new Run(origin).pulls(pull("closed", tagged.develop, tagged.develop, merged.main)).onCentral("")
+                .env("FAKE_SETS_ROOT_ONLY", "true").step("develop", VERSION)
+                .refused("the root is at 0.5.2-SNAPSHOT, and the parent of souther-compiler/pom.xml is not");
+        assertEquals(tagged.develop, git(here, "--git-dir=" + origin.bare, "rev-parse", "develop").strip());
     }
 
     @Test
@@ -912,13 +1395,21 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         return seed;
     }
 
-    private static String pull(String state, String head, String checked, String merge) {
-        return """
+    /** A pull request #9 as GitHub gives it, and the commit the releaser's comment on it says was checked. */
+    private record Pull(String json, String checked) {
+    }
+
+    private static Pull pull(String state, String head, String checked, String merge) {
+        return new Pull("""
                 {"number": 9, "title": "Souther %s", "state": "%s", "merged_at": %s,
                  "head": {"sha": "%s"}, "merge_commit_sha": %s, "html_url": "https://github.test/pull/9",
-                 "body": "The notes.\\r\\n\\r\\nrelease-step-checked: %s"}
+                 "body": "The notes."}
                 """.formatted(VERSION, state, merge == null ? "null" : "\"2026-12-20T00:00:00Z\"", head,
-                merge == null ? "null" : "\"" + merge + "\"", checked);
+                merge == null ? "null" : "\"" + merge + "\""), checked);
+    }
+
+    private static String checkedAt(String commit) {
+        return "release-step: checked souther-" + VERSION + " at " + commit;
     }
 
     private static String run(int id, String status, String conclusion, int attempt) {
@@ -958,6 +1449,10 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         return "release-step: uploading souther-" + VERSION + " to Maven Central";
     }
 
+    private static String submitted(String deployment) {
+        return "release-step: the Central Portal took souther-" + VERSION + " as deployment " + deployment;
+    }
+
     private static String published() {
         return "release-step: Maven Central has published souther-" + VERSION;
     }
@@ -966,8 +1461,22 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         return "POST " + API + "issues/9/comments body=" + body;
     }
 
+    /** The root pom at {@code version}, naming the one module. */
     private static String pom(String version) {
-        return "<project>\n    <version>" + version + "</version>\n</project>\n";
+        return "<project>\n    <version>" + version + "</version>\n    <modules>\n        <module>souther-compiler</module>\n"
+                + "    </modules>\n</project>\n";
+    }
+
+    /** The module's pom, whose parent is the root at {@code version}. */
+    private static String modulePom(String version) {
+        return "<project>\n    <parent>\n        <version>" + version + "</version>\n    </parent>\n</project>\n";
+    }
+
+    /** What bin/set-version.sh makes of the merge: every pom's version, and the schema kept for the release. */
+    private static void setTheVersion(Path seed) {
+        write(seed.resolve("pom.xml"), pom(VERSION));
+        write(seed.resolve("souther-compiler/pom.xml"), modulePom(VERSION));
+        write(seed.resolve(RELEASED + "adequacy-schema-1.json"), "{}\n");
     }
 
     /** One run of the script: a clone of an origin, and the GitHub and Maven Central it sees. */
@@ -978,6 +1487,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
         final Path central;
         final Path log;
         private final Map<String, String> environment = new HashMap<>();
+        private final List<String> comments = new ArrayList<>();
         private String ask = "";
 
         Run(Origin origin) {
@@ -1072,9 +1582,17 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                     "{\"workflow_runs\": [" + String.join(",", byHand) + "]}");
         }
 
-        Run pulls(String... pulls) {
+        /** The pull requests, and for each the releaser's comment on what was checked when it names a commit. */
+        Run pulls(Pull... pulls) {
+            List<String> json = new ArrayList<>();
+            for (Pull each : pulls) {
+                json.add(each.json());
+                if (each.checked() != null) {
+                    comments(checkedAt(each.checked()));
+                }
+            }
             return answer("GET", "pulls?state=all&base=main&head=souther-lang:develop&per_page=100",
-                    "[" + String.join(",", pulls) + "]");
+                    "[" + String.join(",", json) + "]");
         }
 
         Run releaseRuns(String... runs) {
@@ -1096,10 +1614,14 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                     """.formatted(complete ? "{\"name\": \"souther.jar\", \"id\": 3}, " : ""));
         }
 
+        /** Comments on the release pull request besides those already given, written by the releaser. */
         Run comments(String... said) {
-            List<String> comments = new ArrayList<>();
+            return commentsBy("releaser", said);
+        }
+
+        Run commentsBy(String login, String... said) {
             for (String each : said) {
-                comments.add("{\"body\": \"" + each + "\"}");
+                comments.add("{\"body\": \"" + each + "\", \"user\": {\"login\": \"" + login + "\"}}");
             }
             return answer("GET", "issues/9/comments?per_page=100", "[" + String.join(",", comments) + "]");
         }
@@ -1110,11 +1632,21 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             List<String> runs = new ArrayList<>();
             builds.keySet().stream().sorted().forEach(id -> {
                 runs.add(run(id, "completed", "success", 1));
-                answer("GET", "actions/runs/" + id + "/artifacts",
-                        "{\"artifacts\": [{\"name\": \"central-bundle\", \"expired\": false, \"id\": " + (id * 10) + "}]}");
-                answer("GET", "actions/artifacts/" + (id * 10) + "/zip", zipOf(builds.get(id)));
+                keeps(id, builds.get(id));
             });
             return releaseRuns(runs.toArray(String[]::new));
+        }
+
+        /** Run {@code id} keeps a bundle for each of {@code builds}, one an attempt, however it ended. */
+        Run keeps(int id, String... builds) {
+            List<String> artifacts = new ArrayList<>();
+            for (int attempt = 0; attempt < builds.length; attempt++) {
+                int artifact = id * 10 + attempt;
+                artifacts.add("{\"name\": \"central-bundle\", \"expired\": false, \"id\": " + artifact + "}");
+                answer("GET", "actions/artifacts/" + artifact + "/zip", zipOf(builds[attempt]));
+            }
+            return answer("GET", "actions/runs/" + id + "/artifacts",
+                    "{\"artifacts\": [" + String.join(",", artifacts) + "]}");
         }
 
         /** Maven Central's answer for the release's pom: {@code ""} for 200, or a status code. */
@@ -1131,7 +1663,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             env.put("FAKE_GH", github.toString());
             env.put("FAKE_CURL", central.toString());
             env.put("FAKE_LOG", log.toString());
-            env.put("RELEASE_STEP_POLL", "0");
+            env.put("RELEASE_STEP_POLL", "0.01");
             env.put("RELEASE_STEP_WAIT", "0");
             env.putAll(environment);
             isolated(env);
@@ -1174,18 +1706,20 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
             }
         }
 
-        void done(String says) {
+        Ran done(String says) {
             ended(0, out, "done: ", says);
+            return this;
         }
 
-        void stopped(String says) {
+        Ran stopped(String says) {
             ended(3, err, "stopped: ", says);
+            return this;
         }
 
-        void refused(String says) {
+        Ran refused(String says) {
             ended(1, err, "refused: ", says);
+            return this;
         }
-
         /** Ended with a failure of something it ran, which is not a refusal it wrote. */
         void failed() {
             ended(1, err, "failed: ", "ended with status");

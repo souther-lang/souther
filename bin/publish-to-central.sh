@@ -27,31 +27,107 @@
 # rehearses on a pull request: the attestation and the release's record are not asked, and the
 # poms are this checkout's. Nothing is uploaded without both.
 #
+# By itself it waits until the Portal says the deployment is published or has failed. With
+# `--submit` it does not wait: once the Portal has taken the upload it runs the program
+# SOUTHER_AFTER_UPLOAD names with the deployment's id, and ends. `--state <deployment>` asks the
+# Portal how that deployment is and prints the one word it answers (PENDING, VALIDATING, VALIDATED,
+# PUBLISHING, PUBLISHED or FAILED). bin/release-step uses both, so that what it waits for has a
+# limit and an upload it was interrupted in can be gone on with.
+#
 # SOUTHER_BEFORE_UPLOAD names a program to run just before the upload; see where it is run.
 #
-# usage: bin/publish-to-central.sh [--rehearse [--untagged]] <central-bundle.zip>
+# usage: bin/publish-to-central.sh [--rehearse [--untagged] | --submit] <central-bundle.zip>
+#        bin/publish-to-central.sh --state <deployment>
 set -euo pipefail
 
 api="https://central.sonatype.com/api/v1/publisher"
 group_path="org/souther-lang"
 
+usage() {
+    echo "usage: $0 [--rehearse [--untagged] | --submit] <central-bundle.zip>" >&2
+    echo "       $0 --state <deployment>" >&2
+    exit 2
+}
+
+# The user token, as the Portal takes it: base64 of username:password, the pair Maven's settings
+# hold for the server.
+read_token() {
+    local settings="$HOME/.m2/settings.xml" username password
+    if [ ! -f "$settings" ]; then
+        echo "no $settings, which holds the token of the server central" >&2
+        exit 1
+    fi
+    username="$(server_field "$settings" username)"
+    password="$(server_field "$settings" password)"
+    if [ -z "$username" ] || [ -z "$password" ]; then
+        echo "$settings has no username and password for the server central" >&2
+        exit 1
+    fi
+    case "$password" in
+        \{*\} | *'${'*)
+            echo "the password of the server central in $settings is encrypted or interpolated, and this reads it only as written" >&2
+            exit 1
+            ;;
+    esac
+    token="$(printf '%s:%s' "$username" "$password" | base64 | tr -d '\n')"
+}
+server_field() {
+    xmllint --xpath "string(//*[local-name()='server'][*[local-name()='id']='central']/*[local-name()='$2'])" "$1"
+}
+
+# curl reads the header from its standard input (-K -), so the token is on no command line.
+central() {
+    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --silent --show-error --fail-with-body -K - "$@"
+}
+
+# The state a status answer of the Portal says, or nothing.
+state_of() {
+    printf '%s' "$1" | sed -nE 's/.*"deploymentState"[[:space:]]*:[[:space:]]*"([A-Z]+)".*/\1/p'
+}
+
+if [ "${1:-}" = --state ]; then
+    if [ "$#" -ne 2 ]; then
+        usage
+    fi
+    if [[ ! "$2" =~ ^[A-Za-z0-9-]+$ ]]; then
+        echo "$2 is not the id of a deployment" >&2
+        exit 2
+    fi
+    read_token
+    if ! status="$(central -X POST "$api/status?id=$2")"; then
+        echo "the Portal did not say how deployment $2 is: ${status:-it said nothing}" >&2
+        exit 1
+    fi
+    state="$(state_of "$status")"
+    if [ -z "$state" ]; then
+        echo "the Portal said no state of deployment $2: $status" >&2
+        exit 1
+    fi
+    printf '%s\n' "$state"
+    exit 0
+fi
+
 rehearse=false
 untagged=false
+submit=false
 while [ "$#" -gt 1 ]; do
     case "$1" in
         --rehearse) rehearse=true ;;
         --untagged) untagged=true ;;
+        --submit) submit=true ;;
         *) break ;;
     esac
     shift
 done
 if [ "$#" -ne 1 ]; then
-    echo "usage: $0 [--rehearse [--untagged]] <central-bundle.zip>" >&2
-    exit 2
+    usage
 fi
 if [ "$untagged" = true ] && [ "$rehearse" = false ]; then
     echo "--untagged is for a rehearsal: a bundle is uploaded only as the one its tag's release records" >&2
     exit 2
+fi
+if [ "$submit" = true ] && [ "$rehearse" = true ]; then
+    usage
 fi
 given="$1"
 if [ ! -f "$given" ]; then
@@ -126,7 +202,9 @@ fi
 
 # What the release must hold is the reactor's to say, as its tag holds it. Its poms are read from
 # the tag, whatever this checkout is at; a rehearsal has no tag, and is run in the tree it built.
-# git is run at the top of the clone, as it reads a path in a pathspec from where it runs.
+# They are read as git stores them, the root's and that of each module its <modules> names, each
+# <module> on a line of its own: not through git archive, which leaves out what an attribute says
+# not to export.
 here="$(cd "$(dirname "$0")" && pwd)"
 top="$(cd "$here/.." && pwd)"
 if [ "$untagged" = false ]; then
@@ -136,8 +214,16 @@ if [ "$untagged" = false ]; then
     fi
     reactor="$scratch/reactor"
     mkdir "$reactor"
-    git -C "$top" archive -o "$scratch/poms.tar" "v$version" -- pom.xml ':(glob)*/pom.xml'
-    tar -x -C "$reactor" -f "$scratch/poms.tar"
+    git -C "$top" cat-file blob "v$version:pom.xml" > "$scratch/root.xml"
+    printf 'pom.xml\n' > "$scratch/poms"
+    awk '{
+        line = $0; sub(/\r$/, "", line); sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line)
+        if (line ~ /^<module>[^<>]+<\/module>$/) { sub(/^<module>/, "", line); sub(/<\/module>$/, "", line); print line "/pom.xml" }
+    }' "$scratch/root.xml" >> "$scratch/poms"
+    while read -r pom; do
+        mkdir -p "$reactor/$(dirname "$pom")"
+        git -C "$top" cat-file blob "v$version:$pom" > "$reactor/$pom"
+    done < "$scratch/poms"
 else
     reactor="$top"
 fi
@@ -198,35 +284,7 @@ if [ "$rehearse" = true ]; then
     exit 0
 fi
 
-# The user token, as the Portal takes it: base64 of username:password, the pair Maven's settings
-# hold for the server.
-settings="$HOME/.m2/settings.xml"
-if [ ! -f "$settings" ]; then
-    echo "no $settings, which holds the token of the server central" >&2
-    exit 1
-fi
-server_field() {
-    xmllint --xpath "string(//*[local-name()='server'][*[local-name()='id']='central']/*[local-name()='$1'])" "$settings"
-}
-username="$(server_field username)"
-password="$(server_field password)"
-if [ -z "$username" ] || [ -z "$password" ]; then
-    echo "$settings has no username and password for the server central" >&2
-    exit 1
-fi
-case "$password" in
-    \{*\} | *'${'*)
-        echo "the password of the server central in $settings is encrypted or interpolated, and this reads it only as written" >&2
-        exit 1
-        ;;
-esac
-token="$(printf '%s:%s' "$username" "$password" | base64 | tr -d '\n')"
-unset username password
-
-# curl reads the header from its standard input (-K -), so the token is on no command line.
-central() {
-    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --silent --show-error --fail-with-body -K - "$@"
-}
+read_token
 
 # What a caller has to know before an upload may have begun, it says in SOUTHER_BEFORE_UPLOAD: a
 # program run here, after everything that can fail without uploading, and nothing is uploaded if it
@@ -239,17 +297,40 @@ if [ -n "${SOUTHER_BEFORE_UPLOAD:-}" ]; then
 fi
 
 echo "uploading $(basename "$bundle")"
-deployment="$(central -X POST -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=souther-$version")"
+# What the Portal answers a refusal with is its reason, and is said rather than dropped.
+if ! deployment="$(central -X POST -F "bundle=@$bundle" "$api/upload?publishingType=AUTOMATIC&name=souther-$version")"; then
+    echo "the Portal did not take the upload: ${deployment:-it said nothing}" >&2
+    exit 1
+fi
 echo "deployment: $deployment"
+
+if [ "$submit" = true ]; then
+    if [[ ! "$deployment" =~ ^[A-Za-z0-9-]+$ ]]; then
+        echo "the Portal took the upload and answered $deployment, which is not the id of a deployment" >&2
+        exit 1
+    fi
+    if [ -n "${SOUTHER_AFTER_UPLOAD:-}" ] && ! "$SOUTHER_AFTER_UPLOAD" "$deployment"; then
+        echo "uploaded as deployment $deployment, and $SOUTHER_AFTER_UPLOAD failed" >&2
+        exit 1
+    fi
+    exit 0
+fi
 
 # Until Central says it is published or has failed. Interrupting this leaves the deployment going;
 # its state is on https://central.sonatype.com/publishing/deployments.
 last=""
 while true; do
-    status="$(central -X POST "$api/status?id=$deployment")"
-    state="$(printf '%s' "$status" | sed -nE 's/.*"deploymentState"[[:space:]]*:[[:space:]]*"([A-Z]+)".*/\1/p')"
+    if ! status="$(central -X POST "$api/status?id=$deployment")"; then
+        echo "the Portal did not say how deployment $deployment is: ${status:-it said nothing}" >&2
+        exit 1
+    fi
+    state="$(state_of "$status")"
+    if [ -z "$state" ]; then
+        echo "the Portal said no state of deployment $deployment: $status" >&2
+        exit 1
+    fi
     if [ "$state" != "$last" ]; then
-        echo "state: ${state:-unknown}"
+        echo "state: $state"
         last="$state"
     fi
     case "$state" in
