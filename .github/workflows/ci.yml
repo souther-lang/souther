@@ -7,6 +7,8 @@ on:
   schedule:
     # Nightly, and the only thing that asks what is too slow to wait on.
     - cron: '0 18 * * *'
+  # The nightly job alone, on the branch it is asked on.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -66,7 +68,7 @@ jobs:
   # the time each runner spends before its first test. The `lint` job below asks it once, beside
   # these, and a change waits on it as on them.
   build:
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     name: build (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
     strategy:
@@ -131,7 +133,7 @@ jobs:
   # place of another is given, and that a copy that cannot be kept leaves the file as it was; the
   # rest of the suite asks nothing that differs by system and is asked above.
   file-access:
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     name: file access (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -162,7 +164,7 @@ jobs:
   # Error Prone over every module's sources and tests, once. It runs no test: what it finds is in
   # the code as written, and the runners above build the same code without it.
   lint:
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -200,13 +202,18 @@ jobs:
   # lands on are named here and checked out by name. What a merge into `develop` left behind is
   # found by the morning, and against the commit the day ended on rather than the one that broke
   # it.
+  #
+  # Asked for by hand, it tests the branch it was asked on and no other: `bin/release-step` asks for
+  # it on develop when no run has tested the commit about to be released. A branch is checked out by
+  # name, so which commit a job tested is something only the job knows, and it says so in an
+  # annotation titled Tested, which is what `bin/release-step` reads.
   nightly:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        branch: [ develop, main ]
+        branch: ${{ github.event_name == 'schedule' && fromJSON('["develop","main"]') || fromJSON(format('[{0}]', toJSON(github.ref_name))) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -218,10 +225,14 @@ jobs:
           java-version: '25'
       # A cache of this job's own for each branch, whose POMs may resolve different things. The
       # actions are read from the branch checked out above. A scheduled run takes this workflow
-      # from the default branch, so the branch that carries this workflow carries them as well.
+      # from the default branch, so the branch that carries this workflow carries them as well. A
+      # cache's name takes letters, digits, - and _ alone, which a branch's name need not keep to, so
+      # any branch but develop and main shares one, `other`.
       - uses: ./.github/actions/maven-repository-restore
         with:
-          cache: nightly-${{ matrix.branch }}
+          cache: nightly-${{ (matrix.branch == 'develop' || matrix.branch == 'main') && matrix.branch || 'other' }}
+      - name: Say which commit is tested
+        run: echo "::notice title=Tested::$(git rev-parse HEAD)"
       - name: Build and test ${{ matrix.branch }}, the slow tests included
         run: |
           forks=$(nproc)
@@ -232,4 +243,4 @@ jobs:
       - if: success() || failure()
         uses: ./.github/actions/maven-repository-save
         with:
-          cache: nightly-${{ matrix.branch }}
+          cache: nightly-${{ (matrix.branch == 'develop' || matrix.branch == 'main') && matrix.branch || 'other' }}
