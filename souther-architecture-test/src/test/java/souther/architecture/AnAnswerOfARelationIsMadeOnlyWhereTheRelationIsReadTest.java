@@ -3,6 +3,7 @@ package souther.architecture;
 import souther.compiler.inputs.MadeFrom;
 import souther.compiler.inputs.ValuesAt;
 import souther.compiler.inputs.ValuesHeld;
+import souther.test.SealedHierarchy;
 
 import org.junit.jupiter.api.Test;
 
@@ -70,7 +71,7 @@ class AnAnswerOfARelationIsMadeOnlyWhereTheRelationIsReadTest {
     private static Set<String> armsOfTheAnswers() {
         Set<String> names = new LinkedHashSet<>();
         for (Class<?> type : List.of(ValuesAt.class, ValuesHeld.class, MadeFrom.class)) {
-            for (Class<?> arm : type.getPermittedSubclasses()) {
+            for (Class<?> arm : SealedHierarchy.leaves(type)) {
                 names.add(arm.getName().replace('.', '/'));
             }
         }

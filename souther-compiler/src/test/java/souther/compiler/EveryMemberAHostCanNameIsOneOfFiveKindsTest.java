@@ -1,7 +1,7 @@
 package souther.compiler;
 
 import souther.compiler.jvm.ClassFileImage;
-import souther.compiler.jvm.DecoderKind;
+import souther.compiler.jvm.DeclarationClasses;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.SoutherJvmAbi;
@@ -11,6 +11,7 @@ import souther.compiler.query.Linkages;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
+import souther.test.SealedHierarchy;
 
 import org.junit.jupiter.api.Test;
 
@@ -321,36 +322,31 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
         return out;
     }
 
-    /** The kind of each class the two modules emit, by its binary name. */
+    /**
+     * The kind of each class the two modules emit, by its binary name: what
+     * {@link DeclarationClasses} says each of their declarations is generated as, and the classes
+     * each module has of its own. Holding what is emitted to this is what holds
+     * {@code DeclarationClasses} to the compiler.
+     */
     private static Map<String, Class<? extends GeneratedClass>> kinds() {
         List<GeneratedClass> possible = new ArrayList<>();
         for (String module : List.of("shared", "demo")) {
-            possible.addAll(List.of(new GeneratedClass.Behaviors(module),
-                    new GeneratedClass.Helpers(module), new GeneratedClass.Values(module),
+            possible.addAll(List.of(new GeneratedClass.Helpers(module),
                     new GeneratedClass.ModuleDeclarations(module)));
             for (int id = 0; id < 16; id++) {
                 possible.add(new GeneratedClass.Lambda(module, id));
             }
         }
+        possible.addAll(DeclarationClasses.ofValue("shared"));
         for (TypeSymbol type : List.of(declared("shared", "Money"), declared("demo", "Range"),
                 declared("demo", "Circle"), declared("demo", "Square"), declared("demo", "Empty"),
                 declared("demo", "Shape"), declared("demo", "Chain"))) {
-            GeneratedClass.Value value = new GeneratedClass.Value(type);
-            possible.addAll(List.of(value, new GeneratedClass.Encoder(value),
-                    new GeneratedClass.Codec(value), new GeneratedClass.Ctfe(value)));
-            for (DecoderKind kind : DecoderKind.values()) {
-                possible.add(new GeneratedClass.Decoder(value, kind));
-            }
+            possible.addAll(DeclarationClasses.ofType(type));
             possible.add(new GeneratedClass.BridgeCase("demo", type));
         }
         possible.add(new GeneratedClass.BridgeCase("demo", TypeSymbol.primitive("String")));
         for (String behavior : List.of("make", "twice", "fetch", "use", "choose", "deep")) {
-            GeneratedClass.BehaviorInterface declared =
-                    new GeneratedClass.BehaviorInterface("demo", behavior);
-            GeneratedClass.BehaviorResult result = new GeneratedClass.BehaviorResult("demo", behavior);
-            possible.addAll(List.of(declared, new GeneratedClass.BehaviorImpl("demo", behavior),
-                    result, new GeneratedClass.Encoder(result), new GeneratedClass.Codec(result),
-                    new GeneratedClass.Ensures(declared)));
+            possible.addAll(DeclarationClasses.ofBehavior("demo", behavior));
         }
         Map<String, Class<? extends GeneratedClass>> out = new LinkedHashMap<>();
         for (GeneratedClass each : possible) {
@@ -375,11 +371,7 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
         assertEquals(Set.of(), unaccounted, "classes emitted of no kind this test names");
 
         Set<Class<?>> emitted = CLASSES.keySet().stream().map(kinds::get).collect(Collectors.toSet());
-        Set<Class<?>> every = new HashSet<>();
-        for (Class<?> each : GeneratedClass.class.getPermittedSubclasses()) {
-            every.addAll(each.isInterface() ? Arrays.asList(each.getPermittedSubclasses())
-                    : List.of(each));
-        }
+        Set<Class<?>> every = new HashSet<>(SealedHierarchy.leaves(GeneratedClass.class));
         every.remove(GeneratedClass.BehaviorStandIn.class);
         Set<Class<?>> missing = new HashSet<>(every);
         missing.removeAll(emitted);

@@ -1,6 +1,7 @@
 package souther.bench;
 
 import org.junit.jupiter.api.Test;
+import souther.test.SealedHierarchy;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -212,30 +213,15 @@ class AMeasureIsIntroducedInOnePlaceTest {
      * The cases as the type says they are.
      *
      * <p>Asked of the sealed interface rather than listed, so a case added is one this counts
-     * without being told — and a case renamed does not quietly leave the set.
+     * without being told — and a case renamed does not quietly leave the set. {@code Measure}
+     * permits {@code NotApplicable} and {@code Measurement}, and only the first is an arm: the second
+     * is where the four states of a measurement live, so the arms are the leaves under it.
      */
     private static List<String> casesOf(String... measures) throws ClassNotFoundException {
         List<String> out = new ArrayList<>();
         for (String measure : measures) {
-            gather(Class.forName(measure), out);
+            SealedHierarchy.leaves(Class.forName(measure)).forEach(each -> out.add(each.getName()));
         }
         return out;
-    }
-
-    /**
-     * The arms under one type, descending wherever a permitted subclass is itself a sum.
-     *
-     * <p>{@code Measure} permits {@code NotApplicable} and {@code Measurement}, and only the first
-     * is an arm: the second is where the four states of a measurement live. Descending rather than
-     * listing keeps this counting what the types say and not what a test remembered.
-     */
-    private static void gather(Class<?> type, List<String> out) {
-        for (Class<?> each : type.getPermittedSubclasses()) {
-            if (each.isSealed()) {
-                gather(each, out);
-            } else {
-                out.add(each.getName());
-            }
-        }
     }
 }

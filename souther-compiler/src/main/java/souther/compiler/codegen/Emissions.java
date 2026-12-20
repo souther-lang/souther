@@ -167,9 +167,6 @@ public final class Emissions {
         stillOpen("emitting the class the module's behaviors are members of");
         List<LinkageProjection.MemberClass> offered = linkage.provided().stream()
                 .flatMap(each -> LinkageReader.membersOf(each).stream()).toList();
-        if (offered.isEmpty()) {
-            return;
-        }
         Map<String, Emission> emitted = new HashMap<>();
         byName.forEach((name, emission) ->
                 emitted.put(name.classDesc().descriptorString(), emission));
@@ -185,6 +182,11 @@ public final class Emissions {
                         ? "no class that is a member under that name"
                         : "it as " + member + " with the flags " + flags));
             }
+        }
+        // A data's codecs are member classes too, of the data's own class: a module of data alone
+        // has nothing to put in this one.
+        if (linkage.provided().stream().noneMatch(LinkageProjection.Behavior.class::isInstance)) {
+            return;
         }
         ClassDesc behaviors =
                 SoutherJvmAbi.nameOf(new GeneratedClass.Behaviors(module)).classDesc();
