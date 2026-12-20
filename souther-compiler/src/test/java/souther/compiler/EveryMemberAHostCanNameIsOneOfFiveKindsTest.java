@@ -321,17 +321,22 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
         return out;
     }
 
-    /** The kind of each class the two modules emit, by its binary name. */
+    /**
+     * The kind of each class the two modules emit, by its binary name: what
+     * {@link DeclarationClasses} says each of their declarations is generated as, and the classes
+     * each module has of its own. Holding what is emitted to this is what holds
+     * {@code DeclarationClasses} to the compiler.
+     */
     private static Map<String, Class<? extends GeneratedClass>> kinds() {
         List<GeneratedClass> possible = new ArrayList<>();
         for (String module : List.of("shared", "demo")) {
-            possible.addAll(List.of(new GeneratedClass.Behaviors(module),
-                    new GeneratedClass.Helpers(module), new GeneratedClass.Values(module),
+            possible.addAll(List.of(new GeneratedClass.Helpers(module),
                     new GeneratedClass.ModuleDeclarations(module)));
             for (int id = 0; id < 16; id++) {
                 possible.add(new GeneratedClass.Lambda(module, id));
             }
         }
+        possible.addAll(DeclarationClasses.ofValue("shared"));
         for (TypeSymbol type : List.of(declared("shared", "Money"), declared("demo", "Range"),
                 declared("demo", "Circle"), declared("demo", "Square"), declared("demo", "Empty"),
                 declared("demo", "Shape"), declared("demo", "Chain"))) {

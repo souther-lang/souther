@@ -5,37 +5,30 @@ import souther.compiler.types.TypeSymbols;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * The classes this compiler generates for one declaration, by its naming rules: what a test that
  * asks which classes a declaration accounts for reads, rather than listing them itself.
  *
- * <p>Every kind of {@link GeneratedClass} is either among what one of these answers or in
- * {@link #OF_NO_DECLARATION} with the reason, and
- * {@link EveryKindOfGeneratedClassIsOfADeclarationOrSaysWhyNotTest} holds that, so a kind added to
- * the compiler is placed here before any test reads the list.
+ * <p>A class generated for a module rather than a declaration — its declarations, its helpers, its
+ * lambdas, the bridge cases of what it unions — is not here: which of those a module has depends on
+ * the module, and the test that compiles it lists them.
+ *
+ * <p>What holds this to the compiler is {@code EveryMemberAHostCanNameIsOneOfFiveKindsTest}: every
+ * class its modules emit is one of these for a declaration of the module, or one of the module's
+ * own, and the modules emit every kind of class there is. A class left out here for a declaration
+ * is a class emitted that nothing accounts for.
  */
 public final class DeclarationClasses {
 
     private DeclarationClasses() {
     }
 
-    /** The kinds of class no declaration is generated as, and why each is not. */
-    public static final Map<Class<? extends GeneratedClass>, String> OF_NO_DECLARATION = Map.of(
-            GeneratedClass.BridgeCase.class,
-            "emitted by the module that unions a member, for whatever member it unions",
-            GeneratedClass.ModuleDeclarations.class, "a module's, carrying what it declares",
-            GeneratedClass.Helpers.class, "a module's, carrying its recursive helpers",
-            GeneratedClass.Lambda.class, "a module's, numbered within it",
-            GeneratedClass.BehaviorStandIn.class,
-            "defined into a run that answers for an injected behavior, not emitted with a module");
-
     /** The classes a declared data, sum or unit type is generated as. */
     public static List<GeneratedClass> ofType(TypeSymbol type) {
         GeneratedClass.Value value = new GeneratedClass.Value(type);
-        List<GeneratedClass> out = new ArrayList<>(List.of(value, new GeneratedClass.Encoder(value),
-                new GeneratedClass.Codec(value), new GeneratedClass.Ctfe(value)));
+        List<GeneratedClass> out = new ArrayList<>(derivedFrom(value));
+        out.add(new GeneratedClass.Ctfe(value));
         for (DecoderKind kind : DecoderKind.values()) {
             out.add(new GeneratedClass.Decoder(value, kind));
         }
@@ -46,11 +39,11 @@ public final class DeclarationClasses {
     public static List<GeneratedClass> ofBehavior(String module, String behavior) {
         GeneratedClass.BehaviorInterface declared =
                 new GeneratedClass.BehaviorInterface(module, behavior);
-        GeneratedClass.BehaviorResult result = new GeneratedClass.BehaviorResult(module, behavior);
-        return List.of(new GeneratedClass.Behaviors(module), declared,
-                new GeneratedClass.BehaviorImpl(module, behavior), result,
-                new GeneratedClass.Encoder(result), new GeneratedClass.Codec(result),
-                new GeneratedClass.Ensures(declared));
+        List<GeneratedClass> out = new ArrayList<>(List.of(new GeneratedClass.Behaviors(module),
+                declared, new GeneratedClass.BehaviorImpl(module, behavior),
+                new GeneratedClass.Ensures(declared)));
+        out.addAll(derivedFrom(new GeneratedClass.BehaviorResult(module, behavior)));
+        return out;
     }
 
     /** The class a published value of {@code module} is read through. */
@@ -65,5 +58,11 @@ public final class DeclarationClasses {
             case LinkageTarget.Behavior behavior -> ofBehavior(behavior.module(), behavior.name());
             case LinkageTarget.Value value -> ofValue(value.module());
         };
+    }
+
+    /** {@code encodable} and what is derived from anything encodable: its encoder and its codecs. */
+    private static List<GeneratedClass> derivedFrom(GeneratedClass.Encodable encodable) {
+        return List.of(encodable, new GeneratedClass.Encoder(encodable),
+                new GeneratedClass.Codec(encodable));
     }
 }
