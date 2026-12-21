@@ -242,60 +242,11 @@ ci() {
           else "failed" end')"
 }
 
-# nightly: what the slow tests said of <sha> on develop: passed, failed, running, or none, from the
-# newest runs, scheduled or started by hand. The nightly job checks develop out by name and writes
-# the commit it checked out as an annotation titled Tested, which is what ties a job to a commit.
-# The newest finished job that tested <sha> answers. A job newer than it still running, or a run
-# not finished that lists no job yet, may be testing <sha> again, so it makes a failure, or finding
-# none, running instead. Only the newest five of each are read: a job that tested <sha> further back
-# is read as none, which asks for a new run, and that run is among the newest.
-nightly() {
-    local sha="$1" runs id status jobs count job field annotations tested going=false
-    runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=schedule&per_page=5")"
-    printf '%s' "$runs" | jq -c '.workflow_runs[]' > "$scratch/nightly-runs"
-    runs="$(github "repos/$repo/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=develop&per_page=5")"
-    printf '%s' "$runs" | jq -c '.workflow_runs[]' >> "$scratch/nightly-runs"
-    jq -rs 'sort_by(.created_at) | reverse | .[] | "\(.id) \(.status)"' "$scratch/nightly-runs" > "$scratch/nightly-ids"
-    nightly=none
-    while read -r id status; do
-        jobs="$(github --paginate "repos/$repo/actions/runs/$id/jobs?per_page=100")"
-        count="$(printf '%s' "$jobs" | jq -s '[.[].jobs[]] | length')"
-        if [ "$status" != completed ] && [ "$count" -eq 0 ]; then
-            going=true
-            continue
-        fi
-        job="$(printf '%s' "$jobs" | jq -cs '[.[].jobs[] | select(.name == "nightly (develop)")] | first')"
-        if [ "$job" = null ]; then
-            continue
-        fi
-        field="$(printf '%s' "$job" | jq -r .status)"
-        if [ "$field" != completed ]; then
-            going=true
-            continue
-        fi
-        field="$(printf '%s' "$job" | jq -r .id)"
-        annotations="$(github --paginate "repos/$repo/check-runs/$field/annotations?per_page=100")"
-        tested="$(printf '%s' "$annotations" | jq -rs '[.[][] | select(.title == "Tested")] | first | .message // ""')"
-        if [ "$tested" = "$sha" ]; then
-            field="$(printf '%s' "$job" | jq -r .conclusion)"
-            if [ "$field" = success ]; then
-                nightly=passed
-                return 0
-            fi
-            nightly=failed
-            break
-        fi
-    done < "$scratch/nightly-ids"
-    if [ "$going" = true ]; then
-        nightly=running
-    fi
-}
-
 # What a release of develop at <sha> needs of it: the notes, the version develop carries, nothing on
-# main that develop does not have, CI passed on it, and the slow tests passed on it. Waits for CI
-# and for the slow tests, and asks once for the slow tests when no run of them checked <sha>.
+# main that develop does not have, and CI passed on it. Waits for CI. The nightly is not asked: it
+# watches develop and main on its schedule, and a release neither starts it nor waits on it.
 require_ready() {
-    local sha="$1" behind deadline asked=false
+    local sha="$1" behind deadline
     if ! git -C "$here" cat-file -e "$sha^{commit}" 2> /dev/null; then
         refuse "this clone has not fetched $sha from origin yet: run the step again"
     fi
@@ -325,27 +276,6 @@ require_ready() {
         sleep "$poll"
     done
     echo "CI passed on $sha"
-
-    deadline="$(deadline_after 3600)"
-    while true; do
-        nightly "$sha"
-        case "$nightly" in
-            passed) break ;;
-            failed) refuse "the slow tests failed on develop at $sha, or were cancelled: fix develop, or start them again on it with \`gh workflow run ci.yml --repo $repo --ref develop\`" ;;
-            none)
-                if [ "$asked" = false ]; then
-                    echo "no run of the slow tests checked $sha: asking for one"
-                    github -X POST "repos/$repo/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null
-                    asked=true
-                fi
-                ;;
-        esac
-        if past "$deadline"; then
-            for_a_person "the slow tests have not finished on develop at $sha ($nightly): run this step again later, and cancel a run of ci.yml that stays queued"
-        fi
-        sleep "$poll"
-    done
-    echo "the slow tests passed on $sha"
 }
 
 # pr: the release pull request, develop into main titled "Souther <version>", as JSON, or empty.
@@ -422,7 +352,7 @@ pr_body() {
     printf '%s\n' \
         "The notes are [docs/releases/$version.md](https://github.com/$repo/blob/develop/docs/releases/$version.md)." \
         "" \
-        "\`bin/release-step pr $version\` checks the head of this pull request: the notes are there, develop is at $version-SNAPSHOT, main holds nothing develop does not, and CI and the slow tests passed on it. It records each commit it checked in a comment below, and that comment is what the later steps read. Merge only as the step says, at the commit it last recorded."
+        "\`bin/release-step pr $version\` checks the head of this pull request: the notes are there, develop is at $version-SNAPSHOT, main holds nothing develop does not, and CI passed on it. It records each commit it checked in a comment below, and that comment is what the later steps read. Merge only as the step says, at the commit it last recorded."
 }
 
 # How a person merges #<number> so that what is merged is <sha> and nothing pushed since.

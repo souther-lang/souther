@@ -12,7 +12,7 @@ one step per run, in this order:
 
 | Step | Does | Done when | Below |
 | --- | --- | --- | --- |
-| `check` | Refuses unless develop's tip has the notes, is at `<version>-SNAPSHOT` in the root pom and as the parent of every module it names (no module declaring another version of its own), holds all of main, and CI and the slow tests passed on it | the same | before 2 |
+| `check` | Refuses unless develop's tip has the notes, is at `<version>-SNAPSHOT` in the root pom and as the parent of every module it names (no module declaring another version of its own), holds all of main, and CI passed on it | the same | before 2 |
 | `pr` | Opens the release pull request, then stops until a person merges it at the commit it checked | main holds the merge, the merge's tree is the checked commit's, and the commit after it on main, if any, sets the version on it | 2, 3 |
 | `set-version` | Sets the version on the merge, which must be main's tip, and pushes it | the commit after the merge on main holds exactly what setting the version on the merge makes | 4 |
 | `tag` | Tags that commit and pushes the tag | origin has `v<version>` annotated on it | 5 |
@@ -78,10 +78,8 @@ version, and a module named by anything but a relative path within the repositor
 version up, as a tag on the wrong commit does, and says so. `set-version`'s own refusal before its
 push is not one: it says which of `bin/set-version.sh` and the step's expectation to look at.
 
-The slow tests are the ones the nightly job runs. The job checks its branch out by name, so it writes
-the commit it tested as an annotation titled `Tested`. `check` reads that annotation, and when no job
-has tested develop's tip it starts the nightly job on develop and waits for it. A scheduled run uses
-main's `ci.yml`, so its jobs are found this way only once main has it.
+A release asks CI and nothing else. The nightly job watches develop and main on its schedule; no
+step starts it, waits for it or reads what it said.
 
 `build` finds the bundle by the digest the release records, whatever the run that kept it
 concluded: the bundle is kept before the assets are attached, so a run can fail after attaching
@@ -109,8 +107,7 @@ with a status that refuses the request as it was made (400, 401, 403, 413, 429).
 answer, or with any other error, a 502 or 504 a proxy gives for a request the Portal may have taken
 among them, is one whose outcome is not known, and the script says so rather than either.
 
-A step that waits stops for a person at its limit: an hour each for CI and for the slow tests in
-`check` and `pr`, two hours for `build` and `central`. A comment a step made that GitHub has not
+A step that waits stops for a person at its limit: an hour for CI in `check` and `pr`, two hours for `build` and `central`. A comment a step made that GitHub has not
 listed in two minutes is refused. `RELEASE_STEP_WAIT` caps each of them. Every request to another
 service has a limit of its own, so none holds a step past every limit: five minutes for GitHub and
 for git's fetch and push (`RELEASE_STEP_REQUEST_LIMIT` sets it), a minute for asking Maven Central

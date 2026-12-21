@@ -494,77 +494,14 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     }
 
     @Test
-    void aTipTheSlowTestsFailedOnIsRefused() {
-        new Run(seeded).ci("completed", "success").nightly(seeded.develop, "failure").step("check", VERSION)
-                .refused("the slow tests failed on develop at " + seeded.develop);
-    }
-
-    @Test
-    void aTipNoRunOfTheSlowTestsCheckedIsOneTheyAreAskedForOnce() {
-        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.main, "success")
-                .fromTheThirdAsk().nightlies(byHand(2, "develop", "completed", "success", seeded.develop));
-        run.step("check", VERSION).done("can be released as " + VERSION);
-        assertEquals(List.of("POST " + API + "actions/workflows/ci.yml/dispatches ref=develop"),
-                run.calls(), "the slow tests are asked for once, on develop, however long the wait");
-    }
-
-    @Test
-    void aTipNoRunOfTheSlowTestsCheckedWaitsForTheOneAskedFor() {
-        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.main, "success");
-        run.step("check", VERSION).stopped("the slow tests have not finished on develop at " + seeded.develop + " (none)");
-    }
-
-    @Test
-    void theNewestJobThatTestedTheTipIsTheOneThatSays() {
-        Run run = new Run(seeded).ci("completed", "success").nightlies(
-                nightlyRun(3, null, null, null),
-                nightlyRun(2, "completed", "success", seeded.develop),
-                nightlyRun(1, "completed", "failure", seeded.develop));
-        run.step("check", VERSION).done("can be released as " + VERSION);
-    }
-
-    @Test
-    void aJobThatPassedOnTheTipIsNotWaitedPastForANewerOneStillGoingOn() {
-        Run run = new Run(seeded).ci("completed", "success").nightlies(
-                nightlyRun(2, "in_progress", null, null),
-                nightlyRun(1, "completed", "success", seeded.develop));
-        run.step("check", VERSION).done("can be released as " + VERSION);
-    }
-
-    @Test
-    void aRunOfTheSlowTestsStartedByHandOnDevelopIsReadWithTheScheduledOnes() {
-        Run run = new Run(seeded).ci("completed", "success").nightlies(
-                byHand(2, "develop", "completed", "success", seeded.develop),
-                nightlyRun(1, "completed", "failure", seeded.develop));
-        run.step("check", VERSION).done("can be released as " + VERSION);
-    }
-
-    @Test
-    void aRunOfTheSlowTestsThatListsNoJobYetIsWaitedForAndNoneIsAskedFor() {
-        Run run = new Run(seeded).ci("completed", "success").nightlies(
-                byHand(2, "develop", "queued", null, null),
-                nightlyRun(1, "completed", "success", seeded.main));
-        run.step("check", VERSION).stopped("(running)");
-        assertEquals(List.of(), run.calls());
-    }
-
-    @Test
     void aWaitWrittenWithALeadingZeroIsRefused() {
         new Run(seeded).env("RELEASE_STEP_WAIT", "08").step("check", VERSION).refused("RELEASE_STEP_WAIT is 08");
     }
 
+    /** CI alone is asked: the nightly is neither started, waited for nor read. */
     @Test
-    void aJobOfTheSlowTestsStillGoingOnIsWaitedForAndNoneIsAskedFor() {
-        Run run = new Run(seeded).ci("completed", "success").nightlies(
-                nightlyRun(2, "in_progress", null, null),
-                nightlyRun(1, "completed", "failure", seeded.develop));
-        run.step("check", VERSION).stopped("the slow tests have not finished on develop at " + seeded.develop + " (running)");
-        assertEquals(List.of(), run.calls());
-    }
-
-    @Test
-    void aTipCiAndTheSlowTestsPassedOnCanBeReleased() {
-        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.develop, "success");
+    void aTipCiPassedOnCanBeReleased() {
+        Run run = new Run(seeded).ci("completed", "success");
         run.step("check", VERSION).done("can be released as " + VERSION);
         assertEquals(List.of(), run.calls());
     }
@@ -573,7 +510,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void withNoReleasePullRequestOneIsOpenedSayingWhatWasChecked() {
-        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.develop, "success")
+        Run run = new Run(seeded).ci("completed", "success")
                 .pulls().answer("POST", "pulls", "{\"number\": 9, \"html_url\": \"https://github.test/pull/9\"}");
         run.step("pr", VERSION).stopped("opened https://github.test/pull/9. Merge it as the commit checked, `"
                 + "gh pr merge 9 --repo souther-lang/souther --merge --match-head-commit " + seeded.develop + "`");
@@ -602,7 +539,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
     /** A run waits until GitHub lists what it said, so the run after it reads it. */
     @Test
     void aRunEndsOnlyOnceGitHubListsWhatItSaid() {
-        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.develop, "success")
+        Run run = new Run(seeded).ci("completed", "success")
                 .pulls(pull("open", seeded.develop, seeded.main, null)).env("FAKE_LAGS", "3")
                 .env("RELEASE_STEP_WAIT", "60");
         run.step("pr", VERSION).stopped("--match-head-commit " + seeded.develop);
@@ -613,7 +550,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void aRunWhoseCommentGitHubDoesNotListRefusesSayingWhichComment() {
-        new Run(seeded).ci("completed", "success").nightly(seeded.develop, "success")
+        new Run(seeded).ci("completed", "success")
                 .pulls(pull("open", seeded.develop, seeded.main, null)).env("FAKE_LAGS", "1000")
                 .env("RELEASE_STEP_WAIT", "0")
                 .step("pr", VERSION).refused("GitHub does not list the comment on #9 that says \""
@@ -655,7 +592,7 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
 
     @Test
     void anOpenPullRequestDevelopMovedUnderIsCheckedAgainAndSaysSo() {
-        Run run = new Run(seeded).ci("completed", "success").nightly(seeded.develop, "success")
+        Run run = new Run(seeded).ci("completed", "success")
                 .pulls(pull("open", seeded.develop, seeded.main, null));
         run.step("pr", VERSION).stopped("--match-head-commit " + seeded.develop);
         assertEquals(List.of(comment(checkedAt(seeded.develop))), run.calls(),
@@ -1586,28 +1523,6 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                 """.formatted(id, tagged.main, id, status, quoted(conclusion), attempt, id);
     }
 
-    /** A nightly run, scheduled or started by hand on {@code branch}: its develop job's status,
-     *  conclusion and the commit it says it tested; no develop job at all when the status is null,
-     *  and no job of any branch yet when it is "queued". */
-    private record NightlyRun(int id, String branch, String status, String conclusion, String tested) {
-
-        boolean byHand() {
-            return branch != null;
-        }
-
-        String runStatus() {
-            return (status == null || status.equals("completed")) ? "completed" : "in_progress";
-        }
-    }
-
-    private static NightlyRun nightlyRun(int id, String status, String conclusion, String tested) {
-        return new NightlyRun(id, null, status, conclusion, tested);
-    }
-
-    private static NightlyRun byHand(int id, String branch, String status, String conclusion, String tested) {
-        return new NightlyRun(id, branch, status, conclusion, tested);
-    }
-
     private static String quoted(String text) {
         return text == null ? "null" : "\"" + text + "\"";
     }
@@ -1711,46 +1626,6 @@ class AReleaseStepGoesOnFromWhatHasHappenedTest {
                     """
                     {"workflow_runs": [{"created_at": "2026-12-20T00:00:00Z", "status": "%s", "conclusion": %s}]}
                     """.formatted(status, quoted(conclusion)));
-        }
-
-        /** One nightly run whose develop job tested {@code sha} and ended as {@code conclusion}. */
-        Run nightly(String sha, String conclusion) {
-            return nightlies(nightlyRun(1, "completed", conclusion, sha));
-        }
-
-        /** Nightly runs, a later id made later. A scheduled run has a job of main besides; a run
-         *  started by hand has the job of its branch alone. */
-        Run nightlies(NightlyRun... runs) {
-            List<String> scheduled = new ArrayList<>();
-            List<String> byHand = new ArrayList<>();
-            for (NightlyRun each : runs) {
-                (each.byHand() ? byHand : scheduled).add(
-                        "{\"id\": %d, \"created_at\": \"2026-12-1%dT18:00:00Z\", \"status\": \"%s\", \"head_branch\": \"%s\"}"
-                                .formatted(each.id(), each.id(), each.runStatus(),
-                                        each.byHand() ? each.branch() : "main"));
-                List<String> jobs = new ArrayList<>();
-                if (!"queued".equals(each.status())) {
-                    if (!each.byHand()) {
-                        jobs.add("{\"name\": \"nightly (main)\", \"id\": %d, \"status\": \"completed\", \"conclusion\": \"success\"}"
-                                .formatted(each.id() * 10));
-                    }
-                    if (each.status() != null) {
-                        jobs.add("{\"name\": \"nightly (develop)\", \"id\": %d, \"status\": \"%s\", \"conclusion\": %s}"
-                                .formatted(each.id() * 10 + 1, each.status(), quoted(each.conclusion())));
-                    }
-                }
-                answer("GET", "actions/runs/" + each.id() + "/jobs?per_page=100",
-                        "{\"jobs\": [" + String.join(",", jobs) + "]}");
-                if (each.tested() != null) {
-                    answer("GET", "check-runs/" + (each.id() * 10 + 1) + "/annotations?per_page=100", """
-                            [{"title": "", "message": "Process completed"}, {"title": "Tested", "message": "%s"}]
-                            """.formatted(each.tested()));
-                }
-            }
-            answer("GET", "actions/workflows/ci.yml/runs?event=schedule&per_page=5",
-                    "{\"workflow_runs\": [" + String.join(",", scheduled) + "]}");
-            return answer("GET", "actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=develop&per_page=5",
-                    "{\"workflow_runs\": [" + String.join(",", byHand) + "]}");
         }
 
         /** The pull requests, and for each the releaser's comment on what was checked when it names a commit. */
