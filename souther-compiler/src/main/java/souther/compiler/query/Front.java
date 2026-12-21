@@ -1092,11 +1092,12 @@ public final class Front {
                 return Answer.absent();
             }
             Ast.Module m = parsed.value().module();
-            if (id.equals(layout.idOfModule().get(m.name()))) {
-                return Answer.of(m.name());
+            if (!id.equals(layout.idOfModule().get(m.name()))) {
+                return Answer.absent(Report.raised(Diagnostic.say(
+                                new ModuleMessage.DuplicateModule(m.name()))
+                        .at(m.pos()).build()));
             }
-            return Answer.absent(Report.raised(Diagnostic.say(new ModuleMessage.DuplicateModule(m.name()))
-                            .at(m.pos()).build()));
+            return Answer.of(m.name());
         }
     }
 
@@ -1290,7 +1291,7 @@ public final class Front {
             for (Ast.Example example : m.examples()) {
                 for (Ast.ExampleRow row : example.rows()) {
                     if (row.identity() instanceof RowIdentity.Named named) {
-                        read.accept(example.target(), named.name(), row.pos());
+                        read.accept(example.target().name(), named.name(), row.pos());
                     }
                 }
             }

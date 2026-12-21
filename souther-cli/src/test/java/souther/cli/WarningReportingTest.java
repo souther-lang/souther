@@ -1,6 +1,7 @@
 package souther.cli;
 
 import souther.cli.CliProcess.Ran;
+import souther.compiler.command.Environment;
 import souther.compiler.source.SourceId;
 
 import souther.compiler.diag.Located;
@@ -178,7 +179,8 @@ class WarningReportingTest {
         Runner.Invocation invocation = Runner.parse(new String[]{file.toString(), "--input", "-1"},
                 environment);
         assertThrows(Runner.RunException.class,
-                () -> Runner.run(invocation, invocation.sources(), warnings));
+                () -> Runner.run(invocation, invocation.sources(), warnings,
+                        environment.compileTerms()));
 
         assertEquals(1, warnings.size(), warnings.toString());
         assertEquals("E2011", warnings.get(0).diagnostic().code());

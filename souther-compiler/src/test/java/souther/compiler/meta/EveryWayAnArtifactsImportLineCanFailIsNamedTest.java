@@ -233,6 +233,9 @@ class EveryWayAnArtifactsImportLineCanFailIsNamedTest {
         each.add(new Scoping.Refusal.ALetAndADataShareASpelling(
                 new Ast.FnDef(WrittenName.synthetic("amount", null), "app.order", List.of(),
                         null, null, null)));
+        each.add(new Scoping.Refusal.ABehaviorAndADataShareASpelling(
+                new Ast.SpecBehavior(WrittenName.synthetic("Amount", null), List.of(), null,
+                        List.of(), List.of(), List.of(), null)));
         return each;
     }
 

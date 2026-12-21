@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.EveryShippedMessageCatalogIsCompleteAndValidTest;
+import souther.compiler.TheCompilersSources;
 import souther.test.RepositoryJavaSources;
 
 import java.nio.file.Path;
@@ -42,11 +43,11 @@ class OneProjectionWritesTheWordADocumentReadsTest {
         for (Path source : sources) {
             String text = RepositoryJavaSources.forThisFork().mainText(source);
             if (text.contains("UndividedPosition.Reason.")) {
-                naming.add(source.getFileName().toString());
+                naming.add(TheCompilersSources.nameOf(source));
             }
         }
 
-        assertEquals(Set.of("ReportedReason.java"), naming,
+        assertEquals(Set.of("partition/ReportedReason.java"), naming,
                 "a published reason is written by the one projection; a producer naming one has"
                         + " decided for itself what the document says");
     }

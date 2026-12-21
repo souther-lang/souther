@@ -1,6 +1,8 @@
 package souther.lsp;
 
+import souther.compiler.CompileTerms;
 import souther.compiler.cst.LineIndex;
+import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.meta.ModuleMetadata;
 import souther.lsp.analysis.Analyzer;
 import souther.lsp.analysis.DocumentStore;
@@ -126,8 +128,13 @@ public final class LspServer {
 
     /** A server whose rows are written on the day {@code clock} says as each message arrives. */
     LspServer(MessageConnection conn, Clock clock) {
+        this(conn, clock, CompileTerms.ofThisProcess().evaluationPolicy());
+    }
+
+    /** The same, holding every row to {@code policy}: what the run that started it asked for. */
+    LspServer(MessageConnection conn, Clock clock, EvaluationPolicy policy) {
         this.conn = conn;
-        this.analyzer = new Analyzer(clock);
+        this.analyzer = new Analyzer(clock, policy);
         analyzer.abandonWhen(abandonment);
         workspace.abandonWhen(abandonment);
     }
@@ -166,7 +173,16 @@ public final class LspServer {
      * stream once it had shut the server down; anything else is one.
      */
     public static int serve(InputStream in, OutputStream out) {
-        return new LspServer(new MessageConnection(in, out)).run();
+        return serve(in, out, CompileTerms.ofThisProcess().evaluationPolicy());
+    }
+
+    /**
+     * As {@link #serve(InputStream, OutputStream)}, holding every row to {@code policy}: for a
+     * command line that runs the server in its own process and says the policy from its run.
+     */
+    public static int serve(InputStream in, OutputStream out, EvaluationPolicy policy) {
+        return new LspServer(new MessageConnection(in, out), Clock.system(ZoneId.systemDefault()),
+                policy).run();
     }
 
     /**

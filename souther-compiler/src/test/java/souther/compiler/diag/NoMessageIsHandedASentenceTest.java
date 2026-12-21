@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 import souther.test.RepositoryJavaSources;
+import souther.test.RepositoryLayout;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * as a variable is not seen here.
  */
 class NoMessageIsHandedASentenceTest {
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
 
     /** Where a message is made, or a phrase of the catalog's: what follows is what it is filled with. */
     private static final Pattern MADE = Pattern.compile("new\\s+\\w+Message\\.\\w+\\(|Localizable\\.of\\(");
@@ -56,7 +59,7 @@ class NoMessageIsHandedASentenceTest {
                     first = false;
                     if (WORDS.matcher(literal.group(1)).find()) {
                         int line = text.substring(0, made.start()).split("\n", -1).length;
-                        handed.add(source.getFileName() + ":" + line + " " + made.group()
+                        handed.add(REPOSITORY.nameOf(source) + ":" + line + " " + made.group()
                                 + " \"" + literal.group(1) + "\"");
                     }
                 }

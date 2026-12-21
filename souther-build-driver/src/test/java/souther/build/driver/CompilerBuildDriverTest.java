@@ -5,7 +5,9 @@ import souther.build.BuildRequest;
 import souther.build.BuildResult;
 import souther.compiler.diag.Messages;
 import souther.compiler.diag.msg.InvariantMessage.NothingKnownHereEstablishesTheInvariant;
+import souther.test.OnItsOwnStack;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +15,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Locale;
 
@@ -40,6 +43,45 @@ class CompilerBuildDriverTest {
         assertTrue(result.succeeded(), () -> String.valueOf(result.diagnostics()));
         assertTrue(Files.exists(classes.resolve("shared/money/Amount.class")),
                 "the generated classes go under the output directory the request named");
+    }
+
+    /**
+     * A build tool calls from a thread whose stack it chose, and the compile is not held to it: it
+     * runs on the stack the build states. Called here with a block of a hundred bindings, which is
+     * within what a definition may hold and more than a 256k stack compiles.
+     */
+    @Test
+    void aModuleCompilesWhateverStackTheCallerHas(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        StringBuilder block = new StringBuilder(
+                "module m exposing (f)\n\nbehavior f : (x: Int) -> Int\nlet f (x) = {\n    let a0 = x\n");
+        for (int i = 1; i < 100; i++) {
+            block.append("    let a").append(i).append(" = a").append(i - 1).append("\n");
+        }
+        Files.writeString(sources.resolve("m.sou"), block.append("    a99\n}\n").toString());
+        BuildRequest request =
+                new BuildRequest(List.of(sources), List.of(), dir.resolve("classes"), dir.resolve("state"), "en");
+
+        BuildResult result = OnItsOwnStack.ask("a build tool's thread", 256 * 1024,
+                () -> new CompilerBuildDriver().compile(request));
+
+        assertTrue(result.succeeded(), () -> String.valueOf(result.diagnostics()));
+    }
+
+    /**
+     * The stack is read as {@code -Xss} reads a size, and what is no size is refused: zero, which a
+     * thread takes as leaving its stack to the JVM, and more bytes than a long holds.
+     */
+    @Test
+    void aStatedStackIsASizeOfBytesOrIsRefused() {
+        assertEquals(4L << 20, CompilerBuildDriver.stackBytes("4m"));
+        assertEquals(512L << 10, CompilerBuildDriver.stackBytes("512K"));
+        assertEquals(1L << 30, CompilerBuildDriver.stackBytes("1g"));
+        assertEquals(65536L, CompilerBuildDriver.stackBytes("65536"));
+        for (String no : List.of("", "m", "4x", "-4m", "0", "0k", "9007199254740992k",
+                "99999999999999999999")) {
+            assertThrows(IllegalStateException.class, () -> CompilerBuildDriver.stackBytes(no), no);
+        }
     }
 
     /**
@@ -80,6 +122,101 @@ class CompilerBuildDriverTest {
                 "and not an empty directory where it was");
         assertTrue(Files.exists(handWritten),
                 "what this compile did not write is not this compile's to remove");
+    }
+
+    @Test
+    void aClassJavacWroteOverWhereThisCompileOnceWroteIsKept(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount, Fee )\ndata Amount = Int\ndata Fee = Int\n");
+        compiled(sources, classes, state);
+        Files.writeString(classes.resolve("shared/money/Fee.class"), "javac's Fee");
+
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+
+        assertEquals("javac's Fee", Files.readString(classes.resolve("shared/money/Fee.class")));
+    }
+
+    /** The output on the build's class path does not keep a module the build renames away importable. */
+    @Test
+    void aModuleTheBuildReplacesIsNotOneItsSourcesMayImportFromItsOutput(@TempDir Path dir)
+            throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.wallet exposing ( Amount )\ndata Amount = Int\n");
+        Files.writeString(sources.resolve("order.sou"),
+                "module shop.order\nimport shared.money ( Amount )\ndata Order = { amount: Amount }\n");
+
+        BuildResult result = new CompilerBuildDriver().compile(
+                new BuildRequest(List.of(sources), List.of(classes), classes, state, "en"));
+
+        assertFalse(result.succeeded(), "shop.order imports a module this build takes back");
+        assertTrue(Files.exists(classes.resolve("shared/money/$Module.class")));
+    }
+
+    @Test
+    void aClassThatCannotBeDeletedFailsTheBuild(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"), "module shared.money\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+        Path old = classes.resolve("shared/money");
+        Assumptions.assumeTrue(
+                old.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "permissions here are not POSIX ones");
+        Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            Assumptions.assumeFalse(Files.isWritable(old), "a directory nobody may write is writable here");
+            Files.writeString(sources.resolve("money.sou"), "module shared.wallet\ndata Amount = Int\n");
+
+            assertThrows(UncheckedIOException.class, () -> new CompilerBuildDriver().compile(
+                    new BuildRequest(List.of(sources), List.of(), classes, state, "en")));
+            assertTrue(Files.exists(old.resolve("$Module.class")));
+        } finally {
+            Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+    }
+
+    @Test
+    void aRecordOfPathsAloneFromAnEarlierBuildIsStillTakenBack(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = Files.createDirectories(dir.resolve("state"));
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        Path earlier = Files.createDirectories(classes.resolve("shared/old")).resolve("$Module.class");
+        Files.writeString(earlier, "what an earlier build wrote");
+        Files.writeString(state.resolve("generated"), "shared/old/$Module.class\n");
+
+        compiled(sources, classes, state);
+
+        assertFalse(Files.exists(earlier));
+        assertTrue(Files.exists(classes.resolve("shared/money/Amount.class")));
+    }
+
+    @Test
+    void aBuildWithNoSourcesLeftTakesBackEverythingItWrote(@TempDir Path dir) throws IOException {
+        Path sources = Files.createDirectories(dir.resolve("src"));
+        Path classes = dir.resolve("classes");
+        Path state = dir.resolve("state");
+        Files.writeString(sources.resolve("money.sou"),
+                "module shared.money exposing ( Amount )\ndata Amount = Int\n");
+        compiled(sources, classes, state);
+
+        Files.delete(sources.resolve("money.sou"));
+        compiled(sources, classes, state);
+
+        assertFalse(Files.exists(classes.resolve("shared")));
     }
 
     @Test
@@ -158,7 +295,7 @@ class CompilerBuildDriverTest {
         try {
             Files.createSymbolicLink(link, target);
         } catch (UnsupportedOperationException | IOException e) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
+            Assumptions.assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
     }
 

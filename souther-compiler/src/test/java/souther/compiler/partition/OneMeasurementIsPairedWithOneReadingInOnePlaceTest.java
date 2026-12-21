@@ -2,6 +2,7 @@ package souther.compiler.partition;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.TheCompilersSources;
 import souther.test.RepositoryJavaSources;
 import souther.test.RepositoryLayout;
 
@@ -48,7 +49,7 @@ class OneMeasurementIsPairedWithOneReadingInOnePlaceTest {
         for (Path source : sources) {
             String text = code(RepositoryJavaSources.forThisFork().mainText(source));
             if (text.contains(MINTED)) {
-                makes.add(source.getParent().getFileName() + "/" + source.getFileName());
+                makes.add(TheCompilersSources.nameOf(source));
             }
         }
 

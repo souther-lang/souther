@@ -19,8 +19,9 @@ import java.util.function.Supplier;
 public final class MemoryClassLoader extends ClassLoader {
 
     private final Map<String, ClassFileImage> classes;
-    /** Classes defined on the fly (a multi-argument fake's base subclass; issue #57), cached so a name
-     * is never defined twice — which would be a {@code LinkageError}. */
+    /** Classes defined on the fly (the stand-in for an injected behavior an example answers for,
+     * {@code jvm.BehaviorStandIns}), cached so a name is never defined twice — which would be a
+     * {@code LinkageError}. */
     private final Map<String, Class<?>> defined = new java.util.concurrent.ConcurrentHashMap<>();
 
     public MemoryClassLoader(Map<String, ClassFileImage> classes, ClassLoader parent) {
@@ -77,10 +78,11 @@ public final class MemoryClassLoader extends ClassLoader {
 
     /** Defines {@code name} once, generating the bytes lazily only on the first (cache-miss) call — a
      * second call with the same name returns the already-defined class without rebuilding the bytecode
-     * (the bytes are identical; the fake body is injected at construction, not baked into the class).
+     * (the bytes are identical; what a stand-in answers is handed to each instance at construction,
+     * not baked into the class).
      *
-     * <p>Public for the caller that needs it: a multi-argument fake's base subclass is built while an
-     * {@code example} runs, which is in another package. Everything this package publishes is public
+     * <p>Public for the caller that needs it: the stand-in for an injected behavior an
+     * {@code example} answers for is defined while it runs, which is in another package. Everything this package publishes is public
      * for that kind of reason and none of it is a supported API (see {@code package-info}). */
     public Class<?> define(String name, Supplier<byte[]> bytes) {
         return defined.computeIfAbsent(name, n -> {

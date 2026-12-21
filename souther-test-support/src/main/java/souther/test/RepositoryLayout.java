@@ -136,6 +136,27 @@ public final class RepositoryLayout {
     }
 
     /**
+     * What a check calls {@code file}, one this repository holds: its path from the root, with
+     * {@code /} between its names, the same on every machine.
+     *
+     * <p>A file's own name is not that. Two sources of different packages or of different modules
+     * share it, and a check that names a file by it says the same of both: an exemption made for
+     * one is made for the other, and a set of names holds one where two were found. A module's
+     * name is its path from the root, so a module is called what the root pom calls it.
+     */
+    public String nameOf(Path file) {
+        Path absolute = file.toAbsolutePath().normalize();
+        if (!absolute.startsWith(root) || absolute.equals(root)) {
+            throw new IllegalArgumentException(file + " is not a file of the repository at " + root);
+        }
+        List<String> names = new ArrayList<>();
+        for (Path name : root.relativize(absolute)) {
+            names.add(name.toString());
+        }
+        return String.join("/", names);
+    }
+
+    /**
      * The value the root pom gives the property {@code name} in its own {@code properties}, as
      * written there.
      *
@@ -152,6 +173,16 @@ public final class RepositoryLayout {
             }
         }
         throw new IllegalArgumentException("the root pom states no property called " + name);
+    }
+
+    /** The version the root pom states for itself, which every module of the reactor carries. */
+    public String rootVersion() {
+        Element project = parse(root.resolve("pom.xml")).getDocumentElement();
+        List<Element> version = childElements(project, "version");
+        if (version.isEmpty()) {
+            throw new IllegalArgumentException("the root pom states no version");
+        }
+        return version.getFirst().getTextContent().trim();
     }
 
     /** Every module directory the root pom names, in the order it names them. */
@@ -566,7 +597,7 @@ public final class RepositoryLayout {
         if (named.size() != 1) {
             throw new IllegalArgumentException("the default library has " + named.size()
                     + " sources called " + module + ".sou, among "
-                    + sources.stream().map(each -> each.getFileName().toString()).toList());
+                    + sources.stream().map(this::nameOf).toList());
         }
         return named.getFirst();
     }

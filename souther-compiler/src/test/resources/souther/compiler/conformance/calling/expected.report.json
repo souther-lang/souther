@@ -1,0 +1,1786 @@
+{
+  "schemaVersion" : 28,
+  "compilerVersion" : "<version>",
+  "status" : "partial",
+  "weakening" : [ "rule_unread" ],
+  "adequacy" : "not_satisfied",
+  "keptOpenBy" : [ ],
+  "modules" : [ {
+    "module" : "conformance.calling",
+    "status" : "partial",
+    "weakening" : [ "rule_unread" ],
+    "incompleteness" : [ ],
+    "declarations" : [ ],
+    "behaviors" : [ {
+      "name" : "reserve",
+      "implementation" : "implemented",
+      "rows" : 0,
+      "pending" : 0,
+      "rowObligations" : [ ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "complete",
+      "signature" : {
+        "status" : "unavailable",
+        "reason" : "not_a_sum",
+        "output" : {
+          "declared" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "nothing_is_divided"
+        },
+        "boundariesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "no_rule_draws_a_line"
+        },
+        "axes" : [ ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ ],
+        "obligations" : [ ],
+        "pairs" : {
+          "total" : 0,
+          "between" : [ ],
+          "status" : "complete",
+          "covered" : 0,
+          "unknown" : 0
+        },
+        "notDerivable" : [ "eaches" ],
+        "notRead" : [ ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "no_arm_obligations"
+      },
+      "decision" : {
+        "coverage" : {
+          "status" : "complete"
+        },
+        "obligations" : [ {
+          "obligationId" : {
+            "behavior" : "reserve",
+            "conditions" : [ ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        } ]
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "findings" : [ {
+        "kind" : "partition_not_derivable",
+        "disposition" : "reported",
+        "subject" : "eaches"
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "reserve",
+        "obligationId" : {
+          "behavior" : "reserve",
+          "conditions" : [ ]
+        },
+        "code" : "E1935"
+      } ]
+    }, {
+      "name" : "overfill",
+      "implementation" : "implemented",
+      "rows" : 0,
+      "pending" : 0,
+      "rowObligations" : [ ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "complete",
+      "signature" : {
+        "status" : "unavailable",
+        "reason" : "not_a_sum",
+        "output" : {
+          "declared" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "complete"
+        },
+        "boundariesMeasure" : {
+          "status" : "complete"
+        },
+        "axes" : [ {
+          "axis" : "overfill/eaches",
+          "path" : "eaches",
+          "read" : {
+            "extent" : "complete"
+          },
+          "classes" : [ "eaches: x <= 120", "eaches: 120 < x" ],
+          "use" : "read",
+          "excluded" : [ ],
+          "unprovenClaims" : [ ],
+          "status" : "unavailable",
+          "reason" : "no_rows"
+        } ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ {
+          "besides" : [ ],
+          "lineId" : {
+            "target" : {
+              "behavior" : "overfill",
+              "quantity" : {
+                "shape" : "at_value",
+                "terms" : [ {
+                  "term" : {
+                    "kind" : "value",
+                    "position" : "eaches"
+                  },
+                  "orders" : {
+                    "observed" : {
+                      "kind" : "whole"
+                    },
+                    "answered" : {
+                      "kind" : "whole"
+                    }
+                  },
+                  "coefficient" : "1"
+                } ]
+              },
+              "level" : {
+                "kind" : "on_a_carrier",
+                "carrier" : {
+                  "kind" : "whole"
+                },
+                "at" : "120"
+              }
+            },
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "overfill",
+                  "behavior" : "overfill",
+                  "ordinal" : 1,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "placement" : {
+              "kind" : "placed",
+              "points" : [ {
+                "point" : {
+                  "kind" : "at_the_line"
+                },
+                "authored" : {
+                  "kind" : "at_the_line"
+                }
+              }, {
+                "point" : {
+                  "kind" : "beside_the_line",
+                  "side" : "above"
+                },
+                "authored" : {
+                  "kind" : "beside_the_line",
+                  "side" : "above"
+                }
+              }, {
+                "point" : {
+                  "kind" : "in_the_region",
+                  "side" : "below"
+                },
+                "authored" : {
+                  "kind" : "in_the_region",
+                  "side" : "below"
+                }
+              }, {
+                "point" : {
+                  "kind" : "in_the_region",
+                  "side" : "above"
+                },
+                "authored" : {
+                  "kind" : "in_the_region",
+                  "side" : "above"
+                }
+              } ]
+            }
+          },
+          "axis" : "overfill/eaches",
+          "origin" : "comparison@0:31:48",
+          "kind" : "at_value",
+          "value" : "120",
+          "items" : [ {
+            "point" : "on",
+            "location" : {
+              "kind" : "beside_the_line",
+              "side" : "above"
+            },
+            "notOwed" : "no_value_can_stand_there",
+            "stops" : [ ]
+          }, {
+            "point" : "off",
+            "location" : {
+              "kind" : "at_the_line"
+            },
+            "relation" : "=",
+            "against" : "120",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          }, {
+            "point" : "in",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "above"
+            },
+            "relation" : "in",
+            "against" : "120 < eaches",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          }, {
+            "point" : "out",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "below"
+            },
+            "relation" : "in",
+            "against" : "eaches < 120",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        } ],
+        "obligations" : [ {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "overfill",
+                  "behavior" : "overfill",
+                  "ordinal" : 1,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "at_the_line"
+            }
+          },
+          "point" : "off",
+          "rule" : "comparison@0:31:48",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "overfill",
+            "behavior" : "overfill",
+            "ordinal" : 1,
+            "lowered" : 0
+          },
+          "relation" : "=",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "overfill",
+            "axis" : "overfill/eaches",
+            "relation" : "=",
+            "against" : "120",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        }, {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "overfill",
+                  "behavior" : "overfill",
+                  "ordinal" : 1,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "above"
+            }
+          },
+          "point" : "in",
+          "rule" : "comparison@0:31:48",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "overfill",
+            "behavior" : "overfill",
+            "ordinal" : 1,
+            "lowered" : 0
+          },
+          "relation" : "in",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "overfill",
+            "axis" : "overfill/eaches",
+            "relation" : "in",
+            "against" : "120 < eaches",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        }, {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "overfill",
+                  "behavior" : "overfill",
+                  "ordinal" : 1,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "below"
+            }
+          },
+          "point" : "out",
+          "rule" : "comparison@0:31:48",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "overfill",
+            "behavior" : "overfill",
+            "ordinal" : 1,
+            "lowered" : 0
+          },
+          "relation" : "in",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "overfill",
+            "axis" : "overfill/eaches",
+            "relation" : "in",
+            "against" : "eaches < 120",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        } ],
+        "pairs" : {
+          "total" : 0,
+          "between" : [ ],
+          "status" : "complete",
+          "covered" : 0,
+          "unknown" : 0
+        },
+        "notDerivable" : [ ],
+        "notRead" : [ ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "decision" : {
+        "coverage" : {
+          "status" : "complete"
+        },
+        "obligations" : [ {
+          "obligationId" : {
+            "behavior" : "overfill",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-120, coefs={eaches=1}]",
+              "outcome" : "held"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "unsettled",
+          "because" : [ "nothing_was_composed_to_try" ],
+          "synthesisShortfalls" : [ {
+            "reason" : "no_certified_witness",
+            "runsStopped" : [ {
+              "at" : "a_construction",
+              "rule" : "invariant Eaches #1",
+              "module" : "conformance.calling",
+              "declaredIn" : "conformance.calling",
+              "sourceId" : "0",
+              "line" : 31,
+              "column" : 25
+            } ]
+          } ]
+        }, {
+          "obligationId" : {
+            "behavior" : "overfill",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-120, coefs={eaches=1}]",
+              "outcome" : "denied"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        } ]
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "findings" : [ {
+        "kind" : "step_stop_not_shown",
+        "disposition" : "reported",
+        "subject" : "conformance.calling.Eaches",
+        "asks" : [ {
+          "construction" : "conformance.calling.Eaches",
+          "at" : {
+            "sourceId" : "0",
+            "line" : 31,
+            "column" : 25,
+            "writtenAt" : {
+              "kind" : "here"
+            }
+          },
+          "reason" : "asks_not_read"
+        } ],
+        "at" : {
+          "sourceId" : "0",
+          "line" : 31,
+          "column" : 25,
+          "writtenAt" : {
+            "kind" : "here"
+          }
+        }
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "overfill",
+        "obligationId" : {
+          "behavior" : "overfill",
+          "conditions" : [ {
+            "kind" : "comparison",
+            "condition" : "GT LinearForm[constant=-120, coefs={eaches=1}]",
+            "outcome" : "denied"
+          } ]
+        },
+        "code" : "E1935"
+      } ]
+    }, {
+      "name" : "pick",
+      "implementation" : "implemented",
+      "rows" : 0,
+      "pending" : 0,
+      "rowObligations" : [ ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "complete",
+      "signature" : {
+        "status" : "unavailable",
+        "reason" : "not_a_sum",
+        "output" : {
+          "declared" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "nothing_is_divided"
+        },
+        "boundariesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "no_rule_draws_a_line"
+        },
+        "axes" : [ ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ ],
+        "obligations" : [ ],
+        "pairs" : {
+          "total" : 0,
+          "between" : [ ],
+          "status" : "complete",
+          "covered" : 0,
+          "unknown" : 0
+        },
+        "notDerivable" : [ "eaches" ],
+        "notRead" : [ ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "no_arm_obligations"
+      },
+      "decision" : {
+        "coverage" : {
+          "status" : "complete"
+        },
+        "obligations" : [ {
+          "obligationId" : {
+            "behavior" : "pick",
+            "conditions" : [ ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        } ]
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "findings" : [ {
+        "kind" : "partition_not_derivable",
+        "disposition" : "reported",
+        "subject" : "eaches"
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "pick",
+        "obligationId" : {
+          "behavior" : "pick",
+          "conditions" : [ ]
+        },
+        "code" : "E1935"
+      } ]
+    }, {
+      "name" : "sizeKept",
+      "implementation" : "implemented",
+      "rows" : 0,
+      "pending" : 0,
+      "rowObligations" : [ ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "complete",
+      "signature" : {
+        "status" : "unavailable",
+        "reason" : "no_rows",
+        "output" : {
+          "declared" : [ "Large", "Small" ],
+          "obligations" : [ {
+            "obligationId" : {
+              "behavior" : "sizeKept",
+              "case" : "Large"
+            }
+          }, {
+            "obligationId" : {
+              "behavior" : "sizeKept",
+              "case" : "Small"
+            }
+          } ],
+          "status" : "unavailable",
+          "reason" : "no_rows"
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "complete"
+        },
+        "boundariesMeasure" : {
+          "status" : "complete"
+        },
+        "axes" : [ {
+          "axis" : "sizeKept/eaches",
+          "path" : "eaches",
+          "read" : {
+            "extent" : "complete"
+          },
+          "classes" : [ "eaches: x <= 24", "eaches: 24 < x" ],
+          "use" : "read",
+          "excluded" : [ ],
+          "unprovenClaims" : [ ],
+          "status" : "unavailable",
+          "reason" : "no_rows"
+        } ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ {
+          "besides" : [ ],
+          "lineId" : {
+            "target" : {
+              "behavior" : "sizeKept",
+              "quantity" : {
+                "shape" : "at_value",
+                "terms" : [ {
+                  "term" : {
+                    "kind" : "value",
+                    "position" : "eaches"
+                  },
+                  "orders" : {
+                    "observed" : {
+                      "kind" : "whole"
+                    },
+                    "answered" : {
+                      "kind" : "whole"
+                    }
+                  },
+                  "coefficient" : "1"
+                } ]
+              },
+              "level" : {
+                "kind" : "on_a_carrier",
+                "carrier" : {
+                  "kind" : "whole"
+                },
+                "at" : "24"
+              }
+            },
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKept",
+                  "behavior" : "sizeKept",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "placement" : {
+              "kind" : "placed",
+              "points" : [ {
+                "point" : {
+                  "kind" : "at_the_line"
+                },
+                "authored" : {
+                  "kind" : "at_the_line"
+                }
+              }, {
+                "point" : {
+                  "kind" : "beside_the_line",
+                  "side" : "above"
+                },
+                "authored" : {
+                  "kind" : "beside_the_line",
+                  "side" : "above"
+                }
+              }, {
+                "point" : {
+                  "kind" : "in_the_region",
+                  "side" : "below"
+                },
+                "authored" : {
+                  "kind" : "in_the_region",
+                  "side" : "below"
+                }
+              }, {
+                "point" : {
+                  "kind" : "in_the_region",
+                  "side" : "above"
+                },
+                "authored" : {
+                  "kind" : "in_the_region",
+                  "side" : "above"
+                }
+              } ]
+            }
+          },
+          "axis" : "sizeKept/eaches",
+          "origin" : "comparison@0:41:24",
+          "kind" : "at_value",
+          "value" : "24",
+          "items" : [ {
+            "point" : "on",
+            "location" : {
+              "kind" : "beside_the_line",
+              "side" : "above"
+            },
+            "notOwed" : "no_value_can_stand_there",
+            "stops" : [ ]
+          }, {
+            "point" : "off",
+            "location" : {
+              "kind" : "at_the_line"
+            },
+            "relation" : "=",
+            "against" : "24",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          }, {
+            "point" : "in",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "above"
+            },
+            "relation" : "in",
+            "against" : "24 < eaches",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          }, {
+            "point" : "out",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "below"
+            },
+            "relation" : "in",
+            "against" : "eaches < 24",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        } ],
+        "obligations" : [ {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKept",
+                  "behavior" : "sizeKept",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "at_the_line"
+            }
+          },
+          "point" : "off",
+          "rule" : "comparison@0:41:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKept",
+            "behavior" : "sizeKept",
+            "ordinal" : 2,
+            "lowered" : 0
+          },
+          "relation" : "=",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "sizeKept",
+            "axis" : "sizeKept/eaches",
+            "relation" : "=",
+            "against" : "24",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        }, {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKept",
+                  "behavior" : "sizeKept",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "above"
+            }
+          },
+          "point" : "in",
+          "rule" : "comparison@0:41:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKept",
+            "behavior" : "sizeKept",
+            "ordinal" : 2,
+            "lowered" : 0
+          },
+          "relation" : "in",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "sizeKept",
+            "axis" : "sizeKept/eaches",
+            "relation" : "in",
+            "against" : "24 < eaches",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        }, {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKept",
+                  "behavior" : "sizeKept",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "below"
+            }
+          },
+          "point" : "out",
+          "rule" : "comparison@0:41:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKept",
+            "behavior" : "sizeKept",
+            "ordinal" : 2,
+            "lowered" : 0
+          },
+          "relation" : "in",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "sizeKept",
+            "axis" : "sizeKept/eaches",
+            "relation" : "in",
+            "against" : "eaches < 24",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        } ],
+        "pairs" : {
+          "total" : 0,
+          "between" : [ ],
+          "status" : "complete",
+          "covered" : 0,
+          "unknown" : 0
+        },
+        "notDerivable" : [ ],
+        "notRead" : [ ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "decision" : {
+        "coverage" : {
+          "status" : "complete"
+        },
+        "obligations" : [ {
+          "obligationId" : {
+            "behavior" : "sizeKept",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+              "outcome" : "held"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        }, {
+          "obligationId" : {
+            "behavior" : "sizeKept",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+              "outcome" : "denied"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        } ]
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "findings" : [ {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "sizeKept",
+        "obligationId" : {
+          "behavior" : "sizeKept",
+          "conditions" : [ {
+            "kind" : "comparison",
+            "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+            "outcome" : "held"
+          } ]
+        },
+        "code" : "E1935"
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "sizeKept",
+        "obligationId" : {
+          "behavior" : "sizeKept",
+          "conditions" : [ {
+            "kind" : "comparison",
+            "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+            "outcome" : "denied"
+          } ]
+        },
+        "code" : "E1935"
+      } ]
+    }, {
+      "name" : "sizeKeptBesideOverfilling",
+      "implementation" : "implemented",
+      "rows" : 0,
+      "pending" : 0,
+      "rowObligations" : [ ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "partial",
+      "weakening" : [ "rule_unread" ],
+      "signature" : {
+        "status" : "unavailable",
+        "reason" : "no_rows",
+        "output" : {
+          "declared" : [ "Large", "Small" ],
+          "obligations" : [ {
+            "obligationId" : {
+              "behavior" : "sizeKeptBesideOverfilling",
+              "case" : "Large"
+            }
+          }, {
+            "obligationId" : {
+              "behavior" : "sizeKeptBesideOverfilling",
+              "case" : "Small"
+            }
+          } ],
+          "status" : "unavailable",
+          "reason" : "no_rows"
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "complete"
+        },
+        "boundariesMeasure" : {
+          "status" : "partial",
+          "weakening" : [ "rule_unread" ]
+        },
+        "axes" : [ {
+          "axis" : "sizeKeptBesideOverfilling/eaches",
+          "path" : "eaches",
+          "read" : {
+            "extent" : "complete"
+          },
+          "classes" : [ "eaches: x <= 24", "eaches: 24 < x" ],
+          "use" : "read",
+          "excluded" : [ ],
+          "unprovenClaims" : [ ],
+          "status" : "unavailable",
+          "reason" : "no_rows"
+        } ],
+        "unanswered" : [ {
+          "at" : "eaches",
+          "rule" : "comparison@0:48:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKeptBesideOverfilling",
+            "behavior" : "sizeKeptBesideOverfilling",
+            "ordinal" : 2,
+            "lowered" : 0
+          },
+          "question" : "boundaryNotDetermined",
+          "subject" : {
+            "kind" : "filedAt",
+            "path" : "eaches",
+            "measure" : "eaches"
+          },
+          "stopped" : [ {
+            "reason" : "evaluation_stops_not_fully_read"
+          } ]
+        } ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ {
+          "besides" : [ ],
+          "lineId" : {
+            "target" : {
+              "behavior" : "sizeKeptBesideOverfilling",
+              "quantity" : {
+                "shape" : "at_value",
+                "terms" : [ {
+                  "term" : {
+                    "kind" : "value",
+                    "position" : "eaches"
+                  },
+                  "orders" : {
+                    "observed" : {
+                      "kind" : "whole"
+                    },
+                    "answered" : {
+                      "kind" : "whole"
+                    }
+                  },
+                  "coefficient" : "1"
+                } ]
+              },
+              "level" : {
+                "kind" : "on_a_carrier",
+                "carrier" : {
+                  "kind" : "whole"
+                },
+                "at" : "24"
+              }
+            },
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKeptBesideOverfilling",
+                  "behavior" : "sizeKeptBesideOverfilling",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "placement" : {
+              "kind" : "placed",
+              "points" : [ {
+                "point" : {
+                  "kind" : "at_the_line"
+                },
+                "authored" : {
+                  "kind" : "at_the_line"
+                }
+              }, {
+                "point" : {
+                  "kind" : "beside_the_line",
+                  "side" : "above"
+                },
+                "authored" : {
+                  "kind" : "beside_the_line",
+                  "side" : "above"
+                }
+              }, {
+                "point" : {
+                  "kind" : "in_the_region",
+                  "side" : "below"
+                },
+                "authored" : {
+                  "kind" : "in_the_region",
+                  "side" : "below"
+                }
+              }, {
+                "point" : {
+                  "kind" : "in_the_region",
+                  "side" : "above"
+                },
+                "authored" : {
+                  "kind" : "in_the_region",
+                  "side" : "above"
+                }
+              } ]
+            }
+          },
+          "axis" : "sizeKeptBesideOverfilling/eaches",
+          "origin" : "comparison@0:48:24",
+          "kind" : "at_value",
+          "value" : "24",
+          "items" : [ {
+            "point" : "on",
+            "location" : {
+              "kind" : "beside_the_line",
+              "side" : "above"
+            },
+            "notOwed" : "no_value_can_stand_there",
+            "stops" : [ ]
+          }, {
+            "point" : "off",
+            "location" : {
+              "kind" : "at_the_line"
+            },
+            "relation" : "=",
+            "against" : "24",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          }, {
+            "point" : "in",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "above"
+            },
+            "relation" : "in",
+            "against" : "24 < eaches",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          }, {
+            "point" : "out",
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "below"
+            },
+            "relation" : "in",
+            "against" : "eaches < 24",
+            "knownWritable" : true,
+            "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        } ],
+        "obligations" : [ {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKeptBesideOverfilling",
+                  "behavior" : "sizeKeptBesideOverfilling",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "at_the_line"
+            }
+          },
+          "point" : "off",
+          "rule" : "comparison@0:48:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKeptBesideOverfilling",
+            "behavior" : "sizeKeptBesideOverfilling",
+            "ordinal" : 2,
+            "lowered" : 0
+          },
+          "relation" : "=",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "sizeKeptBesideOverfilling",
+            "axis" : "sizeKeptBesideOverfilling/eaches",
+            "relation" : "=",
+            "against" : "24",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        }, {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKeptBesideOverfilling",
+                  "behavior" : "sizeKeptBesideOverfilling",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "above"
+            }
+          },
+          "point" : "in",
+          "rule" : "comparison@0:48:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKeptBesideOverfilling",
+            "behavior" : "sizeKeptBesideOverfilling",
+            "ordinal" : 2,
+            "lowered" : 0
+          },
+          "relation" : "in",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "sizeKeptBesideOverfilling",
+            "axis" : "sizeKeptBesideOverfilling/eaches",
+            "relation" : "in",
+            "against" : "24 < eaches",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        }, {
+          "obligationId" : {
+            "line" : {
+              "which" : {
+                "kind" : "comparison",
+                "rule" : {
+                  "kind" : "comparison",
+                  "declaredIn" : "conformance.calling",
+                  "definition" : "sizeKeptBesideOverfilling",
+                  "behavior" : "sizeKeptBesideOverfilling",
+                  "ordinal" : 2,
+                  "lowered" : 0
+                }
+              },
+              "facts" : {
+                "valueBelongsBelow" : true,
+                "holdsAtTheValue" : false,
+                "singles" : false
+              },
+              "narrowedWithin" : [ ]
+            },
+            "location" : {
+              "kind" : "in_the_region",
+              "side" : "below"
+            }
+          },
+          "point" : "out",
+          "rule" : "comparison@0:48:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKeptBesideOverfilling",
+            "behavior" : "sizeKeptBesideOverfilling",
+            "ordinal" : 2,
+            "lowered" : 0
+          },
+          "relation" : "in",
+          "knownWritable" : true,
+          "writableBecause" : [ "it_is_proved", "a_value_was_built" ],
+          "status" : "unavailable",
+          "reason" : "no_rows",
+          "disposition" : "undecided",
+          "undecidedAbout" : [ "whether_a_row_is_at_it" ],
+          "readings" : [ {
+            "behavior" : "sizeKeptBesideOverfilling",
+            "axis" : "sizeKeptBesideOverfilling/eaches",
+            "relation" : "in",
+            "against" : "eaches < 24",
+            "status" : "unavailable",
+            "reason" : "no_rows"
+          } ]
+        } ],
+        "pairs" : {
+          "total" : 0,
+          "between" : [ ],
+          "status" : "complete",
+          "covered" : 0,
+          "unknown" : 0
+        },
+        "notDerivable" : [ ],
+        "notRead" : [ {
+          "position" : "eaches",
+          "reason" : "evaluation_stops_not_fully_read",
+          "rule" : "comparison@0:48:24",
+          "ruleId" : {
+            "kind" : "comparison",
+            "declaredIn" : "conformance.calling",
+            "definition" : "sizeKeptBesideOverfilling",
+            "behavior" : "sizeKeptBesideOverfilling",
+            "ordinal" : 2,
+            "lowered" : 0
+          }
+        } ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "decision" : {
+        "coverage" : {
+          "status" : "complete"
+        },
+        "obligations" : [ {
+          "obligationId" : {
+            "behavior" : "sizeKeptBesideOverfilling",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+              "outcome" : "held"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        }, {
+          "obligationId" : {
+            "behavior" : "sizeKeptBesideOverfilling",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+              "outcome" : "denied"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        } ]
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "findings" : [ {
+        "kind" : "partition_not_read",
+        "disposition" : "reported",
+        "subject" : "eaches",
+        "ruleId" : {
+          "kind" : "comparison",
+          "declaredIn" : "conformance.calling",
+          "definition" : "sizeKeptBesideOverfilling",
+          "behavior" : "sizeKeptBesideOverfilling",
+          "ordinal" : 2,
+          "lowered" : 0
+        },
+        "reason" : "evaluation_stops_not_fully_read"
+      }, {
+        "kind" : "step_stop_not_shown",
+        "disposition" : "reported",
+        "subject" : "what it works out",
+        "unresolved" : [ {
+          "reason" : "no_operation_told",
+          "restsOn" : {
+            "kind" : "call",
+            "module" : "conformance.calling",
+            "behavior" : "overfill",
+            "passage" : {
+              "reason" : "may_stop",
+              "place" : {
+                "kind" : "construction",
+                "construction" : "conformance.calling.Eaches",
+                "at" : {
+                  "sourceId" : "0",
+                  "line" : 31,
+                  "column" : 25,
+                  "writtenAt" : {
+                    "kind" : "here"
+                  }
+                }
+              }
+            },
+            "at" : {
+              "sourceId" : "0",
+              "line" : 47,
+              "column" : 46,
+              "writtenAt" : {
+                "kind" : "here"
+              }
+            }
+          }
+        } ],
+        "at" : {
+          "sourceId" : "0",
+          "line" : 47,
+          "column" : 46,
+          "writtenAt" : {
+            "kind" : "here"
+          }
+        }
+      }, {
+        "kind" : "rule_unaccounted",
+        "disposition" : "reported",
+        "subject" : "comparison@0:48:24 — whether the values stop on eaches",
+        "ruleId" : {
+          "kind" : "comparison",
+          "declaredIn" : "conformance.calling",
+          "definition" : "sizeKeptBesideOverfilling",
+          "behavior" : "sizeKeptBesideOverfilling",
+          "ordinal" : 2,
+          "lowered" : 0
+        }
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "sizeKeptBesideOverfilling",
+        "obligationId" : {
+          "behavior" : "sizeKeptBesideOverfilling",
+          "conditions" : [ {
+            "kind" : "comparison",
+            "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+            "outcome" : "held"
+          } ]
+        },
+        "code" : "E1935"
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "sizeKeptBesideOverfilling",
+        "obligationId" : {
+          "behavior" : "sizeKeptBesideOverfilling",
+          "conditions" : [ {
+            "kind" : "comparison",
+            "condition" : "GT LinearForm[constant=-24, coefs={eaches=1}]",
+            "outcome" : "denied"
+          } ]
+        },
+        "code" : "E1935"
+      } ]
+    }, {
+      "name" : "book",
+      "implementation" : "injected",
+      "rows" : 0,
+      "pending" : 0,
+      "rowObligations" : [ ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "complete",
+      "signature" : {
+        "status" : "unavailable",
+        "reason" : "not_a_sum",
+        "output" : {
+          "declared" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "nothing_is_divided"
+        },
+        "boundariesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "no_rule_draws_a_line"
+        },
+        "axes" : [ ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ ],
+        "obligations" : [ ],
+        "pairs" : {
+          "total" : 0,
+          "between" : [ ],
+          "status" : "complete",
+          "covered" : 0,
+          "unknown" : 0
+        },
+        "notDerivable" : [ "eaches" ],
+        "notRead" : [ ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "no_body"
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "no_body"
+      },
+      "findings" : [ {
+        "kind" : "partition_not_derivable",
+        "disposition" : "reported",
+        "subject" : "eaches"
+      } ]
+    }, {
+      "name" : "place",
+      "implementation" : "implemented",
+      "rows" : 0,
+      "pending" : 0,
+      "rowObligations" : [ ],
+      "rowsThatDoNotHold" : [ ],
+      "status" : "complete",
+      "signature" : {
+        "status" : "unavailable",
+        "reason" : "no_rows",
+        "output" : {
+          "declared" : [ "Large", "Small" ],
+          "obligations" : [ {
+            "obligationId" : {
+              "behavior" : "place",
+              "case" : "Large"
+            }
+          }, {
+            "obligationId" : {
+              "behavior" : "place",
+              "case" : "Small"
+            }
+          } ],
+          "status" : "unavailable",
+          "reason" : "no_rows"
+        },
+        "inputs" : [ {
+          "declared" : [ ],
+          "excluded" : [ ],
+          "obligations" : [ ],
+          "status" : "unavailable",
+          "reason" : "not_a_sum"
+        } ]
+      },
+      "partition" : {
+        "axesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "nothing_is_divided"
+        },
+        "boundariesMeasure" : {
+          "status" : "unavailable",
+          "reason" : "no_rule_draws_a_line"
+        },
+        "axes" : [ ],
+        "claimsOffAxis" : [ ],
+        "boundaries" : [ ],
+        "obligations" : [ ],
+        "pairs" : {
+          "total" : 0,
+          "between" : [ ],
+          "status" : "complete",
+          "covered" : 0,
+          "unknown" : 0
+        },
+        "notDerivable" : [ "eaches" ],
+        "notRead" : [ ],
+        "caseExpansions" : [ ]
+      },
+      "branch" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "decision" : {
+        "coverage" : {
+          "status" : "complete"
+        },
+        "obligations" : [ {
+          "obligationId" : {
+            "behavior" : "place",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-24, coefs={conformance.calling.book(eaches)#1=1}]",
+              "outcome" : "held"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        }, {
+          "obligationId" : {
+            "behavior" : "place",
+            "conditions" : [ {
+              "kind" : "comparison",
+              "condition" : "GT LinearForm[constant=-24, coefs={conformance.calling.book(eaches)#1=1}]",
+              "outcome" : "denied"
+            } ]
+          },
+          "taken" : false,
+          "requirement" : "required"
+        } ]
+      },
+      "replacement" : {
+        "status" : "unavailable",
+        "reason" : "no_rows"
+      },
+      "findings" : [ {
+        "kind" : "partition_not_derivable",
+        "disposition" : "reported",
+        "subject" : "eaches"
+      }, {
+        "kind" : "step_stop_not_shown",
+        "disposition" : "reported",
+        "subject" : "what it works out",
+        "unresolved" : [ {
+          "reason" : "no_operation_told",
+          "restsOn" : {
+            "kind" : "call",
+            "module" : "conformance.calling",
+            "behavior" : "book",
+            "passage" : {
+              "reason" : "no_body"
+            },
+            "at" : {
+              "sourceId" : "0",
+              "line" : 56,
+              "column" : 31,
+              "writtenAt" : {
+                "kind" : "here"
+              }
+            }
+          }
+        } ],
+        "at" : {
+          "sourceId" : "0",
+          "line" : 56,
+          "column" : 31,
+          "writtenAt" : {
+            "kind" : "here"
+          }
+        }
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "place",
+        "obligationId" : {
+          "behavior" : "place",
+          "conditions" : [ {
+            "kind" : "comparison",
+            "condition" : "GT LinearForm[constant=-24, coefs={conformance.calling.book(eaches)#1=1}]",
+            "outcome" : "held"
+          } ]
+        },
+        "code" : "E1935"
+      }, {
+        "kind" : "decision_rule_uncovered",
+        "disposition" : "refused",
+        "subject" : "place",
+        "obligationId" : {
+          "behavior" : "place",
+          "conditions" : [ {
+            "kind" : "comparison",
+            "condition" : "GT LinearForm[constant=-24, coefs={conformance.calling.book(eaches)#1=1}]",
+            "outcome" : "denied"
+          } ]
+        },
+        "code" : "E1935"
+      } ]
+    } ]
+  } ],
+  "sources" : {
+    "0" : "calling.sou"
+  }
+}

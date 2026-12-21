@@ -166,7 +166,7 @@ class CompileBehaviorByNameTest {
                 """).get(Emitted.impl("demo", "go")).bytes(),
                 java.nio.charset.StandardCharsets.ISO_8859_1);
 
-        assertTrue(bound.contains("demo/Twice"), "the expansion does not reach `demo.Twice`");
+        assertTrue(bound.contains(twiceOf("demo")), "the expansion does not reach `demo.twice`");
     }
 
     /** A binding in force wins over the declaration it shadows, here as anywhere else. */
@@ -265,11 +265,11 @@ class CompileBehaviorByNameTest {
                     Out { n = f(i.n) }
                 }""";
 
-        assertEquals(List.of("up/Twice"), reached(up, imports.formatted(written)));
+        assertEquals(List.of(twiceOf("up")), reached(up, imports.formatted(written)));
         assertEquals(reached(up, imports.formatted(written)),
                 reached(up, imports.formatted(bound)));
 
-        assertEquals(List.of("demo/Twice"), reached(up, declares.formatted(written)));
+        assertEquals(List.of(twiceOf("demo")), reached(up, declares.formatted(written)));
         assertEquals(reached(up, declares.formatted(written)),
                 reached(up, declares.formatted(bound)));
     }
@@ -279,7 +279,12 @@ class CompileBehaviorByNameTest {
         String impl = new String(Compiler.compileModules(List.of(up, demo))
                 .get(Emitted.impl("demo", "go")).bytes(),
                 java.nio.charset.StandardCharsets.ISO_8859_1);
-        return Stream.of("demo/Twice", "up/Twice").filter(impl::contains).toList();
+        return Stream.of(twiceOf("demo"), twiceOf("up")).filter(impl::contains).toList();
+    }
+
+    /** The class of {@code twice} as declared in {@code module}, as a class file names it. */
+    private static String twiceOf(String module) {
+        return Emitted.behaviorInterface(module, "twice").replace('.', '/');
     }
 
     /**

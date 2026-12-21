@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.souther-lang</groupId>
         <artifactId>souther-parent</artifactId>
-        <version>0.5.0</version>
+        <version>0.5.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>souther-architecture-test</artifactId>
@@ -67,6 +67,13 @@
             <groupId>org.souther-lang</groupId>
             <artifactId>souther-build-driver</artifactId>
             <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- The build driver's own interface, which it takes as provided: whether a class that
+             ships is of a type is read through all of its supertypes, this one among them. -->
+        <dependency>
+            <groupId>org.souther-lang</groupId>
+            <artifactId>souther-build-api</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

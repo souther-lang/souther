@@ -96,12 +96,14 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
      * narrowing to {@code A} reads the name where {@code A} holds it.
      */
     public static Requirements of(TermPath path, List<NameReach.Crossing> crossings) {
-        return switch (moved(path.requirements().refinements, crossings)) {
-            case Merge.Merged(Requirements moved) -> moved;
-            case Merge.Conflict conflict -> throw new IllegalArgumentException(
-                    "`" + path + "` requires `" + conflict.at() + "` to be both "
-                            + conflict.one().spelled() + " and " + conflict.other().spelled());
-        };
+        Together moved = new Together(path.requirements());
+        Merge.Conflict conflict = moved.cross(crossings);
+        if (conflict != null) {
+            throw new IllegalArgumentException("`" + path + "` requires `" + conflict.at()
+                    + "` to be both " + conflict.one().spelled() + " and "
+                    + conflict.other().spelled());
+        }
+        return moved.requirements();
     }
 
     /** The crossings some name among {@code refinements} still stands above, each once and in
@@ -172,19 +174,20 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
                             + cases.spelled() + "; whether two requirements hold together is"
                             + " what merging them answers");
         }
-        Map<TermPath, CasesLeft> wider = new LinkedHashMap<>(refinements);
-        wider.put(at, cases);
+        Together wider = new Together(this);
+        wider.refinements.put(at, cases);
         // Choosing the case may move a name stated above it, and the name moved may meet what is
         // already stated under the case.
-        return switch (moved(wider, crossings)) {
-            case Merge.Merged(Requirements both) -> both;
-            case Merge.Conflict conflict -> throw new IllegalArgumentException(
+        Merge.Conflict conflict = wider.cross(List.of());
+        if (conflict != null) {
+            throw new IllegalArgumentException(
                     "`" + at + "` asked to be " + cases.spelled() + " moves a requirement to `"
                             + conflict.at() + "`, which is required to be "
                             + conflict.one().spelled() + " and " + conflict.other().spelled()
                             + "; whether two requirements hold together is what merging them"
                             + " answers");
-        };
+        }
+        return wider.requirements();
     }
 
     /**
@@ -226,71 +229,142 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
      * <p>A requirement at a name the cases share is about the position it stands at once the case
      * is chosen, so one side choosing the case moves what the other side stated at the name, and
      * what moved is met at the position it moved to.
+     *
+     * <p>A side that adds nothing is the answer as it stands, and nothing is built: a requirement
+     * with no position is the other one, and one whose every position this already leaves no more
+     * than it asks, with no crossing of its own, is this. Each is already what moving the names
+     * would make of it, since a requirement is never made with a name a chosen case decides.
      */
     public Merge merge(Requirements other) {
         if (other.refinements.isEmpty()) {
             return new Merge.Merged(this);
         }
-        Map<TermPath, CasesLeft> both = new LinkedHashMap<>(refinements);
-        for (Map.Entry<TermPath, CasesLeft> each : other.refinements.entrySet()) {
-            Merge.Conflict conflict = meetInto(both, each.getKey(), each.getValue());
-            if (conflict != null) {
-                return conflict;
-            }
+        if (refinements.isEmpty()) {
+            return new Merge.Merged(other);
         }
-        List<NameReach.Crossing> all = crossings;
-        if (!other.crossings.isEmpty()) {
-            List<NameReach.Crossing> wider = new ArrayList<>(crossings);
-            wider.addAll(other.crossings);
-            all = wider;
+        Together both = new Together(this);
+        Merge.Conflict conflict = both.add(other);
+        if (conflict != null) {
+            return conflict;
         }
-        return moved(both, all);
+        return new Merge.Merged(other.crossings.isEmpty() && both.refinements.equals(refinements)
+                ? this : both.requirements());
     }
 
     /**
-     * {@code refinements} with every name a chosen case decides moved under that case, or the
-     * position where what moved meets something it cannot be.
+     * Requirements put together one at a time into one map, for a reader that puts many together
+     * and reads only what they come to: each put together as {@link #merge} puts two, and built
+     * into a value once, where it is read.
      *
-     * <p>Run until nothing moves, because a name under two sums is moved by the outer one before
-     * the inner one can see it. Bounded by the crossings: each move takes a name one crossing
-     * down, and no name is above the same crossing twice.
+     * <p>What it holds after each is what the merges one at a time would have made by then, the
+     * order of the positions and which crossings are still to cross included, so the first that
+     * cannot hold with the ones before it is found at the same one and the same position. Held by
+     * one reader and dropped once it has read the value.
+     *
+     * <p>A conflict ends it. Requirements that cannot hold together hold no more with anything put
+     * beside them, so every later {@link #add} answers the same conflict, and what the map was left
+     * at when it was found — part of one requirement met, or a name taken from above a case and not
+     * yet put under it — is no value, and is not handed out as one.
      */
-    private static Merge moved(Map<TermPath, CasesLeft> refinements,
-                               List<NameReach.Crossing> crossings) {
-        if (crossings.isEmpty()) {
-            return new Merge.Merged(new Requirements(refinements, crossings));
+    public static final class Together {
+
+        private final Map<TermPath, CasesLeft> refinements;
+        private List<NameReach.Crossing> crossings;
+
+        /** The first two found unable to hold together, after which nothing here is a value. */
+        private Merge.Conflict conflict;
+
+        /** Nothing required yet. */
+        public Together() {
+            this(NONE);
         }
-        // Outer before inner and in one order whichever side brought them, so that where a moved
-        // requirement is found to conflict does not turn on which was merged first.
-        List<NameReach.Crossing> ordered = canonical(crossings);
-        Map<TermPath, CasesLeft> out = new LinkedHashMap<>(refinements);
-        int moves = 0;
-        boolean moving = true;
-        while (moving) {
-            moving = false;
-            for (NameReach.Crossing each : ordered) {
-                if (!decides(out, each)) {
-                    continue;
+
+        private Together(Requirements from) {
+            this.refinements = new LinkedHashMap<>(from.refinements);
+            this.crossings = from.crossings;
+        }
+
+        /** {@code next} put together with what is here, or the position they disagree about:
+         *  the first found, whatever is added after it. */
+        public Merge.Conflict add(Requirements next) {
+            for (Map.Entry<TermPath, CasesLeft> each : next.refinements.entrySet()) {
+                if (conflict != null) {
+                    break;
                 }
-                for (TermPath name : List.copyOf(out.keySet())) {
-                    TermPath to = each.standingUnderTheCase(name);
-                    if (to == null) {
+                conflict = meetInto(refinements, each.getKey(), each.getValue());
+            }
+            return cross(next.crossings);
+        }
+
+        /** What is required, as a value of its own that nothing added later changes. Refused
+         *  after a conflict, where nothing is. */
+        public Requirements requirements() {
+            if (conflict != null) {
+                throw new IllegalStateException("requirements that cannot hold together were read"
+                        + " for what they require: " + conflict);
+            }
+            return new Requirements(refinements, crossings);
+        }
+
+        /** {@link #crossing}, unless a conflict has already ended this. */
+        private Merge.Conflict cross(List<NameReach.Crossing> more) {
+            if (conflict == null) {
+                conflict = crossing(more);
+            }
+            return conflict;
+        }
+
+        /**
+         * Every name a chosen case decides moved under that case, by the crossings here and
+         * {@code more}, or the position where what moved meets something it cannot be; and then
+         * only the crossings some name still stands above kept.
+         *
+         * <p>Run until nothing moves, because a name under two sums is moved by the outer one
+         * before the inner one can see it. Bounded by the crossings: each move takes a name one
+         * crossing down, and no name is above the same crossing twice.
+         */
+        private Merge.Conflict crossing(List<NameReach.Crossing> more) {
+            if (crossings.isEmpty() && more.isEmpty()) {
+                return null;
+            }
+            List<NameReach.Crossing> all = crossings;
+            if (!more.isEmpty()) {
+                all = new ArrayList<>(crossings);
+                all.addAll(more);
+            }
+            // Outer before inner and in one order whichever side brought them, so that where a
+            // moved requirement is found to conflict does not turn on which was merged first.
+            List<NameReach.Crossing> ordered = canonical(all);
+            int bound = ordered.size() * Math.max(1, refinements.size());
+            int moves = 0;
+            boolean moving = true;
+            while (moving) {
+                moving = false;
+                for (NameReach.Crossing each : ordered) {
+                    if (!decides(refinements, each)) {
                         continue;
                     }
-                    if (++moves > ordered.size() * Math.max(1, refinements.size())) {
-                        throw new IllegalStateException("a requirement was moved past every"
-                                + " crossing it could take: " + name);
+                    for (TermPath name : List.copyOf(refinements.keySet())) {
+                        TermPath to = each.standingUnderTheCase(name);
+                        if (to == null) {
+                            continue;
+                        }
+                        if (++moves > bound) {
+                            throw new IllegalStateException("a requirement was moved past every"
+                                    + " crossing it could take: " + name);
+                        }
+                        CasesLeft asked = refinements.remove(name);
+                        Merge.Conflict conflict = meetInto(refinements, to, asked);
+                        if (conflict != null) {
+                            return conflict;
+                        }
+                        moving = true;
                     }
-                    CasesLeft asked = out.remove(name);
-                    Merge.Conflict conflict = meetInto(out, to, asked);
-                    if (conflict != null) {
-                        return conflict;
-                    }
-                    moving = true;
                 }
             }
+            crossings = stillToCross(refinements, ordered);
+            return null;
         }
-        return new Merge.Merged(new Requirements(out, ordered));
     }
 
     /** {@code cases} met at {@code at} in {@code into}, or the conflict where they share none. */
@@ -309,9 +383,11 @@ public record Requirements(Map<TermPath, CasesLeft> refinements,
         return null;
     }
 
-    /** Whether the two can hold of one value. */
+    /** Whether the two can hold of one value: what {@link #merge} answers, without building what
+     *  holds. */
     public boolean compatibleWith(Requirements other) {
-        return merge(other) instanceof Merge.Merged;
+        return other.refinements.isEmpty() || refinements.isEmpty()
+                || new Together(this).add(other) == null;
     }
 
     /** What came of putting two requirements together. */

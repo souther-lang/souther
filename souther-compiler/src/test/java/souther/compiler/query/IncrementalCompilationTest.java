@@ -155,6 +155,28 @@ class IncrementalCompilationTest {
         assertNotSame(before, c.db().ask(new Output.Classes("shop.customers")));
     }
 
+    /**
+     * Whether a class is called what a package is called is asked of every module's name, so a
+     * module added to the workspace moves what that is answered from. The check of a module the
+     * new one says nothing about reads the answer, which is what it was.
+     */
+    @Test
+    void aModuleAddedDoesNotReachTheCheckOfOneItSaysNothingAbout() {
+        Compilation c = started();
+        Answer<?> prices = c.db().ask(new Bodies.ModuleCheck("shop.prices"));
+
+        Map<String, String> withOneMore = workspace(PRICES, CART, CUSTOMERS);
+        withOneMore.put("stock.sou", """
+                module shop.stock
+
+                data Count = Int
+                """);
+        c.update(withOneMore, Set.of(), TestDay.DATE);
+        ACompiledModel.compiles(c);
+
+        assertSame(prices, c.db().ask(new Bodies.ModuleCheck("shop.prices")));
+    }
+
     @Test
     void anEditDoesNotReachAModuleThatNamesNothingOfIt() {
         Compilation c = started();

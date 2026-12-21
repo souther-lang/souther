@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.souther-lang</groupId>
         <artifactId>souther-parent</artifactId>
-        <version>0.5.0</version>
+        <version>0.5.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>souther-build-driver</artifactId>
@@ -53,4 +53,25 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <resources>
+            <!-- The stack a compile is run on, filled in from the property every launcher hands
+                 the JVM, so the driver and the launchers cannot say two things. -->
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>souther/build/driver/jvm.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>souther/build/driver/jvm.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
+    </build>
 </project>

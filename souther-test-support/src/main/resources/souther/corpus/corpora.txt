@@ -33,6 +33,7 @@ booking      conformance
 catalog      conformance
 staffing     conformance
 packing      conformance
+calling      conformance
 crm          measurement
 issuetracker measurement
 runtime      running

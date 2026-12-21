@@ -1,6 +1,7 @@
 package souther.compiler.program;
 
 import souther.compiler.CompilationSources;
+import souther.compiler.CompileTerms;
 import souther.compiler.abort.AbortSet;
 import souther.compiler.abort.AbortSites;
 import souther.compiler.core.Core;
@@ -252,7 +253,20 @@ public final class CheckedProgram {
      * @throws souther.compiler.diag.CompileException where the program did not check
      */
     public static CheckedProgram of(CompilationSources sources, ModulePath path) {
-        return CheckedProgramAssembler.of(sources, path);
+        return of(sources, path, CompileTerms.ofThisProcess());
+    }
+
+    /**
+     * As {@link #of(CompilationSources, ModulePath)}, on {@code terms}: the day the rows are written
+     * on and what each row's evaluation is held to are what the caller says and nothing this process
+     * says. A backend run with an environment of its own checks the program on the terms that
+     * environment gives.
+     *
+     * @throws souther.compiler.diag.CompileException where the program did not check
+     */
+    public static CheckedProgram of(CompilationSources sources, ModulePath path,
+                                    CompileTerms terms) {
+        return CheckedProgramAssembler.of(sources, path, terms);
     }
 
     /** The modules this compile checked, in the order they were given. */

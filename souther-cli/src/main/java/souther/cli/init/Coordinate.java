@@ -1,5 +1,6 @@
 package souther.cli.init;
 
+import souther.cli.backend.Central;
 import souther.compiler.cst.CstLexer;
 import souther.compiler.cst.IdentifierAlphabet;
 
@@ -27,7 +28,8 @@ public record Coordinate(String groupId, String artifactId) {
      *
      * <p>Both halves are required and neither may be blank: {@code :hello} and {@code com.example:}
      * are lines that left one out, and a coordinate with a part missing is not a coordinate with a
-     * default.
+     * default. Each half is a part of a coordinate as a repository's path is built from one
+     * ({@link Central.Coordinate}), so {@code ..} or {@code a/b} is no artifact.
      */
     static Coordinate written(String text) {
         int colon = text.indexOf(':');
@@ -36,7 +38,9 @@ public record Coordinate(String groupId, String artifactId) {
         }
         String group = text.substring(0, colon).trim();
         String artifact = text.substring(colon + 1).trim();
-        return group.isEmpty() || artifact.isEmpty() ? null : new Coordinate(group, artifact);
+        return Central.Coordinate.read(group).isPresent()
+                && Central.Coordinate.read(artifact).isPresent()
+                ? new Coordinate(group, artifact) : null;
     }
 
     /** The coordinate as a build writes it. */

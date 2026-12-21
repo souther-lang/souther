@@ -1,6 +1,7 @@
 package souther.exact;
 
 import org.junit.jupiter.api.Test;
+import souther.test.RepositoryLayout;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -23,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TheExactPackageDependsOnTheJdkAloneTest {
 
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
+
     @Test
     void everyImportIsTheJdkTheNullnessAnnotationsOrThisPackage() throws IOException {
         List<String> foreign = new ArrayList<>();
@@ -35,7 +38,7 @@ class TheExactPackageDependsOnTheJdkAloneTest {
                 String name = trimmed.replaceFirst("^import (static )?", "");
                 if (!(name.startsWith("java.") || name.startsWith("org.jspecify.")
                         || name.startsWith("souther.exact."))) {
-                    foreign.add(source.getFileName() + ": " + trimmed);
+                    foreign.add(REPOSITORY.nameOf(source) + ": " + trimmed);
                 }
             }
         }
@@ -50,7 +53,7 @@ class TheExactPackageDependsOnTheJdkAloneTest {
             String text = Files.readString(source);
             for (String other : List.of("souther.runtime", "souther.compiler")) {
                 if (text.replaceAll("(?s)/\\*.*?\\*/|//[^\n]*", "").contains(other)) {
-                    naming.add(source.getFileName() + " names " + other);
+                    naming.add(REPOSITORY.nameOf(source) + " names " + other);
                 }
             }
         }

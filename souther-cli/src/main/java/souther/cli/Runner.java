@@ -2,7 +2,10 @@ package souther.cli;
 
 import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
+import souther.compiler.CompileTerms;
 import souther.compiler.Compiler;
+import souther.compiler.command.Environment;
+import souther.compiler.command.Why;
 import souther.compiler.generated.GeneratedBehavior;
 import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.JsonBoundary;
@@ -13,6 +16,7 @@ import souther.compiler.check.Sig;
 import souther.compiler.check.BoundaryInput;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.diag.DiagnosticRenderer;
 import souther.compiler.diag.Located;
@@ -228,35 +232,38 @@ public final class Runner {
     static String run(Path file, String behaviorName, String inputJson, List<Located> warningsOut,
                       ModulePath path) {
         Invocation invocation = new Invocation(file, behaviorName, inputJson, path);
-        return run(invocation, invocation.sources(), warningsOut);
+        return run(invocation, invocation.sources(), warningsOut, CompileTerms.ofThisProcess());
     }
 
     /**
-     * Compiles {@code sources} — the invocation's file, as the caller read it — and drives the
-     * behavior it names.
+     * Compiles {@code sources} — the invocation's file, as the caller read it — on {@code terms},
+     * and drives the behavior it names.
      *
      * <p>Handed the sources rather than reading them, so a caller rendering what the compile said
      * quotes the text that was compiled and not a later reading of the file.
      */
     static String run(Invocation invocation, CompilationSources sources,
-                      List<Located> warningsOut) {
-        return compile(sources, invocation.path(), warningsOut)
+                      List<Located> warningsOut, CompileTerms terms) {
+        return compile(sources, invocation.path(), warningsOut, terms)
                 .run(invocation.behaviorName(), invocation.inputJson());
     }
 
     /** Compiles {@code file} once, for a caller that drives more than one behavior of it or one
-     * behavior with more than one input. */
+     * behavior with more than one input, on the terms this process asks for. */
     public static Program compile(Path file) {
-        return compile(sourcesOf(file), ModulePath.EMPTY, new ArrayList<>());
+        return compile(sourcesOf(file), ModulePath.EMPTY, new ArrayList<>(),
+                CompileTerms.ofThisProcess());
     }
 
-    /** Compiles {@code sources} against {@code path}, collecting the compile's warnings into
-     * {@code warningsOut}. */
-    static Program compile(CompilationSources sources, ModulePath path, List<Located> warningsOut) {
+    /** Compiles {@code sources} against {@code path} on {@code terms}, collecting the compile's
+     * warnings into {@code warningsOut}. */
+    static Program compile(CompilationSources sources, ModulePath path, List<Located> warningsOut,
+                           CompileTerms terms) {
         // One compilation answers all of it. Re-reading the source here to find the behavior and
         // its signature would resolve every name a second time, against a tree this compile has
         // already produced.
-        Compilation compilation = Compiler.compiled(sources, path, warningsOut);
+        Compilation compilation = Compiler.compiled(sources, path, warningsOut,
+                Adequacy.Asked.NOTHING, terms);
         // The module this file declares, and not one it reached: what the path holds is read for its
         // declarations and is no part of what this compilation declares.
         Prepared module = compilation.module(compilation.modules().get(0));
@@ -689,7 +696,7 @@ public final class Runner {
         try {
             return Files.readString(file);
         } catch (IOException e) {
-            throw fail("run.read.failed", file.toString(), e.getMessage());
+            throw fail("run.read.failed", file.toString(), Why.of(e));
         }
     }
 
@@ -800,7 +807,7 @@ public final class Runner {
             if (refusedForDepth(e, where, WRITE_REFUSAL_DEPTH)) {
                 throw tooDeep("run.output.toodeep", where, WRITE_DEPTH_LIMIT);
             }
-            throw fail("run.output.json", e.getMessage());
+            throw fail("run.output.json", Why.of(e));
         } finally {
             generator.close();
         }

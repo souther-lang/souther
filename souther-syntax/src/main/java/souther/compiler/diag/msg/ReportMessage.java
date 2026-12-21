@@ -590,10 +590,6 @@ public sealed interface ReportMessage extends Message {
     /** What {@code behavior}, called, is told of: it has no body in the model to read. */
     record TheCalledBehaviorHasNoBody(String behavior) implements ReportMessage, Prose {}
 
-    /** What {@code behavior}, called, is told of: it reaches itself through what it calls, and no
-     *  answer is made of it. */
-    record TheCalledBehaviorReachesItself(String behavior) implements ReportMessage, Prose {}
-
     /** What {@code behavior}, called, is told of: its inputs or its rules are not read. */
     record TheCalledBehaviorIsNotRead(String behavior) implements ReportMessage, Prose {}
 

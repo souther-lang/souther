@@ -6,11 +6,22 @@ import org.junit.jupiter.api.Test;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.attribute.ConstantValueAttribute;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.reflect.AccessFlag;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -18,6 +29,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -29,6 +41,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class TheJapiCommandReadsAJarsPublicApiTest {
 
     private static Path jar;
+    private static Path classes;
     private static Path sourceOfGreeter;
 
     @BeforeAll
@@ -110,7 +123,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
                 }
                 """);
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        Path classes = dir.resolve("classes");
+        classes = dir.resolve("classes");
         Files.createDirectories(classes);
         assertEquals(0, javac.run(null, OutputStream.nullOutputStream(), OutputStream.nullOutputStream(),
                 "-d", classes.toString(), "-parameters", src.toString(), record.toString(),
@@ -247,6 +260,43 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         return at;
     }
 
+    /**
+     * A class is answered only where its class file is the class asked for, whatever holds the
+     * file under the name: a disk that does not tell case apart answers {@code acme/greeter.class}
+     * with {@code acme/Greeter.class}, and a jar's entry may be named anything. Both are made here
+     * by putting Greeter's class file under {@code acme/greeter.class}, so this holds on any disk.
+     * Such an entry answers neither the class nor its package, and the entry after it is asked.
+     */
+    @Test
+    void aClassIsAnsweredOnlyWhereItsFileIsThatClass() throws Exception {
+        Path dir = Files.createTempDirectory("misnamed");
+        byte[] greeter = Files.readAllBytes(classes.resolve("acme/Greeter.class"));
+        Path misnamed = dir.resolve("misnamed");
+        Files.createDirectories(misnamed.resolve("acme"));
+        Files.write(misnamed.resolve("acme/greeter.class"), greeter);
+        Path misnamedJar = dir.resolve("misnamed.jar");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(misnamedJar))) {
+            out.putNextEntry(new JarEntry("acme/greeter.class"));
+            out.write(greeter);
+        }
+        Path named = dir.resolve("named");
+        Files.createDirectories(named.resolve("acme"));
+        Files.write(named.resolve("acme/greeter.class"), ClassFile.of().build(ClassDesc.of("acme.greeter"),
+                build -> build.withFlags(AccessFlag.PUBLIC).withSuperclass(ConstantDescs.CD_Object)));
+
+        for (Path holding : List.of(misnamed, misnamedJar)) {
+            Answer alone = run("acme.greeter", "-cp", holding.toString());
+            Answer before = run("acme.greeter", "-cp", holding + File.pathSeparator + named);
+            Answer listed = run("acme", "-cp", holding.toString());
+
+            assertNotEquals(0, alone.code(), holding + ": " + alone.out());
+            assertFalse(alone.out().contains("acme.Greeter"), holding + ": " + alone.out());
+            assertEquals(0, before.code(), holding + ": " + before.err());
+            assertTrue(before.out().contains("class acme.greeter"), holding + ": " + before.out());
+            assertFalse(listed.out().contains("acme.greeter"), holding + ": " + listed.out());
+        }
+    }
+
     @Test
     void aSingleMemberIsAskedForByName() {
         Answer answer = run("acme.Greeter#greet", "-cp", jar.toString());
@@ -277,22 +327,15 @@ class TheJapiCommandReadsAJarsPublicApiTest {
     void aConfinedRunDoesNotReadThroughALinkInsideAnEntryThatIsUnderTheRoot() throws Exception {
         Path base = Files.createTempDirectory("japi-confined");
         Path outside = Files.createDirectories(base.resolve("outside/acme"));
-        Path secret = outside.resolve("Secret.java");
-        Files.writeString(secret, """
-                package acme;
-
-                public final class Secret {
-                    public static final String VALUE = "s3cr3t";
-                }
-                """);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, OutputStream.nullOutputStream(),
-                OutputStream.nullOutputStream(), "-proc:none", "-d", base.resolve("outside").toString(),
-                secret.toString()));
+        Files.write(outside.resolve("Secret.class"), aClass("acme.Secret", build -> build.withField(
+                "VALUE", ConstantDescs.CD_String, field -> field
+                        .withFlags(AccessFlag.PUBLIC, AccessFlag.STATIC, AccessFlag.FINAL)
+                        .with(ConstantValueAttribute.of("s3cr3t")))));
         Path workspace = Files.createDirectories(base.resolve("workspace"));
         Path classes = Files.createDirectories(workspace.resolve("classes"));
         try {
             Files.createSymbolicLink(classes.resolve("acme"), base.resolve("outside/acme"));
-        } catch (UnsupportedOperationException | java.io.IOException e) {
+        } catch (UnsupportedOperationException | IOException e) {
             assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
 
@@ -310,22 +353,14 @@ class TheJapiCommandReadsAJarsPublicApiTest {
     void aClassFileThatIsALinkIsSuggestedWhereTheRunReadsThroughOneAndNotWhereItDoesNot()
             throws Exception {
         Path base = Files.createTempDirectory("japi-linked");
-        Path source = Files.createDirectories(base.resolve("src/acme")).resolve("Linked.java");
-        Files.writeString(source, """
-                package acme;
-
-                public final class Linked {
-                }
-                """);
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, OutputStream.nullOutputStream(),
-                OutputStream.nullOutputStream(), "-proc:none", "-d", base.resolve("built").toString(),
-                source.toString()));
+        Files.write(Files.createDirectories(base.resolve("built/acme")).resolve("Linked.class"),
+                aClass("acme.Linked", _ -> { }));
         Path workspace = Files.createDirectories(base.resolve("workspace"));
         Path classes = Files.createDirectories(workspace.resolve("classes/acme"));
         try {
             Files.createSymbolicLink(classes.resolve("Linked.class"),
                     base.resolve("built/acme/Linked.class"));
-        } catch (UnsupportedOperationException | java.io.IOException e) {
+        } catch (UnsupportedOperationException | IOException e) {
             assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
         String classPath = workspace.resolve("classes").toString();
@@ -350,12 +385,9 @@ class TheJapiCommandReadsAJarsPublicApiTest {
     @Test
     void aTypeTheSourceNamesIsNotResolvedThroughALinkOrFromOutsideTheRoot() throws Exception {
         Path base = Files.createTempDirectory("japi-types");
-        Path extSource = Files.createDirectories(base.resolve("outside/src/ext")).resolve("Ext.java");
-        Files.writeString(extSource, "package ext;\npublic final class Ext {}\n");
         Path outsideClasses = Files.createDirectories(base.resolve("outside/classes"));
-        JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        assertEquals(0, javac.run(null, OutputStream.nullOutputStream(), OutputStream.nullOutputStream(),
-                "-proc:none", "-d", outsideClasses.toString(), extSource.toString()));
+        Files.write(Files.createDirectories(outsideClasses.resolve("ext")).resolve("Ext.class"),
+                aClass("ext.Ext", _ -> { }));
 
         Path workspace = Files.createDirectories(base.resolve("workspace"));
         Path widgetSource = Files.createDirectories(base.resolve("widget/src/acme")).resolve("Widget.java");
@@ -369,14 +401,10 @@ class TheJapiCommandReadsAJarsPublicApiTest {
                     public void take(Ext outside) {}
                 }
                 """);
-        Path widgetClasses = Files.createDirectories(base.resolve("widget/classes"));
-        assertEquals(0, javac.run(null, OutputStream.nullOutputStream(), OutputStream.nullOutputStream(),
-                "-proc:none", "-cp", outsideClasses.toString(), "-d", widgetClasses.toString(),
-                widgetSource.toString()));
         Path widgetJar = workspace.resolve("widget-1.0.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(widgetJar))) {
             out.putNextEntry(new JarEntry("acme/Widget.class"));
-            out.write(Files.readAllBytes(widgetClasses.resolve("acme/Widget.class")));
+            out.write(aClass("acme.Widget", taking(ClassDesc.of("ext.Ext"))));
         }
         try (JarOutputStream out = new JarOutputStream(
                 Files.newOutputStream(workspace.resolve("widget-1.0-sources.jar")))) {
@@ -386,11 +414,11 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         Path linked = Files.createDirectories(workspace.resolve("classes"));
         try {
             Files.createSymbolicLink(linked.resolve("ext"), outsideClasses.resolve("ext"));
-        } catch (UnsupportedOperationException | java.io.IOException e) {
+        } catch (UnsupportedOperationException | IOException e) {
             assumeTrue(false, "symbolic links cannot be made here: " + e);
         }
-        String behindALink = widgetJar + java.io.File.pathSeparator + linked;
-        String outsideTheRoot = widgetJar + java.io.File.pathSeparator + outsideClasses;
+        String behindALink = widgetJar + File.pathSeparator + linked;
+        String outsideTheRoot = widgetJar + File.pathSeparator + outsideClasses;
 
         Answer control = run("acme.Widget", "-cp", behindALink);
         Answer throughALink = runConfined(workspace, "acme.Widget", "-cp", behindALink);
@@ -416,36 +444,21 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         Path base = Files.createTempDirectory("japi-budget");
         Path workspace = Files.createDirectories(base.resolve("workspace"));
         // The parameter is of a type that is only in the jar, in the package javac asks about last,
-        // so it is resolved only if the fiftieth question is still answered.
-        Path namedSource = Files.createDirectories(base.resolve("real/pkg49")).resolve("Named49.java");
-        Files.writeString(namedSource, "package pkg49;\npublic final class Named49 {}\n");
-        Path realSource = Files.createDirectories(base.resolve("real/acme")).resolve("Widget.java");
-        Files.writeString(realSource, """
-                package acme;
-
-                import pkg49.Named49;
-
-                public final class Widget {
-                    public void take(Named49 named) {}
-                }
-                """);
-        Path classes = Files.createDirectories(base.resolve("classes"));
-        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, OutputStream.nullOutputStream(),
-                OutputStream.nullOutputStream(), "-proc:none", "-d", classes.toString(),
-                namedSource.toString(), realSource.toString()));
+        // so it is resolved only if the tenth question is still answered. Ten looks through the
+        // jar's 302 entries would be 3020, past the budget that is enough for one.
         Path widgetJar = workspace.resolve("widget-1.0.jar");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(widgetJar))) {
             out.putNextEntry(new JarEntry("acme/Widget.class"));
-            out.write(Files.readAllBytes(classes.resolve("acme/Widget.class")));
-            out.putNextEntry(new JarEntry("pkg49/Named49.class"));
-            out.write(Files.readAllBytes(classes.resolve("pkg49/Named49.class")));
+            out.write(aClass("acme.Widget", taking(ClassDesc.of("pkg9.Named9"))));
+            out.putNextEntry(new JarEntry("pkg9/Named9.class"));
+            out.write(aClass("pkg9.Named9", _ -> { }));
             for (int i = 0; i < 300; i++) {
                 out.putNextEntry(new JarEntry("filler/F" + i + ".txt"));
                 out.write(new byte[]{1});
             }
         }
         StringBuilder imports = new StringBuilder();
-        for (int i = 0; i < 50; i++) {
+        for (int i = 0; i < 10; i++) {
             imports.append("import pkg").append(i).append(".Named").append(i).append(";\n");
         }
         try (JarOutputStream out = new JarOutputStream(
@@ -455,7 +468,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
 
                     public final class Widget {
                         /** Takes a string. */
-                        public void take(Named49 named) {}
+                        public void take(Named9 named) {}
                     }
                     """).getBytes(StandardCharsets.UTF_8));
         }
@@ -464,9 +477,24 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         Answer tooLittle = runConfinedWithin(workspace, 100, "acme.Widget", "-cp", widgetJar.toString());
 
         assertTrue(enough.out().contains("Takes a string."),
-                "fifty packages named in the source do not cost fifty looks through the jar: " + enough);
+                "ten packages named in the source do not cost ten looks through the jar: " + enough);
         assertEquals(2, tooLittle.code(), tooLittle.toString());
         assertTrue(tooLittle.err().contains("in one request"), "the budget is what stopped it: " + tooLittle);
+    }
+
+    /** The class file of a public final class {@code name} with {@code members}: built rather than
+     *  compiled, since what japi reads of these is the class file and a source is not wanted. */
+    private static byte[] aClass(String name, Consumer<ClassBuilder> members) {
+        return ClassFile.of().build(ClassDesc.of(name), build -> {
+            build.withFlags(AccessFlag.PUBLIC, AccessFlag.FINAL).withSuperclass(ConstantDescs.CD_Object);
+            members.accept(build);
+        });
+    }
+
+    /** A public {@code void take(type)}. */
+    private static Consumer<ClassBuilder> taking(ClassDesc type) {
+        return build -> build.withMethodBody("take", MethodTypeDesc.of(ConstantDescs.CD_void, type),
+                ClassFile.ACC_PUBLIC, code -> code.return_());
     }
 
     private Answer runConfinedWithin(Path root, long mostEntries, String... args) {
@@ -503,7 +531,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         Path notAJar = Files.createTempFile("not-a", ".jar");
         Files.writeString(notAJar, "this is not a zip archive");
 
-        Answer answer = run("acme.Greeter", "-cp", notAJar + java.io.File.pathSeparator + jar);
+        Answer answer = run("acme.Greeter", "-cp", notAJar + File.pathSeparator + jar);
 
         assertEquals(0, answer.code(), "the readable jar beside it still answers: " + answer.err());
         assertTrue(answer.out().contains("class acme.Greeter"), answer.out());
@@ -621,10 +649,10 @@ class TheJapiCommandReadsAJarsPublicApiTest {
      */
     @Test
     void theClassPathThisToolFellBackOnIsNamedByWhatItIsNotWhereItIs() {
-        Answer answer = run("acme.Nobody");
+        Answer answer = fellBackOn(jar.toString(), "acme.Nobody");
 
         assertEquals(2, answer.code());
-        assertFalse(answer.err().contains(java.io.File.separator),
+        assertFalse(answer.err().contains(File.separator),
                 "nothing said about this run carries a path into this machine: " + answer.err());
     }
 
@@ -667,7 +695,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         assertTrue(shut.toFile().setReadable(false), "the fixture needs the directory closed");
         assumeTrue(!readable(shut), "this process can read whatever it likes; nothing to step over");
 
-        Answer answer = run("acme.Greetr", "-cp", tree + java.io.File.pathSeparator + jar);
+        Answer answer = run("acme.Greetr", "-cp", tree + File.pathSeparator + jar);
 
         assertEquals(2, answer.code());
         assertTrue(answer.err().contains("acme.Greeter"),
@@ -705,7 +733,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
         assertTrue(shut.toFile().setReadable(false), "the fixture needs the file closed");
         assumeTrue(!readable(shut), "this process can read whatever it likes; nothing to fail on");
 
-        Answer answer = run("acme.Nobody", "-cp", shut + java.io.File.pathSeparator + jar);
+        Answer answer = run("acme.Nobody", "-cp", shut + File.pathSeparator + jar);
 
         assertEquals(2, answer.code());
         assertEquals(1, answer.err().lines().filter(l -> l.startsWith("skipping")).count(),
@@ -724,7 +752,7 @@ class TheJapiCommandReadsAJarsPublicApiTest {
                 Files.readAllBytes(path);
             }
             return true;
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             return false;
         }
     }

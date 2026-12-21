@@ -409,9 +409,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                     return new OfAComparison.CutsNothing(named, whole.constant(),
                             told.workedOut().noLine());
                 }
-                if (productsAreNumbers && whole.coefs().size() == 1
-                        && whole.coefs().keySet().iterator().next()
-                        instanceof NumericTerm.ProductOf) {
+                if (productsAreNumbers && whole.loneAtom() instanceof NumericTerm.ProductOf) {
                     return null;
                 }
                 AffineReading here = new AffineReading(
@@ -544,6 +542,12 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
          * stop in it is none, or one the analysis says on each way. Not whether a run ends there.
          */
         Optional<Core> whereAPassedOverStopIsLeftUntold(Core value, InputReads at);
+
+        /** Told of the run on every walk: where a run stops is what this reading is for. */
+        @Override
+        default boolean isToldOfTheRun() {
+            return true;
+        }
     }
 
     /**
@@ -1800,8 +1804,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                     if (!(aside.theStop && stoppedAt.theStopWorksOutTheFormItIsReadAs())) {
                         tellWhatIsWorkedOutBesideWhatIsHeldAside(node, at);
                     }
-                    if (aside.aChoice) {
-                        aside.rangeIs(rangeOfTheArms(node, at));
+                    if (aside.choice != null) {
+                        aside.rangeIs(rangeOfTheArms(aside.choice, at));
                     } else if (aside.range == null) {
                         Denotation held = new Denotation(node, at);
                         aside.originIs(reached.originOf(held), reached.attainmentsOf(held));
@@ -2549,11 +2553,10 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
             }
 
             /**
-             * The numbers the arms of the choice {@code node} answer between them, each where it
-             * is taken ({@link #whereItIsTaken}), or null where an arm is no form of places with
-             * ends.
+             * The numbers the arms of {@code choice} answer between them, each where it is taken
+             * ({@link #whereItIsTaken}), or null where an arm is no form of places with ends.
              */
-            private FormRange rangeOfTheArms(Core node, InputReads at) {
+            private FormRange rangeOfTheArms(Choice choice, InputReads at) {
                 FormRange hull = null;
                 // Read apart: what an arm works out is not told of the comparison being read, and
                 // the arms are alternatives, so each is read as one of its own.
@@ -2561,7 +2564,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 ElementsMet.Mark none = armsMet.mark();
                 AffineForms.Reading<NumericTerm, InputReads> apart = reading(stoppedAt.read(),
                         new LinkedHashSet<>(), armsMet, new WhatWasTold());
-                for (Choice.Arm arm : Choice.of(Core.withoutStanding(node)).arms()) {
+                for (Choice.Arm arm : choice.arms()) {
                     armsMet.rewind(none);
                     if (!(AffineForms.outcome(arm.answers(), at, apart)
                             instanceof AffineForms.Outcome.Composed<NumericTerm, InputReads> answer)) {
@@ -3868,7 +3871,8 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
             private final Core expression;
             /** Where the expression was met. */
             private final InputReads at;
-            private final boolean aChoice;
+            /** The choice the expression is, or null where it answers one value. */
+            private final Choice choice;
             private final boolean theStop;
             private boolean met;
             private FormRange range;
@@ -3885,7 +3889,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
                 this.atom = atom;
                 this.expression = expression;
                 this.at = at;
-                this.aChoice = Choice.of(Core.withoutStanding(expression)) != null;
+                this.choice = Choice.of(Core.withoutStanding(expression));
                 this.theStop = theStop;
             }
 
@@ -4067,7 +4071,7 @@ record AffineReading(LinearForm<NumericTerm> form, ExactRatio cut, ComparisonCla
          *  and neither a choice nor a quotient by a value: an operation over it is one over that
          *  value, which the analysis that drew the lines answers for. */
         boolean isAPlainStopOrABoundValue(Held held) {
-            return (held.theStop || held.bound != null) && !held.aChoice
+            return (held.theStop || held.bound != null) && held.choice == null
                     && !quotientAwayFromNought;
         }
 

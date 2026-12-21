@@ -4,15 +4,12 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.observe.FailurePhase;
 import souther.compiler.ACompiledModel;
+import souther.compiler.Subclasses;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.query.Output;
 
-import javax.tools.ToolProvider;
-
-import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -45,6 +42,7 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
             data Page = { tags: List<Tag> }
 
             behavior pick : (query: Query) -> Page
+                constructs Page, Tag
                 ensures carries(query, value)
 
             let carries (query: Query, page: Page): Bool =
@@ -58,9 +56,11 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
 
     private static final String ANSWERS = """
             package probe.opt;
-            public final class PickImpl extends Pick {
+            import java.util.List;
+            public final class PickImpl extends $Behavior.Pick {
                 @Override public Page apply(Query query) {
-                    return new Page(java.util.List.of(new Tag("dragons")));
+                    return $construct$Declared$probe$opt$Page(
+                            List.of($construct$Declared$probe$opt$Tag("dragons")));
                 }
             }
             """;
@@ -68,9 +68,10 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
     /** An answer that carries the tag it was asked for: both oracles admit it. */
     private static final String DROPS_THE_TAG = """
             package probe.opt;
-            public final class PickImpl extends Pick {
+            import java.util.List;
+            public final class PickImpl extends $Behavior.Pick {
                 @Override public Page apply(Query query) {
-                    return new Page(java.util.List.of());
+                    return $construct$Declared$probe$opt$Page(List.of());
                 }
             }
             """;
@@ -117,20 +118,7 @@ class ARuleThatMatchesOnAnOptionalStillEstablishesAnAnswererTest {
 
     private static Object builtElsewhere(Map<String, ClassFileImage> generated, String source)
             throws Exception {
-        Path classes = Files.createTempDirectory("souther-optional-contract");
-        for (Map.Entry<String, ClassFileImage> e : generated.entrySet()) {
-            Path at = classes.resolve(e.getKey().replace('.', '/') + ".class");
-            Files.createDirectories(at.getParent());
-            Files.write(at, e.getValue().bytes());
-        }
-        Path java = classes.resolve("probe/opt/PickImpl.java");
-        Files.createDirectories(java.getParent());
-        Files.writeString(java, source);
-        int rc = ToolProvider.getSystemJavaCompiler().run(null, null, null,
-                "-encoding", "UTF-8",
-                "-classpath", classes + File.pathSeparator + System.getProperty("java.class.path"),
-                "-d", classes.toString(), java.toString());
-        assertEquals(0, rc, "the implementation compiles against the module's classes");
+        Path classes = Subclasses.beside(generated, "probe.opt.PickImpl", source);
         URLClassLoader loader = new URLClassLoader(new URL[] {classes.toUri().toURL()},
                 ExampleVerifier.class.getClassLoader());
         return loader.loadClass("probe.opt.PickImpl").getConstructor().newInstance();

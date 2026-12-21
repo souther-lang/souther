@@ -1,6 +1,7 @@
 package souther.compiler.program;
 
 import org.junit.jupiter.api.Test;
+import souther.test.RepositoryLayout;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,21 +35,24 @@ class OnlyTheAssemblerReadsTheCompilerTest {
             "souther.compiler.ast");
 
     /** The one that materialises a snapshot out of a compilation, and so the one that reads it. */
-    private static final String THE_ASSEMBLER = "CheckedProgramAssembler.java";
+    private static final String THE_ASSEMBLER =
+            "souther-compiler/src/main/java/souther/compiler/program/CheckedProgramAssembler.java";
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
 
     @Test
     void onlyTheAssemblerNamesTheCompiler() throws IOException {
         List<String> naming = new ArrayList<>();
         List<String> read = new ArrayList<>();
         for (Path source : sources()) {
-            read.add(source.getFileName().toString());
-            if (source.getFileName().toString().equals(THE_ASSEMBLER)) {
+            read.add(REPOSITORY.nameOf(source));
+            if (REPOSITORY.nameOf(source).equals(THE_ASSEMBLER)) {
                 continue;
             }
             String text = Files.readString(source);
             for (String own : THE_COMPILERS_OWN) {
                 if (text.contains(own)) {
-                    naming.add(source.getFileName() + " names " + own);
+                    naming.add(REPOSITORY.nameOf(source) + " names " + own);
                 }
             }
         }
@@ -72,7 +76,7 @@ class OnlyTheAssemblerReadsTheCompilerTest {
     @Test
     void andTheAssemblerIsWhatNeedsTheExemption() throws IOException {
         Path assembler = sources().stream()
-                .filter(each -> each.getFileName().toString().equals(THE_ASSEMBLER))
+                .filter(each -> REPOSITORY.nameOf(each).equals(THE_ASSEMBLER))
                 .findFirst()
                 .orElseThrow();
 

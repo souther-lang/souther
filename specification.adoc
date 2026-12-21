@@ -198,7 +198,7 @@ The extension is `+.sou+`. Each file defines one module.
 Two hold of the names inside it:
 
 * [[a-declaration-is-made-once]]a name is written once where one is expected — a `+let+`, a data, a field of one data, a field of one construction, an entry of one clause list, and each name one form binds at once: a behavior signature's parameters, a `+let+`'s parameters — a helper's and a behavior implementation's alike — or a lambda's, together with every name their patterns bind, the names of one destructuring `+let+`, the names of one `+match+` arm. Those names are bound together, so none is inside another's scope, and a name written under them would have two bindings and nothing to choose between them. A binding written inside another's scope is a scope of its own and MAY take a name in force outside it (<<blocks>>). `+_+` is not a name (<<a-discard-stands-inside-a-pattern-for-what-is-not-read>>), and one form MAY write it more than once;
-* [[a-spelling-answers-one-thing-where-a-value-is-written]]a spelling has one answer where a value is written. A data is written as a value — a unit data is one, a newtype is applied to what it wraps — so a `+let+` and a data of one name would be one spelling with two answers.
+* [[a-spelling-answers-one-thing-where-a-value-is-written]]a spelling has one answer where a value is written. A data is written as a value — a unit data is one, a newtype is applied to what it wraps — so a `+let+` and a data of one name would be one spelling with two answers, and so would a behavior and a data of one name.
 
 [[a-binding-does-not-shadow-a-builtin]]A binding MUST NOT take the name of a built-in value. A binding is in force over a region and everything outside it is unaffected (<<blocks>>), which is what makes shadowing a model's own names harmless; a built-in has no declaration to read instead, so a binding over one takes it away with nothing to point at.
 
@@ -402,6 +402,8 @@ resolved against the compiled modules on the class path.
 Nothing is declared beyond the dependency itself: under the annotation processor the class path is
 the compile classpath, and the CLI takes `+-cp+` / `+--class-path+`.
 
+[[the-processor-writes-all-classes-or-none]]The annotation processor writes the classes of a compile through javac, and javac decides which class files it makes for a processor: none whose name a Java source of the running JDK could not write, and none for a class the same run compiles from Java source. The processor MUST ask for every class of the compile before it writes one, and where any is refused MUST report the classes refused as an error and write none. The CLI writes the same classes under the same names to a directory, where neither limit applies.
+
 [,text]
 ----
 souther compile app/order.sou -d out-app -cp out-lib
@@ -425,6 +427,21 @@ of the library — is the contract between the two as one version releases them,
 is free to change it. A program holding classes of two versions holds two contracts with one
 runtime, and is not supported: it is rebuilt with one compiler, as a module of another version is
 refused where it is compiled against.
+
+A generated class MUST be checked against the libraries it runs on before it begins a computation:
+the souther-runtime, and of Raoh each of `+raoh+`, `+raoh-json+` and `+raoh-jooq+` that the class names,
+each at exactly the version the compiler was built with. What a class is checked against is decided
+from the classes it names: each class of those libraries it names is checked, so a program that uses
+no class of `+raoh-json+` or `+raoh-jooq+` does not need them, and no class it runs on goes unchecked
+because another of its library was. A class is a library's by its package, matched whole, and no
+module is in a package of one (<<no-module-is-in-a-package-of-a-library>>). Each class's version is
+read from the artifact it was loaded from — the `+pom.properties+` at the path of that library's
+group and id, which Maven writes into every artifact and which an archive holding several artifacts
+holds one of for each — and not looked up by name on the class path. A version that differs in any
+part is refused; so is one that cannot be determined — a class that is not there, no location, no
+metadata, or metadata naming another artifact — and the refusal says which of the two it is. A refusal is an
+`+IncompatibleLibraryError+` and not a broken constraint (<<jvm-abort>>), and nothing turns the check
+off. It tells a mismatched library from the right one; it says nothing of where either came from.
 
 A module on the class path needs another when what it declares names it — in a field's type, a
 spread, an invariant, a helper an invariant calls, or the output an `+exposing+` clause declares for a
@@ -2125,7 +2142,7 @@ A Decoder is the boundary that constructs internal data from external input. It 
 
 [,text]
 ----
-MemberId.decoder() : Decoder<MemberId>     // external representation -> Result<MemberId> (failure = Raoh Issues)
+MemberId.$Codec.decoder() : Decoder<MemberId>     // external representation -> Result<MemberId> (failure = Raoh Issues)
 ----
 
 A decode failure is not a Souther domain type. Malformed input is not a business result but a boundary concern (<<unmarked-sum>>), so it is not listed among domain sum cases but placed on the failure side of Raoh's `+Result+`. Decode is not a behavior but the edge of the boundary and is not a `+>->+` stage (<<sequential-composition>>). Composition in the domain world is done only with behaviors and `+>->+`.
@@ -2225,9 +2242,9 @@ When the discriminator key or tag is business-specific (reading `+"status"+` and
 
 [[a-codec-reached-for-exists]]`+T.decoder+` and `+T.encode+` MAY be written only where `+T+` has one. Every declaration of a program that compiles has one: a product's is derived from its declared shape, a sum's from what its cases are, and a unit is read and written as the single value it is.
 
-When the default derivation is insufficient (a different key name, normalization, default filling, a business-specific discriminator, persistence version branching), write a Decoder on the Java side that assembles the external representation and calls the data's (invariant-checking) construction. The `+JdbcFindMember+` calling `+Member.decoder()+` in <<java-example>> is this form. External-representation conversion stays confined to the boundary and is not brought into domain definitions.
+When the default derivation is insufficient (a different key name, normalization, default filling, a business-specific discriminator, persistence version branching), write a Decoder on the Java side that assembles the external representation and calls the data's (invariant-checking) construction. The `+JdbcFindMember+` calling `+Member.$Codec.decoder()+` in <<java-example>> is this form. External-representation conversion stays confined to the boundary and is not brought into domain definitions.
 
-A business-specific sum tag does not mean rebuilding the case decoders. Souther generates a public per-case decoder (`+Submitted.decoder()+`) and a sum decoder that is only a `+discriminate("type", …)+` over them (<<sum-discrimination>>). The boundary keeps the per-case decoders and rewrites just that one layer with its own key and tags — reading `+"status"+` and dispatching `+"draft"+` / `+"submitted"+` is `+discriminate("status", variant("draft", Drafting.decoder()), variant("submitted", Submitted.decoder()))+`. Field assembly and invariant checks are reused; only the tag table is written. A newtype case is reached the same way through the key its contents sit under — `+variant("manager", field("value", Manager.decoder()).asDecoder())+` — since its decoder reads what the case is on its own. The encoder side is the mirror of it: a per-case encoder writes what the case is on its own, so a custom sum encoder writes the tag beside it, in the case's own Object where it has one and beside the contents where it does not.
+A business-specific sum tag does not mean rebuilding the case decoders. Souther generates a public per-case decoder (on the JVM `+Submitted.$Codec.decoder()+`, <<jvm-codec>>) and a sum decoder that is only a `+discriminate("type", …)+` over them (<<sum-discrimination>>). The boundary keeps the per-case decoders and rewrites just that one layer with its own key and tags — reading `+"status"+` and dispatching `+"draft"+` / `+"submitted"+` is `+discriminate("status", variant("draft", Drafting.$Codec.decoder()), variant("submitted", Submitted.$Codec.decoder()))+`. Field assembly and invariant checks are reused; only the tag table is written. A newtype case is reached the same way through the key its contents sit under — `+variant("manager", field("value", Manager.$Codec.decoder()).asDecoder())+` — since its decoder reads what the case is on its own. The encoder side is the mirror of it: a per-case encoder writes what the case is on its own, so a custom sum encoder writes the tag beside it, in the case's own Object where it has one and beside the contents where it does not.
 
 [#decoder-error]
 === Decoder errors
@@ -2280,7 +2297,7 @@ An Encoder is a total function converting internal data to an external represent
 
 [,text]
 ----
-TravelRequest.encoder() : Encoder<TravelRequest>     // TravelRequest -> external representation (Raoh's neutral tree)
+TravelRequest.$Codec.encoder() : Encoder<TravelRequest>     // TravelRequest -> external representation (Raoh's neutral tree)
 ----
 
 Like a Decoder, an Encoder does not appear in Souther's syntax. A default Encoder is derived from a data's field names and types (<<decoder-role>>). Encode is also an edge of the boundary and is not a `+>->+` stage.
@@ -2847,6 +2864,8 @@ Where a value the model writes down states both sides of the relation — an `+e
 
 Where a caller has reached the case a rule is about, that rule holds of the answer, and the checker takes it as holding — the same seeding an input's type gives (<<invariant-discharge>>). This is what declaring a relation buys: the answer does not carry the input, so before it a caller could only re-establish the relation with a `+guard+` it had no way to derive.
 
+[[an-answer-from-outside-is-checked-wherever-it-enters]]What a caller takes as holding MUST have been checked before the caller has it. A behavior with a body checks its answer where it answers, and no caller checks it again. An injected behavior's answer enters the program at each call, so the code making the call MUST check it, in whichever module that code is, with the check the module declaring the behavior emits: a caller in another module takes the clause as holding just as a caller in the declaring module does. Which check a module's classes call is part of how they link against the module declaring the behavior, so a module built calling a check that the module it was built against has since dropped is refused where it is read (<<e1510>>).
+
 It is reached by matching that case and by nothing weaker. An arm answering for several cases says the answer is one of them, which is not that it is any one of them, so a rule about one of those cases is a rule about a value that arm may not have. A rule under no case applies to every answer and is reached wherever the answer is.
 
 What is taken in is what the checker can read of the rule, conjunct by conjunct, as everywhere else a clause is read (<<ensures-discharge-capability>>). A rule one part of which it cannot read still says the part it can.
@@ -2860,7 +2879,7 @@ A rule is classified as a data's clause is (<<invariant-discharge-capability>>),
 
 A rule has one answer, shaped as a data's conjunct's is (<<invariant-discharge-capability>>) — every part of it to be established, any route of a part to establish that part — and it is given at the one place the rule is written.
 
-The classification says nothing about whether or where the rule is checked at run time. That is decided by where the behavior is implemented and called: a behavior with a body here is checked where it answers, and an injected one where its answer crosses into generated code, so one only the application's own Java calls is checked nowhere here. What the classification says is how much of the relation is written in a form the checker reads — `+derivable+` a relation the numeric domain reasons over, `+exact match+` a term it can name and compare and nothing weaker, `+always holds+` and `+never holds+` a rule that settles without the answer, `+runtime only+` nothing it can represent.
+The classification says nothing about whether or where the rule is checked at run time. That is decided by where the behavior is implemented and called: a behavior with a body is checked where it answers, and an injected one where its answer crosses into generated code, in whichever module (<<an-answer-from-outside-is-checked-wherever-it-enters>>), so one only the application's own Java calls is checked nowhere here. What the classification says is how much of the relation is written in a form the checker reads — `+derivable+` a relation the numeric domain reasons over, `+exact match+` a term it can name and compare and nothing weaker, `+always holds+` and `+never holds+` a rule that settles without the answer, `+runtime only+` nothing it can represent.
 
 The rule is read as it is written. An operation whose meaning the language defines stands as that operation, as a data's clause is read (<<invariant-discharge-representation>>), so a rule naming one is classified by what the language says of it and not by the algorithm it is emitted as.
 
@@ -3031,7 +3050,7 @@ A value is not module state. Its expression is elaborated in the module that dec
 
 * A `+let+` with a same-named behavior does not write argument types; the type comes from the behavior. A count mismatch is a compile error. A behavior whose type takes nothing (`+() -> T+`) is implemented by a value, which writes no parameter list.
 * A `+let+` written with a parameter list defines a function; one written without defines a value. An empty `+()+` is a compile error — a definition taking nothing is the value form. A helper therefore has at least one parameter.
-* A module's `+let+` MUST NOT be named like a data the module declares. A data is written where a value goes — a unit data is one, a newtype is applied to what it wraps, a record is constructed by its name — so the two would be one spelling with two answers. An identifier may be written in any script and case carries no meaning (<<unit-data>>), so the collision is refused where it is declared. A behavior and a same-named `+let+` are not a collision: they are one thing's declaration and implementation.
+* A module's `+let+` MUST NOT be named like a data the module declares. A data is written where a value goes — a unit data is one, a newtype is applied to what it wraps, a record is constructed by its name — so the two would be one spelling with two answers. An identifier may be written in any script and case carries no meaning (<<unit-data>>), so the collision is refused where it is declared. A behavior and a same-named `+let+` are not a collision: they are one thing's declaration and implementation. A behavior named like a data is, and is refused at the behavior.
 * The same holds for a name that reaches the value namespace by *import*: `+import lib ( Amount )+` in a module that declares `+data Amount+` is refused at the import line. Where a name comes from does not change how many answers one spelling may have. A binding is not a collision — it is in force over a region and everything outside it is unaffected (<<blocks>>) — and neither is an import a module's own `+let+` of that name shadows, which is that `+let+`.
 * A helper (a `+let+` with no same-named behavior) states its own argument types, except where its *body* determines them. A parameter takes the type the body asks of it, at any position it stands in: an operand of an operator against a value of known type (`+let twice (n) = n * 2+`), an argument of a call, the value of a field in a construction, an `+if+` condition, an arm of an `+if+` or a `+match+` beside an arm that answers a value, an element of a collection literal beside another element, the answer of a body whose return type is declared (`+let same (v): Int = v+`), the value of a binding — its written type where it has one, and otherwise whatever the binding's own body determines, so `+let y = x in y * 2+` types `+x+` through `+y+`. A *signature's type variable* is solved at the call it is written in, from the other arguments (`+Set.contains(v, s)+` types `+v+` from `+s+`), from what the call as a whole is asked for (`+List.sum(xs) + 1+` types `+xs+` as `+List<Int>+`), and from the closure it is handed (`+List.map((v) -> v * 2, xs)+` types `+xs+` the same way) — and a combinator's closure is read in a scope its own parameters are in force over, so `+List.map((x) -> x + k, xs)+` over a `+List<Int>+` types `+k+`. The whole body is read, so a position further down it — or a helper declared further down the file — determines the parameter just as well; written order decides only which of several determining positions wins. Call sites are not read — what a helper means is settled by reading the helper, not by reading its callers.
 * A *non-recursive* helper MAY carry the type variables a signature left unsettled, where the body decided what the value *is* and left open only what it *holds* — the outermost layer of the type names a type constructor. `+let count (xs) = List.length(xs)+` names the container and not the element, so `+xs+` is a list of something, and the helper is monomorphized at each expansion exactly as a core helper carrying `+'a+` is (<<type-variables>>): `+count([1, 2])+` and `+count(["a"])+` are both written in one module. A type stated outright always wins over one that leaves something open, wherever either is found, so `+let total (xs) = List.sum(xs) + 1+` is `+List<Int>+`. Two readings of one parameter are taken together, and two that disagree about what the value is settle nothing. What the body gets wrong is reported where the disagreement is, as it is for a type written beside the parameter, rather than as a parameter nothing determined. The variables belong to the helper: a library signature is read once and shared by every call site, so `+let sizes (xs, ys) = List.length(xs) + List.length(ys)+` holds two different things although both calls spell the variable `+'a+`, while `+let sameHead (xs, ys) = List.get(0, xs) == List.get(0, ys)+` holds one, because `+==+` reads the two together.
@@ -3072,14 +3091,13 @@ behavior now : () -> DateTime
 
 // spec DSL: // depends: memberRepository
 behavior findMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
-    constructs NoSuchMember, CorruptStoredData
 ----
 
 Output cases are domain outcomes only. `+NoSuchMember+` (not found) and `+CorruptStoredData+` (a stored value breaks a domain invariant) are business-meaningful results, so they are cases. A *platform failure* such as DB down is not placed here — the Java Binding throws an exception and Souther passes it through (<<java-impl-rules>>).
 
 No keyword is needed. Having no implementation is what "provided from outside" means. The spec DSL also has no word for `+required+`; whether something is a dependency is only noted in a comment. This form keeps the DSL line as is.
 
-`+constructs+` is required on a behavior with no implementation too (<<constructs>>). The declaration reads the same as when implemented in Souther. `+findMember+` creates two failures and does not create `+Member+`; `+Member+` is obtained by passing a value read from outside through the decoder. The factory of <<java-base-class>> distributes from here.
+`+constructs+` is required on a behavior with no implementation too (<<constructs>>), for each field-bearing data it builds. The declaration reads the same as when implemented in Souther. `+findMember+` writes none: its two failures are unit data, which no clause names (<<constructs-excludes-unit-data>>), and it does not create `+Member+`, which is obtained by passing a value read from outside through the decoder. The factories of <<java-base-class>> are handed out from here: one for each unit case of the output, and one for each data the clause names.
 
 Typical uses: DB query, HTTP call, file I/O, clock, ID generation, message sending. The concrete APIs are not brought into the language core. The distinction between dependency (only reads) and side effect (changes) is documentation of intent and does not affect value composition.
 
@@ -3112,21 +3130,22 @@ A behavior subject to injection (wrote a type, no `+let+`; <<injected-behavior>>
 [,souther]
 ----
 behavior findMember : (id: MemberId) -> Member | NoSuchMember | CorruptStoredData
-    constructs NoSuchMember, CorruptStoredData
 ----
 
 generates, conceptually:
 
 [,java]
 ----
-public abstract class FindMember implements Behavior<MemberId, FindMemberResult> {
+public abstract static class FindMember implements Behavior<MemberId, FindMember.Result> {   // a member of $Behavior
     protected FindMember() {}
-    protected final NoSuchMember      NoSuchMember()      { ... }   // only declared unit cases
-    protected final CorruptStoredData CorruptStoredData() { ... }
+    protected final NoSuchMember      $construct$Declared$demo$NoSuchMember()      { ... }   // only declared unit cases
+    protected final CorruptStoredData $construct$Declared$demo$CorruptStoredData() { ... }
     // apply(input) is inherited from Behavior (unimplemented). An implementation overrides it.
     // A platform failure such as DB down is not a case but an exception. The implementation throws; Souther passes it through.
 }
 ----
+
+[[a-factory-is-named-for-what-it-builds]]A factory MUST be called `+$construct$+` followed by the whole identity of the type it builds, spelled as a bridge case spells a member (<<jvm-anonymous-union>>): `+Declared$+`, the declaring module with `+$+` for each dot, `+$+`, and the type's name as the model writes it. It is the name of an operation on the type and not the type's name. The base's methods are one scope, which holds `+apply+`, what every class has of `+Object+`, and the factory of every type the behavior builds, and a type may be called `+apply+` or `+hashCode+`, or what a type of another module in the same `+constructs+` is called; named after the type alone, the first is two methods of one descriptor and the others are two a Java call cannot tell apart. The name holds `+$+`, so it is no name of a model's and none of Java's, it is the same whatever else the behavior builds, and two types are two names.
 
 Java `+extends+` this and implements `+apply+` (<<java-example>>). Success values (such as `+Member+`) are assembled by the decoder; failure cases are created by the inherited `+protected+` factory. Because a data's constructor is non-public, the implementation may be placed outside the generated package (in any package). An output case that is not a unit or that carries an invariant gets no factory and is obtained via the decoder.
 
@@ -3668,7 +3687,7 @@ A row waiting for an implementation is held all the same. The values are written
 
 What is held is decided by what the row wrote, and an arm is part of what it wrote. A bare case name naming a unit case states the whole answer — a unit case has one value, so naming it is writing it — and such a row is held like any other. This is the same reading of an arm as <<ensures>>'s: an arm is a reference to the answer, so `+ensures NotFound -> id > 0+` is decided by a row stating an input and that arm, with no construction written.
 
-Where only one side is written there is no relation to hold. A `+_+` row of a `+fake+` states no input, and a `+with+` supplies an answer for whatever it is asked; what either states is held where the behavior answers.
+Where only one side is written there is no relation to hold here. A `+_+` row of a `+fake+` states no input, and a `+with+` supplies an answer for whatever it is asked; what either answers is held when it is called, to the arguments of that call, by the same check, where and as the implementation it stands in for would have been held. [[a-stand-in-is-held-whoever-implements-the-behavior]]What a stand-in answers MUST be held as the implementation it takes the place of would have been held, whoever implements that behavior. A behavior with a body checks its answer in that body, and no code calling it checks it again, so a stand-in for one runs that check itself, to the clause of the module that declares the behavior. What Java supplies for an injected behavior is checked where the code calling it takes the answer back, in whichever module that code is (<<an-answer-from-outside-is-checked-wherever-it-enters>>), and a stand-in for one leaves the check there, so it is not run a second time. Which of the two a stand-in is answers to the module declaring the behavior and not to whatever calls the stand-in: one stand-in is called by the code of the module whose row it is, and by a stage another module declares that a composition hands it to. A stand-in that is never called is held to nothing. A row stopped by such a check stops as one stopped by any other check does (<<e1905>>).
 
 A table with a refused row answers nothing wherever else it is read. Nothing stands in with it (<<example-fakes>>), and it is not compared with the rows recorded for the behavior (<<stand-in-and-recorded-row-agree>>): that comparison names neither side as the right one, and this has already named one. The two cannot both be said about one pair.
 
@@ -5212,10 +5231,14 @@ A declaration is emitted as classes and methods, and a class file has structural
 
 Two more come from names rather than sizes:
 
-* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A behavior capitalizes into a class name (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), and a member joining a union from outside becomes a bridge case (<<bridge-case>>) — three ways to arrive at a name, and a model may already have declared it;
-* [[a-field-does-not-collide-with-an-object-method]]a field MUST NOT be named after a no-argument method of `+Object+`, whose accessor the generated class already has (<<jvm-product>>).
+* [[no-two-declarations-become-one-class]]no two declarations of a module may emit one class. A name the compiler makes up is no declaration's (<<a-generated-name-is-no-declarations-name>>), so the one pair that comes to one class is two behaviors whose names differ in the case of their first letter alone, both capitalizing into one class name (<<jvm-behavior>>). Two class names that differ only in case are refused as one class as well, and so are two modules of one compilation where a name of one, or a name it is under, differs only in case from one of the other, at the later of the two — `+shop+` and `+Shop+`, and `+shop.order+` and `+Shop.customer+` too, which are under `+shop+` and `+Shop+`: a class is a file and each part of a module's name a directory wherever classes are written out, a file system that ignores case, as macOS and Windows do by default, stores `+Admit.class+` and `+admit.class+` as one file, and what a module compiles to is not to depend on the disk it is written to. The names compared are the ones written, a class's and a package's as <<a-word-java-keeps-is-written-with-a-dollar>> spells them, and not the model's: `+shop.int+` is written under `+shop/int$+`, which no disk takes for `+shop/INT+`, so the two modules stand together, while `+shop.record+` and `+shop.Record+`, written as they are, do not. So a `+data Admit+` beside a `+data admit+` is refused. Case is compared as each character's simple uppercase mapping followed by that one's simple lowercase mapping, from the Unicode version case conversion is fixed to (<<stdlib-string>>), so `+σ+`, `+ς+` and `+Σ+` are one letter here. The rule is the language's own and the table of no file system: it says which names a module may hold together on any machine, and not that two names it keeps apart are two files on every disk.
+* [[no-class-is-named-as-a-package]]no class a type is emitted as may be called what a module's package is called, or what a package that one is under is called (<<e2111>>). The Java Language Specification holds a class and a package of one name to be one name declared twice (§7.1), so beside a `+data Order+` of `+module demo+` there is no `+module demo.Order+` and no `+module demo.Order.shipping+`: the JVM holds the class and the package together, and Java source then names neither. The name is not changed to make room, since a type called `+Order+` that Java reads as `+Order$+` because of a module written elsewhere would be a name decided by what else is compiled. It is asked of every module the compilation declares or reads off the class path, and of the class path by name: whether it holds a class called what a package of this module is called, which is one question for each part of the module's name. A class path lists nothing, and asking it after every type would be a question to each of its entries for each type, so a package of Java's own classes there, and a Souther module there that this compilation imports nothing of, are outside what is asked. A directory classes are written to is asked as well, because two compiles into one directory are where a module the second imports nothing of still comes to stand beside its classes: a compile MUST NOT write a class beside a package of its name, or a class into a package of the name of a class, that another source is recorded as having written there, and writes nothing where it would.
 
-The first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met.
+One more comes from the libraries the classes run on:
+
+* [[no-module-is-in-a-package-of-a-library]]no module's package may be a package generated code names a class of a library in — the souther-runtime's, Raoh's, and those of the libraries whose values a decoder reads (<<e2112>>). The JVM would load a module's classes there beside the library's; the rule is the compiler's, because the check of what a class runs on (<<generated-classes-run-on-their-compilers-runtime>>) tells a library's class by its package alone, and would take a module's class there for the library's. Only those packages are refused, matched whole: `+module net.unit8.raoh.demo+` is in a package no library has, and no namespace of a library is reserved beyond the packages it has.
+
+Of the three sizes, the first is decided at the declaration, before anything is emitted. The other two are not known until the code is written, and are reported as the definition being emitted when the limit was met. The rules of names and of a library's packages are decided by the check of the module, before anything is emitted.
 
 [[a-pattern-runs-as-a-machine-a-class-holds]]A pattern (<<string-patterns>>) is run as a machine the compiler builds from what the pattern means and writes into the class, and that machine, written out, MUST be within the characters a generated class is given for one pattern (<<e2109>>). No text decides a match: a class runs the machine and hands no pattern text to an engine. The text the author wrote may be kept beside it, as what a decoder's failure quotes (<<decoder-error>>), and is never read to decide one. So whether a string is one of a pattern's strings is answered by walking the machine over the string once: for a given pattern the time is proportional to the string's length and no stack grows with it. Where the compiler can afford to make the machine deterministic a character costs one step, and where it cannot the class runs the machine the pattern's shape builds instead, which answers the same. Which of the two a class holds is not a limit. Every admitted pattern has a machine (<<a-pattern-is-admitted-within-three-limits>>), so what can put one past this is how many characters its machine takes written out, which turns on how large the sets the pattern writes are and not on its states alone.
 
@@ -5224,16 +5247,24 @@ The first is decided at the declaration, before anything is emitted. The other t
 
 The artifacts target Java 25 or later, which is also what the compiler is built and run on.
 
-A name reaches the class file as it was written. What a class file may hold is an unqualified name, which admits a Unicode character generally and excludes `+.+`, `+;+`, `+[+` and `+/+` (and `+<+` and `+>+` in a method name) — none of which spells a Souther name (<<identifier>>). So a model written in Japanese is emitted in Japanese, and nothing is escaped or romanized.
+A name reaches the class file as it was written. What a class file may hold is an unqualified name, which admits a Unicode character generally and excludes `+.+`, `+;+`, `+[+` and `+/+` (and `+<+` and `+>+` in a method name) — none of which spells a Souther name (<<identifier>>). So a model written in Japanese is emitted in Japanese, and nothing is romanized.
 
-What a class file holds and what Java source can write are two different limits, and neither contains the other. Souther's alphabet and Java's identifier rules do not coincide: each admits characters the other does not, and each is read against its own Unicode version. A name outside what Java writes is still emitted and still loads; what it costs is that Java code cannot name it — and Java names a generated type where it implements an injected behavior or calls a decoder (<<java-example>>). A model whose types are reached from Java is spelled in characters Java can write, which is the author's decision at the boundary and not a rule the compiler enforces on every name in the language.
+[[a-word-java-keeps-is-written-with-a-dollar]]One kind of name is not emitted as written: a word Java keeps for itself. The JVM loads a class called `+int+` in a package called `+new+`, and no Java source can refer to either, which a module whose behaviors Java implements cannot afford. Such a name MUST be emitted with `+$+` written after it, and which words those are depends on what the name is the name of, as it does in Java:
+
+* a part of a module's name, as a part of the package: the reserved keywords Java's own specification lists (JLS §3.9), `+_+` among them, and `+true+`, `+false+` and `+null+`. `+module shop.new+` is the package `+shop.new$+`;
+* a type's name, as the class: those, and `+permits+`, `+record+`, `+sealed+`, `+var+` and `+yield+`, which Java lets a package or a method be called and not a type. `+data record+` is the class `+record$+`;
+* a field's name, as the component, the field and the accessor: the first list, and the eight names of <<a-field-java-keeps-a-component-off>>. A field called `+class+` is read as `+value.class$()+`, and one called `+record+` as `+value.record()+`.
+
+The lists are fixed, and are of Java 25, the version the classes target: a word a later Java keeps is not added under the same boundary revision. The rule is a function of the name and the place it stands in and of nothing else, so every compile — the CLI's, the annotation processor's, one made against the compiled classes of another project — arrives at the same class for the same declaration. `+$+` is in no name a model declares, so the name written is no other declaration's. Only the JVM's name changes: the model, the JSON a value is carried as, a decoder's error path and every diagnostic say the name as written, and a name the compiler makes up around a declaration's (`+$Behavior$New$Impl+`, a bridge case) holds it as written, being a longer name that is no word of Java's.
+
+What a class file holds and what Java source can write are two different limits, and neither contains the other. Souther's alphabet and Java's identifier rules do not coincide: each admits characters the other does not, and each is read against its own Unicode version. A name outside what Java writes for that reason is not rewritten: which characters a Java identifier holds is a property of the JDK that reads it, and a name that changed with the JDK would be no fixed name. It is still emitted and still loads; what it costs is that Java code cannot name it — and Java names a generated type where it implements an injected behavior or calls a decoder (<<java-example>>). A model whose types are reached from Java is spelled in characters Java can write, which is the author's decision at the boundary and not a rule the compiler enforces on every name in the language. The annotation processor is the one compile that cannot emit such a name, since javac's own file interface makes no class a Java source could not name (<<the-processor-writes-all-classes-or-none>>).
 
 The class-file version of the generated `+.class+` is fixed at Java 25 (major 69). It MUST NOT be left to the default of the JDK running the backend: pinning is what makes the floor a decision rather than a property of whichever JDK ran the build. souther-runtime is on the artifact side and is compiled to the same target.
 
 [#jvm-nullness]
 === Nullness
 
-No generated value is ever null. Absence is `+Option+` (<<optional>>), a failure is a case of the output union (<<unmarked-sum>>), and a collection holds neither a null key nor a null value — so no accessor, factory, codec or `+apply+` hands one back.
+No generated value is ever null. Absence is `+Option+` (<<optional>>), a failure is a case of the output union (<<unmarked-sum>>), and a collection holds neither a null key nor a null value — so no accessor, factory, codec or `+apply+` hands one back. A null a host hands over is refused where it would enter, at whatever depth it stands (<<a-value-java-hands-over-is-let-in-as-its-type>>).
 
 Every generated class carries JSpecify's `+@NullMarked+`, and souther-runtime carries it on its own packages, so a consumer's compiler knows that too. It matters most where a compiler acts on it: Kotlin reads the annotation off the class file and types what it names as non-null, where without it the type is a platform type and a null check is neither required nor possible. The annotation is read by name, so the JSpecify jar need not be on the consumer's classpath.
 
@@ -5258,7 +5289,8 @@ public final class Submitted extends java.lang.Record {
     // ...
     private final LocalDateTime submittedAt;
 
-    Submitted(...) { ... }                    // canonical, package-private
+    private Submitted(...) { ... }            // canonical, private
+    public static synthetic Submitted new:inside(...)    // what generated code builds through
 
     public Employee applicant() { ... }       // one accessor per component
     public String toString() { ... }          // Submitted[applicant=..., ...]
@@ -5271,7 +5303,9 @@ Every data gets a public read accessor per field (<<field-visibility>>), so an e
 
 `+toString+` prints the record form, `+Submitted[applicant=..., estimatedCost=...]+`. It is generated rather than inherited: `+java.lang.Record+` declares it abstract, so a class without one would throw `+AbstractMethodError+` when anything printed the value. `+equals+` / `+hashCode+` are generated over the components as well, and compare a `+Decimal+` by value rather than by scale (<<primitives>>) — a record's shape does not dictate what equality means.
 
-A field MUST NOT be named after a no-argument method of `+Object+` (`+toString+`, `+hashCode+`, `+getClass+`, `+clone+`, `+finalize+`, `+notify+`, `+notifyAll+`, `+wait+`): the accessor would collide with a method the class already has. It is a compile error where the field is written, as a record component of that name is in Java. `+equals+` is not among them — `+equals()+` and `+equals(Object)+` are different methods — and is allowed, as Java allows it as a component name.
+[[a-field-java-keeps-a-component-off]]A field is called on the class what the model calls it, except where it is a word Java keeps (<<a-word-java-keeps-is-written-with-a-dollar>>) and with eight exceptions of the record's own. Java keeps a record component off the names of the no-argument methods of `+Object+` — `+clone+`, `+finalize+`, `+getClass+`, `+hashCode+`, `+notify+`, `+notifyAll+`, `+toString+`, `+wait+` — since its accessor would be a second declaration of a method the class already has. A field of one of those names MUST be emitted with `+$+` written after it: the component, the field behind it and the accessor are `+hashCode$+`, on the class and on the interface of a sum every case of which holds it, and Java reads it as `+value.hashCode$()+` and binds it in a record pattern like any other component. `+$+` is in no name a model declares (<<a-generated-name-is-no-declarations-name>>), so the name is neither another field's nor the method's, and `+value.hashCode()+` stays the hash of the value. The list is fixed: it is the one the Java Language Specification gives, and a name is not added to it for being awkward. `+equals+` is not on it — `+equals()+` and `+equals(Object)+` are different methods — and is emitted as it is written, as Java allows it as a component name.
+
+The name is the class's and nobody else's. A model reads the field as `+hashCode+`, the derived codecs read and write the key `+"hashCode"+` (<<codec-generation>>), a decoder's failure is reported at the path `+/hashCode+`, `+toString+` prints `+hashCode=...+`, and a diagnostic quotes what was written.
 
 A framework that constructs records reflectively — Jackson, given a generated type as a request body — can reach the canonical constructor and build a value without passing the invariant `+__construct+` runs. Construction authority is governed by declaration rather than by visibility, and the same value was already reachable through `+setAccessible+`; what is guaranteed is what a decoder admits (<<decoder>>), not what reflection cannot forge.
 
@@ -5284,7 +5318,7 @@ A generated data, a newtype and a tuple compare with their own kind and nothing 
 
 A `+List+`, a `+Set+` and a `+Map+` implement the JDK interfaces of those names, and a foreign implementation may be on the other side of an `+equals+`. A `+List+` therefore keeps the `+List+` contract — elements compared by their own `+equals+` — because a list that compared them by value equality would be equal to a JDK list that was not equal back. The language's question is answered by a separate pair of methods the runtime calls.
 
-Reading one is not comparing two. `+Map.get+`, `+Map.containsKey+` and `+Set.member+` read the collection they are given by the index it carries: every collection Souther builds is indexed by value equality, and so is the `+Set+` a field decodes into. A `+Map+` a field decodes into is a JDK map, and a boundary map's key is a `+String+`, a temporal, an enumeration or a newtype over one of those (<<collections>>) — for each of those the two agree. A `+java.util.Map+` handed in from Java with some other key is answered by its own index. Comparing two collections normalizes both first, since Java's equality is finer and a foreign collection may hold two elements the language calls one.
+Reading one is not comparing two. `+Map.get+`, `+Map.containsKey+` and `+Set.member+` read the collection they are given by the index it carries, and every `+Set+` and `+Map+` the domain holds is one the runtime built, indexed by value equality: one Java hands over is built again as it is let in (<<a-value-java-hands-over-is-let-in-as-its-type>>), and a decoder builds one as it reads. A `+java.util.Set+` or `+Map+` reaching a read is a fault of the code that let it through, and is refused rather than answered by Java's index. Comparing two collections normalizes both first, since Java's equality is finer and a foreign collection may hold two elements the language calls one — a value compared with one Java holds is a question Java can still ask.
 
 A `+Set+` and a `+Map+` cannot do both. Which element a set holds and which key a map finds is decided by the hash the trie is indexed by, and there is one index, not two: `+contains+` and `+get+` answer the language's question, and `+equals+` and `+hashCode+` follow them rather than the elements' own. Against a foreign `+java.util.Set+` holding the same `+Decimal+` at another scale, `+equals+` is therefore not symmetric. Only Java interop can build that pair — a set Souther built is compared with a set Souther built — and the alternative would be a set whose `+contains+` found an element and whose hash said it was not there.
 
@@ -5302,13 +5336,17 @@ A case may itself be a sum (<<sum-data>>), and then its interface extends the ou
 
 An exposed data gets a per-source acquisition API. What is returned is a Raoh Decoder / Encoder (`+Decoder<I, T>+` is `+I -> Result<T>+`).
 
+The API is on a member type of the data's class, `+$Codec+`, and not on the class itself: `+TravelRequest.$Codec.decoder()+`. The members of the class are the model's — a field `+encoder+` is read as `+request.encoder()+` — and `+$Codec+` is a name no declaration of a model can be written with, so no field can be called what the codecs are asked of. The member type is as visible as the class and declares nothing but these methods.
+
 [,text]
 ----
-public static Decoder<Map<String,Object>, TravelRequest> decoder()      // Map (raoh-core; a newtype is Decoder<Object,T>)
-public static Decoder<JsonNode, TravelRequest> jsonDecoder()            // JSON (raoh-json)
-public static Decoder<Record, TravelRequest> recordDecoder()            // DB row (raoh-jooq)
-public static Encoder<TravelRequest, Map<String,Object>> encoder()      // object/sum -> Map (JSON via valueToTree at the boundary)
-// newtype encodes to a bare scalar. e.g. MemberId.encoder() : Encoder<MemberId, String>
+public static final class $Codec {      // TravelRequest.$Codec
+    public static Decoder<Map<String,Object>, TravelRequest> decoder()      // Map (raoh-core; a newtype is Decoder<Object,T>)
+    public static Decoder<JsonNode, TravelRequest> jsonDecoder()            // JSON (raoh-json)
+    public static Decoder<Record, TravelRequest> recordDecoder()            // DB row (raoh-jooq)
+    public static Encoder<TravelRequest, Map<String,Object>> encoder()      // object/sum -> Map (JSON via valueToTree at the boundary)
+}
+// newtype encodes to a bare scalar. e.g. MemberId.$Codec.encoder() : Encoder<MemberId, String>
 ----
 
 The concrete implementation is generated directly as bytecode by the ClassFile backend from Raoh combinators (<<codec-generation>>). Nothing in souther-runtime calls Raoh — the dependency is the generated code's — and souther-runtime declares it, because that is where a project and everything downstream of it resolve it from without being asked to name a version. `+jsonDecoder()+` / `+recordDecoder()+` are generated only when the data's shape supports it (<<codec-generation>>; JSON for a shape without temporal, `+Record+` for a flat shape). `+decoder()+` (bare values / Map) is always generated.
@@ -5316,23 +5354,29 @@ The concrete implementation is generated directly as bytecode by the ClassFile b
 [#jvm-behavior]
 === behavior
 
-A fn- or `+>->+`-implemented behavior is generated as a public interface named after the behavior (first letter capitalized), with the implementation in a `+<BehaviorName>$Impl+` class. Capitalizing is Unicode 18.0.0's simple uppercase mapping of the name's first character, one character to one, and a character with no mapping stays as it is: `+ßumme+` stays `+ßumme+` and `+引き当てる+` stays `+引き当てる+`. The version is the language's and not the platform's, because the class name is what another module links against. Java declares the behavior by the interface name and never names the implementation. A single-input behavior's interface extends `+Behavior<In, Out>+` (so it composes with `+>->+` and its `+apply+` is typed by inheritance); an interface for any other input count is standalone and declares the typed `+apply+` directly — `+apply(A, B, …)+` for several inputs, `+apply()+` for none. The interface carries a static factory: `+of()+` for a behavior with an empty requirement set, or `+bind(...)+` taking one implementation per requirement.
+A fn- or `+>->+`-implemented behavior is generated as a public interface named after the behavior (first letter capitalized), a member type of the class `+$Behavior+` that is generated in the module's package to hold the module's behaviors and nothing else. So a behavior `+handle+` of a module `+demo+` is `+demo.$Behavior.Handle+` to Java, which imports it and writes `+Handle+`; its binary name is `+demo.$Behavior$Handle+`, and the implementation is the class `+demo.$Behavior$Handle$Impl+`. Capitalizing is Unicode 18.0.0's simple uppercase mapping of the name's first character, one character to one, and a character with no mapping stays as it is: `+ßumme+` stays `+ßumme+` and `+引き当てる+` stays `+引き当てる+`. The version is the language's and not the platform's, because the class name is what another module links against. Java declares the behavior by the interface name and never names the implementation. A single-input behavior's interface extends `+Behavior<In, Out>+` (so it composes with `+>->+` and its `+apply+` is typed by inheritance); an interface for any other input count is standalone and declares the typed `+apply+` directly — `+apply(A, B, …)+` for several inputs, `+apply()+` for none. The interface carries a static factory: `+of()+` for a behavior with an empty requirement set, or `+bind(...)+` taking one implementation per requirement.
 
 [,text]
 ----
-var handle = Handle.bind(new JdbcFindMember(dataSource));   // Handle is the interface; bind builds Handle$Impl
+import demo.$Behavior.Handle;
+
+var handle = Handle.bind(new JdbcFindMember(dataSource));   // Handle is the interface; bind builds its implementation
 ----
 
 An injected behavior (a `+behavior+` with no `+let+`) is instead an abstract class the Java implementation extends (<<java-base-class>>), not an interface.
 
-The generated names are derived from the behavior name (first letter capitalized). Because a data name already starts with a capital, a behavior `+quote+` becomes a type `+Quote+`, colliding with a `+data Quote+` in the same module. This is a compile error; rename one to distinguish them.
+[[a-generated-name-is-no-declarations-name]]A name the compiler makes up holds a `+$+`, which no name in a source does (<<identifier>>), so what is generated for a behavior takes no name a declaration of the module could have. A behavior `+quote+` is `+demo.$Behavior.Quote+` and a `+data Quote+` beside it is `+demo.Quote+`: two classes of one package, and a module declaring both compiles. The module stays one package, so what is generated for a behavior reaches a data the module does not expose as the module itself does. Which names a model may use does not depend on what is generated from it, and adding a declaration renames nothing generated for another. What is still one class is two behaviors whose names differ in the case of their first letter alone, `+bill+` and `+Bill+`, since both capitalize to `+Bill+`; that is a compile error (<<no-two-declarations-become-one-class>>).
 
 [#jvm-construction-privacy]
 === Preventing exposure of construction authority
 
-A data's constructor is non-public (package-private): nothing reaches the fields without the invariant. The checked entry `+__construct+` is public for an exposed data and non-public otherwise, so a construction declared in another module (<<closed-construction>>) has the path its declaration names, and a data a module keeps to itself has none. The Java implementation of a behavior with no implementation extends the generated abstract base class (<<java-base-class>>) and constructs failure cases via the base's `+protected+` factories; it may be placed outside the generated package.
+A data's constructor is private: nothing reaches the fields without the invariant. [[the-domains-entry-is-no-name-a-host-can-write]]Generated code builds a value and calls a behavior's implementation through the domain's entries, which MUST be named so that no Java or Kotlin source can write the name: each is the name of the entry a host calls with `+:inside+` after it — `+new:inside+` beside a value class's constructor, `+__construct:inside+` beside `+__construct+`, `+apply:inside+` beside a behavior implementation's `+apply+`. A member a host has no business calling at all is named the same way or is not reachable from a host's source: the check of what a behavior ensures and of a newtype's invariant, a module's helpers, and the factory of a lambda's class, whose constructor and shared instance are private. A step of a decoder's reading is reached from that decoder's class alone, and is private to it. The JVM takes a `+:+` in a method's name and the Java and Kotlin grammars do not, so a host can neither call one nor override it, and they are public and synthetic, which lets the generated code of any module reach them and keeps them out of what a host reads as API. Every other member a host can name lets in what it is handed (<<a-value-java-hands-over-is-let-in-as-its-type>>), reads it through a derived decoder, reads or writes out a value the domain holds, or builds what holds nothing of the host's. The boundary is what the language can write, not the JVM's access control: reflection, method handles, `+Unsafe+` and code written as bytecode reach these entries, as they reach a private constructor, and are outside what this guards. The checked entry `+__construct+` is public for an exposed data and non-public otherwise, so a construction declared in another module (<<closed-construction>>) has the path its declaration names, and a data a module keeps to itself has none. The Java implementation of a behavior with no implementation extends the generated abstract base class (<<java-base-class>>) and constructs failure cases via the base's `+protected+` factories; it may be placed outside the generated package.
 
-What is guaranteed to Java is that no unvalidated value can be created — not that no value can be created. `+decoder()+` is public API (<<jvm-codec>>) and `+__construct+` is public for an exposed data, so Java may build one at any time; the invariant is checked on both paths (<<invariant-on-construct>>), a decode violation becoming a `+Result+` failure. A unit data ignores input and decodes (<<codec-generation>>), so its `+decoder()+` lets anyone construct it — but a unit data has nothing to validate.
+[[a-value-java-hands-over-is-let-in-as-its-type]]A value a host hands to the domain MUST be let in as the value of its type the runtime holds, or refused. That is an argument of a behavior's public `+apply+`, a field handed to `+__construct+`, to a bridge case's public constructor or to an injected behavior's base-class factory, and what an injected behavior answers. A `+null+` is refused at every position. A value the domain keeps as it was handed is one of a class no host can make: its carrier class itself, or a member of a sealed hierarchy this compiler closed. So a value of a subclass of its carrier is refused, as a `+BigDecimal+` a host extended would bring its own arithmetic and equality in. Text is let in as a `+String+` is (<<string-canonical>>), and a `+List+`, `+Set+` or `+Map+` is built again as the runtime's own collection, its members let in by their own types — so nothing the host still holds reaches into the domain, and a set or map Java built by its own equality holds what the language's equality says it holds. A refusal aborts (<<jvm-abort>>). A type that appears at a host boundary is one whose concrete representation of a value at that boundary is settled, so a function, a tuple, a `+Rational+` or a type still being inferred reaching one is a fault of the compiler and not of the model.
+
+[[what-the-domain-built-is-not-let-in-again]]A value the domain built MUST NOT be let in again. Generated code, a module's own or another's, calls a behavior and builds a value through the domain's entries (<<the-domains-entry-is-no-name-a-host-can-write>>), which hold the declaration's clauses — `+requires+`, `+ensures+`, the invariant — and skip the letting in, since what they are handed is what generated code made. A value of another module's type is built through its `+__construct:inside+` even where it declares no invariant, so an invariant its module comes to declare is held without the caller being built again. A derived decoder builds the runtime's own collections as it reads, so what it hands on is already what the domain holds. Every `+Set+` and `+Map+` the domain holds is therefore one the runtime built, and reading one asks the language's equality (<<jvm-collection-equality>>).
+
+What is guaranteed to Java is that no unvalidated value can be created — not that no value can be created. `+$Codec.decoder()+` is public API (<<jvm-codec>>) and `+__construct+` is public for an exposed data, so Java may build one at any time; the invariant is checked on both paths (<<invariant-on-construct>>), a decode violation becoming a `+Result+` failure. A unit data ignores input and decodes (<<codec-generation>>), so its `+decoder()+` lets anyone construct it — but a unit data has nothing to validate.
 
 Reflection, Unsafe, and bytecode manipulation are out of scope for guarantees.
 
@@ -5354,23 +5398,23 @@ A failure of the virtual machine itself is not renamed to this. Running out of m
 [#jvm-anonymous-union]
 === A behavior output's anonymous union
 
-When a behavior's output is an anonymous union (`+-> Member | NoSuchMember+`), a sealed interface representing that union is generated. Its name is the behavior's class name (first letter capitalized; <<jvm-behavior>>) plus `+Result+`, i.e. `+<BehaviorName>Result+`; `+permits+` lists the union's leaf cases, and each case data implements it. An anonymous union has no common supertype (<<asymmetric-interop>>), so this lets Java receive it as a single return type and exhaustively check with `+switch+`.
+When a behavior's output is an anonymous union (`+-> Member | NoSuchMember+`), a sealed interface representing that union is generated. It is the member type `+Result+` of the behavior's class (<<jvm-behavior>>), `+<BehaviorName>.Result+` to Java and `+$Behavior$<BehaviorName>$Result+` as a binary name; `+permits+` lists the union's leaf cases, and each case data implements it. An anonymous union has no common supertype (<<asymmetric-interop>>), so this lets Java receive it as a single return type and exhaustively check with `+switch+`.
 
 [,java]
 ----
-// when findMember is -> Member | NoSuchMember
-sealed interface FindMemberResult permits Member, NoSuchMember {}
-// Member and NoSuchMember implement it; the injected behavior's abstract base FindMember implements Behavior<MemberId, FindMemberResult>
+// when findMember is -> Member | NoSuchMember; inside the generated FindMember
+sealed interface Result permits Member, NoSuchMember {}
+// Member and NoSuchMember implement it; the injected behavior's abstract base FindMember implements Behavior<MemberId, FindMember.Result>
 ----
 
 There are two cases where it is not generated. If the output is a named sum data, that is itself a sealed interface (<<jvm-sum>>) and is the return type. If the output is a single case, that case type is the return type.
 
-One data type may appear in the output of multiple behaviors, so it may implement several `+<BehaviorName>Result+` at once. The output of a `+>->+` composition behavior (the folded sum of mainline and departed; <<type-routing>>) is also an anonymous union, generated by the same rule from the composition name.
+One data type may appear in the output of multiple behaviors, so it may implement several `+<BehaviorName>.Result+` at once. The output of a `+>->+` composition behavior (the folded sum of mainline and departed; <<type-routing>>) is also an anonymous union, generated by the same rule from the composition name.
 
-`+<BehaviorName>Result+` takes a class name in this module, so it is subject to the rule every other name this module emits is subject to (<<bridge-case>>): a `+data BillResult+` beside a `+behavior bill+` whose output is a union is a compile error, and so is a `+behavior billResult+` beside it. Two result unions cannot collide with each other, their behaviors having already been refused for capitalizing into one class (<<jvm-behavior>>).
+The union is named inside its behavior's class, so it takes no name of the module's (<<a-generated-name-is-no-declarations-name>>): a `+data BillResult+` or a `+behavior billResult+` beside a `+behavior bill+` whose output is a union is a module like any other, and so is a behavior named `+result+`, whose own union is `+Result.Result+`.
 
 [#union-encoder]
-The generated type carries an `+encoder()+` (<<jvm-codec>>) that dispatches its members by the discriminator `+"type"+`, like a sum over the same leaves (<<sum-discrimination>>). It has to: a member's own encoder writes no discriminator — only the union it sits in knows which member it is — so a behavior answering `+-> Member | NoSuchMember+` would otherwise put out a form nothing could tell apart. What each member writes is what <<sum-discrimination>> says a case of that shape writes. A member that is a product lays its fields flatly beside `+"type"+`; a unit writes `+"type"+` alone; a member whose own representation is not an object — a primitive, a newtype — goes under `+"value"+` beside it. A union every one of whose members is a unit data is an enumeration and travels as the member's name, a bare string, exactly as the named sum over those leaves does. A member reaching the union through a bridge case is read out of it first, so the bridge case appears in no external representation and still carries no codec of its own. A member declaring a field named `+"type"+` is refused, as a sum's case is (<<discriminator-field>>).
+The generated type carries a `+$Codec.encoder()+` (<<jvm-codec>>) that dispatches its members by the discriminator `+"type"+`, like a sum over the same leaves (<<sum-discrimination>>). It has to: a member's own encoder writes no discriminator — only the union it sits in knows which member it is — so a behavior answering `+-> Member | NoSuchMember+` would otherwise put out a form nothing could tell apart. What each member writes is what <<sum-discrimination>> says a case of that shape writes. A member that is a product lays its fields flatly beside `+"type"+`; a unit writes `+"type"+` alone; a member whose own representation is not an object — a primitive, a newtype — goes under `+"value"+` beside it. A union every one of whose members is a unit data is an enumeration and travels as the member's name, a bare string, exactly as the named sum over those leaves does. A member reaching the union through a bridge case is read out of it first, so the bridge case appears in no external representation and still carries no codec of its own. A member declaring a field named `+"type"+` is refused, as a sum's case is (<<discriminator-field>>).
 
 [,text]
 ----
@@ -5388,11 +5432,11 @@ A case class receives the unions it belongs to when *its own* module is generate
 [,java]
 ----
 // when owed is -> Yen | NothingOwed, with Yen imported from `up`
-sealed interface OwedResult permits NothingOwed, YenCase {}
-public record YenCase(up.Yen value) implements OwedResult {}
+sealed interface Result permits NothingOwed, $Case$Declared$up$Yen {}   // inside the generated Owed
+public record $Case$Declared$up$Yen(up.Yen value) implements Owed.Result {}
 ----
 
-The bridge case is named `+<MemberName>Case+`, and there is one per member per module: it implements every `+<BehaviorName>Result+` of this module the member belongs to. That is the rule a local case class already follows — what differs between the two is not what membership means but which module owns a class it can be put on.
+The bridge case is a class of this module's package named after the whole of what its member is: `+$Case$Primitive$<Name>+` for a primitive, `+$Case$Language$<Name>+` for a case the language itself gives, and `+$Case$Declared$<module>$<Name>+` for a type a module declares, that module's dots written `+$+`. So `+Int+` is `+$Case$Primitive$Int+` and `+inventory.stock.NotFound+` is `+$Case$Declared$inventory$stock$NotFound+`; no part of a module's name and no type's name holds a `+$+`, so the last part is the type and the ones before it its module. Nothing is counted and nothing is hashed: the name is decided by the member alone, the same in every compile. There is one per member per module: it implements every `+<BehaviorName>.Result+` of this module the member belongs to. That is the rule a local case class already follows — what differs between the two is not what membership means but which module owns a class it can be put on.
 
 |===
 | Member | Where its result-union membership sits
@@ -5401,7 +5445,7 @@ The bridge case is named `+<MemberName>Case+`, and there is one per member per m
 | a primitive, or an imported data | a bridge case this module emits
 |===
 
-A bridge case takes a class name in this module, so it is subject to the rule every other name this module emits is subject to: no two of them may be one class. `+YenCase+` is a name a model may well have declared, and so are `+IntCase+` and `+DateCase+`, so the collision is reported where it happens rather than the names reserved — a name nothing collides with stays available. Three ways to collide: with a data this module declares, with the class a behavior capitalizes into (<<jvm-behavior>>), and with another bridge case, which is two types of one spelling from two modules, members of two different unions of this module. Within one union the member-name rule (<<union-member>>) has already refused them.
+A bridge case's name is no declaration's (<<a-generated-name-is-no-declarations-name>>), and two members are two names: a `+Yen+` imported from `+up+` and one imported from `+other+` are two cases, members of two different unions of this module, and a `+data YenCase+` or a `+data IntCase+` beside them is a data like any other. Within one union the member-name rule (<<union-member>>) has already refused two members of one spelling.
 
 A bridge case has no codec. Belonging to a union does not change a member's own external representation, so a consumer that has switched to a bridge case takes the value out and uses the codec the member itself carries (<<jvm-codec>>). A consumer that wants the answer as the union writes it asks the union instead (<<union-encoder>>), which is where the discriminator no member writes on itself comes from.
 
@@ -5417,7 +5461,7 @@ The bridge case is a JVM form. It is not a Souther type, it is not written in a 
 
 The two forms meet at exactly two places. A behavior's return puts the Souther value it answers with into its declared union's JVM form; a call takes it back out before the result is used. Both walk the union's members, which are known where they are emitted, so neither asks a value whether it happens to be wrapped — and because everything between the two is a Souther value, nothing is ever put into a bridge case twice. Reading a value out and putting it back gives the value that was there.
 
-The model author does not write this type name in Souther source; they only write `+-> Member | NoSuchMember+`. A Java consumer declares the behavior by its interface name (<<jvm-behavior>>) and calls `+apply+`, whose return type is `+<BehaviorName>Result+` by inheritance, then matches the cases with `+switch+` — so the consumer never writes the `+Result+` name either. It surfaces explicitly only in an injected behavior's Java implementation, which writes it as the `+apply+` return type (<<java-example>>).
+The model author does not write this type name in Souther source; they only write `+-> Member | NoSuchMember+`. A Java consumer declares the behavior by its interface name (<<jvm-behavior>>) and calls `+apply+`, whose return type is `+<BehaviorName>.Result+` by inheritance, then matches the cases with `+switch+` — so the consumer never writes the `+Result+` name either. It surfaces explicitly only in an injected behavior's Java implementation, which writes it as the `+apply+` return type (<<java-example>>).
 
 [#compiler-pipeline]
 == Compiler structure
@@ -5660,7 +5704,7 @@ Reported at the second declaration (<<a-declaration-is-made-once>>): a `+let+`, 
 so the two cannot share a spelling. Rename one.
 ----
 
-Reported where a `+let+` and a data of one module carry one name (<<a-spelling-answers-one-thing-where-a-value-is-written>>). A data is written where a value goes, so the two would be one spelling with two answers. A behavior and its implementing `+let+` are not this: they are one thing's declaration and its body.
+Reported where a `+let+` and a data of one module carry one name (<<a-spelling-answers-one-thing-where-a-value-is-written>>). A data is written where a value goes, so the two would be one spelling with two answers. A behavior and its implementing `+let+` are not this: they are one thing's declaration and its body. A behavior and a data of one name are this, and are reported at the behavior: `+Quote(n)+` would be a call of the behavior and the data applied to a value at once.
 
 [#e1013]
 === A data cannot be constructed at all
@@ -6389,8 +6433,8 @@ One report and one code, whichever failure it was, because the author reading it
 ----
 Module `lib.b` was built against the behavior `lib.c.step` as it was then, and the `lib.c` in this
 compilation offers it another way: built with was `(lib.c.rate) through
-Llib/c/Step$Impl;(Lsouther/runtime/Behavior;)V`, and it is `(lib.c.bonus) through
-Llib/c/Step$Impl;(Lsouther/runtime/Behavior;)V` here.
+Llib/c/$Behavior$Step$Impl;(Lsouther/runtime/Behavior;)V`, and it is `(lib.c.bonus) through
+Llib/c/$Behavior$Step$Impl;(Lsouther/runtime/Behavior;)V` here.
 Hint: Rebuild `lib.b` against this `lib.c`, or compile against the `lib.c` it was built with.
 ----
 
@@ -7283,7 +7327,7 @@ order.lookup: asked, answering Found
 
 Emitted at a row of a `+fake+` table whose input and output do not keep an `+ensures+` of the behavior the table stands in for (<<a-fake-row-keeps-what-the-dependency-states>>). The same rule as <<e1928>> at the other place a model writes both sides of a relation down, and told apart from it because what an author does about the two is not the same: one is what a behavior owes, the other what stands in for it while some other behavior's row runs.
 
-A `+_+` row states no input, so there is nothing here to relate its answer to; what it answers is held at the crossing into generated code, like any other answer arriving from outside.
+A `+_+` row states no input, so there is nothing here to relate its answer to; what it answers is held when it is called, to the arguments of that call (<<a-stand-in-is-held-whoever-implements-the-behavior>>).
 
 A table with such a row is not one to stand in with, as a table that will not build is not (<<example-fakes>>). A row reaching it stops without a fake and says nothing of its own: running it would put the rest of the behavior in a state the model rules out, and what the row then reported would be about a run that cannot happen.
 
@@ -7867,18 +7911,12 @@ behaviors `bill` and `Bill` both capitalize to the same JVM class `Bill` (spec j
 one so their class names differ.
 ----
 
-Reported at the second of the two (<<no-two-declarations-become-one-class>>). A declaration reaches a class name three ways — a behavior capitalizes (<<jvm-behavior>>), a union output becomes a sealed interface (<<jvm-sum>>), a foreign union member becomes a bridge case (<<bridge-case>>) — and a model may already have declared something of that name. Names are not reserved ahead of time: one nothing collides with stays available.
+Reported at the second of the two (<<no-two-declarations-become-one-class>>). What is generated for a behavior takes no name a declaration has (<<a-generated-name-is-no-declarations-name>>), so the two are always two behaviors: nothing else the compiler names can be another's name. Two class names that differ only in case are reported here too, naming both classes, and two modules of one compilation whose names, or names they are under, differ only in case at the later module, naming both modules and the two spellings.
 
-[#e2106]
-=== A field is named after a method of `Object`
+[#e2106-removed]
+=== (retired)
 
-[,text]
-----
-`hashCode` cannot be a field of `Member`: the generated class reads its fields through accessors of
-the same name, and `hashCode()` is already a method every JVM value has. Choose another name.
-----
-
-Reported at the field (<<a-field-does-not-collide-with-an-object-method>>). `+equals+` is not among them: `+equals()+` and `+equals(Object)+` are different methods, and Java allows it as a component name.
+E2106 is retired. It refused a field named after a no-argument method of `+Object+` (`+hashCode+`, `+toString+` and the six beside them), because the class a data is emitted as reads a field through an accessor of the field's name. That made a rule of one target a rule of the language: a model no JVM would ever run could not call a field `+hashCode+`. The field is a field like any other, and the class reads it through an accessor written with `+$+` after the name (<<a-field-java-keeps-a-component-off>>).
 
 [#e2109]
 === A pattern's machine is larger than a class holds
@@ -7906,6 +7944,31 @@ implementation holds a pattern to. Write it with fewer groups around each other.
 ----
 
 Reported where a `+String.matches+` pattern is read, at the pattern (<<a-pattern-is-admitted-within-three-limits>>). Each limit is said as itself: a count past the most a count may be, quoting the count; groups nested past the deepest, quoting the group opened past it; and a pattern that comes to more states than a pattern may, quoting the pattern, with the hint <<e2109>> gives. Text that is no pattern is <<e1323>> whatever limit it also goes past, so a limit is said only of a pattern the language has. The limits are the same numbers in every implementation of the language and of Raoh, so a pattern refused here is refused by each of them, and one admitted here has a machine on every carrier.
+
+[#e2111]
+=== A class and a package of one name
+
+[,text]
+----
+`Order` emits the JVM class `demo.Order`, and the classes of module `demo.Order.shipping` are in the
+package `demo.Order` or in one under it. Java does not allow a class and a package of the same name,
+so Java code cannot refer to both. Rename the type or the module.
+----
+
+Reported at the type where the module is one this compilation declares or reads; and at the `+module+` line, naming the class, where the class path holds a class called what a package of the module is called (<<no-class-is-named-as-a-package>>).
+
+[#e2112]
+=== A module is in a package of a library
+
+[,text]
+----
+The classes of module `net.unit8.raoh` are in the package `net.unit8.raoh`, which is a package of
+`net.unit8.raoh:raoh`, a library the generated classes run on. The generated classes are checked
+against the version of each library they use, and a class is told to be the library's by its
+package, so the module's classes would be checked as `net.unit8.raoh:raoh`'s. Rename the module.
+----
+
+Reported at the `+module+` line (<<no-module-is-in-a-package-of-a-library>>).
 
 [#e2301]
 === A declaration is not written in its form
@@ -8141,6 +8204,8 @@ All three of `+Behavior+` come from the declaration: `+{now}+` is `+depends on+`
 
 [,java]
 ----
+import demo.$Behavior.FindMember;
+
 // extends the abstract base FindMember generated for a behavior with no implementation (not implements).
 public final class JdbcFindMember extends FindMember {
     private final DataSource dataSource;
@@ -8150,17 +8215,17 @@ public final class JdbcFindMember extends FindMember {
     }
 
     @Override
-    public FindMemberResult apply(MemberId id) {   // the generated sealed union: Member | NoSuchMember | CorruptStoredData
+    public FindMember.Result apply(MemberId id) {   // the generated sealed union: Member | NoSuchMember | CorruptStoredData
         try (var connection = dataSource.getConnection();
              var statement = connection.prepareStatement(
                  "select id, email, display_name from member where id = ?")) {
 
             // value extraction goes through the encoder. MemberId is a newtype, so encode is a bare String.
-            statement.setString(1, MemberId.encoder().encode(id));
+            statement.setString(1, MemberId.$Codec.encoder().encode(id));
 
             try (var resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) {
-                    return NoSuchMember();                            // inherited protected factory
+                    return $construct$Declared$demo$NoSuchMember();   // inherited protected factory
                 }
                 var raw = Map.<String, Object>of(
                     "id",   resultSet.getString("id"),
@@ -8168,9 +8233,9 @@ public final class JdbcFindMember extends FindMember {
                     "displayName", resultSet.getString("display_name"));
 
                 // decode is a Raoh Result<Member>. An invariant violation maps to the CorruptStoredData case
-                return switch (Member.decoder().decode(raw, Path.ROOT)) {
+                return switch (Member.$Codec.decoder().decode(raw, Path.ROOT)) {
                     case Ok<Member> ok   -> ok.value();              // Member (mainline)
-                    case Err<Member> err -> CorruptStoredData();          // inherited protected factory
+                    case Err<Member> err -> $construct$Declared$demo$CorruptStoredData();   // inherited protected factory
                 };
             }
         } catch (SQLException e) {

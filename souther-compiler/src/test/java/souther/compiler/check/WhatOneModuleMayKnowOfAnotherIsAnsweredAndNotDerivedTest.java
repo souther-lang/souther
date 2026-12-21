@@ -4,6 +4,7 @@ import souther.compiler.ast.Ast;
 import souther.compiler.ast.Hir;
 import souther.compiler.diag.EveryShippedMessageCatalogIsCompleteAndValidTest;
 import souther.test.RepositoryJavaSources;
+import souther.test.RepositoryLayout;
 
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +56,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * holding two of them side by side, and nothing in either file said the other existed.
  */
 class WhatOneModuleMayKnowOfAnotherIsAnsweredAndNotDerivedTest {
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
+
+    /** The package the sources this names are in, as the repository names it. */
+    private static final String CHECK = "souther-compiler/src/main/java/souther/compiler/check/";
 
     /**
      * A reading of another module hands back no module.
@@ -148,22 +154,22 @@ class WhatOneModuleMayKnowOfAnotherIsAnsweredAndNotDerivedTest {
             String text = read(source);
             int at = text.indexOf("new PublishedHelper(");
             while (at >= 0) {
-                minting.add(source.getFileName().toString());
+                minting.add(REPOSITORY.nameOf(source));
                 at = text.indexOf("new PublishedHelper(", at + 1);
             }
         }
-        assertEquals(List.of("ModuleUniverse.java"), minting,
+        assertEquals(List.of(CHECK + "ModuleUniverse.java"), minting,
                 "a leave is written where publication is settled, and nowhere else");
         List<String> asking = new ArrayList<>();
         for (Path source : EveryShippedMessageCatalogIsCompleteAndValidTest.mainSources()) {
-            if (source.getFileName().toString().equals("ModuleUniverse.java")) {
+            if (REPOSITORY.nameOf(source).equals(CHECK + "ModuleUniverse.java")) {
                 continue;   // where the question is answered
             }
             if (read(source).contains(".publishedHelper(")) {
-                asking.add(source.getFileName().toString());
+                asking.add(REPOSITORY.nameOf(source));
             }
         }
-        assertEquals(List.of("Scoping.java"), asking,
+        assertEquals(List.of(CHECK + "Scoping.java"), asking,
                 "what a module offers is asked where claims are made; what an importer was left"
                         + " with is a different question and is asked of the settled answer");
     }
@@ -185,14 +191,14 @@ class WhatOneModuleMayKnowOfAnotherIsAnsweredAndNotDerivedTest {
         List<String> reached = new ArrayList<>();
         for (Path source : EveryShippedMessageCatalogIsCompleteAndValidTest.mainSources()) {
             String text = read(source);
-            if (source.getFileName().toString().equals("HelperInliner.java")) {
+            if (REPOSITORY.nameOf(source).equals(CHECK + "HelperInliner.java")) {
                 continue;   // where the rule is written
             }
             if (text.contains("publishes(")) {
-                reached.add(source.getFileName().toString());
+                reached.add(REPOSITORY.nameOf(source));
             }
         }
-        assertEquals(List.of("ModuleUniverse.java"), reached,
+        assertEquals(List.of(CHECK + "ModuleUniverse.java"), reached,
                 "publication is settled where a module becomes a reading, and asked of that");
     }
 

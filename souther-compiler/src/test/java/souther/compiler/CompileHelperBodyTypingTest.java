@@ -37,10 +37,10 @@ class CompileHelperBodyTypingTest {
                 %s
                 let f (x) = x
                 """.formatted(helper);
-        return Compiler.compile(src).containsKey("demo.F");
+        return Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f"));
     }
 
-    /** Applies {@code demo.F} to {@code in} decoded as {@code dataType}, and encodes the result back. */
+    /** Applies {@code demo.f} to {@code in} decoded as {@code dataType}, and encodes the result back. */
     private long applyToInt(String src, String dataType, long in) throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
         Object behavior = Emitted.behavior(loader, "demo", "f").getConstructor().newInstance();
@@ -198,7 +198,7 @@ class CompileHelperBodyTypingTest {
                 let nameOf (id) = findCustomer(id).name
                 let show (id, findCustomer) = Out { name = nameOf(id) }
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.Show"),
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "show")),
                 "`findCustomer`'s declared input types `id` as CustomerId");
     }
 
@@ -415,7 +415,7 @@ class CompileHelperBodyTypingTest {
                 let anyOver (k, ls: List<Line>) = List.any((l) -> l.qty > k, ls)
                 let f (l) = X(anyOver(3, [l]))
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"),
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
                 "the lambda parameter is a Line, so `l.qty > k` types `k` as Int");
     }
 
@@ -498,7 +498,7 @@ class CompileHelperBodyTypingTest {
                 let wrap (n, fallback) = if Amount(n) as a then a.value else fallback
                 let f (x) = x
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"),
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
                 "the sibling arm types `fallback` as Int");
     }
 
@@ -547,7 +547,7 @@ class CompileHelperBodyTypingTest {
                     | C -> 0
                 let f (x) = x
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"),
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
                 "the third arm types `v` as Int");
     }
 
@@ -561,7 +561,7 @@ class CompileHelperBodyTypingTest {
                 %s
                 let f (x) = x
                 """.formatted(helper);
-        return Compiler.compile(src).containsKey("demo.F");
+        return Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f"));
     }
 
     @Test
@@ -675,7 +675,7 @@ class CompileHelperBodyTypingTest {
                 }
                 let f (a) = X(describe(a))
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"),
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
                 "`hold`'s determined parameter type types `describe`'s");
     }
 
@@ -704,7 +704,7 @@ class CompileHelperBodyTypingTest {
                 behavior f : (v: V) -> X constructs X
                 let f (v) = X(v.a.x)
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"),
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")),
                 "the determined type reaches the expansion inside the invariant");
     }
 
@@ -840,6 +840,6 @@ class CompileHelperBodyTypingTest {
                 let positive (v: Int) = v >= 0
                 let f (x) = if positive(x.value) then x else X(0)
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.F"), "the annotated-helper form still compiles");
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f")), "the annotated-helper form still compiles");
     }
 }

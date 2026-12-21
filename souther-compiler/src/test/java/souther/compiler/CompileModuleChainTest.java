@@ -45,7 +45,8 @@ class CompileModuleChainTest {
     @Test
     void composesABehaviorTwoImportHopsAway() throws Exception {
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(A, B, C));
-        assertTrue(classes.containsKey("c.Quad"), "the two-hop composition generates c.Quad");
+        assertTrue(classes.containsKey(Emitted.behaviorInterface("c", "quad")),
+                "the two-hop composition generates the class of c.quad");
 
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
         Object five = Codecs.decoded(loader, "a.N", 5L);
@@ -78,13 +79,13 @@ class CompileModuleChainTest {
     @Test
     void aDepartedImportedCaseReachesTheCompositionsUnionThroughABridgeCase() throws Exception {
         // checkout's output is Receipt | Empty. Receipt is pb's own and is the case itself; Empty is
-        // pa's, so pb emits pb.EmptyCase and permits that.
+        // pa's, so pb emits a bridge case for it and permits that.
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(PA, PB));
         BytesClassLoader loader = new BytesClassLoader(classes, CompileModuleChainTest.class.getClassLoader());
         assertEquals(List.of(loader.loadClass(Emitted.bridgeCase("pb", TypeSymbols.declared(new TypeKey("pa", "Empty")))), loader.loadClass("pb.Receipt")),
                 Arrays.asList(loader.loadClass(Emitted.result("pb", "checkout")).getPermittedSubclasses()));
 
-        Object checkout = loader.loadClass("pb.Checkout").getMethod("of").invoke(null);
+        Object checkout = Emitted.behaviorInterface(loader, "pb", "checkout").getMethod("of").invoke(null);
         assertEquals("pb.Receipt", Codecs.apply(checkout, 300L).getClass().getName(),
                 "the mainline runs to the last stage and answers with this module's own case");
 

@@ -90,8 +90,20 @@ public final class JapiCommand {
 
     /** The same confined run, answering what a source says from {@code sources} where it can. */
     static int runConfined(String[] args, PrintStream out, PrintStream err, Path root, SourceDocs sources) {
-        return run(args, out, err, System.getProperty("java.class.path", ""), Path::of,
-                new Disk(ConfinedTree.at(root)), WorkBudget.of(BoundedRead.MOST_ENTRIES_PER_REQUEST), sources);
+        return runConfined(args, out, err, root, System.getProperty("java.class.path", ""),
+                Path::of, sources);
+    }
+
+    /**
+     * The same confined run, for a caller that is not this process: {@code defaultClassPath} and
+     * {@code located} are what {@link #run(String[], PrintStream, PrintStream, String, Function)}
+     * takes them as.
+     */
+    static int runConfined(String[] args, PrintStream out, PrintStream err, Path root,
+                           String defaultClassPath, Function<String, Path> located,
+                           SourceDocs sources) {
+        return run(args, out, err, defaultClassPath, located, new Disk(ConfinedTree.at(root)),
+                WorkBudget.of(BoundedRead.MOST_ENTRIES_PER_REQUEST), sources);
     }
 
     /**
@@ -109,12 +121,16 @@ public final class JapiCommand {
             if (confinedTo == null) {
                 return wanted;
             }
+            // Compared as spelled, and not rewritten: a `..` dropped with the name before it would
+            // read another file than the one the name reaches, where that name is a link. What is
+            // below the root is handed to the tree as it is, which refuses a `..` or a link in it.
             Path root = confinedTo.root();
-            Path absolute = wanted.toAbsolutePath().normalize();
+            Path absolute = wanted.toAbsolutePath();
             if (!absolute.startsWith(root)) {
                 throw new ConfinementException("is not under " + root);
             }
-            return absolute.equals(root) ? root : confinedTo.resolve(root.relativize(absolute).toString());
+            return absolute.equals(root) ? root : confinedTo.resolve(
+                    absolute.subpath(root.getNameCount(), absolute.getNameCount()).toString());
         }
 
         /**
@@ -209,8 +225,8 @@ public final class JapiCommand {
         Skipped skipped = new Skipped(err, new java.util.HashSet<>());
         Found found = findClass(name, entries, skipped);
         if (found != null) {
-            try (ClassLookup lookup = lookupFor(entries)) {
-                return print(found, name, member, out, err, classPath, lookup, sources, entries);
+            try (ClassLookup lookup = lookupFor(entries, skipped)) {
+                return print(found, name, member, out, err, classPath, lookup, sources, entries, skipped);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
@@ -333,6 +349,18 @@ public final class JapiCommand {
                             }
                         }
 
+                        // What is looked for is what reached adds: a regular file or a link whose
+                        // name is one a class is kept under. A directory is not, and is gone into.
+                        @Override
+                        public boolean looksFor(ConfinedTree.Reached entry) {
+                            return switch (entry) {
+                                case ConfinedTree.Reached.RegularFile _, ConfinedTree.Reached.Link _ ->
+                                        declaredName(entry.relative()) != null;
+                                case ConfinedTree.Reached.Directory _, ConfinedTree.Reached.Other _ ->
+                                        false;
+                            };
+                        }
+
                         // A directory below the entry that cannot be read is said, and the rest
                         // is walked: a name to suggest may be among them, and looking for one is
                         // not what may end the run. The work spent is what bounds the walk.
@@ -358,16 +386,21 @@ public final class JapiCommand {
 
     /** The binary name {@code resource} declares, and its package, when it declares a type. */
     private static void add(List<String> names, String resource) {
-        int slash = resource.lastIndexOf('/');
-        String simple = topLevelName(resource.substring(slash + 1));
+        String simple = declaredName(resource);
         if (simple == null) {
             return;
         }
+        int slash = resource.lastIndexOf('/');
         String pkg = slash < 0 ? "" : resource.substring(0, slash).replace('/', '.');
         names.add(pkg.isEmpty() ? simple : pkg + "." + simple);
         if (!pkg.isEmpty()) {
             names.add(pkg);
         }
+    }
+
+    /** The simple name of the top-level type {@code resource} holds, or null where it holds none. */
+    private static String declaredName(String resource) {
+        return topLevelName(resource.substring(resource.lastIndexOf('/') + 1));
     }
 
     /** A class's bytes and the classpath entry they came from — kept together because the
@@ -389,23 +422,33 @@ public final class JapiCommand {
         return true;
     }
 
+    /**
+     * The class {@code binaryName} names, from the first entry that holds it. What an entry holds
+     * where the class would be is the class only where it says it is
+     * ({@link JvmClassName#declaredBy}), a directory's file and a jar's entry alike, so an entry
+     * holding another class there is passed over for the entries after it.
+     */
     private static Found findClass(String binaryName, List<Entry> entries, Skipped skipped) {
         String resource = JvmClassName.classFile(binaryName);
         for (Entry entry : entries) {
             try {
+                byte[] bytes = null;
                 Path path = entry.file();
                 if (Files.isDirectory(path)) {
                     Path f = entry.below(resource);
                     if (Files.isRegularFile(f)) {
-                        return new Found(entry.disk().read(f), entry);
+                        bytes = entry.disk().read(f);
                     }
                 } else if (Files.isRegularFile(path)) {
                     try (JarFile jar = openJar(entry, path)) {
                         ZipEntry e = jar.getEntry(resource);
                         if (e != null) {
-                            return new Found(jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES), entry);
+                            bytes = jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES);
                         }
                     }
+                }
+                if (bytes != null && JvmClassName.declaredBy(bytes, binaryName)) {
+                    return new Found(bytes, entry);
                 }
             } catch (IOException e) {
                 skipped.report(entry, e);
@@ -425,7 +468,16 @@ public final class JapiCommand {
     private record Skipped(PrintStream err, Set<String> said) {
 
         void report(Entry entry, IOException e) {
-            String line = "skipping `" + entry.shown() + "`: " + entry.failure(e);
+            say("skipping `" + entry.shown() + "`: " + entry.failure(e));
+        }
+
+        /** The documentation in {@code source} under {@code entry} was not read, and why. */
+        void leftOut(Entry entry, String source, IOException e) {
+            say("documentation left out: `" + source + "` of `" + entry.shown() + "`: "
+                    + entry.failure(e));
+        }
+
+        private void say(String line) {
             if (said.add(line)) {
                 err.println(line);
             }
@@ -450,14 +502,14 @@ public final class JapiCommand {
                     Path dir = entry.below(packageDirectory);
                     if (Files.isDirectory(dir)) {
                         List<String> names = new ArrayList<>();
-                        Listing.each(dir, listed -> {
+                        Listing.each(dir, name -> {
                             entry.work().spend(1);
-                            names.add(listed.getFileName().toString());
-                        });
+                            return typeName(name) != null;
+                        }, listed -> names.add(listed.getFileName().toString()));
                         for (String fileName : names) {
-                            String simple = topLevelName(fileName);
-                            if (simple != null
-                                    && isPublic(entry.disk().read(entry.below(packageDirectory + "/" + fileName)))) {
+                            String simple = typeName(fileName);
+                            if (simple != null && isPublishedTopLevel(packageName + "." + simple,
+                                    entry.disk().read(entry.below(packageDirectory + "/" + fileName)))) {
                                 classes.add(packageName + "." + simple);
                             }
                         }
@@ -475,11 +527,12 @@ public final class JapiCommand {
                             }
                         }
                         for (JarEntry e : underPackage) {
-                            String simple = topLevelName(e.getName().substring(prefix.length()));
+                            String simple = typeName(e.getName().substring(prefix.length()));
                             if (simple == null || simple.contains("/")) {
                                 continue;
                             }
-                            if (isPublic(jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES))) {
+                            if (isPublishedTopLevel(packageName + "." + simple,
+                                    jarEntryBytes(jar, e, BoundedRead.CLASS_FILE_BYTES))) {
                                 classes.add(packageName + "." + simple);
                             }
                         }
@@ -501,11 +554,11 @@ public final class JapiCommand {
      * path: it asks for one package at a time and is answered from the same entries, read the same
      * way as every other file of the run.
      */
-    private static ClassLookup lookupFor(List<Entry> entries) {
+    private static ClassLookup lookupFor(List<Entry> entries, Skipped skipped) {
         if (entries.stream().anyMatch(e -> e.disk().confinedTo() == null)) {
             return null;
         }
-        return new EntryClasses(entries);
+        return new EntryClasses(entries, skipped);
     }
 
     /**
@@ -522,24 +575,29 @@ public final class JapiCommand {
     private static final class EntryClasses implements ClassLookup {
 
         private final List<Entry> entries;
+        private final Skipped skipped;
         private final Map<Path, JarFile> jars = new HashMap<>();
         private final Map<Path, Map<String, List<String>>> indexes = new HashMap<>();
 
         /** An archive that could not be opened or listed, so the question is not asked of it again. */
         private final Map<Path, IOException> unreadable = new HashMap<>();
 
-        EntryClasses(List<Entry> entries) {
+        EntryClasses(List<Entry> entries, Skipped skipped) {
             this.entries = entries;
+            this.skipped = skipped;
         }
 
+        // An entry that cannot be read holds no classes, and is said and stepped over as it is by
+        // the search: what javac could not resolve shows only as documentation left out, which
+        // says nothing of why.
         @Override
         public List<Held> classesIn(String packageName) {
             List<Held> held = new ArrayList<>();
             for (Entry entry : entries) {
                 try {
                     held.addAll(heldBy(entry, packageName));
-                } catch (IOException _) {
-                    // An entry that cannot be read holds no classes, as it does for the search.
+                } catch (IOException e) {
+                    skipped.report(entry, e);
                 }
             }
             return held;
@@ -570,14 +628,14 @@ public final class JapiCommand {
                 if (!Files.isDirectory(dir)) {
                     return held;
                 }
-                Listing.each(dir, listed -> {
+                Listing.each(dir, name -> {
                     entry.work().spend(1);
+                    return isClassFile(name);
+                }, listed -> {
                     String name = listed.getFileName().toString();
-                    if (isClassFile(name)) {
-                        String relative = directory.isEmpty() ? name : directory + "/" + name;
-                        held.add(new Held(binaryNameOf(packageName, name),
-                                () -> entry.disk().read(entry.below(relative))));
-                    }
+                    String relative = directory.isEmpty() ? name : directory + "/" + name;
+                    held.add(new Held(binaryNameOf(packageName, name),
+                            () -> entry.disk().read(entry.below(relative))));
                 });
             } else if (Files.isRegularFile(at)) {
                 for (String name : indexOf(entry, at).getOrDefault(directory, List.of())) {
@@ -663,17 +721,46 @@ public final class JapiCommand {
         return packageName.isEmpty() ? simple : packageName + "." + simple;
     }
 
-    /** The simple name of a top-level class file, or null for a nested type or a descriptor. */
+    /**
+     * The simple name a class file offers as a spelling to suggest, or null where it offers none:
+     * a descriptor, or a name holding a {@code $}. That is a guess from the name and reads no
+     * class file, which is what a pool of suggestions over a whole class path can afford; what a
+     * package lists is decided by {@link #isPublishedTopLevel}.
+     */
     private static String topLevelName(String fileName) {
-        if (!fileName.endsWith(".class") || fileName.contains("$")) {
+        String simple = typeName(fileName);
+        return (simple == null || simple.contains("$")) ? null : simple;
+    }
+
+    /** The simple name of the type a class file declares, or null for a descriptor. */
+    private static String typeName(String fileName) {
+        if (!fileName.endsWith(".class")) {
             return null;
         }
         String simple = fileName.substring(0, fileName.length() - ".class".length());
-        return simple.equals("package-info") || simple.equals("module-info") ? null : simple;
+        return (simple.equals("package-info") || simple.equals("module-info")) ? null : simple;
     }
 
-    private static boolean isPublic(byte[] bytes) {
-        return ClassFile.of().parse(bytes).flags().flags().contains(AccessFlag.PUBLIC);
+    /**
+     * Whether {@code bytes}, found where the class {@code binaryName} would be, are that class
+     * ({@link JvmClassName#declaredBy}), and it is a public class of its package and no member of
+     * another, nor one declared in a method. A package is answered with the classes a request for
+     * each by name finds, and not with another class a disk or a jar holds under the name.
+     *
+     * <p>Asked of the class file, which says of itself what it is a member of. Its name does not:
+     * a compiler for another language names a class of a package with a {@code $} as freely as
+     * javac names a member with one, and a class generated for a Souther module is such a class.
+     */
+    private static boolean isPublishedTopLevel(String binaryName, byte[] bytes) {
+        ClassModel cm = ClassFile.of().parse(bytes);
+        if (!JvmClassName.declaredBy(cm, binaryName)
+                || !cm.flags().flags().contains(AccessFlag.PUBLIC)
+                || cm.findAttribute(Attributes.enclosingMethod()).isPresent()) {
+            return false;
+        }
+        return cm.findAttribute(Attributes.innerClasses()).stream()
+                .flatMap(said -> said.classes().stream())
+                .noneMatch(said -> said.innerClass().equals(cm.thisClass()));
     }
 
     /**
@@ -691,13 +778,13 @@ public final class JapiCommand {
 
     private static int print(Found found, String binaryName, String member, PrintStream out,
                              PrintStream err, String classPath, ClassLookup lookup, SourceDocs sources,
-                             List<Entry> entries) {
+                             List<Entry> entries, Skipped skipped) {
         ClassModel cm = ClassFile.of().parse(found.bytes());
         String simpleName = binaryName.substring(binaryName.lastIndexOf('.') + 1);
         // A constructor is named for its own type. `Outer$Inner` is how the class file spells the
         // type, and `Inner` is what the source calls the constructor.
         String constructorName = simpleName.substring(simpleName.lastIndexOf('$') + 1);
-        String source = sourceOf(found.entry(), binaryName);
+        String source = sourceOf(found.entry(), binaryName, skipped);
         SourceDoc doc = source == null ? SourceDoc.NONE
                 : sources.read(source, binaryName, classPath, lookup, stamps(entries));
         if (!cm.flags().flags().contains(AccessFlag.PUBLIC)) {
@@ -738,6 +825,26 @@ public final class JapiCommand {
             body.append("\n");
             doc.ofMethod(shown, m.methodTypeSymbol()).ifPresent(d -> body.append(indent(d)).append("\n"));
             body.append("  ").append(methodLine(m, constructorName, doc)).append("\n");
+        }
+        // The types that are members of this one, each under the name it is asked for by: a member
+        // type is a class file of its own, and nothing but this list says it is there.
+        if (member == null) {
+            cm.findAttribute(Attributes.innerClasses()).stream()
+                    .flatMap(said -> said.classes().stream())
+                    .filter(said -> said.outerClass().filter(cm.thisClass()::equals).isPresent()
+                            && said.innerName().isPresent() && visible(said.flags()))
+                    .forEach(said -> {
+                        Set<AccessFlag> flags = said.flags();
+                        boolean iface = flags.contains(AccessFlag.INTERFACE);
+                        body.append("\n  ").append(iface
+                                        ? memberFlags(flags).replace("abstract ", "")
+                                        : memberFlags(flags))
+                                .append(iface ? "interface " : flags.contains(AccessFlag.ENUM)
+                                        ? "enum " : "class ")
+                                .append(said.innerName().get().stringValue()).append(";  // ")
+                                .append(said.innerClass().asInternalName().replace('/', '.'))
+                                .append("\n");
+                    });
         }
         if (member != null && body.isEmpty()) {
             err.println("`" + binaryName + "` has no public member `" + member + "`");
@@ -1040,10 +1147,10 @@ public final class JapiCommand {
      * taken from some other copy of a library must not be described by the copy this tool happens
      * to carry.
      */
-    private static String sourceOf(Entry entry, String binaryName) {
+    private static String sourceOf(Entry entry, String binaryName, Skipped skipped) {
         String path = binaryName.split("\\$")[0].replace('.', '/') + ".java";
-        String beside = besideJar(entry, path);
-        return beside != null ? beside : carriedInside(entry, "META-INF/souther-sources/" + path);
+        String beside = besideJar(entry, path, skipped);
+        return beside != null ? beside : carriedInside(entry, "META-INF/souther-sources/" + path, skipped);
     }
 
     /**
@@ -1069,13 +1176,14 @@ public final class JapiCommand {
         return stamps;
     }
 
-    private static String besideJar(Entry entry, String path) {
+    private static String besideJar(Entry entry, String path, Skipped skipped) {
         String file = entry.path().getFileName().toString();
         if (!file.endsWith(".jar")) {
             return null;
         }
         try {
-            return readFrom(entry, entry.beside(file.substring(0, file.length() - 4) + "-sources.jar"), path);
+            return readFrom(entry, entry.beside(file.substring(0, file.length() - 4) + "-sources.jar"),
+                    path, skipped);
         } catch (ConfinementException _) {
             return null;   // a sources jar this run may not open is a jar that has no sources
         } catch (IOException ex) {
@@ -1083,9 +1191,9 @@ public final class JapiCommand {
         }
     }
 
-    private static String carriedInside(Entry entry, String path) {
+    private static String carriedInside(Entry entry, String path, Skipped skipped) {
         try {
-            return readFrom(entry, entry.file(), path);
+            return readFrom(entry, entry.file(), path, skipped);
         } catch (ConfinementException _) {
             return null;
         } catch (IOException ex) {
@@ -1099,8 +1207,13 @@ public final class JapiCommand {
      * <p>Whether a file is an archive is the file's to say, not its name's. The installed CLI runs
      * as {@code java -jar souther}, so the class path it falls back on is a file named for the
      * command, and that file is the jar the class was just read out of.
+     *
+     * <p>A source larger than a run reads, and an archive the request's budget does not reach the
+     * end of, leave the documentation out, and the reader is told so: what is printed without it
+     * reads the same as a class that has none.
      */
-    private static String readFrom(Entry entry, Path jar, String path) throws IOException {
+    private static String readFrom(Entry entry, Path jar, String path, Skipped skipped)
+            throws IOException {
         if (!Files.isRegularFile(jar)) {
             return null;
         }
@@ -1108,8 +1221,9 @@ public final class JapiCommand {
             ZipEntry e = open.getEntry(path);
             return e == null ? null
                     : new String(jarEntryBytes(open, e, BoundedRead.SOURCE_FILE_BYTES), StandardCharsets.UTF_8);
-        } catch (LimitExceededException _) {
-            return null;   // a source larger than a run reads is not read
+        } catch (LimitExceededException e) {
+            skipped.leftOut(entry, path, e);
+            return null;
         }
     }
 

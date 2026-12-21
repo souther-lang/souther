@@ -146,7 +146,7 @@ class WhatIsAskedOfAHalfWrittenLineIsAskedOfWhatItSaysNowTest {
     /** The same, through a probe the caller keeps — which is what the server has. */
     private static Reading reading(SemanticProbe probe, String text) {
         Map<String, String> joining = new LinkedHashMap<>();
-        Reading reading = probe.of(joining, Set.of(), ModulesOnThePath.NONE, URI, text,
+        Reading reading = probe.of(joining, Set.of(), URI, text,
                 text.indexOf(".\n") < 0 ? text.length() : text.lastIndexOf(".\n") + 1,
                 WrittenOn.DAY, Abandonment.NEVER);
         assertNotNull(reading, "the half-written line is one this knows how to finish");

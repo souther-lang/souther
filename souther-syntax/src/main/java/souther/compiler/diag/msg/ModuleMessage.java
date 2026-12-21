@@ -13,17 +13,19 @@ public sealed interface ModuleMessage extends Message {
     record EveryCaseDeclaresItsOwn(String field) implements ModuleMessage, Supporting {}
 
     @Code(DiagnosticCode.E2105)
-    record TwoMembersJoinThroughOneCaseClass(String one, String other, String caseClass) implements ModuleMessage, Reported {}
-
-    record AMemberGoesByItsOwnNameWithCaseAfterIt() implements ModuleMessage, Supporting {}
+    record TwoClassesDifferOnlyInCase(String declared, String jvmClass, String otherClass) implements ModuleMessage, Reported {}
 
     @Code(DiagnosticCode.E2105)
-    record AMemberReachesTheUnionThroughABehavior(String behavior, String member, String through, String caseClass) implements ModuleMessage, Reported {}
+    record TwoModulesDifferOnlyInCase(String module, String name, String other, String otherName) implements ModuleMessage, Reported {}
 
-    @Code(DiagnosticCode.E2105)
-    record AMemberReachesTheUnionThroughAData(String data, String member, String through, String caseClass) implements ModuleMessage, Reported {}
+    @Code(DiagnosticCode.E2111)
+    record ATypeIsNamedAsAModulesPackage(String type, String jvmClass, String module) implements ModuleMessage, Reported {}
 
-    record RenameTheMemberOrTheTypeItCollidesWith(String member) implements ModuleMessage, Supporting {}
+    @Code(DiagnosticCode.E2111)
+    record AModulesPackageIsNamedAsAClass(String module, String jvmClass) implements ModuleMessage, Reported {}
+
+    @Code(DiagnosticCode.E2112)
+    record AModuleIsInALibrarysPackage(String module, String packageName, String library) implements ModuleMessage, Reported {}
 
     @Code(DiagnosticCode.E1610)
     record ExposingIsTypeGranular(String write, String notThis) implements ModuleMessage, Reported {}

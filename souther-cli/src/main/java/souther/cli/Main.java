@@ -1,12 +1,15 @@
 package souther.cli;
 
-import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
-import souther.compiler.jvm.ClassFileImage;
-import souther.compiler.jvm.JvmClassName;
+import souther.compiler.jvm.WrittenClasses;
+import souther.compiler.jvm.WrittenClasses.Outcome;
+import souther.compiler.jvm.WrittenClasses.Scope;
 import souther.compiler.CompilationSources;
+import souther.compiler.CompileTerms;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.Compiler;
 import souther.compiler.CanonicalNames;
+import souther.compiler.command.Environment;
+import souther.compiler.command.Why;
 import souther.compiler.cst.CstError;
 import souther.compiler.cst.CstParser;
 import souther.compiler.diag.CompileException;
@@ -26,6 +29,8 @@ import souther.compiler.doc.McpServer;
 import souther.compiler.fmt.Deviations;
 import souther.compiler.fmt.Formatter;
 import souther.compiler.io.ConfinedTree;
+import souther.compiler.io.UnspellableNameException;
+import souther.compiler.io.WholeFile;
 import souther.compiler.meta.ModuleMetadata;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Adequacy;
@@ -41,7 +46,7 @@ import souther.compiler.report.UnifiedDiff;
 import souther.lsp.LspServer;
 import souther.lsp.ToolingMetadata;
 import souther.cli.backend.BackendFetch;
-import souther.cli.backend.BackendProcess;
+import souther.cli.backend.BackendCommand;
 import souther.cli.backend.Backends;
 import souther.cli.backend.Central;
 import souther.cli.backend.Shown;
@@ -50,6 +55,7 @@ import souther.cli.init.InitCommand;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -59,6 +65,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 
 /**
@@ -100,7 +107,45 @@ public final class Main {
      * process with.
      */
     static int run(String[] args, Environment environment) {
-        return guarded(environment.err(), () -> dispatch(args, environment));
+        Main main = new Main(environment);
+        int code = guarded(environment.err(), () -> main.answer(args));
+        return ended(code, environment, main.answeredIn());
+    }
+
+    /** The exit status that says the run failed, where what it answered cannot be told as one. */
+    static final int FAILED = 1;
+
+    /**
+     * The status the process ends with, for a command that answered {@code code}: the one place a
+     * command's answer becomes the process's.
+     *
+     * <p>A status the process cannot end with is not passed on. A shell reads the low eight bits of
+     * what a process ends with, so 256 is read as success, and a command that answered it did not
+     * say it succeeded; it ends as a failure, and what it answered is said.
+     *
+     * <p>Nor is a success whose output did not all arrive. A stream here keeps the failure of a write
+     * to itself, so a run whose standard output was closed under it, or whose disk filled, would
+     * otherwise end as though everything it wrote had been written. That is said on standard error
+     * where standard error still takes it.
+     *
+     * <p>Both are said in {@code locale}, the language the command answered in, so a line that
+     * wrote {@code --lang} hears its end in the language it asked for.
+     */
+    static int ended(int code, Environment environment, Locale locale) {
+        int ending = code;
+        if (code < 0 || code > 255) {
+            environment.err().println(Messages.get("cli.exit.range", locale,
+                    String.valueOf(code), String.valueOf(FAILED)));
+            ending = FAILED;
+        }
+        if (environment.out().checkError()) {
+            environment.err().println(Messages.get("cli.output.unwritten", locale));
+            ending = ending == 0 ? FAILED : ending;
+        }
+        if (environment.err().checkError() && ending == 0) {
+            ending = FAILED;
+        }
+        return ending;
     }
 
     /**
@@ -111,11 +156,13 @@ public final class Main {
      * paths and options, and a failure there is as much this compiler's as one from the emitter. A
      * {@link CompileException} is not one of these — it is an answer about the source and is rendered
      * as one where it is caught — so it goes on rather than being reported as a fault of the compiler.
+     * Nor is what ends the process ({@link EndOfTheProcess}), which is left to the JVM.
      */
     static int guarded(PrintStream err, IntSupplier command) {
         try {
             return command.getAsInt();
-        } catch (RuntimeException | GeneratedClassDefect e) {
+        } catch (RuntimeException | Error e) {
+            EndOfTheProcess.unlessItEndsTheProcess(e);
             String said = internalFailure(e);
             if (said == null) {
                 throw e;
@@ -140,6 +187,12 @@ public final class Main {
     private final Environment environment;
     private final PrintStream out;
     private final PrintStream err;
+
+    /**
+     * The language this run last answered in, as {@link RenderOptions#locale} worked it out, or
+     * null where nothing has asked yet.
+     */
+    private Locale answeredIn;
 
     private Main(Environment environment) {
         this.environment = environment;
@@ -241,17 +294,32 @@ public final class Main {
             if (backend.isEmpty()) {
                 return 2;
             }
-            return BackendProcess.run(backend.get(), target.arguments(), environment);
+            return BackendCommand.run(backend.get(), target.arguments(), environment);
         } catch (Backends.Refused e) {
             err.println(Messages.get(e.key(), locale, e.arguments()));
             return 2;
         } catch (IOException e) {
-            err.println("io error: " + e.getMessage());
-            return 1;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return 1;
+            return ioError(e);
+        } catch (InterruptedException _) {
+            return interrupted(locale);
         }
+    }
+
+    /** Says that an input or output this command needed failed, and answers the code for it. */
+    private int ioError(IOException e) {
+        err.println("io error: " + Why.of(e));
+        return FAILED;
+    }
+
+    /**
+     * Says that the command was interrupted before it had answered, keeps the interrupt for
+     * whatever is asked after, and answers the code for it. An interrupted command has no answer,
+     * and ending with a failure and nothing said leaves the reader with none either.
+     */
+    private int interrupted(Locale locale) {
+        Thread.currentThread().interrupt();
+        err.println(Messages.get("cli.interrupted", locale));
+        return FAILED;
     }
 
     /**
@@ -275,7 +343,7 @@ public final class Main {
         } else {
             switch (BackendFetch.whereAbsent(backends, source, absent.target(),
                     absent.southerVersion(),
-                    release -> fetching(err, locale, release))) {
+                    release -> fetching(err, locale, release), left(locale))) {
                 case BackendFetch.Fetched fetched -> {
                     err.println(fetched(locale, fetched));
                     return Optional.of(fetched.backend());
@@ -308,6 +376,15 @@ public final class Main {
     }
 
     /**
+     * Where a fetch tells what it could not let go of, which is said as it is told. On standard
+     * error whichever stream the fetch itself is said on, since it is not the fetch's answer, and
+     * on every way the fetch ends, since none of them changes it.
+     */
+    private Consumer<Unavailable.Line> left(Locale locale) {
+        return line -> err.println(Messages.get(line.key(), locale, line.array()));
+    }
+
+    /**
      * {@code souther backend fetch <target>}: fetches the newest release of the target's backend
      * built against this Souther, compiling nothing.
      *
@@ -334,7 +411,7 @@ public final class Main {
         Backends backends = Backends.installed(environment);
         try {
             return switch (BackendFetch.again(backends, source, target, version,
-                    release -> fetching(out, locale, release))) {
+                    release -> fetching(out, locale, release), left(locale))) {
                 case BackendFetch.Fetched fetched -> {
                     out.println(fetched(locale, fetched));
                     yield 0;
@@ -358,9 +435,8 @@ public final class Main {
         } catch (Backends.Refused e) {
             err.println(Messages.get(e.key(), locale, e.arguments()));
             return 2;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return 1;
+        } catch (InterruptedException _) {
+            return interrupted(locale);
         }
     }
 
@@ -428,16 +504,23 @@ public final class Main {
      * rendered as one wherever it is caught.
      *
      * <p>A stack trace at this point asks the author to read this compiler's call stack for a problem
-     * that is not theirs. What is left — the exception's name and what it said — is what a report of
-     * it would be filed with, and is the only part of it they can pass on.
+     * that is not theirs. What is left — the exception's name, what it said, and the same of each
+     * thing that caused it ({@link Why#whole}) — is what a report of it would be filed with, and is
+     * the only part of it they can pass on.
+     *
+     * <p>Nor is a name the JVM cannot spell as a file name, wherever it was met: that is the locale
+     * the run was started under, and what is said is how to run it instead.
      */
     static String internalFailure(Throwable e) {
         if (e instanceof CompileException) {
             return null;
         }
-        String said = e.getMessage();
-        return "internal compiler error: " + e.getClass().getSimpleName()
-                + (said == null ? "" : ": " + said.replaceAll("\\R", " "));
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof UnspellableNameException unspellable) {
+                return "io error: " + unspellable.getMessage();
+            }
+        }
+        return "internal compiler error: " + Why.whole(e).replaceAll("\\R", " ");
     }
 
     /**
@@ -491,38 +574,45 @@ public final class Main {
             err.println(Usage.of(CliCommand.COMPILE));
             return 2;
         }
-        CompilationSources read;
+        Read read;
+        WrittenClasses into;
         try {
-            read = read(sources);
+            read = readOwned(sources);
+            into = writtenInto(outDir, read.owners());
         } catch (IOException e) {
-            err.println("io error: " + e.getMessage());
-            return 1;
+            return ioError(e);
         }
-        SourceContextResolver contexts = read.contexts();
+        SourceContextResolver contexts = read.sources().contexts();
         List<Located> warnings = new ArrayList<>();
+        Compilation compilation;
         try {
-            Map<String, ClassFileImage> classes =
-                    compiledClasses(read, classPath, warnings, measure);
-            // Before the written files: the warnings are about the source, and a long list of paths
-            // between them and the command would bury them.
-            report(warnings, contexts, render);
-            if (refuseWarnings && !warnings.isEmpty()) {
-                return refused(render);
-            }
-            for (Path file : writeClasses(classes, outDir)) {
-                out.println("wrote " + file);
-            }
-            return 0;
+            compilation = compiled(read.sources(), classPathOf(classPath, into), warnings, measure,
+                    environment.compileTerms());
         } catch (CompileException e) {
             reportCompileError(e, contexts, render);
             return 1;
-        } catch (IOException e) {
-            // The compile itself finished — these warnings are the whole set, and what stopped the
-            // command was writing the classes out, which says nothing about the source.
-            report(warnings, contexts, render);
-            err.println("io error: " + e.getMessage());
-            return 1;
         }
+        // Once the compile has finished, which makes them the whole set, and before the written
+        // files: the warnings are about the source, and a long list of paths between them and the
+        // command would bury them. Said once whatever writing the classes then comes to, since
+        // that says nothing about the source.
+        report(warnings, contexts, render);
+        if (refuseWarnings && !warnings.isEmpty()) {
+            return refused(render);
+        }
+        Outcome outcome;
+        try {
+            outcome = writeClasses(compilation, read.owners(), into);
+        } catch (IOException e) {
+            return ioError(e);
+        }
+        for (Path file : outcome.written()) {
+            out.println("wrote " + file);
+        }
+        for (Path file : outcome.removed()) {
+            out.println("removed " + file);
+        }
+        return 0;
     }
 
     /**
@@ -600,8 +690,7 @@ public final class Main {
         try {
             read = read(sources);
         } catch (IOException e) {
-            err.println("io error: " + e.getMessage());
-            return 1;
+            return ioError(e);
         }
         SourceContextResolver contexts = read.contexts();
         List<Located> warnings = new ArrayList<>();
@@ -621,7 +710,7 @@ public final class Main {
             String chosenBehavior = behavior;
             boolean leaving = !toTheEnd;
             Compilation compilation = Compiler.analyzed(read, path, warnings, measure,
-                    environment.today(), new Adequacy.Choice(module, behavior),
+                    environment.compileTerms(), new Adequacy.Choice(module, behavior),
                     early -> {
                         // A behavior whose author is told what to change, and which is dear to
                         // measure as it is written, is left for the change: whoever reads the
@@ -796,7 +885,9 @@ public final class Main {
             err.println(Usage.of(CliCommand.MCP));
             return 2;
         }
-        return McpServer.serve(environment.in(), out);
+        String classPath = environment.property("java.class.path");
+        return McpServer.serve(environment.in(), out, environment.workingDirectory(),
+                classPath == null ? "" : classPath);
     }
 
     /**
@@ -814,7 +905,7 @@ public final class Main {
             err.println(Usage.of(CliCommand.LSP));
             return 2;
         }
-        return LspServer.serve(environment.in(), out);
+        return LspServer.serve(environment.in(), out, environment.evaluationPolicy());
     }
 
     /**
@@ -926,7 +1017,7 @@ public final class Main {
     /**
      * {@code souther fmt <file.sou>... [-w] [--check]}: rewrites each file into its canonical form
      * (see {@link Formatter}). With no flag the formatted source is printed to stdout; {@code -w}
-     * writes it back in place; {@code --check} writes no file and exits 1 if any file is not already
+     * writes it back over the file, whole ({@link WholeFile}); {@code --check} writes no file and exits 1 if any file is not already
      * formatted, printing each one's difference from its canonical form. A file with a syntax error
      * is reported and left untouched.
      *
@@ -968,7 +1059,7 @@ public final class Main {
             try {
                 source = Files.readString(file);
             } catch (IOException e) {
-                err.println("io error: " + file + ": " + e.getMessage());
+                err.println("io error: " + file + ": " + Why.of(e));
                 failed = true;
                 continue;
             }
@@ -1035,10 +1126,15 @@ public final class Main {
                 }
             } else if (write) {
                 if (!formatted.equals(source)) {
+                    // Whole or not at all: the file is the author's source, and one cut short
+                    // part way through writing it is a source they no longer have. Where the name
+                    // is a link, the file it leads to is the one written, as the author edits it
+                    // (WholeFile writes through a link).
                     try {
-                        Files.writeString(file, formatted);
+                        WholeFile.replace(file,
+                                formatted.getBytes(StandardCharsets.UTF_8));
                     } catch (IOException e) {
-                        err.println("io error: " + file + ": " + e.getMessage());
+                        err.println("io error: " + file + ": " + Why.of(e));
                         failed = true;
                     }
                 }
@@ -1071,7 +1167,7 @@ public final class Main {
         SourceContextResolver contexts = read.contexts();
         List<Located> warnings = new ArrayList<>();
         try {
-            String output = Runner.run(invocation, read, warnings);
+            String output = Runner.run(invocation, read, warnings, environment.compileTerms());
             // The warnings go to stderr and the behavior's output to stdout, so a caller piping the
             // result reads JSON and nothing else.
             report(warnings, contexts, render);
@@ -1187,6 +1283,15 @@ public final class Main {
     }
 
     /**
+     * The language what is said once the command has answered is said in: the one the command
+     * answered in, and where it said nothing in any, the one a line naming none answers in. Through
+     * {@link RenderOptions} either way, which is the one place this command line picks a language.
+     */
+    private Locale answeredIn() {
+        return answeredIn != null ? answeredIn : asking(null).locale();
+    }
+
+    /**
      * Rendering flags shared by both subcommands, and the extraction that strips them out.
      *
      * <p>Which of them a run has a reader for is decided here and not in {@link CliOption}. What that
@@ -1256,7 +1361,9 @@ public final class Main {
          * to.
          */
         Locale locale() {
-            return Messages.resolveLocale(named());
+            Locale locale = Messages.resolveLocale(named());
+            answeredIn = locale;
+            return locale;
         }
 
         boolean useColor() {
@@ -1375,57 +1482,116 @@ public final class Main {
     }
 
     /** As above, warning about what the model's {@code example}s do not cover, at the level the
-     * caller asked for. Off leaves the compile exactly as it was. */
+     * caller asked for. Off leaves the compile exactly as it was.
+     *
+     * <p>On the terms this process asks for: these are for a caller that holds no run, and a run
+     * compiles on its environment's terms. */
     static List<Path> compileToDir(List<Path> sources, Path outDir, List<Path> classPath,
                                    List<Located> warningsOut, Adequacy.Asked measure)
             throws IOException {
-        return writeClasses(compiledClasses(sources, classPath, warningsOut, measure), outDir);
+        Read read = readOwned(sources);
+        WrittenClasses into = writtenInto(outDir, read.owners());
+        return writeClasses(compiled(read.sources(), classPathOf(classPath, into), warningsOut,
+                measure, CompileTerms.ofThisProcess()), read.owners(), into).written();
     }
 
     /**
-     * The classes the sources compile to, by binary name, with the compile's warnings collected into
-     * {@code warningsOut}.
+     * The compile of the sources, with its warnings collected into {@code warningsOut}, on
+     * {@code terms}.
      *
-     * <p>Held apart from writing them because a command may read the warnings before deciding whether
-     * this build is one it accepts, and a build it does not accept writes nothing: the exit code says
-     * the classes are not the output of an accepted compile, and a directory holding them anyway is
-     * what a later step would read as if they were.
+     * <p>Held apart from writing its classes because a command may read the warnings before deciding
+     * whether this build is one it accepts, and a build it does not accept writes nothing: the exit
+     * code says the classes are not the output of an accepted compile, and a directory holding them
+     * anyway is what a later step would read as if they were.
      */
-    static Map<String, ClassFileImage> compiledClasses(List<Path> sources, List<Path> classPath,
-                                               List<Located> warningsOut, Adequacy.Asked measure)
-            throws IOException {
-        return compiledClasses(read(sources), classPath, warningsOut, measure);
-    }
-
-    /** As above, of sources already read. */
-    private static Map<String, ClassFileImage> compiledClasses(CompilationSources sources,
-                                                               List<Path> classPath,
-                                                               List<Located> warningsOut,
-                                                               Adequacy.Asked measure) {
-        ModulePath path = classPath.isEmpty() ? ModulePath.EMPTY : ModulePath.ofClassPath(classPath);
+    private static Compilation compiled(CompilationSources sources, ModulePath path,
+                                        List<Located> warningsOut, Adequacy.Asked measure,
+                                        CompileTerms terms) {
         List<Located> compileWarnings = new ArrayList<>();
-        Compilation compilation = Compiler.compiled(sources, path, compileWarnings, measure);
+        Compilation compilation = Compiler.compiled(sources, path, compileWarnings, measure, terms);
         warningsOut.addAll(compileWarnings);
-        return compilation.classes();
+        return compilation;
     }
 
-    /** The files, read, in the order the compile identifies them by. */
+    /**
+     * The files, read, in the order the compile identifies them by. A file that cannot be read is
+     * named in what is thrown, since what the platform throws for one often does not name it.
+     */
     static CompilationSources read(List<Path> sources) throws IOException {
-        List<SourceFile> files = new ArrayList<>();
-        for (Path source : sources) {
-            files.add(new SourceFile(source.toString(), Files.readString(source)));
-        }
-        return CompilationSources.files(files);
+        return readOwned(sources).sources();
     }
 
-    /** Writes each class under {@code outDir}, and answers with the paths written, in order. */
-    static List<Path> writeClasses(Map<String, ClassFileImage> classes, Path outDir)
-            throws IOException {
-        ConfinedTree output = ConfinedTree.at(outDir);
-        List<Path> written = new ArrayList<>();
-        for (Map.Entry<String, ClassFileImage> entry : classes.entrySet()) {
-            written.add(output.write(JvmClassName.classFile(entry.getKey()), entry.getValue().bytes()));
+    /**
+     * As {@link #read}, with the owner each source's classes are recorded under, in the same order.
+     *
+     * <p>Each text is read from the file its owner names, resolved as it is read, so the classes are
+     * recorded under the file they were compiled from and not one a link names by the time they are
+     * written. It is shown under the name the line gave.
+     */
+    static Read readOwned(List<Path> sources) throws IOException {
+        List<SourceFile> files = new ArrayList<>();
+        List<String> owners = new ArrayList<>();
+        for (Path source : sources) {
+            Path file;
+            String text;
+            try {
+                file = WrittenClasses.sourceFileOf(source);
+                text = Files.readString(file);
+            } catch (IOException e) {
+                throw new IOException(source + ": " + Why.of(e), e);
+            }
+            owners.add(WrittenClasses.ownerOf(file));
+            files.add(new SourceFile(source.toString(), text));
         }
-        return written;
+        return new Read(CompilationSources.files(files), owners);
     }
+
+    /** Sources read, and the owner of each, in the order the compile identifies them by. */
+    record Read(CompilationSources sources, List<String> owners) {}
+
+    /**
+     * Writes each class of {@code compilation} into the directory {@code into} read, and takes back
+     * what an earlier compile of one of these sources wrote there and this one does not.
+     *
+     * <p>All of them are written before any replaces the class file there
+     * ({@link ConfinedTree#writeAll}), so a class that cannot be written leaves every class file as
+     * it was, rather than holding this compile's classes beside the last one's.
+     *
+     * <p>What is taken back is named by {@link #RECORD} in the directory, under the source that wrote
+     * it: a source not on this line keeps what it wrote, so compiling one file and then another into
+     * one directory leaves both. What the record does not name is not this compile's to know — the
+     * directory is the one the line named, the one the command is run in where it named none, and it
+     * is where javac writes as well — so a directory written before there was a record keeps what it
+     * holds ({@link WrittenClasses}). A class that is to be taken back and cannot be is thrown: the
+     * directory does not hold what this compile owns.
+     *
+     * @param owners the owner of each source, as {@link #readOwned} read them
+     */
+    static Outcome writeClasses(Compilation compilation, List<String> owners, WrittenClasses into)
+            throws IOException {
+        return into.write(compilation.classesByOwner(owners));
+    }
+
+    /**
+     * What compiles of {@code owners} wrote into {@code outDir}, read before this one compiles: what
+     * it replaces there, and so leaves out of the class path it reads.
+     */
+    static WrittenClasses writtenInto(Path outDir, List<String> owners) throws IOException {
+        ConfinedTree tree = ConfinedTree.at(outDir);
+        return WrittenClasses.at(tree, tree, RECORD, Scope.owners(Set.copyOf(owners)));
+    }
+
+    /**
+     * The modules a compile into a directory resolves its imports against: {@code classPath}, with
+     * what that compile replaces in the directory left out. A module another source wrote there is
+     * still on it; one this compile is about to take back is not, so the compile cannot accept an
+     * import of it and then delete it.
+     */
+    static ModulePath classPathOf(List<Path> classPath, WrittenClasses into) {
+        return classPath.isEmpty() ? ModulePath.EMPTY
+                : ModulePath.ofClassPath(classPath, into.withheldFromTheClassPath());
+    }
+
+    /** What a compile into a directory keeps there of what it wrote. */
+    static final String RECORD = ".souther-generated";
 }

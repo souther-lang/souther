@@ -77,7 +77,7 @@ class NoGeneratedClassRunsAPatternThroughAnEngineTest {
                 naming.add(each.getKey());
             }
         }
-        assertTrue(naming.containsAll(List.of("demo.Check$Impl", "demo.Code", "demo.Code$Dec")),
+        assertTrue(naming.containsAll(List.of(Emitted.impl("demo", "check"), "demo.Code", "demo.Code$Dec")),
                 "the behavior's call, the invariant's check and the decoder's format: " + naming);
     }
 

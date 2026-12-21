@@ -2,6 +2,7 @@ package souther.compiler.program;
 
 import souther.compiler.DefaultStdlib;
 import souther.compiler.abort.AbortSites;
+import souther.compiler.copied.CopyContract;
 import souther.compiler.core.EnsuresEnforcement;
 import souther.compiler.core.KernelContracts;
 import souther.compiler.types.LeafScalar;
@@ -13,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
+import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -87,11 +89,10 @@ class ABehaviorIsCalledByTheBoundaryItsModuleHoldsTest {
 
     private static CheckedProgram program(BehaviorTarget held,
                                           Map<ValueName.Behavior, BehaviorTarget> index) {
-        CheckedBehavior behavior = new CheckedBehavior(NAMED, held,
-                EnsuresEnforcement.NoContract.INSTANCE, List.of());
+        CheckedBehavior behavior = new CheckedBehavior(NAMED, held, List.of());
         return new CheckedProgram(
                 List.of(new CheckedModule("demo", List.of(behavior), List.of(), List.of(), List.of(),
-                        List.of(), Set.of(), Set.of())),
+                        List.of(), Set.of(), Set.of(), new CopyContract(new TreeMap<>(), new TreeMap<>()))),
                 List.of(), List.of(), index,
                 KernelContracts.of(DefaultStdlib.get().kernelSignatures()),
                 AbortSites.of(List.of(),
@@ -106,6 +107,7 @@ class ABehaviorIsCalledByTheBoundaryItsModuleHoldsTest {
                         List.of(new CheckedSignature.Parameter("n",
                                 new CheckedBoundaryInput.Scalar(LeafScalar.INT))),
                         new CheckedBoundaryOutput.Scalar(LeafScalar.INT)),
-                new CheckedImplementation.Injected(), List.of());
+                new CheckedImplementation.Injected(), List.of(),
+                EnsuresEnforcement.NoContract.INSTANCE);
     }
 }

@@ -54,6 +54,19 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         assertEquals(dir.resolve("a/b/c.txt"), tree.resolve("a/b/c.txt"));
     }
 
+    /** The root is the caller's path, and a {@code ..} after a link in it goes where the link leads. */
+    @Test
+    void aRootIsWhereTheSystemTakesItsPath(@TempDir Path dir) throws IOException {
+        Path work = Files.createDirectory(dir.resolve("work"));
+        Path other = Files.createDirectories(dir.resolve("other/x"));
+        link(work.resolve("link"), other);
+
+        ConfinedTree.at(work.resolve("link/../out")).write("A.class", new byte[]{1});
+
+        assertTrue(Files.isRegularFile(dir.resolve("other/out/A.class")));
+        assertFalse(Files.exists(work.resolve("out")));
+    }
+
     @Test
     void aDirectoryOnTheWayThatIsALinkIsNeitherReadNorWrittenNorDeletedThrough(@TempDir Path dir)
             throws IOException {
@@ -130,18 +143,21 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         List<String> links = new ArrayList<>();
         ConfinedTree tree = ConfinedTree.at(root);
 
-        tree.walk(1_000, entry -> {
-            switch (entry) {
-                case ConfinedTree.Reached.RegularFile file -> files.add(file.relative());
-                case ConfinedTree.Reached.Link link -> links.add(link.relative());
-                case ConfinedTree.Reached.Directory _, ConfinedTree.Reached.Other _ -> {
+        tree.walk(1_000, new LookingForEveryEntry() {
+            @Override
+            public void reached(ConfinedTree.Reached entry) {
+                switch (entry) {
+                    case ConfinedTree.Reached.RegularFile file -> files.add(file.relative());
+                    case ConfinedTree.Reached.Link link -> links.add(link.relative());
+                    case ConfinedTree.Reached.Directory _, ConfinedTree.Reached.Other _ -> {
+                    }
                 }
             }
         });
 
         assertEquals(List.of("a.sou"), files);
         assertEquals(List.of("b.sou", "dir"), links.stream().sorted().toList());
-        assertThrows(LimitExceededException.class, () -> tree.walk(1, new ConfinedTree.Entries() {
+        assertThrows(LimitExceededException.class, () -> tree.walk(1, new LookingForEveryEntry() {
             @Override
             public void reached(ConfinedTree.Reached entry) {}
         }), "a walk that reaches the limit says it did not finish");
@@ -155,7 +171,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         List<String> files = new ArrayList<>();
         List<LimitExceededException> reached = new ArrayList<>();
 
-        ConfinedTree.at(dir).walk(2, new ConfinedTree.Entries() {
+        ConfinedTree.at(dir).walk(2, new LookingForEveryEntry() {
             @Override
             public void reached(ConfinedTree.Reached entry) {
                 if (entry instanceof ConfinedTree.Reached.RegularFile) {
@@ -185,7 +201,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
             ConfinedTree tree = ConfinedTree.at(dir);
 
             IOException thrown = assertThrows(IOException.class, () -> tree.walk(1_000,
-                    new ConfinedTree.Entries() {
+                    new LookingForEveryEntry() {
                         @Override
                         public void reached(ConfinedTree.Reached entry) {}
                     }));
@@ -193,7 +209,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
 
             List<String> unreadable = new ArrayList<>();
             List<String> files = new ArrayList<>();
-            tree.walk(1_000, new ConfinedTree.Entries() {
+            tree.walk(1_000, new LookingForEveryEntry() {
                 @Override
                 public void reached(ConfinedTree.Reached entry) {
                     if (entry instanceof ConfinedTree.Reached.RegularFile) {
@@ -217,7 +233,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         // after what it holds, not before; the file system cannot be made to do that on demand, so
         // the walk is handed it as Files.walkFileTree would hand it.
         List<String> unreadable = new ArrayList<>();
-        ConfinedTree.Walker walker = new ConfinedTree.Walker(dir, 1_000, new ConfinedTree.Entries() {
+        ConfinedTree.Walker walker = new ConfinedTree.Walker(dir, 1_000, new LookingForEveryEntry() {
             @Override
             public void reached(ConfinedTree.Reached entry) {}
 
@@ -231,7 +247,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         walker.postVisitDirectory(dir.resolve("c"), null);
 
         assertEquals(List.of("a/b"), unreadable);
-        ConfinedTree.Walker strict = new ConfinedTree.Walker(dir, 1_000, new ConfinedTree.Entries() {
+        ConfinedTree.Walker strict = new ConfinedTree.Walker(dir, 1_000, new LookingForEveryEntry() {
             @Override
             public void reached(ConfinedTree.Reached entry) {}
         });
@@ -250,7 +266,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
             int[] visited = {0};
             List<LimitExceededException> reached = new ArrayList<>();
 
-            ConfinedTree.at(dir).walk(3, new ConfinedTree.Entries() {
+            ConfinedTree.at(dir).walk(3, new LookingForEveryEntry() {
                 @Override
                 public void visited() {
                     visited[0]++;
@@ -286,7 +302,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         Path file = Files.writeString(dir.resolve("source.txt"), "data");
 
         assertThrows(NotDirectoryException.class, () -> ConfinedTree.at(file).walk(1_000,
-                new ConfinedTree.Entries() {
+                new LookingForEveryEntry() {
                     @Override
                     public void reached(ConfinedTree.Reached entry) {}
                 }));
@@ -298,7 +314,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         link(root, dir.resolve("absent"));
 
         assertThrows(NoSuchFileException.class, () -> ConfinedTree.at(root).walk(1_000,
-                new ConfinedTree.Entries() {
+                new LookingForEveryEntry() {
                     @Override
                     public void reached(ConfinedTree.Reached entry) {}
                 }));
@@ -313,11 +329,14 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         List<String> directories = new ArrayList<>();
         List<String> files = new ArrayList<>();
 
-        ConfinedTree.at(dir).walk(1_000, 2, entry -> {
-            switch (entry) {
-                case ConfinedTree.Reached.RegularFile file -> files.add(file.relative());
-                case ConfinedTree.Reached.Directory directory -> directories.add(directory.relative());
-                case ConfinedTree.Reached.Link _, ConfinedTree.Reached.Other _ -> {
+        ConfinedTree.at(dir).walk(1_000, 2, new LookingForEveryEntry() {
+            @Override
+            public void reached(ConfinedTree.Reached entry) {
+                switch (entry) {
+                    case ConfinedTree.Reached.RegularFile file -> files.add(file.relative());
+                    case ConfinedTree.Reached.Directory directory -> directories.add(directory.relative());
+                    case ConfinedTree.Reached.Link _, ConfinedTree.Reached.Other _ -> {
+                    }
                 }
             }
         });
@@ -329,7 +348,7 @@ class AConfinedTreeRefusesWhatLeavesItTest {
     @Test
     void aRootThatIsNotThereIsReportedRatherThanWalkedAsEmpty(@TempDir Path dir) {
         assertThrows(IOException.class, () -> ConfinedTree.at(dir.resolve("absent")).walk(1_000,
-                new ConfinedTree.Entries() {
+                new LookingForEveryEntry() {
                     @Override
                     public void reached(ConfinedTree.Reached entry) {}
                 }));
@@ -339,5 +358,14 @@ class AConfinedTreeRefusesWhatLeavesItTest {
         assertArrayEquals(new byte[]{1, 2, 3}, BoundedRead.bytes(new ByteArrayInputStream(new byte[]{1, 2, 3}), 3));
         assertThrows(LimitExceededException.class,
                 () -> BoundedRead.bytes(new ByteArrayInputStream(new byte[]{1, 2, 3}), 2));
+    }
+
+    /** A walk whose every entry is one it looks for: what these cases ask is what a walk reaches,
+     *  and no name here is one that does not read back. */
+    private abstract static class LookingForEveryEntry implements ConfinedTree.Entries {
+        @Override
+        public boolean looksFor(ConfinedTree.Reached entry) {
+            return true;
+        }
     }
 }

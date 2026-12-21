@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# Named, so a step runs under `-eo pipefail`: a step run under the default shell is run with `-e`
+# alone, and a command failing on the left of a pipe ends it as whatever the right answered.
+defaults:
+  run:
+    shell: bash
+
 env:
   # What Maven is told about the repositories a dependency's pom names. Asked first what each of
   # them holds, it fetches a list of prefixes from every one of them on the first artifact it
@@ -18,6 +24,9 @@ env:
   # error after a wait — every runner, on the path a change waits on, for artifacts the cache
   # already holds. Told not to ask, it resolves what it resolved before.
   REPOSITORIES: -Daether.remoteRepositoryFilter.prefixes=false
+  # Maven keeps what it downloads under ~/.m2/repository/cached and what a build installs under
+  # ~/.m2/repository/installed, so a job caches the first and never what it built itself.
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true
 
 jobs:
   # What a pull request and a push wait on: everything except the tests written `@Nightly`. A test
@@ -86,23 +95,69 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # Each job, and each shard, keeps a cache of its own of what Maven downloaded, since they
+      # resolve different things, and saves it again whenever it downloaded more.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: build-${{ matrix.shard.name }}
       - name: Build and test
         # As many as the runner has, and printed so that a run says how many it was given. The
         # number in the pom is a ceiling for a machine somebody is also working on, and a runner
         # is nobody's, except where a runner is kept to one fork. A module a filter matches nothing
         # in runs no tests rather than failing. Naming tests in the pom empties the tag left out, so
         # the tags are named here again.
+        #
+        # The count is asked once, where a failure to give one ends the step, and not inside the
+        # line that prints it, where it would be printed empty and handed on.
         run: |
-          echo "forks: ${{ matrix.shard.forks }}"
-          mvn --version | head -1
+          forks=${{ matrix.shard.forks }}
+          echo "forks: $forks"
+          mvn --version
           mvn -B --no-transfer-progress verify ${{ matrix.shard.modules }} $REPOSITORIES \
             -P '!lint' \
-            -DforkCount=${{ matrix.shard.forks }} \
+            -DforkCount="$forks" \
             -DrunOrder=filesystem \
             ${{ matrix.shard.tags }} \
             -Dsurefire.failIfNoSpecifiedTests=false \
             '-Dtest=${{ matrix.shard.tests }}'
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: build-${{ matrix.shard.name }}
+
+  # Writing a file whole, and keeping the text `init` replaces, on the two systems the runners
+  # above are not: macOS, whose file systems keep the group of the directory, and Windows, which
+  # keeps an access list where the others keep permissions. What is asked is what a file put in
+  # place of another is given, and that a copy that cannot be kept leaves the file as it was; the
+  # rest of the suite asks nothing that differs by system and is asked above.
+  file-access:
+    if: github.event_name != 'schedule'
+    name: file access (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-latest, windows-latest ]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: file-access-${{ matrix.os }}
+      - name: Write files whole and keep what init replaces
+        run: |
+          mvn -B --no-transfer-progress test -pl souther-cli -am $REPOSITORIES \
+            -P '!lint' \
+            -Dsurefire.failIfNoSpecifiedTests=false \
+            '-Dtest=AFileIsWrittenWholeOrLeftAsItWasTest,TheTextAnEditReplacesIsKeptBesideItTest'
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: file-access-${{ matrix.os }}
 
   # Error Prone over every module's sources and tests, once. It runs no test: what it finds is in
   # the code as written, and the runners above build the same code without it.
@@ -116,9 +171,26 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own, as each runner above has.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: lint
       - name: Compile with Error Prone
         run: mvn -B --no-transfer-progress test-compile $REPOSITORIES
+      # What the shell of the scripts means, read by a reader of the shell; the runner has it.
+      # Following what a script sources, and at the severity of a warning: a note is a suggestion.
+      - name: Check the scripts with shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x --severity=warning
+      # What decides whether a job's Maven repository is saved and what of it, held to the Maven here:
+      # what it leaves when a resolution fails or is killed, and that what the next job starts from
+      # hinders no resolution after it. Asked once, here, as Error Prone is.
+      - name: What a Maven cache is saved for
+        run: .github/actions/maven-repository-save/verify.sh maven
+        timeout-minutes: 3
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: lint
 
   # And the slow ones, asked where waiting for them costs nobody an edit: once a night, and nowhere
   # a change is on its way in. Emptying the property is what asks them; everything the job above
@@ -144,10 +216,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own for each branch, whose POMs may resolve different things. The
+      # actions are read from the branch checked out above. A scheduled run takes this workflow
+      # from the default branch, so the branch that carries this workflow carries them as well.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: nightly-${{ matrix.branch }}
       - name: Build and test ${{ matrix.branch }}, the slow tests included
         run: |
-          echo "forks: $(nproc)"
-          mvn -B --no-transfer-progress verify $REPOSITORIES -DforkCount=$(nproc) \
+          forks=$(nproc)
+          echo "forks: $forks"
+          mvn -B --no-transfer-progress verify $REPOSITORIES -DforkCount="$forks" \
             -DrunOrder=filesystem \
             -Dtest.excluded.groups=
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: nightly-${{ matrix.branch }}

@@ -54,8 +54,9 @@ class WhatIsSealedIsNoLongerWrittenTest {
         Emissions out = written();
         out.rewrite(QUOTE, _ -> EmittedBytes.of(QUOTE, "rewritten"));
 
-        assertEquals(Map.of(Emitted.value("demo", "Quote"),
-                        ClassFileImage.of(EmittedBytes.of(QUOTE, "rewritten"))),
+        // As written, with the check of what it runs on that sealing puts before it runs.
+        assertEquals(Map.of(Emitted.value("demo", "Quote"), ClassFileImage.of(
+                        WhatItRunsOn.checkedBeforeItRuns(EmittedBytes.of(QUOTE, "rewritten")))),
                 out.seal());
     }
 
@@ -80,6 +81,9 @@ class WhatIsSealedIsNoLongerWrittenTest {
         // What the manifest says about a behavior is part of what a reader holds, so recording one
         // after the classes were handed over would change an answer somebody already has.
         ways.put("leftOut", out -> out.leftOut("quote"));
+        // The class a module's behaviors are members of is one more class.
+        ways.put("nested", emissions -> emissions.nested(
+                new LinkageReader("demo", Map.of(), _ -> null, Map.of())));
         // What the classes offer and what they were built against is published with them, so it is
         // said before they are handed over or not at all.
         ways.put("linked", out -> out.linked(new TreeMap<>(), new TreeMap<>()));

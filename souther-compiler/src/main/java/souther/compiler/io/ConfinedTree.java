@@ -14,11 +14,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,9 +35,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * of it, and one that would go through a link is refused whole.
  *
  * <p>The root is the caller's own and is taken as it is; a link in the path to it is the caller's
- * business. Everything below it is what this refuses to follow. A file is opened without following a
- * link as well, so a link put in place after the components were looked at is not followed at the
- * last step either.
+ * business. It is made absolute and otherwise kept as it is spelled, so a {@code ..} in it is taken
+ * where the system takes it ({@link Place}), and names joined onto it read as the caller's own path
+ * does. Everything below it is what this refuses to follow. A file is opened without following a
+ * link as well, and a file written is moved to its name, which replaces a link there rather than
+ * writing through it, so a link put in place after the components were looked at is not followed
+ * at the last step either.
  */
 public final class ConfinedTree {
 
@@ -60,7 +63,7 @@ public final class ConfinedTree {
 
     /** The tree at {@code root}. Nothing is read from disk until an operation asks. */
     public static ConfinedTree at(Path root) {
-        return new ConfinedTree(root.toAbsolutePath().normalize());
+        return new ConfinedTree(root.toAbsolutePath());
     }
 
     public Path root() {
@@ -72,6 +75,9 @@ public final class ConfinedTree {
      *
      * @throws ConfinementException when the name is not a plain relative path, or when a component of
      *         it that exists is a link or resolves outside the root
+     * @throws UnspellableNameException when this JVM cannot spell the name as a file name; every
+     *         operation that takes a name throws it for that reason, and a caller that reads a
+     *         refused name as an absent one is not told this one
      */
     public Path resolve(String relative) throws IOException {
         return locate(relative, false);
@@ -107,10 +113,21 @@ public final class ConfinedTree {
      */
     public byte[] read(String relative, long maxBytes) throws IOException {
         Path file = resolve(relative);
-        if (!Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-                .isRegularFile()) {
+        BasicFileAttributes attributes =
+                Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!attributes.isRegularFile()) {
             throw new ConfinementException(relative + " is not a regular file");
         }
+        return bounded(file, attributes, maxBytes);
+    }
+
+    /**
+     * What the regular file {@code file} holds, refused by its size before any of it is read; the
+     * read is bounded as well, for a file that grows after its size was looked at.
+     */
+    private static byte[] bounded(Path file, BasicFileAttributes attributes, long maxBytes)
+            throws IOException {
+        BoundedRead.mustFit(attributes.size(), maxBytes);
         try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             return BoundedRead.bytes(in, maxBytes);
         }
@@ -132,13 +149,12 @@ public final class ConfinedTree {
             return Optional.empty();
         }
         try {
-            if (!Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-                    .isRegularFile()) {
+            BasicFileAttributes attributes =
+                    Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile()) {
                 return Optional.empty();
             }
-            try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-                return Optional.of(BoundedRead.bytes(in, maxBytes));
-            }
+            return Optional.of(bounded(file, attributes, maxBytes));
         } catch (NoSuchFileException _) {
             return Optional.empty();
         }
@@ -153,13 +169,61 @@ public final class ConfinedTree {
     /**
      * Writes {@code bytes} to {@code relative}, making the directories on the way, and answers the
      * path written. A directory on the way that is a link is an error and is not written through.
+     * The file is written whole beside where it goes and moved there ({@link WholeFile}).
      */
     public Path write(String relative, byte[] bytes) throws IOException {
+        return writeAll(Map.of(relative, bytes)).getFirst();
+    }
+
+    /**
+     * Writes each file of {@code files}, by the name relative to the root it goes under, as
+     * {@link #write} writes one, and answers the paths written in the order {@code files} gives.
+     *
+     * <p>Every file is written beside where it goes before any is moved there, so a file that
+     * cannot be written leaves every name under the root as it was. The moves come after, one name
+     * at a time; a move that fails leaves the names before it replaced and the rest as they were,
+     * and what it throws carries, as suppressed, which names those are. A file written beside a
+     * name and not removed after a failure is carried the same way ({@link WholeFile.Beside#close}).
+     */
+    public List<Path> writeAll(Map<String, byte[]> files) throws IOException {
         Files.createDirectories(root);
-        Path file = locate(relative, true);
-        Files.write(file, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-        return file;
+        List<WholeFile.Beside> written = new ArrayList<>();
+        try {
+            for (Map.Entry<String, byte[]> file : files.entrySet()) {
+                written.add(WholeFile.besideTheName(locate(file.getKey(), true), file.getValue()));
+            }
+            List<Path> placed = new ArrayList<>();
+            for (WholeFile.Beside file : written) {
+                try {
+                    placed.add(file.moveIntoPlace());
+                } catch (IOException e) {
+                    if (!placed.isEmpty()) {
+                        e.addSuppressed(new IOException(partly(placed, written)));
+                    }
+                    throw e;
+                }
+            }
+            return placed;
+        } catch (IOException | RuntimeException e) {
+            for (WholeFile.Beside file : written) {
+                WholeFile.letGo(file, e);
+            }
+            throw e;
+        }
+    }
+
+    /** Which names a move that failed part way left replaced, and which as they were. */
+    private static String partly(List<Path> placed, List<WholeFile.Beside> written) {
+        List<String> left = new ArrayList<>();
+        for (WholeFile.Beside file : written.subList(placed.size(), written.size())) {
+            left.add(file.target().toString());
+        }
+        List<String> replaced = new ArrayList<>();
+        for (Path file : placed) {
+            replaced.add(file.toString());
+        }
+        return "replaced before it: " + String.join(", ", replaced)
+                + "; left as they were: " + String.join(", ", left);
     }
 
     /** Deletes the file {@code relative} names, if there is one, and says whether there was. */
@@ -184,8 +248,12 @@ public final class ConfinedTree {
     }
 
     /**
-     * An entry a walk reached and could read, as what it is on disk, named relative to the root with
-     * {@code /} between components; the root itself is {@code ""}. A caller is handed one of these
+     * An entry a walk found, as what it is on disk, named relative to the root with {@code /}
+     * between components; the root itself is {@code ""}. One handed to {@link Entries#reached} is
+     * one the walk could read, and its name reads back as the entry: it can be joined onto the root
+     * and opened. One handed to {@link Entries#looksFor} is one whose name does not, named as the
+     * text it comes out as, which names another file or none; it is for deciding what to do about
+     * the entry and is never opened. A caller is handed one of these
      * and says what each kind means to it, in a switch the compiler holds to every kind: a kind a
      * caller was not asked about is a kind it passes over without knowing, which is how a {@code .sou}
      * that was a directory was left out of a tree of sources.
@@ -232,10 +300,31 @@ public final class ConfinedTree {
          * An entry the walk could not look at or into, or a directory it stopped reading part way
          * through, so whatever is below it was not all seen. The root itself is {@code ""}. Throws
          * {@code cause} unless overridden; returning goes on with the rest of the tree.
+         *
+         * <p>An entry whose name as text does not read back as the path it was found at is one of
+         * these too, with an {@link UnspellableNameException}, where the caller {@link #looksFor}
+         * an entry so spelled, and a directory so named and looked for is not gone into: its name is
+         * text that names another file or none, so it is never handed to {@link #reached}, and
+         * every name that is reads back as the entry it was found as.
          */
         default void unreadable(String relative, IOException cause) throws IOException {
             throw cause;
         }
+
+        /**
+         * Whether {@code entry} is one this caller looks for. It is asked only of an entry whose
+         * name does not read back, as {@link #reached} would have been handed it: of what it is on
+         * disk, and named as the text it comes out as, the characters it cannot read replaced and
+         * the rest, a suffix such as {@code .sou} among them, as they are on disk. One looked for is
+         * {@link #unreadable}, since what the caller wanted is there and cannot be read. Any other is
+         * passed over as the caller would pass it over, and a directory so passed over is gone into,
+         * since what is below it is asked the same.
+         *
+         * <p>Every caller answers it, with no default: what a caller looks for is the caller's to
+         * say, and a walk that took every entry as looked for would refuse a whole tree over one file
+         * the caller never wanted.
+         */
+        boolean looksFor(Reached entry);
 
         /**
          * The walk reached as many entries as it was allowed and stops there, so the rest of the
@@ -298,7 +387,15 @@ public final class ConfinedTree {
             if (!reach()) {
                 return FileVisitResult.TERMINATE;
             }
-            entries.reached(new Reached.Directory(spelled(start, dir)));
+            Reached.Directory entry = new Reached.Directory(spelled(start, dir));
+            switch (disposition(dir, entry)) {
+                case HANDED_OVER -> entries.reached(entry);
+                case REFUSED -> {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                case PASSED_OVER -> {
+                }
+            }
             return FileVisitResult.CONTINUE;
         }
 
@@ -308,11 +405,14 @@ public final class ConfinedTree {
                 return FileVisitResult.TERMINATE;
             }
             String relative = spelled(start, file);
-            entries.reached(attrs.isSymbolicLink() ? new Reached.Link(relative)
+            Reached entry = attrs.isSymbolicLink() ? new Reached.Link(relative)
                     : attrs.isRegularFile() ? new Reached.RegularFile(relative)
                     // One the depth stops at: reached, and not gone into.
                     : attrs.isDirectory() ? new Reached.Directory(relative)
-                    : new Reached.Other(relative));
+                    : new Reached.Other(relative);
+            if (disposition(file, entry) == Disposition.HANDED_OVER) {
+                entries.reached(entry);
+            }
             return FileVisitResult.CONTINUE;
         }
 
@@ -336,6 +436,27 @@ public final class ConfinedTree {
             }
             return FileVisitResult.CONTINUE;
         }
+
+        /**
+         * What becomes of {@code entry}, found at {@code found} under the start. One whose name
+         * reads back from its text as itself is handed over. One that does not is never reached:
+         * one the caller looks for is refused, as unreadable, and any other is passed over. The
+         * start is the caller's own and is not asked.
+         */
+        private Disposition disposition(Path found, Reached entry) throws IOException {
+            Optional<UnspellableNameException> unspellable = UnspellableNameException.readBack(
+                    start.relativize(found));
+            if (unspellable.isEmpty()) {
+                return Disposition.HANDED_OVER;
+            }
+            if (!entries.looksFor(entry)) {
+                return Disposition.PASSED_OVER;
+            }
+            entries.unreadable(entry.relative(), unspellable.get());
+            return Disposition.REFUSED;
+        }
+
+        private enum Disposition { HANDED_OVER, REFUSED, PASSED_OVER }
 
         private boolean reach() throws IOException {
             entries.visited();
@@ -418,7 +539,7 @@ public final class ConfinedTree {
     private static final boolean LINKS_ARE_THE_ONLY_REDIRECT =
             FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
 
-    private static List<String> names(String relative) throws ConfinementException {
+    private static List<String> names(String relative) throws IOException {
         if (relative.isEmpty() || relative.indexOf('\0') >= 0) {
             throw new ConfinementException("not a relative path: `" + relative + "`");
         }
@@ -426,6 +547,10 @@ public final class ConfinedTree {
         try {
             path = Path.of(relative);
         } catch (InvalidPathException _) {
+            Optional<UnspellableNameException> unspellable = UnspellableNameException.of(relative);
+            if (unspellable.isPresent()) {
+                throw unspellable.get();
+            }
             throw new ConfinementException("not a path: `" + relative + "`");
         }
         if (path.isAbsolute() || path.getRoot() != null) {

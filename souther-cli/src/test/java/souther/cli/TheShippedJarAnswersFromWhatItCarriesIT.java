@@ -2,13 +2,16 @@ package souther.cli;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import souther.lsp.ToolingMetadata;
+import souther.test.ShippedNowhere;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -36,8 +39,11 @@ class TheShippedJarAnswersFromWhatItCarriesIT {
     private record Answer(int code, String out, String err) {}
 
     private Answer souther(String... args) throws IOException, InterruptedException {
-        List<String> command = new java.util.ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString()));
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        // What every launcher hands the JVM, so the jar answers as it does for a user.
+        command.addAll(ToolingMetadata.requiredJvmArgs());
+        command.addAll(List.of("-jar", jar.toString()));
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).start();
         String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -57,6 +63,12 @@ class TheShippedJarAnswersFromWhatItCarriesIT {
 
         assertEquals(0, answer.code(), answer.err());
         assertEquals("souther " + System.getProperty("souther.version"), answer.out().strip());
+    }
+
+    /** The jar carries no class of a module no release carries ({@link ShippedNowhere}). */
+    @Test
+    void theShippedJarCarriesNothingOnlyTheTestsUse() throws Exception {
+        assertEquals(List.of(), ShippedNowhere.carriedBy(jar));
     }
 
     /**
@@ -79,6 +91,28 @@ class TheShippedJarAnswersFromWhatItCarriesIT {
 
         assertEquals(0, answer.code(), answer.err());
         assertEquals(carried, answer.out());
+    }
+
+    /**
+     * A behavior runs from the shaded jar, its input read by a decoder: every generated class it
+     * loads checks the runtime and Raoh it runs on, and in this jar both are classes of one archive
+     * whose manifest says the jar's own version. Each is read by the metadata the shade kept at its
+     * own group and id, so the run goes on.
+     */
+    @Test
+    void aBehaviorRunsOnTheLibrariesTheShadedJarCarries(@TempDir Path dir) throws Exception {
+        Path model = dir.resolve("shipped.sou");
+        Files.writeString(model, """
+                data Circle = { r: Int }
+                behavior grow : (c: Circle) -> Circle
+                let grow (c) = Circle { r = c.r + 1 }
+                """);
+
+        Answer answer = souther("run", model.toString(), "--behavior", "grow", "--input",
+                "{\"r\": 2}");
+
+        assertEquals(0, answer.code(), answer.err());
+        assertEquals("{\"r\":3}", answer.out().strip().replace(" ", ""));
     }
 
     @Test

@@ -56,7 +56,7 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
 
     private static final String RATE = """
             package lib.q;
-            public final class RateImpl extends Rate {
+            public final class RateImpl extends $Behavior.Rate {
                 public Long apply(Long n) { return n * 10; }
             }
             """;
@@ -75,14 +75,14 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
 
     @Test
     void aCompositionOfAnotherModuleIsBuiltWithWhatItsStagesRequire() throws Exception {
-        Object again = bound(TOGETHER, "app.v.Again", "lib.q.Rate");
+        Object again = bound(TOGETHER, "app.v.again", "lib.q.rate");
 
         assertEquals(120L, Codecs.apply(again, 3L), "rate(3) is 30, doubled by priced and again");
     }
 
     @Test
     void aBehaviorOfAnotherModuleThatDependsOnSomethingIsBuiltWithIt() throws Exception {
-        Object billed = bound(TOGETHER, "app.v.Billed", "lib.q.Rate");
+        Object billed = bound(TOGETHER, "app.v.billed", "lib.q.rate");
 
         assertEquals(60L, Codecs.apply(billed, 3L));
     }
@@ -96,8 +96,8 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
         classes.putAll(Compiler.compileModules(List.of(APP), ModulePath.of(lib)));
         Map<String, ClassFileImage> run = withRate(classes);
 
-        assertEquals(120L, Codecs.apply(bound(run, "app.v.Again", "lib.q.Rate"), 3L));
-        assertEquals(60L, Codecs.apply(bound(run, "app.v.Billed", "lib.q.Rate"), 3L));
+        assertEquals(120L, Codecs.apply(bound(run, "app.v.again", "lib.q.rate"), 3L));
+        assertEquals(60L, Codecs.apply(bound(run, "app.v.billed", "lib.q.rate"), 3L));
     }
 
     /** Two dependencies from two modules, three modules deep, with the first two read off the path.
@@ -126,18 +126,18 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                 """), ModulePath.of(lower)));
         classes.put("lib.r.RateImpl", Subclasses.compile(classes, "lib.r.RateImpl", """
                 package lib.r;
-                public final class RateImpl extends Rate {
+                public final class RateImpl extends $Behavior.Rate {
                     public Long apply(Long n) { return n * 10; }
                 }
                 """));
         classes.put("lib.p.TaxImpl", Subclasses.compile(classes, "lib.p.TaxImpl", """
                 package lib.p;
-                public final class TaxImpl extends Tax {
+                public final class TaxImpl extends $Behavior.Tax {
                     public Long apply(Long n) { return n + 1; }
                 }
                 """));
 
-        Object again = bound(classes, "app.w.Again", "lib.r.Rate", "lib.p.Tax");
+        Object again = bound(classes, "app.w.again", "lib.r.rate", "lib.p.tax");
 
         assertEquals(62L, Codecs.apply(again, 3L), "rate, then double, then tax, then inc");
     }
@@ -492,7 +492,7 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
     /**
      * `lib.b` built against a `lib.c` and a `lib.d` that agree with each other, and read beside an
      * older `lib.c` that was built against an older `lib.d`. `lib.b` builds `step` handing it
-     * `lib.d.rate` as the class `lib.d.Rate`, which is what `step` takes against this `lib.d`; the
+     * `lib.d.rate` as the class of its own, which is what `step` takes against this `lib.d`; the
      * `lib.c` on the path declares it taking the unary Behavior, which is what it took against the
      * `lib.d` it was built with. What `lib.b` links against is held to what that `lib.c` offers,
      * as its classes record it, and what that `lib.c` was built against is held to this `lib.d` —
@@ -577,12 +577,12 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                 """)));
         classes.put("lib.m.PairImpl", Subclasses.compile(classes, "lib.m.PairImpl", """
                 package lib.m;
-                public final class PairImpl extends Pair {
+                public final class PairImpl extends $Behavior.Pair {
                     public Long apply(Long n, Long m) { return n * 10 + m; }
                 }
                 """));
 
-        Object again = bound(classes, "app.m.Again", "lib.m.Pair");
+        Object again = bound(classes, "app.m.again", "lib.m.pair");
 
         assertEquals(136L, applied(again, 3L, 4L), "pair(3, 4) is 34, doubled twice");
     }
@@ -604,12 +604,12 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                 """)));
         classes.put("one.m.RateImpl", Subclasses.compile(classes, "one.m.RateImpl", """
                 package one.m;
-                public final class RateImpl extends Rate {
+                public final class RateImpl extends $Behavior.Rate {
                     public Long apply(Long n) { return n * 10; }
                 }
                 """));
 
-        Object c = bound(classes, "one.m.C", "one.m.Rate");
+        Object c = bound(classes, "one.m.c", "one.m.rate");
 
         assertEquals(60L, Codecs.apply(c, 3L));
     }
@@ -631,12 +631,12 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                 """)));
         classes.put("three.m.RateImpl", Subclasses.compile(classes, "three.m.RateImpl", """
                 package three.m;
-                public final class RateImpl extends Rate {
+                public final class RateImpl extends $Behavior.Rate {
                     public Long apply(Long n) { return n * 10; }
                 }
                 """));
 
-        Object c = bound(classes, "three.m.C", "three.m.Rate");
+        Object c = bound(classes, "three.m.c", "three.m.rate");
 
         assertEquals(68L, applied(c, 3L, 4L), "x(3, 4) is 34, doubled");
     }
@@ -655,15 +655,16 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
                 """)));
         classes.put("two.m.RateImpl", Subclasses.compile(classes, "two.m.RateImpl", """
                 package two.m;
-                public final class RateImpl extends Rate {
+                public final class RateImpl extends $Behavior.Rate {
                     public Long apply(Long n) { return n * 10; }
                 }
                 """));
         BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
         Object rate = loader.loadClass("two.m.RateImpl").getConstructor().newInstance();
-        Object x = loader.loadClass("two.m.X").getMethod("bind", loader.loadClass("two.m.Rate"))
+        Class<?> xs = Emitted.behaviorInterface(loader, "two.m", "x");
+        Object x = xs.getMethod("bind", Emitted.behaviorInterface(loader, "two.m", "rate"))
                 .invoke(null, rate);
-        Object a = loader.loadClass("two.m.A").getMethod("bind", loader.loadClass("two.m.X"))
+        Object a = Emitted.behaviorInterface(loader, "two.m", "a").getMethod("bind", xs)
                 .invoke(null, x);
 
         assertEquals(33L, Codecs.apply(a, 3L));
@@ -717,18 +718,34 @@ class AStageAnotherModuleDeclaresBringsWhatItRequiresTest {
         return all;
     }
 
-    /** {@code behavior} built by its {@code bind}, handed one implementation of each base named, in
-     *  that order — so a factory that takes them in another order, or other ones, does not link. */
+    /**
+     * {@code behavior} built by its {@code bind}, handed one implementation of each behavior named,
+     * in that order — so a factory that takes them in another order, or other ones, does not link.
+     * Each is named as Souther does, its module and its name, and its implementation is the class
+     * {@code <Name>Impl} this test wrote into that module's package.
+     */
     private static Object bound(Map<String, ClassFileImage> classes, String behavior,
-                                String... bases) throws Exception {
+                                String... required) throws Exception {
         BytesClassLoader loader = new BytesClassLoader(classes, AStageAnotherModuleDeclaresBringsWhatItRequiresTest.class.getClassLoader());
-        Class<?>[] types = new Class<?>[bases.length];
-        Object[] args = new Object[bases.length];
-        for (int i = 0; i < bases.length; i++) {
-            types[i] = loader.loadClass(bases[i]);
-            args[i] = loader.loadClass(bases[i] + "Impl").getConstructor().newInstance();
+        Class<?>[] types = new Class<?>[required.length];
+        Object[] args = new Object[required.length];
+        for (int i = 0; i < required.length; i++) {
+            String module = moduleOf(required[i]);
+            String name = nameOf(required[i]);
+            types[i] = Emitted.behaviorInterface(loader, module, name);
+            args[i] = loader.loadClass(module + "." + Character.toUpperCase(name.charAt(0))
+                    + name.substring(1) + "Impl").getConstructor().newInstance();
         }
-        return loader.loadClass(behavior).getMethod("bind", types).invoke(null, args);
+        return Emitted.behaviorInterface(loader, moduleOf(behavior), nameOf(behavior))
+                .getMethod("bind", types).invoke(null, args);
+    }
+
+    private static String moduleOf(String behavior) {
+        return behavior.substring(0, behavior.lastIndexOf('.'));
+    }
+
+    private static String nameOf(String behavior) {
+        return behavior.substring(behavior.lastIndexOf('.') + 1);
     }
 
     /** Applies a behavior taking two inputs through its erased {@code apply}. */

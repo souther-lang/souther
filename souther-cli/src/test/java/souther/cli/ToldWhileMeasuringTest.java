@@ -83,6 +83,17 @@ class ToldWhileMeasuringTest {
         }
     }
 
+    /** A telling the clock had due when the run closed says nothing after the run's own output. */
+    @Test
+    void nothingIsSaidOnceClosed() {
+        ToldWhileMeasuring told = new ToldWhileMeasuring(err, Locale.ENGLISH);
+        told.close();
+
+        told.after(ToldWhileMeasuring.SAYS_WHERE_IT_IS_EVERY_SECONDS);
+
+        assertEquals(List.of(), said());
+    }
+
     /** A question about one behavior, which says how long the run has taken while it is being
      *  worked out. */
     private record WorkedOutAt(String name, String behavior, long seconds) implements Key<Long> {

@@ -8,9 +8,8 @@ import java.nio.file.Path;
 import souther.compiler.io.BoundedRead;
 import souther.compiler.io.ConfinedTree;
 import souther.compiler.io.LimitExceededException;
-import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Abandonment;
-import java.util.ArrayList;
+import souther.lsp.protocol.DocumentUri;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,6 +22,11 @@ import java.util.Set;
  * initialize or has added since, with any open editor buffer overlaid on the on-disk text. A {@link #snapshot} is the
  * immutable {@link ModuleGraph} the {@link Analyzer} resolves diagnostics and names against — the
  * same module set the batch compiler would link.
+ *
+ * <p>Sources and nothing else. A workspace is a repository somebody else may have written, and
+ * opening it in an editor is not running it: a class file is code, and what a compile runs — a
+ * constant it constructs, a row it checks — would run it. A module the workspace imports is found
+ * as the source it is under the roots, compiled here by this compiler.
  */
 public final class Workspace {
 
@@ -44,29 +48,9 @@ public final class Workspace {
      * an edit to an open buffer does not re-walk and re-read the whole workspace on every keystroke. */
     private Map<String, String> diskScan;
 
-    /** The modules on the path as last found, or {@code null} when they must be looked for again.
-     *  Cached for the reason the disk scan is. */
-    private ModulesOnThePath onThePath;
-
-    /** The revision the next modules found on the path carry. */
-    private long pathRevision;
-
-    /**
-     * Forgets the modules on the path, and moves on the revision the next ones carry.
-     *
-     * <p>Both, every time. The directories found may well be the same ones — a build writes into
-     * the directory it wrote into before — and it is the revision that tells a compile holding the
-     * old classes that they are old.
-     */
-    private void pathMayHaveChanged() {
-        onThePath = null;
-        pathRevision++;
-    }
-
     /** Records the workspace roots from their {@code file://} URIs; non-file URIs are ignored. */
     public void setRoots(List<String> rootUris) {
         diskScan = null;   // the set of files to scan changed
-        pathMayHaveChanged();
         roots.clear();
         for (String uri : rootUris) {
             rootOf(uri).ifPresent(roots::add);
@@ -93,7 +77,6 @@ public final class Workspace {
         boolean changed = !roots.equals(before);
         if (changed) {
             diskScan = null;
-            pathMayHaveChanged();
         }
         return changed;
     }
@@ -114,14 +97,13 @@ public final class Workspace {
     /**
      * The current module graph: every {@code .sou} file under the roots, read from disk, with the
      * given {@code openBuffers} (keyed by document URI) overlaid — an open buffer's unsaved text wins,
-     * and an open document outside the roots is still included — and the {@link #modulesOnThePath}
-     * of the same roots, so the two are read of one workspace.
+     * and an open document outside the roots is still included.
      */
     public ModuleGraph snapshot(Map<String, String> openBuffers) {
         if (diskScan == null) {
             diskScan = scanDisk();
         }
-        return ModuleGraph.overlaying(diskScan, openBuffers, modulesOnThePath());
+        return ModuleGraph.overlaying(diskScan, openBuffers);
     }
 
     /** The same, over the documents the editor has open, which are read here and not handed out. */
@@ -133,137 +115,24 @@ public final class Workspace {
      * Drops what the files at {@code uris} changed, as the client reports them
      * ({@code workspace/didChangeWatchedFiles}).
      *
-     * <p>The client reports what {@link #sourceGlob()} and {@link #classOutputGlobs()} asked for and
-     * nothing else, so a file that is not a source is under a class output: a source changes the
-     * scan, and anything else changes what is on the path.
+     * <p>The client reports what {@link #sourceGlob()} asked for, so any file reported is a source
+     * and changes the scan.
      */
     public void filesChanged(List<String> uris) {
-        boolean classes = false;
-        for (String uri : uris) {
-            if (uri.endsWith(SUFFIX)) {
-                diskScan = null;
-            } else {
-                classes = true;
-            }
-        }
-        if (classes) {
-            pathMayHaveChanged();
+        if (!uris.isEmpty()) {
+            diskScan = null;
         }
     }
 
     /** Drops everything read from disk, for a report of changes that could not be read. */
     public void markChanged() {
         diskScan = null;
-        pathMayHaveChanged();
     }
 
     /** The files a client is asked to report so the disk scan is dropped when one changes. */
     public static String sourceGlob() {
         return "**/*" + SUFFIX;
     }
-
-    /**
-     * The class outputs a client is asked to report: the directory, for one appearing or going, and
-     * what is under it, for a class a build wrote there.
-     */
-    public static List<String> classOutputGlobs() {
-        List<String> globs = new ArrayList<>();
-        for (Path output : CLASS_OUTPUTS) {
-            List<String> names = new ArrayList<>();
-            output.forEach(name -> names.add(name.toString()));
-            String written = String.join("/", names);
-            globs.add("**/" + written);
-            globs.add("**/" + written + "/**");
-        }
-        return List.copyOf(globs);
-    }
-
-    /**
-     * Where a module the workspace imports but does not contain is looked for: the class output of
-     * every project under the roots. A project that has been built once is then importable in the
-     * editor, so an import the build resolves is not underlined here as unknown.
-     *
-     * <p>This finds what has been built beside the source being edited. A dependency that exists only
-     * as a jar in the local repository is not found — knowing about that means reading the build,
-     * which the language server does not do.
-     */
-    ModulesOnThePath modulesOnThePath() {
-        if (onThePath == null) {
-            onThePath = new ModulesOnThePath(classOutputs(), pathRevision);
-        }
-        return onThePath;
-    }
-
-    /**
-     * The class output of every project under the roots.
-     *
-     * <p>Only the projects are looked for. Where a project's build writes its classes is one of the
-     * layouts, so each is resolved against the project rather than walked down to, and nothing under
-     * a class output is ever read here.
-     */
-    private ModulePath classOutputs() {
-        List<Path> outputs = new ArrayList<>();
-        for (Path root : roots) {
-            if (!Files.isDirectory(root)) {
-                continue;
-            }
-            ConfinedTree walked = ConfinedTree.at(root);
-            try {
-                walked.walk(BoundedRead.MOST_ENTRIES, PROJECT_DEPTH, new ConfinedTree.Entries() {
-                    // Asked of every entry the walk reaches, and not of the ones that turn out to
-                    // be projects. What costs time is the walk, and a root with no project in it
-                    // is a root this would read to the end after being told to stop.
-                    @Override
-                    public void visited() {
-                        abandonment.stopIfAsked();
-                    }
-
-                    // A project is a directory. A link is not one, and a class output that is one
-                    // is not read: the repository is somebody else's, and where a link leads is
-                    // not part of it.
-                    @Override
-                    public void reached(ConfinedTree.Reached entry) {
-                        switch (entry) {
-                            case ConfinedTree.Reached.Directory directory -> {
-                                Path project = walked.root().resolve(directory.relative());
-                                ConfinedTree tree = ConfinedTree.at(project);
-                                for (Path layout : CLASS_OUTPUTS) {
-                                    if (tree.isDirectory(layout.toString())) {
-                                        outputs.add(project.resolve(layout));
-                                    }
-                                }
-                            }
-                            case ConfinedTree.Reached.RegularFile _, ConfinedTree.Reached.Link _,
-                                 ConfinedTree.Reached.Other _ -> {
-                            }
-                        }
-                    }
-
-                    // A directory the editor cannot open holds no project it could read, and the
-                    // rest of the workspace is still worth analysing; so is the part of one too
-                    // large to look through.
-                    @Override
-                    public void unreadable(String relative, IOException cause) {
-                    }
-
-                    @Override
-                    public void limitReached(LimitExceededException cause) {
-                    }
-                });
-            } catch (IOException _) {
-                // a root that cannot be walked contributes nothing; the workspace still works
-            }
-        }
-        return outputs.isEmpty() ? ModulePath.EMPTY : ModulePath.ofClassPath(outputs);
-    }
-
-    /** Where a project's build writes its classes, under the project: Maven's and Gradle's. */
-    private static final List<Path> CLASS_OUTPUTS = List.of(
-            Path.of("target", "classes"), Path.of("build", "classes", "java", "main"));
-
-    /** How many directories down from a root a project may be: the root itself, a project in it,
-     *  or a project in a directory that groups several. */
-    private static final int PROJECT_DEPTH = 2;
 
     private Map<String, String> scanDisk() {
         Map<String, String> sources = new LinkedHashMap<>();
@@ -292,7 +161,7 @@ public final class Workspace {
                         switch (entry) {
                             case ConfinedTree.Reached.RegularFile file -> {
                                 if (file.relative().endsWith(SUFFIX)) {
-                                    sources.put(tree.root().resolve(file.relative()).toUri().toString(),
+                                    sources.put(DocumentUri.of(tree.root().resolve(file.relative())),
                                             readOrEmpty(tree, file.relative()));
                                 }
                             }
@@ -300,6 +169,12 @@ public final class Workspace {
                                  ConfinedTree.Reached.Other _ -> {
                             }
                         }
+                    }
+
+                    @Override
+                    public boolean looksFor(ConfinedTree.Reached entry) {
+                        return entry instanceof ConfinedTree.Reached.RegularFile file
+                                && file.relative().endsWith(SUFFIX);
                     }
 
                     // An editor is open on what it can read, so a directory it cannot open, or a

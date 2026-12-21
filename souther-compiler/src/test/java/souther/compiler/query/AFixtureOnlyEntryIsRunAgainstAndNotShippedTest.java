@@ -2,6 +2,7 @@ package souther.compiler.query;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.check.FixtureValueEntries;
+import souther.compiler.codegen.Backend;
 import souther.compiler.generated.EvaluationArtifact;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
@@ -57,10 +58,9 @@ class AFixtureOnlyEntryIsRunAgainstAndNotShippedTest {
         assertNotNull(runs, "the model under test compiles");
 
         String fns = SoutherJvmAbi.nameOf(new GeneratedClass.Helpers("demo")).binaryName();
-        // The backend writes a `.` in a minted name as `$`, the same as it does for a row's own
-        // `$row.0` (`$row$0` on the class); the source-level name stays the address `FixtureReader`
-        // looks the entry up by, and this is what it becomes on the method table.
-        String entry = FixtureValueEntries.methodFor("demo.baseline").replace('.', '$');
+        // The source-level name stays the address `FixtureReader` looks the entry up by; what it
+        // becomes on the method table is the backend's helper name for it.
+        String entry = Backend.helperMethod(FixtureValueEntries.methodFor("demo.baseline"));
 
         assertTrue(methodNamesOf(runs.classes().get(fns)).contains(entry),
                 "the fixture entry runs where a row's own operand does: "

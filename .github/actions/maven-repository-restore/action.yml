@@ -1,0 +1,87 @@
+name: Restore the Maven repository
+description: >-
+  Restores the newest cache of what Maven downloaded for one job, and records, for
+  maven-repository-save, the key to save it under and the time from which a download counts.
+inputs:
+  cache:
+    description: >-
+      The name of the job's cache. Jobs that resolve different things name different caches. A
+      name is letters, digits, `-` and `_`, and nothing else: it is a part of a key, ended there by a
+      colon; the name of a file; and a line of the step's output.
+    required: true
+  fallback:
+    description: >-
+      The name of another job's cache, whose newest is restored where this job's own name finds
+      none. Empty for none.
+    default: ''
+  path:
+    description: The directory cached, which maven-repository-save reads from what this records.
+    default: ~/.m2/repository/cached
+runs:
+  using: composite
+  steps:
+    # The one place a key is made. What a cache holds is what to-save.sh, of maven-repository-save,
+    # left of a repository, so the key names to-save.sh by the hash of its text: a change to which
+    # files count as downloaded or which are dropped makes another key, and no cache kept under the
+    # old meaning is restored, with nothing to remember to change. `v1` is the rest of what a cache
+    # means, the layout of the local repository the workflows resolve into, and a change to that
+    # takes the next. A key ends a name with a colon, so a name is found by its restore key and no
+    # other name is: `build` does not find `build-linux`.
+    #
+    # A key names one run, and of the caches a restore key finds, the newest is restored, whatever
+    # the POMs were when it was saved. That is the newest saved and not the fullest: where two runs
+    # of one job go at once, what the one saved first downloaded is not in the other's, and the
+    # next run starts from the other. The cache is a saving of time, and a run is right without it.
+    #
+    # What a name may be is said as what it may hold, not what it may not: each of the places it goes
+    # refuses something else, and a list of what is refused would have to be kept with each. The
+    # directory is a line of the record maven-repository-save reads, so it holds no line break.
+    - id: key
+      shell: bash
+      env:
+        CACHE: ${{ inputs.cache }}
+        FALLBACK: ${{ inputs.fallback }}
+        CACHED: ${{ inputs.path }}
+        RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        to_save="$(git hash-object "$GITHUB_ACTION_PATH/../maven-repository-save/to-save.sh")"
+        PREFIX="maven-v1-${to_save:0:12}-$RUNNER_OS-$RUNNER_ARCH-"
+        if [[ ! "$CACHE" =~ ^[A-Za-z0-9_-]+$ ]]; then
+          echo "::error::a Maven cache is named with letters, digits, - and _ alone, and the name of this one is '$CACHE'"
+          exit 1
+        fi
+        if [ -n "$FALLBACK" ] && [[ ! "$FALLBACK" =~ ^[A-Za-z0-9_-]+$ ]]; then
+          echo "::error::a Maven cache is named with letters, digits, - and _ alone, and the fallback is '$FALLBACK'"
+          exit 1
+        fi
+        if [ -z "$CACHED" ] || [[ "$CACHED" == *$'\n'* || "$CACHED" == *$'\r'* ]]; then
+          echo "::error::the directory of a Maven cache is one line, and it is '$CACHED'"
+          exit 1
+        fi
+        {
+          echo "key=$PREFIX$CACHE:$RUN"
+          echo "own=$PREFIX$CACHE:"
+          if [ -n "$FALLBACK" ]; then
+            echo "fallback=$PREFIX$FALLBACK:"
+          fi
+        } >> "$GITHUB_OUTPUT"
+    # The workflow runs Maven with a split local repository, so ~/.m2/repository/cached holds what
+    # Maven downloaded and nothing a build installed. An empty line of restore-keys is skipped, so no
+    # fallback adds nothing.
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: |
+          ${{ steps.key.outputs.own }}
+          ${{ steps.key.outputs.fallback }}
+    # Written only once the restore is done, so a job that stopped before it has nothing for
+    # maven-repository-save to save; and written after it, so what the restore put in place is older
+    # than this, and only what the job downloads is newer.
+    - shell: bash
+      env:
+        CACHE: ${{ inputs.cache }}
+        KEY: ${{ steps.key.outputs.key }}
+        CACHED: ${{ inputs.path }}
+      run: |
+        "$GITHUB_ACTION_PATH/../maven-repository-save/record.sh" "$CACHE" "$KEY" "$CACHED"

@@ -22,8 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * to stop — and a root holding none reads to the end without being asked once.
  *
  * <p>So the roots here hold nothing the walk is looking for. That is the case where a stop placed at
- * what was found never comes, and it is not a corner: a workspace that has not been built has no
- * class output anywhere in it, which is the second of these every time.
+ * what was found never comes.
  */
 class AWalkOfTheWorkspaceIsStoppedWhereItIsReadingTest {
 
@@ -33,14 +32,6 @@ class AWalkOfTheWorkspaceIsStoppedWhereItIsReadingTest {
 
         assertThrows(Abandoned.class, () -> workspace.snapshot(Map.of()),
                 "a root with nothing to find in it is a root this walked to the end");
-    }
-
-    @Test
-    void aRootWithNothingBuiltInItIsStillARootBeingRead() throws IOException {
-        Workspace workspace = readingOnly(aRootOfOtherPeoplesFiles());
-
-        assertThrows(Abandoned.class, workspace::modulesOnThePath,
-                "and looking for what a build left is the same walk over the same paths");
     }
 
     @Test
@@ -56,7 +47,7 @@ class AWalkOfTheWorkspaceIsStoppedWhereItIsReadingTest {
         int[] asked = {0};
         workspace.abandonWhen(new Abandonment(() -> ++asked[0] > 1));
 
-        assertThrows(Abandoned.class, workspace::modulesOnThePath,
+        assertThrows(Abandoned.class, () -> workspace.snapshot(Map.of()),
                 "the files of a flat root are each a step of the walk");
     }
 
@@ -68,7 +59,7 @@ class AWalkOfTheWorkspaceIsStoppedWhereItIsReadingTest {
         return workspace;
     }
 
-    /** A root with files in it, none of which is a Souther source or anything a build left. */
+    /** A root with files in it, none of which is a Souther source. */
     private static Path aRootOfOtherPeoplesFiles() throws IOException {
         Path root = Files.createTempDirectory("workspace-walk");
         Files.writeString(root.resolve("README.md"), "not a source\n");

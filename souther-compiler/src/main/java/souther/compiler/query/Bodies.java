@@ -54,6 +54,7 @@ import souther.compiler.check.InjectionSigs;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.inputs.ValueDefinitions;
 import souther.compiler.jvm.JvmClassNames;
+import souther.compiler.jvm.NameIgnoringCase;
 import souther.compiler.check.InliningPolicy;
 import souther.compiler.check.InvariantChecker;
 import souther.compiler.check.Lower;
@@ -82,6 +83,7 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.msg.Message;
 import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.Reported;
+import souther.compiler.meta.ModulePath;
 import souther.compiler.meta.ModuleReadback;
 import souther.compiler.claims.ClaimDiagnostics;
 import souther.compiler.claims.Claims;
@@ -120,6 +122,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.SortedSet;
@@ -3576,6 +3579,72 @@ public final class Bodies {
     }
 
     /**
+     * The modules of this compilation that cannot be held beside one declared before them, each with
+     * what the two are apart in: a name of the one, or a name it is under, differs only in case
+     * from one of the other. Read off the layout once, and asked by each module's check for the
+     * one name that is its own.
+     */
+    public record ModulesApartOnlyInCase()
+            implements Key<Map<String, NameIgnoringCase.Spellings.Apart<String>>> {
+        @Override
+        public Answer<Map<String, NameIgnoringCase.Spellings.Apart<String>>> compute(Db db) {
+            Front.Layout.Of layout = db.ask(new Front.Layout()).value();
+            return Answer.of(layout == null ? Map.of() : Ordered.map(
+                    JvmClassNames.modulesApartOnlyInCase(layout.idOfModule().keySet())));
+        }
+    }
+
+    /**
+     * The packages of the modules this compilation knows by name: the ones its sources declare
+     * and the ones it reads off the path. No class of a type may be called what one of them is
+     * ({@link JvmClassNames#rejectAClassNamedAsAPackage}).
+     */
+    public record PackagesOfTheModulesKnown() implements Key<Map<String, String>> {
+        @Override
+        public Answer<Map<String, String>> compute(Db db) {
+            Front.Layout.Of layout = db.ask(new Front.Layout()).value();
+            Front.FromPath.Of fromPath = db.ask(new Front.FromPath()).value();
+            Set<String> known = new LinkedHashSet<>();
+            if (layout != null) {
+                known.addAll(layout.idOfModule().keySet());
+            }
+            if (fromPath != null) {
+                known.addAll(fromPath.modules().keySet());
+            }
+            return Answer.of(JvmClassNames.packagesOf(known));
+        }
+    }
+
+    /**
+     * The class of {@code name} that is called what a package is called, or none. The names
+     * alone, which the check of the module says as a report at the place they stand.
+     *
+     * <p>A question of its own and not a step of the module's check, because it reads every
+     * module's name: a module added to the compilation moves what this is answered from and, for
+     * every module but one that clashes with it, not the answer. The check reads the answer, and
+     * so is not run again for a module the new one says nothing about.
+     */
+    public record AClassNamedAsAPackage(String name)
+            implements Key<Optional<JvmClassNames.NamedAsAPackage>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Optional<JvmClassNames.NamedAsAPackage>> compute(Db db) {
+            Answer<Lower.Lowered> lowering = db.ask(new Lowering(name));
+            if (!lowering.present()) {
+                return Answer.of(Optional.empty());
+            }
+            ModulePath path = db.ask(new Front.Path()).value();
+            return Answer.of(JvmClassNames.aClassNamedAsAPackage(lowering.value().settled(),
+                    db.ask(new PackagesOfTheModulesKnown()).value(),
+                    cls -> path != null && path.bytes(cls) != null));
+        }
+    }
+
+    /**
      * What a module's own check found: its declarations, its helpers, its {@code exposing} line, its
      * compositions — everything that is not one behavior's body.
      *
@@ -3675,10 +3744,19 @@ public final class Bodies {
             // neither a measure nor the backend.
             boolean namesKept = true;
             try {
+                JvmClassNames.rejectALibrarysPackage(lowering.value().settled());
+                JvmClassNames.rejectAModuleApartOnlyInCase(lowering.value().settled(),
+                        db.ask(new ModulesApartOnlyInCase()).value().get(name));
                 JvmClassNames.rejectCollisions(lowering.value().settled(),
                         behavior -> signatures.present() && signatures.value().get(behavior) != null
                                 ? signatures.value().get(behavior).outputType() : null,
                         Shapes.declarationKinds(db), Shapes.sumCases(db));
+                Optional<JvmClassNames.NamedAsAPackage> namedAsAPackage =
+                        db.ask(new AClassNamedAsAPackage(name)).value();
+                if (namedAsAPackage.isPresent()) {
+                    JvmClassNames.rejectAClassNamedAsAPackage(lowering.value().settled(),
+                            namedAsAPackage.get());
+                }
             } catch (CompileException e) {
                 namesKept = false;
                 reports.addAll(Report.of(e));
@@ -4605,7 +4683,8 @@ public final class Bodies {
             Map<ValueName.Behavior, EnsuresEnforcement> checks = new LinkedHashMap<>();
             for (Hir.BehaviorDef behavior : lowered.behaviors()) {
                 ValueName.Behavior named = new ValueName.Behavior(lowered.name(), behavior.name());
-                checks.put(named, EnsuresEnforcement.of(named, executable, injected));
+                checks.put(named, EnsuresEnforcement.of(executable.get(named.name()),
+                        injected.contains(named)));
             }
             return Answer.of(Ordered.map(checks));
         }

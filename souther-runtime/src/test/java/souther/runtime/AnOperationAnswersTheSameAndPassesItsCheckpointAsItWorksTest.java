@@ -12,8 +12,10 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -41,6 +43,7 @@ class AnOperationAnswersTheSameAndPassesItsCheckpointAsItWorksTest {
     private static final String WORDS = "ab ".repeat(N / 3);
     private static final List<Long> NUMBERS = numbers();
     private static final List<Tuple> ENTRIES = entries();
+    private static final Set<Long> NUMBERS_AS_A_SET = new LinkedHashSet<>(NUMBERS);
 
     /** A checkpoint that counts what is passed and throws once it has been passed {@code stopAt}
      *  times. */
@@ -141,6 +144,7 @@ class AnOperationAnswersTheSameAndPassesItsCheckpointAsItWorksTest {
                 c -> Values.equal(NUMBERS, new ArrayList<>(NUMBERS), c), N));
         ops.add(new Operation("Values.hash of a list", () -> Values.hash(NUMBERS), c -> Values.hash(NUMBERS, c), N));
         ops.add(new Operation("List.reverse", () -> Lists.reverse(NUMBERS), c -> Lists.reverse(NUMBERS, c), N));
+        ops.add(new Operation("a decoded list held", () -> Lists.held(NUMBERS), c -> Lists.held(NUMBERS, c), N));
         ops.add(new Operation("List.sort", () -> Lists.sort(NUMBERS), c -> Lists.sort(NUMBERS, c), N));
         ops.add(new Operation("List.sort by text", () -> Lists.sort(Strings.ordering(), List.of(TEXT, "b", TEXT)),
                 c -> Lists.sort(Strings.ordering(c), List.of(TEXT, "b", TEXT), c), N));
@@ -155,6 +159,14 @@ class AnOperationAnswersTheSameAndPassesItsCheckpointAsItWorksTest {
         ops.add(new Operation("Map.toList", () -> Maps.toList(Maps.fromList(ENTRIES)),
                 c -> Maps.toList(Maps.fromList(ENTRIES), c), N));
         ops.add(new Operation("Set.fromList", () -> Sets.fromList(NUMBERS), c -> Sets.fromList(NUMBERS, c), N));
+        Function<Object, Object> aWholeNumber = v -> Admissions.carrier(Long.class, v);
+        ops.add(new Operation("Admissions.text", () -> Admissions.text(TEXT), c -> Admissions.text(TEXT, c), N));
+        ops.add(new Operation("Admissions.list", () -> Admissions.list(aWholeNumber, NUMBERS),
+                c -> Admissions.list(aWholeNumber, NUMBERS, c), N));
+        ops.add(new Operation("Admissions.set", () -> Admissions.set(aWholeNumber, NUMBERS_AS_A_SET),
+                c -> Admissions.set(aWholeNumber, NUMBERS_AS_A_SET, c), N));
+        ops.add(new Operation("Admissions.map", () -> Admissions.map(aWholeNumber, aWholeNumber, Maps.fromList(ENTRIES)),
+                c -> Admissions.map(aWholeNumber, aWholeNumber, Maps.fromList(ENTRIES), c), N));
         ops.add(new Operation("Set.union", () -> Sets.union(Sets.fromList(NUMBERS), Sets.fromList(List.of(-1L))),
                 c -> Sets.union(Sets.fromList(NUMBERS), Sets.fromList(List.of(-1L)), c), N));
         ops.add(new Operation("Set.difference", () -> Sets.difference(Sets.fromList(NUMBERS), Sets.singleton(1L)),

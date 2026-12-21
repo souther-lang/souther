@@ -9,14 +9,18 @@ import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.BehaviorAnswers;
+import souther.compiler.check.ValueTemplates;
 import souther.compiler.check.CheckContext;
 import souther.compiler.check.DataChecker;
 import souther.compiler.check.DeclarationAccess;
 import souther.compiler.check.EffectiveFieldTypes;
 import souther.compiler.check.EnumerationListings;
 import souther.compiler.check.FieldLayout;
+import souther.compiler.check.NewtypeInners;
 import souther.compiler.check.ReachedValueLocations;
 import souther.compiler.check.ReqSig;
+import souther.compiler.check.WhatARunMayEndFor;
+import souther.compiler.abort.AbortSet;
 import souther.compiler.types.BinOp;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
@@ -35,14 +39,15 @@ import souther.compiler.coverage.CoverageSites;
 import souther.compiler.coverage.WalkProbe;
 import souther.compiler.coverage.WalkRewrite;
 
-import souther.compiler.core.EnsuresEnforcement;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.Refinement;
 import souther.compiler.types.ValueName;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -304,11 +309,12 @@ final class BodyGen {
          */
         private void emitFieldRead(CodeBuilder code, TypeSymbol ownerName, String field, Type ft) {
             MethodTypeDesc mtd = MethodTypeDesc.of(jvmType(ft));
+            String accessor = SoutherJvmAbi.fieldName(field);
             if (symbols.declaredNode(ownerName) instanceof Hir.SumData) {
                 // a field every case spreads is declared on the sum's sealed interface (issue #160)
-                code.invokeinterface(cd(ownerName), field, mtd);
+                code.invokeinterface(cd(ownerName), accessor, mtd);
             } else {
-                code.invokevirtual(cd(ownerName), field, mtd);
+                code.invokevirtual(cd(ownerName), accessor, mtd);
             }
         }
 
@@ -318,9 +324,9 @@ final class BodyGen {
         private Type unwrapNewtypeValue(Type t) {
             if (t instanceof Type.Ref ref
                     && symbols.declaredNode(ref.name()) instanceof Hir.Data d && d.newtype()) {
-                Type inner = fieldTypes(d).get("value");
+                Type inner = fieldTypes(d).get(NewtypeInners.THE_ONE_VALUE);
                 if (inner != null) {
-                    emitFieldRead(code, ref.name(), "value", inner);
+                    emitFieldRead(code, ref.name(), NewtypeInners.THE_ONE_VALUE, inner);
                     return unwrapNewtypeValue(inner);
                 }
             }
@@ -341,7 +347,7 @@ final class BodyGen {
             // The lambda is a class of its own, so it keeps the behaviors it calls in fields of its
             // own — at its own positions, which are not the enclosing class's.
             InjectionSlots carried = InjectionSlots.of(injectedNames, ctx);
-            return build(cd, cb -> {
+            return ctx.build(cd, cb -> {
                 cb.withFlags(ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
                 cb.withInterfaceSymbols(CD_Fn);
                 for (int i = 0; i < captures.size(); i++) {
@@ -359,8 +365,11 @@ final class BodyGen {
                 for (InjectionSlots.Slot slot : carried.all()) {
                     ctor.add(slot.type());
                 }
-                cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, ctor.toArray(new ClassDesc[0])),
-                        ClassFile.ACC_PUBLIC, code -> {
+                ClassDesc[] held = ctor.toArray(new ClassDesc[0]);
+                // Private, and built through the domain's entry: what a lambda holds and is applied
+                // to is what the domain handed it, and no host names a way to hand it anything.
+                cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held),
+                        ClassFile.ACC_PRIVATE, code -> {
                     code.aload(0);
                     code.invokespecial(CD_Object, "<init>", MTD_void);
                     int slot = 1;
@@ -379,13 +388,30 @@ final class BodyGen {
                     }
                     code.return_();
                 });
-                if (captures.isEmpty() && injectedNames.isEmpty()) {
+                boolean stateless = captures.isEmpty() && injectedNames.isEmpty();
+                if (stateless) {
                     // Captures are this class's only fields, so capturing nothing makes it stateless
                     // and one instance per lambda site is enough. Two sites never share one, and
-                    // Souther has no function equality, so this is unobservable. Package-private:
-                    // every use site is in the module's own package.
-                    emitSharedInstance(cb, cd, 0);
+                    // Souther has no function equality, so this is unobservable.
+                    emitSharedInstance(cb, cd, ClassFile.ACC_PRIVATE);
                 }
+                cb.withMethodBody(CodegenContext.NEW_INSIDE, MethodTypeDesc.of(cd, held),
+                        CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
+                    if (stateless) {
+                        loadSharedInstance(code, cd);
+                        code.areturn();
+                        return;
+                    }
+                    code.new_(cd);
+                    code.dup();
+                    int slot = 0;
+                    for (ClassDesc each : held) {
+                        code.loadLocal(TypeKind.from(each), slot);
+                        slot += TypeKind.from(each).slotSize();
+                    }
+                    code.invokespecial(cd, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, held));
+                    code.areturn();
+                });
                 cb.withMethodBody("apply", MTD_Fn_apply, ClassFile.ACC_PUBLIC, code -> {
                     // Slot 0 is this, slot 1 the Object[] args. A lambda lifted out of a body is
                     // still that body's forks.
@@ -488,7 +514,7 @@ final class BodyGen {
                     SequencedMap<String, Type> flds = fieldTypes((Hir.Data) symbols.declaredNode(nd.typeName()));
                     emitFieldValues(flds, nd.values());
                     emitLine(nd);   // re-pin: a field init may have moved the line off the construction
-                    invoke(ctx.construction(nd.typeName()));
+                    invoke(ctx.constructionInside(nd.typeName()));
                     refusedAt(nd);
                     returnValue();
                 }
@@ -854,6 +880,69 @@ final class BodyGen {
          * checker validated. Only the passthrough arms (if/let/match/call) forward it.
          */
         Type genExpr(Core e, Type expected) {
+            WhatARunMayEndFor.Endings ends = whatMayEndARunAt(e);
+            if (ends.endsNone()) {
+                return emitted(e, expected);
+            }
+            boolean itself = ends instanceof WhatARunMayEndFor.Endings.Known;
+            Label start = code.newLabel();
+            Label end = code.newLabel();
+            Label left = code.newLabel();
+            Label after = code.newLabel();
+            code.labelBinding(start);
+            Type out = emitted(e, expected);
+            code.labelBinding(end);
+            Optional<TextsOfModules.WrittenAt> at = ctx.writtenAt(e.pos());
+            if (itself && at.isPresent()) {
+                placed(at.get());
+                code.invokestatic(CD_StepsGotPast, "passed", MTD_passed);
+            }
+            code.goto_(after);
+            code.labelBinding(left);
+            if (itself) {
+                writtenAt(e.pos());
+            } else {
+                code.aconst_null();
+                code.loadConstant(0);
+                code.loadConstant(0);
+            }
+            code.invokevirtual(CD_ConstraintViolation, "placedAt", MTD_placedAt);
+            code.athrow();
+            code.exceptionCatch(start, end, left, CD_ConstraintViolation);
+            code.labelBinding(after);
+            return out;
+        }
+
+        /**
+         * What {@code e} itself may end a run for, where this generation says where runs stop; that
+         * it ends none where it does not say, or {@code e} is an {@code unreachable}, which says
+         * where it is reached.
+         *
+         * <p>Which steps may end a run is {@link WhatARunMayEndFor#itself}'s, read of the step and
+         * not of what it is made of: what it is made of is a step of its own, emitted inside this
+         * one, which says it ended the run first as the run leaves it. A step that ends a run for
+         * a reason that is known says where it is written, or that it is written nowhere this
+         * compilation holds laid out. One that may end a run for what is not known here — a call
+         * into another declaration's body, a function applied, a construction — says only that
+         * the run ended inside it, at a step it cannot name: the step was in code that may not say
+         * where it is, and it is not this one, which the run never finished working out. A
+         * construction's refusal carries its own place, and nothing said here moves it.
+         */
+        private WhatARunMayEndFor.Endings whatMayEndARunAt(Core e) {
+            return (!ctx.sayingWhereRunsStop() || Core.withoutStanding(e) instanceof Core.Unreachable)
+                    ? new WhatARunMayEndFor.Endings.Known(AbortSet.NONE)
+                    : WhatARunMayEndFor.itself(e);
+        }
+
+        /** Pushes the module, line and column of {@code at}. */
+        private void placed(TextsOfModules.WrittenAt at) {
+            code.loadConstant(at.module());
+            code.loadConstant(at.sits().line());
+            code.loadConstant(at.sits().column());
+        }
+
+        /** Emits {@code e} and yields its type, saying nothing of where a run stops. */
+        private Type emitted(Core e, Type expected) {
             if (e.type() == null) {
                 throw new IllegalStateException("this node reached the emitter untyped: "
                         + e.getClass().getSimpleName() + " at " + e.pos());
@@ -1021,11 +1110,9 @@ final class BodyGen {
          * place ({@link CodegenContext#writtenAt}), which the runtime reads as no place.
          */
         private void writtenAt(SourcePos place) {
-            Optional<CodegenContext.WrittenAt> at = ctx.writtenAt(place);
+            Optional<TextsOfModules.WrittenAt> at = ctx.writtenAt(place);
             if (at.isPresent()) {
-                code.loadConstant(at.get().module());
-                code.loadConstant(at.get().sits().line());
-                code.loadConstant(at.get().sits().column());
+                placed(at.get());
             } else {
                 code.aconst_null();
                 code.loadConstant(0);
@@ -1209,61 +1296,25 @@ final class BodyGen {
             SequencedMap<String, Type> flds = fieldTypes(owner);
             ClassDesc cdType = cd(nd.typeName());
             TypeSymbol.AtModule built = nd.typeName();
-            // A type of another module is built through its checked entry: `new` reaches a constructor
-            // that is not public, and the checked entry is the declared path either way.
+            // A type of another module is built through its checked entry: what it holds is what its
+            // module says when the code runs, and that may be an invariant this module was not built
+            // against.
             if (DataChecker.isInvariantBearing(built, symbols) || symbols.scope().isForeign(built)) {
                 // In value position (a match arm, a non-tail let, a call argument, ...) the checked
-                // construction goes through __construct just as it does in tail (see emitTail): the
+                // construction goes through __construct:inside just as it does in tail (see emitTail): the
                 // invariant runs and orThrow either yields the value or aborts with a
                 // ConstraintViolation. orThrow returns Object, so narrow it back to the value type.
                 emitFieldValues(flds, nd.values());
                 emitLine(nd);   // re-pin: a field init may have moved the line off the construction
-                invoke(ctx.construction(built));
+                invoke(ctx.constructionInside(built));
                 refusedAt(nd);
                 code.checkcast(cdType);
                 return;
             }
-            MethodTypeDesc ctor = MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(flds));
-            if (!walksInside(nd)) {
-                code.new_(cdType);
-                code.dup();
-                emitFieldValues(flds, nd.values());
-                code.invokespecial(cdType, "<init>", ctor);
-                return;
-            }
-            // A field built by a walk is built through a loop, and a value under construction may not
-            // be live across a backwards branch: the reference `new` leaves is uninitialised until
-            // `<init>`, and the verifier will not carry one over a jump. So the fields are built first
-            // and held in slots, exactly as a newtype's single field already is, and the construction
-            // itself is the straight line at the end.
+            // Built through a static that takes the fields, so no value under construction is on the
+            // stack while they are built, and a field built through a loop needs nothing of its own.
             emitFieldValues(flds, nd.values());
-            List<Type> fieldTypes = new ArrayList<>(flds.values());
-            int[] held = new int[fieldTypes.size()];
-            for (int i = fieldTypes.size() - 1; i >= 0; i--) {
-                held[i] = slot(fieldTypes.get(i));
-                store(code, held[i], fieldTypes.get(i));
-            }
-            code.new_(cdType);
-            code.dup();
-            for (int i = 0; i < fieldTypes.size(); i++) {
-                load(code, held[i], fieldTypes.get(i));
-            }
-            code.invokespecial(cdType, "<init>", ctor);
-        }
-
-        /** Whether emitting {@code e} emits a loop — a fold, or the walk a fold that grows a collection
-         *  became. What it decides is whether a value being constructed can stay on the stack while its
-         *  fields are built. */
-        private boolean walksInside(Core e) {
-            if (e instanceof Core.Call c
-                    && ((c.fn() instanceof Core.Reached r
-                            && ctx.symbols.theWalk().operation().equals(r.denotes()))
-                    || c.fn() == Core.Emitted.BUILD_LIST || c.fn() == Core.Emitted.BUILD_MAP)) {
-                return true;
-            }
-            boolean[] found = {false};
-            Core.forEachChild(e, child -> found[0] |= walksInside(child));
-            return found[0];
+            CodegenContext.newInside(code, cdType, fieldDescs(flds));
         }
 
         /** Where an attempt's failing side continues, and the slot holding the value its success side
@@ -1284,7 +1335,7 @@ final class BodyGen {
             ClassDesc cdType = cd(nd.typeName());
             emitFieldValues(flds, nd.values());
             emitLine(ic);   // re-pin: a field init may have moved the line off the construction
-            invoke(ctx.construction(nd.typeName()));
+            invoke(ctx.constructionInside(nd.typeName()));
 
             int rSlot = slot(Type.STRING);   // a reference slot, as the codecs take for the same Result
             code.astore(rSlot);
@@ -1540,8 +1591,10 @@ final class BodyGen {
                     // entry, which is public and takes nothing, so no type the value is built from
                     // is named here; what its answer is taken as is what the entry offers.
                     LinkageProjection.Value entered = ctx.publishedValue(value);
+                    boolean inside = entering(call);
                     code.invokestatic(entered.entry().ownerClass(), entered.entry().method(),
                             entered.entry().methodType());
+                    left(inside);
                     castFromObject(code, entered.answers());
                 }
                 case Core.Reaches.AHelper _ -> {
@@ -1594,7 +1647,9 @@ final class BodyGen {
                 box(code, emitArgument(call, i));
             }
             reachedAsACall(call);
+            boolean entered = entering(call);
             invokeRecursiveHelper(call);
+            left(entered);
             castFromObject(code, call.type());
         }
 
@@ -1971,8 +2026,9 @@ final class BodyGen {
          * the same way, because {@link CodegenContext#cdBehaviorImpl} resolves the declaring
          * module's package.
          *
-         * <p>A single-input behavior's interface extends {@code Behavior}, so the erased
-         * {@code apply} links; one with any other arity declares a typed {@code apply} of its own.
+         * <p>It is called through the domain's entry on its implementation, which takes the
+         * arguments as the values the domain holds, erased to {@code Object}
+         * ({@link CodegenContext#inside(LinkageProjection.Invocation)}).
          */
         private void behaviorCall(Core.Call call) {
             ValueName.Behavior callee = behaviorOf(call);
@@ -1992,9 +2048,40 @@ final class BodyGen {
                 Type at = genExpr(arg);
                 box(code, at);
             }
-            invoke(linked.apply());
+            boolean entered = entering(call);
+            invoke(CodegenContext.inside(built.erasedApply()));
+            left(entered);
             project(linked);
             castFromObject(code, linked.answers());
+        }
+
+        /**
+         * Records that a run entered what {@code call} calls, where this generation says where runs
+         * stop: with its arguments worked out, so a run that stopped working one out stopped at a
+         * step of the caller. A call written in no text this compilation holds laid out is entered
+         * all the same, with no place, so the calls a run ended inside are every one it was in.
+         * Answers whether it recorded one, for {@link #left}.
+         *
+         * <p>What a run stopped inside when it stopped at a step of another declaration's body: a
+         * finding of the caller names the call and not that step. Not a build of a value the
+         * module declares, run as a method though it is: the analysis goes through the value's
+         * template as part of the body that builds it ({@link ValueTemplates#builtBy}), so a step
+         * of the template is a step of that body, and a finding of it names that step.
+         */
+        private boolean entering(Core.Call call) {
+            if (!ctx.sayingWhereRunsStop() || call.fn() instanceof Core.Reached.OfValue) {
+                return false;
+            }
+            writtenAt(call.pos());
+            code.invokestatic(CD_StepsGotPast, "entering", MTD_passed);
+            return true;
+        }
+
+        /** Records that a run came back out of the call {@link #entering} recorded it entering. */
+        private void left(boolean entered) {
+            if (entered) {
+                code.invokestatic(CD_StepsGotPast, "left", MTD_left);
+            }
         }
 
         /** Emits the instruction {@code invocation} describes. */
@@ -2014,12 +2101,15 @@ final class BodyGen {
             // handed to the check, so they are put in slots first — the call consumes what it is
             // pushed.
             //
-            // project, then canonicalize, then the ensures check, then the cast a caller reads: not
-            // project-check-canonicalize-cast, which would hold `ensures` to a value the carrier
-            // invariant has not established yet. CanonicalizeAtCrossing.emit runs on the Souther
-            // value project leaves, before checkAtCrossing hands anything to `Ensures.check`.
-            List<Integer> saved = ctx.ensuresCheckOf(callee) instanceof EnsuresEnforcement.AtEachCrossing
-                    ? new ArrayList<>() : null;
+            // project, then admit, then the ensures check, then the cast a caller reads: not
+            // project-check-admit-cast, which would hold `ensures` to a value that is not yet a value
+            // of its type. Admission runs on the Souther value project leaves, before
+            // checkAtCrossing hands anything to `Ensures.check`.
+            //
+            // Whether it is checked is the callee's projection's answer, which is the same in every
+            // module that calls it: an answer Java supplies enters the program at this call whether
+            // the module declaring the behavior is this one or another.
+            List<Integer> saved = linked.checkedWhereCalled().isPresent() ? new ArrayList<>() : null;
             // Held as its projection says — the unary Behavior for one input, its own class for any
             // other number — and applied by what it says a caller applies one held that way with: a
             // base Java extends virtually, an interface through the interface. A `() -> R`
@@ -2032,10 +2122,12 @@ final class BodyGen {
                 box(code, at);   // a primitive boxes to its apply-param type; a reference already matches
                 keepForTheCheck(saved);
             }
+            boolean entered = entering(call);
             invoke(linked.apply());
+            left(entered);
             project(linked);
-            CanonicalizeAtCrossing.emit(ctx, code, success);
-            checkAtCrossing(callee, saved);
+            Admission.emit(ctx, code, success, CD_Object);
+            checkAtCrossing(linked, saved);
             castFromObject(code, success);
         }
 
@@ -2060,7 +2152,7 @@ final class BodyGen {
          * it is read after the boundary's carrier is off it and before a primitive is taken out of
          * it.
          */
-        private void checkAtCrossing(ValueName.Behavior callee, List<Integer> saved) {
+        private void checkAtCrossing(LinkageProjection.Behavior callee, List<Integer> saved) {
             if (saved == null) {
                 return;
             }
@@ -2070,14 +2162,7 @@ final class BodyGen {
                 code.aload(slot);
             }
             code.aload(carrier);
-            List<ClassDesc> params = new ArrayList<>();
-            for (int i = 0; i <= saved.size(); i++) {
-                params.add(CD_Object);
-            }
-            code.invokestatic(ctx.cd(new GeneratedClass.Ensures(
-                            new GeneratedClass.BehaviorInterface(callee.module(), callee.name()))),
-                    "check",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, params.toArray(new ClassDesc[0])));
+            invoke(callee.checkedWhereCalled().orElseThrow());
             code.aload(carrier);
         }
 
@@ -2616,8 +2701,8 @@ final class BodyGen {
             }
         }
 
-        /** Compiles a lambda to a synthetic {@code Fn} class and emits {@code new} of it, passing the
-         * captured free variables (and any injected behaviors it calls) to its constructor. Its
+        /** Compiles a lambda to a synthetic {@code Fn} class and emits the call of its domain's entry,
+         * passing the captured free variables (and any injected behaviors it calls). Its
          * parameter and result types are the ones the checker put on the block (issue #81). */
         private void emitLambda(Core.Block block, List<Type> paramTypes) {
             BlockReaches reaches = BlockReaches.of(block, reqNames);
@@ -2628,14 +2713,6 @@ final class BodyGen {
             ctx.addSynth(lambda, generateLambdaClass(cd, block.params(), block.body(), paramTypes,
                     captures, injectedNames));
 
-            // the same condition generateLambdaClass interned on — it must stay the same one
-            if (captures.isEmpty() && injectedNames.isEmpty()) {
-                loadSharedInstance(code, cd);
-                return;
-            }
-
-            code.new_(cd);
-            code.dup();
             List<ClassDesc> ctorDescs = new ArrayList<>();
             for (Core.Read c : captures) {
                 Var local = locals.get(c.binding());
@@ -2652,8 +2729,7 @@ final class BodyGen {
                 code.getfield(cdName, slot.fieldName(), slot.type());   // its injected field
                 ctorDescs.add(slot.type());
             }
-            code.invokespecial(cd, "<init>",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctorDescs.toArray(new ClassDesc[0])));
+            CodegenContext.newInside(code, cd, ctorDescs.toArray(new ClassDesc[0]));
         }
 
         /** Applies a first-class function value: {@code f.apply(new Object[]{args...})}, then casts

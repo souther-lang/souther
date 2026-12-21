@@ -13,7 +13,7 @@ import souther.runtime.Behavior;
  * generic parameters are gone at the reflection boundary. This helper confines the unavoidable
  * unchecked casts to three private methods so the tests themselves stay free of raw types.
  */
-final class Codecs {
+public final class Codecs {
 
     private Codecs() {}
 
@@ -32,8 +32,21 @@ final class Codecs {
         return (Behavior<Object, Object>) instance;
     }
 
+    /**
+     * The class Java code asks for the codecs of {@code clazz} on: its member type {@code $Codec},
+     * found as Java finds a member type, by what the two classes say of each other.
+     */
+    public static Class<?> of(Class<?> clazz) {
+        for (Class<?> member : clazz.getDeclaredClasses()) {
+            if (member.getSimpleName().equals("$Codec")) {
+                return member;
+            }
+        }
+        throw new AssertionError(clazz.getName() + " has no member type $Codec");
+    }
+
     static Decoder<Object, ?> decoder(ClassLoader loader, String className, String factory) throws Exception {
-        return asDecoder(loader.loadClass(className).getMethod(factory).invoke(null));
+        return asDecoder(of(loader.loadClass(className)).getMethod(factory).invoke(null));
     }
 
     static Decoder<Object, ?> decoder(ClassLoader loader, String className) throws Exception {
@@ -41,15 +54,15 @@ final class Codecs {
     }
 
     static Decoder<Object, ?> decoder(Class<?> clazz) throws Exception {
-        return asDecoder(clazz.getMethod("decoder").invoke(null));
+        return asDecoder(of(clazz).getMethod("decoder").invoke(null));
     }
 
     static Encoder<Object, ?> encoder(ClassLoader loader, String className) throws Exception {
-        return asEncoder(loader.loadClass(className).getMethod("encoder").invoke(null));
+        return asEncoder(of(loader.loadClass(className)).getMethod("encoder").invoke(null));
     }
 
     static Encoder<Object, ?> encoder(Class<?> clazz) throws Exception {
-        return asEncoder(clazz.getMethod("encoder").invoke(null));
+        return asEncoder(of(clazz).getMethod("encoder").invoke(null));
     }
 
     /** Decode {@code raw} through the named class's {@code decoder} factory. */
@@ -68,7 +81,8 @@ final class Codecs {
     }
 
     /** Decode and unwrap the success value; the cast fails if the result is an error. */
-    static Object decoded(ClassLoader loader, String className, Object raw) throws Exception {
+    public static Object decoded(ClassLoader loader, String className, Object raw)
+            throws Exception {
         return ((Ok<?>) decode(loader, className, raw)).value();
     }
 
@@ -78,7 +92,8 @@ final class Codecs {
     }
 
     /** Encode {@code value} through the named class's {@code encoder} factory. */
-    static Object encode(ClassLoader loader, String className, Object value) throws Exception {
+    public static Object encode(ClassLoader loader, String className, Object value)
+            throws Exception {
         return encoder(loader, className).encode(value);
     }
 
@@ -88,7 +103,7 @@ final class Codecs {
     }
 
     /** Apply a reflectively-instantiated behavior to an input. */
-    static Object apply(Object behavior, Object input) {
+    public static Object apply(Object behavior, Object input) {
         return asBehavior(behavior).apply(input);
     }
 }

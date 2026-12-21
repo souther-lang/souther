@@ -5,6 +5,7 @@ import souther.compiler.types.TypeKey;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.classfile.ClassFile;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -80,7 +81,9 @@ class TwoLinkageRecordsThatDifferSayWhereTest {
                         new LinkageProjection.Field(second, Type.INT)),
                 List.of(), Optional.of(new LinkageProjection.Invocation(
                         LinkageProjection.Opcode.STATIC, "Llib/c/Pair;", "__construct",
-                        "(JJ)Lsouther/runtime/Result;")));
+                        "(JJ)Lsouther/runtime/Result;")),
+                new LinkageProjection.MemberClass("Llib/c/Pair$$Codec;", "Llib/c/Pair;", "$Codec",
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC | ClassFile.ACC_FINAL));
     }
 
     /** Nothing written blank is a fact. */

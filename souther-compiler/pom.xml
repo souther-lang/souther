@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.souther-lang</groupId>
         <artifactId>souther-parent</artifactId>
-        <version>0.5.0</version>
+        <version>0.5.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>souther-compiler</artifactId>
@@ -17,6 +17,10 @@
         The Souther compiler: lexer, parser, type checker, and a ClassFile-API backend
         that emits JVM bytecode directly. No external dependencies beyond the JDK.
     </description>
+
+    <properties>
+        <souther.javadoc.readme>true</souther.javadoc.readme>
+    </properties>
 
     <dependencies>
         <!-- souther-syntax carries the lossless CST and the diagnostics (SourcePos, CompileException,
@@ -99,6 +103,13 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- What Kotlin source can name of generated classes is asked of Kotlin's own compiler. -->
+        <dependency>
+            <groupId>org.jetbrains.kotlin</groupId>
+            <artifactId>kotlin-compiler-embeddable</artifactId>
+            <version>${kotlin.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -123,6 +134,53 @@
                                     <directory>${project.basedir}/..</directory>
                                     <includes>
                                         <include>specification.adoc</include>
+                                    </includes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                    <!-- The versions of the libraries generated classes are generated for, which they
+                         refuse any other of before they run: the root pom is where each is written. -->
+                    <execution>
+                        <id>say-what-generated-code-runs-on</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/src/main/filtered</directory>
+                                    <filtering>true</filtering>
+                                    <excludes>
+                                        <exclude>META-INF/souther-docs/**</exclude>
+                                    </excludes>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                    <!-- The command reference shows the Gradle block `init` writes, which names the
+                         Souther that runs it: this one. Only @…@ is replaced, so a `${…}` the
+                         reference shows from a shell or a build script stays as it is written. -->
+                    <execution>
+                        <id>name-this-souther-in-the-command-reference</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <useDefaultDelimiters>false</useDefaultDelimiters>
+                            <delimiters>
+                                <delimiter>@</delimiter>
+                            </delimiters>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/src/main/filtered</directory>
+                                    <filtering>true</filtering>
+                                    <includes>
+                                        <include>META-INF/souther-docs/**</include>
                                     </includes>
                                 </resource>
                             </resources>

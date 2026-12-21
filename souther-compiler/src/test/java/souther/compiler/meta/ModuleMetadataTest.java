@@ -59,7 +59,7 @@ class ModuleMetadataTest {
     void aBehaviorCarriesItsSignatureAndWhereItsBodyComesFrom() {
         Map<String, ClassFileImage> classes = Compiler.compile(UP);
 
-        Annotation charge = annotation(classes, "shared.money.Charge", "SoutherBehavior");
+        Annotation charge = annotation(classes, Emitted.behaviorInterface("shared.money", "charge"), "SoutherBehavior");
         assertEquals("""
                 behavior charge : (a: Amount) -> Receipt | Declined
                     constructs Receipt""", string(charge, "signature"));
@@ -80,10 +80,10 @@ class ModuleMetadataTest {
                 """);
 
         assertEquals("injected",
-                string(annotation(classes, "shared.ledger.Record", "SoutherBehavior"),
+                string(annotation(classes, Emitted.behaviorInterface("shared.ledger", "record"), "SoutherBehavior"),
                         "implementation"));
         assertEquals("unimplemented",
-                string(annotation(classes, "shared.ledger.Audited", "SoutherBehavior"),
+                string(annotation(classes, Emitted.behaviorInterface("shared.ledger", "audited"), "SoutherBehavior"),
                         "implementation"));
     }
 

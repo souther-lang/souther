@@ -6,7 +6,7 @@
 
     <groupId>org.souther-lang</groupId>
     <artifactId>souther-parent</artifactId>
-    <version>0.5.0</version>
+    <version>0.5.1-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>Souther</name>
@@ -70,6 +70,8 @@
              rule of the specification, so a version that changes an answer is a change to the
              language and is taken by hand, never by a dependency update. -->
         <notation199x.version>0.2.3</notation199x.version>
+        <!-- The Kotlin compiler a test asks what Kotlin source can name of generated classes. -->
+        <kotlin.version>2.2.21</kotlin.version>
         <jspecify.version>1.0.1</jspecify.version>
         <!-- Where compiled classes go, named so the `m2e` profile below can send the editor's
              somewhere else. A build outside the editor uses the Maven defaults. -->
@@ -163,6 +165,12 @@
              a Maven artifact anyone depends on sets it in its own pom, so it is left out of a
              release and of a snapshot alike. -->
         <souther.publish.skip>false</souther.publish.skip>
+        <!-- Whether a release ships this module's javadoc jar as the README in its own
+             src/javadoc-readme rather than as the Javadoc. Central asks a release for a javadoc jar,
+             not for what is in it. A module only the backends built against the same version depend
+             on sets it in its own pom: its Javadoc is most of what a release uploads against the
+             organisation's monthly limit, and the sources jar still carries every comment. -->
+        <souther.javadoc.readme>false</souther.javadoc.readme>
         <!-- The Enforcer the release and snapshot profiles check with. -->
         <enforcer.version>3.7.0</enforcer.version>
         <!-- What the build copies into an artifact from outside every module's own src, as paths
@@ -283,6 +291,12 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- The workflows read as the YAML they are, by the tests that hold what their steps say. -->
+            <dependency>
+                <groupId>org.yaml</groupId>
+                <artifactId>snakeyaml</artifactId>
+                <version>2.5</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -385,17 +399,17 @@
                         </dependency>
                     </dependencies>
                 </plugin>
-                <!-- What publishes to the Sonatype Central Portal, and only from the `release`
-                     and `snapshot` profiles, each of which holds the tree to the source its
-                     coordinate names before anything goes up. A plain `deploy` has nowhere to
-                     go. A module that is not a Maven artifact sets `souther.publish.skip`. -->
+                <!-- What stages for the Sonatype Central Portal, and only in the `release` and
+                     `snapshot` profiles, each of which holds the tree to the source its coordinate
+                     names first. The `snapshot` profile publishes what it stages; the `release`
+                     profile bundles it for bin/publish-to-central.sh. A plain `deploy` has nowhere
+                     to go. A module that is not a Maven artifact sets `souther.publish.skip`. -->
                 <plugin>
                     <groupId>org.sonatype.central</groupId>
                     <artifactId>central-publishing-maven-plugin</artifactId>
                     <version>0.12.0</version>
                     <configuration>
                         <publishingServerId>central</publishingServerId>
-                        <autoPublish>true</autoPublish>
                         <skipPublishing>${souther.publish.skip}</skipPublishing>
                     </configuration>
                 </plugin>
@@ -751,12 +765,13 @@
                 <build.test.classes>${project.basedir}/target/jdt-test-classes</build.test.classes>
             </properties>
         </profile>
-        <!-- Activate for a Central release: `mvn -Prelease deploy`. Holds the build to what the
-             tag for its version records and to dependencies that are releases, cleans every module
-             before building it, attaches sources and javadoc, GPG-signs every artifact, and uploads
-             them to the Central Portal as one deployment, which is published once the Portal has
-             validated it (autoPublish). A snapshot is the `snapshot` profile's. Normal build/test
-             is untouched. -->
+        <!-- Activate for a Central release. The release workflow runs `mvn deploy -Prelease` on a
+             tag: it holds the build to what the tag for its version records and to dependencies
+             that are releases, cleans every module before building it, attaches sources and
+             javadoc, and bundles what goes to the Central Portal as one deployment without
+             uploading it. bin/publish-to-central.sh signs that bundle and uploads it, and it is
+             published once the Portal has validated it. A snapshot is the `snapshot` profile's.
+             Normal build/test is untouched. -->
         <profile>
             <id>release</id>
             <build>
@@ -903,6 +918,7 @@
                             <doclint>none</doclint>
                             <failOnError>false</failOnError>
                             <quiet>true</quiet>
+                            <skip>${souther.javadoc.readme}</skip>
                         </configuration>
                         <executions>
                             <execution>
@@ -913,24 +929,37 @@
                             </execution>
                         </executions>
                     </plugin>
+                    <!-- The javadoc jar of a module that sets souther.javadoc.readme. Every other module
+                         has no src/javadoc-readme, so nothing is packaged for it. -->
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-gpg-plugin</artifactId>
-                        <version>3.2.8</version>
+                        <artifactId>maven-jar-plugin</artifactId>
                         <executions>
                             <execution>
-                                <id>sign-artifacts</id>
-                                <phase>verify</phase>
+                                <id>javadoc-readme</id>
+                                <phase>package</phase>
                                 <goals>
-                                    <goal>sign</goal>
+                                    <goal>jar</goal>
                                 </goals>
+                                <configuration>
+                                    <classifier>javadoc</classifier>
+                                    <classesDirectory>${project.basedir}/src/javadoc-readme</classesDirectory>
+                                    <skipIfEmpty>true</skipIfEmpty>
+                                </configuration>
                             </execution>
                         </executions>
                     </plugin>
+                    <!-- Stages and bundles, and never uploads: what goes to Central is the bundle
+                         of the build the release workflow tested, signed and uploaded by
+                         bin/publish-to-central.sh. Nothing here signs either, so this profile run
+                         by hand builds a bundle and publishes nothing. -->
                     <plugin>
                         <groupId>org.sonatype.central</groupId>
                         <artifactId>central-publishing-maven-plugin</artifactId>
                         <extensions>true</extensions>
+                        <configuration>
+                            <skipUpload>true</skipUpload>
+                        </configuration>
                     </plugin>
                 </plugins>
             </build>

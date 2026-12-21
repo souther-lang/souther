@@ -42,14 +42,21 @@ own index decides membership.
   tuple — compares only with its own kind, so its `equals` is the language's directly.
 
 A probe — `Map.get`, `Map.containsKey`, `Set.member` — reads the container it was given, by the index
-that container carries. Every container Souther builds is indexed by the language, and so is the
-`Set` a field decodes into. A map a field decodes into is a JDK map, and its keys are the ones a
-boundary map may have — a String, a temporal, an enumeration, a newtype over one of those (ADR-0040) —
-for every one of which Java's index and the language's agree. So the probe is already answering the
-language's question wherever the language can produce the container, and normalizing it first would
-cost the whole map on every lookup to buy nothing there. A `java.util.Map` handed in from Java with
-some other key is answered by its own index, which is the same thing this ADR already says about
-comparing one.
+that container carries, and that index is always the language's. Every `Set` and `Map` the domain
+holds is one the runtime built. A collection Java hands over is built again as the runtime's own
+where it enters — at a behavior's public `apply`, at `__construct`, and where an injected behavior
+answers — with its members let in by their own types. A decoder builds the runtime's collections as
+it reads, and decides whether two keys are one in the builder of the map they would be one key of.
+Generated code, of the same module or another, hands values to behaviors and constructors through
+entries that do not build them again, because what they are handed is what the domain made; their
+names hold a `:`, which no Java or Kotlin source can write.
+
+A probe that meets a `java.util.Set` or `Map` therefore refuses it as a fault of the code that let it
+through, rather than answering by Java's index. Answering would be a second definition of
+membership that holds only while a JDK collection's keys happen to agree with the language — a
+String, a temporal, an enumeration — and is wrong the day a `Decimal` key gets past. A map a fold is
+still filling is the runtime's own builder, compares under the language's equality, and is read as
+one.
 
 Comparing two containers is a different question and is answered differently: there both sides are
 normalized first, because a foreign container is a value being compared rather than an index being
@@ -69,9 +76,14 @@ same amount at another scale, is not symmetric under `equals`. Only Java interop
 pair; a collection Souther built is compared with a collection Souther built. The specification says
 so rather than leaving it to be discovered (`[#jvm-collection-equality]`).
 
-A container reached by a route Souther did not build — a list literal is a `List.copyOf`, a decoded
-map is a `LinkedHashMap` — is walked by the interface it implements, so both routes give the same
-answer and the same hash. Which route a value arrived by is not something a model can see.
+A list reached by a route that is not the runtime's vector — a list literal is a `List.copyOf` — is
+walked by the interface it implements, so both routes give the same answer and the same hash. A list
+has no index, so nothing reads it any other way. Which route a value arrived by is not something a
+model can see.
+
+Letting a collection in costs a walk over it where Java hands it over, once per crossing and not per
+lookup, and no generated code pays it again, in the module or in another. What the walk buys is that the domain has one
+representation of a set and a map, so no reader of one has to ask which it was handed.
 
 The definition is asked once per comparison, which put it on the hot path of every map and set
 operation. Two things follow. The carriers that answer for themselves are tested by their exact
@@ -86,6 +98,7 @@ one element. The second is the half that goes wrong alone.
 
 ## References
 
-- Specification: `[#equality]`, `[#collections]`, `[#jvm-product]`, `[#jvm-collection-equality]`
+- Specification: `[#equality]`, `[#collections]`, `[#jvm-product]`, `[#jvm-collection-equality]`,
+  `[#a-value-java-hands-over-is-let-in-as-its-type]`, `[#what-the-domain-built-is-not-let-in-again]`
 - Related: ADR-0009 (Decimal does not include scale in identity), ADR-0008 (Java interop is
   asymmetric), ADR-0084 (a tuple is a value that compares by its elements)

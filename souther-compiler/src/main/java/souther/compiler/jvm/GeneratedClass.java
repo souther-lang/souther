@@ -17,8 +17,8 @@ import souther.compiler.types.TypeSymbol;
  *
  * <p>A codec and a compile-time evaluator are derived from another generated class rather than from a
  * name, so they hold that class: the encoder of a behavior's result union is
- * {@code Encoder(BehaviorResult(m, foo))}, and a caller never has to know that the union is called
- * {@code FooResult} in order to ask for the encoder beside it.
+ * {@code Encoder(BehaviorResult(m, foo))}, and a caller never has to know what the union is
+ * called in order to ask for the encoder beside it.
  */
 public sealed interface GeneratedClass {
 
@@ -36,6 +36,17 @@ public sealed interface GeneratedClass {
             if (type == null) {
                 throw new IllegalArgumentException("a value class stands for a declared type");
             }
+        }
+    }
+
+    /**
+     * The class a module's behaviors are member types of. It holds nothing: it is the place in the
+     * module's package a behavior's class is named from, so that the class takes no name a
+     * declaration of the module could have.
+     */
+    record Behaviors(String module) implements GeneratedClass {
+        public Behaviors {
+            Require.module(module);
         }
     }
 
@@ -98,6 +109,21 @@ public sealed interface GeneratedClass {
         }
     }
 
+    /**
+     * The class Java code asks for the codecs of {@code of} on: a member type of the class it is
+     * derived from, holding one static method for each codec there is. It holds no codec itself;
+     * each method answers the shared instance of the class that is one.
+     *
+     * <p>A member type and not methods of the class itself, because that class's own members are
+     * the model's: a field is read by a method of the field's name, and a field may be called
+     * {@code encoder}.
+     */
+    record Codec(Encodable of) implements GeneratedClass {
+        public Codec {
+            Require.derivedFrom(of);
+        }
+    }
+
     /** The class carrying a declared type's compile-time evaluation entry point. */
     record Ctfe(Value of) implements GeneratedClass {
         public Ctfe {
@@ -134,8 +160,10 @@ public sealed interface GeneratedClass {
     }
 
     /**
-     * The stand-in an example builds for an injected behavior it has to answer for: a subclass of
-     * that behavior's base, defined into the run rather than emitted with the module.
+     * A class standing in for an injected behavior: a subclass of that behavior's base, answering
+     * through what it is handed, defined into a run rather than emitted with the module
+     * ({@link BehaviorStandIns}). An example builds one for each injected behavior it has to answer
+     * for, and so does a caller outside this compiler with a host to put behind generated code.
      *
      * <p>Not part of what a module ships, and here anyway. It is a class this compiler invents and
      * then loads by name, which is the whole of what makes a name a rule two places can disagree
@@ -148,8 +176,8 @@ public sealed interface GeneratedClass {
      * it is built from is a behavior's interface: a module cannot declare anything whose name ends
      * this way.
      */
-    record ExampleFake(BehaviorInterface of) implements GeneratedClass {
-        public ExampleFake {
+    record BehaviorStandIn(BehaviorInterface of) implements GeneratedClass {
+        public BehaviorStandIn {
             Require.derivedFrom(of);
         }
     }
@@ -164,7 +192,7 @@ public sealed interface GeneratedClass {
      * interface is one address all three name the same way, and the interface is a name a module
      * cannot declare anything else under.
      *
-     * <p>Built from the interface for the reason {@link ExampleFake} is: a behavior with a body and
+     * <p>Built from the interface for the reason {@link BehaviorStandIn} is: a behavior with a body and
      * an injected one are both under {@link BehaviorInterface}, so one key reaches either.
      */
     record Ensures(BehaviorInterface of) implements GeneratedClass {

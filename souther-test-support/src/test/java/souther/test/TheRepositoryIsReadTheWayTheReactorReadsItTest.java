@@ -66,7 +66,7 @@ class TheRepositoryIsReadTheWayTheReactorReadsItTest {
     @Test
     void theModulesAreTheOnesTheRootPomNames() {
         List<String> named = REPOSITORY.modules().stream()
-                .map(module -> module.getFileName().toString()).toList();
+                .map(REPOSITORY::nameOf).toList();
         assertEquals(List.of("souther-test-support", "souther-runtime", "souther-syntax",
                         "souther-compiler", "souther-build-driver", "souther-fmt", "souther-lsp",
                         "souther-cli", "souther-bench", "souther-program-api-test",
@@ -84,11 +84,10 @@ class TheRepositoryIsReadTheWayTheReactorReadsItTest {
     @Test
     void aModuleWithoutMainSourcesIsStillAModule() {
         List<String> withMainJava = REPOSITORY.mainJavaTrees().stream()
-                .map(tree -> tree.getParent().getParent().getParent().getFileName().toString())
+                .map(tree -> REPOSITORY.nameOf(tree.getParent().getParent().getParent()))
                 .toList();
         assertTrue(REPOSITORY.modules().stream()
-                        .anyMatch(module -> module.getFileName().toString()
-                                .equals("souther-program-api-test")),
+                        .anyMatch(module -> REPOSITORY.nameOf(module).equals("souther-program-api-test")),
                 "the module is there");
         assertFalse(withMainJava.contains("souther-program-api-test"),
                 "and it contributes no main sources: " + withMainJava);
@@ -110,7 +109,7 @@ class TheRepositoryIsReadTheWayTheReactorReadsItTest {
     @Test
     void aModuleIsFoundByTheNameTheRootPomWrites() {
         for (Path module : REPOSITORY.modules()) {
-            assertEquals(module, REPOSITORY.moduleNamed(module.getFileName().toString()),
+            assertEquals(module, REPOSITORY.moduleNamed(REPOSITORY.nameOf(module)),
                     "each module of this reactor is written as its own directory name");
         }
         assertThrows(IllegalArgumentException.class,
@@ -170,7 +169,7 @@ class TheRepositoryIsReadTheWayTheReactorReadsItTest {
     @Test
     void nothingABuildWritesIsUnderASourceTree() {
         for (Path tree : REPOSITORY.sourceTrees()) {
-            assertEquals("src", tree.getFileName().toString());
+            assertEquals(tree.getParent().resolve("src"), tree);
             assertTrue(REPOSITORY.modules().contains(tree.getParent()),
                     tree + " is the src of a module the root pom names");
         }

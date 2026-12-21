@@ -2,6 +2,7 @@ package souther.architecture;
 
 import souther.compiler.ast.ConstructionOrigin;
 import souther.test.RepositoryLayout;
+import souther.test.SealedHierarchy;
 
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
@@ -125,7 +126,7 @@ class WhereAConstructionCameFromIsNotAPassesToWriteTest {
     private static Set<String> anOrigin() {
         Set<String> descriptors = new LinkedHashSet<>();
         descriptors.add(descriptorOf(ConstructionOrigin.class));
-        for (Class<?> arm : ConstructionOrigin.class.getPermittedSubclasses()) {
+        for (Class<?> arm : SealedHierarchy.under(ConstructionOrigin.class)) {
             descriptors.add(descriptorOf(arm));
         }
         return descriptors;

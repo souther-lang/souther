@@ -40,7 +40,7 @@ class CompileHelperCarriesItsVariablesTest {
                 let f (x) = x
                 """.formatted(defs);
         try {
-            return Compiler.compile(src).containsKey("demo.F");
+            return Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "f"));
         } catch (CompileException _) {
             return false;
         }

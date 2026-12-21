@@ -88,6 +88,7 @@ class EveryTableThatOutlivesACompilationSaysWhatItTurnsOnTest {
             Map.entry("souther.compiler.partition.OnTheWay$OneOf#MADE", SHARES),
             Map.entry("souther.compiler.inputs.TermPath#FILED", SHARES),
             Map.entry("souther.compiler.inputs.RepresentationBounds#UP_TO", OF_ITS_KEY),
+            Map.entry("souther.compiler.jvm.MemberClasses#OF_THIS_COMPILERS", OF_ITS_KEY),
             Map.entry("souther.compiler.partition.CaseMaps#MADE", OF_ITS_KEY),
             Map.entry("souther.compiler.partition.CaseMaps#ANSWERED", OF_ITS_KEY),
             Map.entry("souther.compiler.partition.PartsOfADateOverACycle#GIVEN", OF_ITS_KEY),
@@ -102,6 +103,7 @@ class EveryTableThatOutlivesACompilationSaysWhatItTurnsOnTest {
             Map.entry("souther.compiler.fmt.Spacing#FACES", READ_ONLY),
             Map.entry("souther.compiler.check.WhatALibraryLeavesAsShipped$Shipped#READS",
                     READ_ONLY),
+            Map.entry("souther.compiler.jvm.Library$Versions#SAID", READ_ONLY),
             Map.entry("souther.compiler.revision.RevisionWorkDone#DONE",
                     "a count of the work done, which no answer is worked out of"));
 

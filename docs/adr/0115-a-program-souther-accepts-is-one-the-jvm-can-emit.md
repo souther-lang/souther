@@ -88,8 +88,9 @@ is checked when the program runs. Reading that as "the JVM could not run it, so 
 refused" would turn a compile that continues into a compile that stops, which is the opposite of what
 that ADR decided.
 
-So a program refused here is refused for a class no JVM would load, decided at the declaration and
-before anything runs. Nothing about whether this compiler could execute the result on the day it was
+So a program refused here is refused for what the JVM output cannot be emitted as — a class no JVM
+would load, or classes that are not what that output is specified to be — decided at the
+declaration and before anything runs. Nothing about whether this compiler could execute the result on the day it was
 compiled reaches the verdict.
 
 ### What was weighed and rejected
@@ -120,6 +121,12 @@ apart where the degradation is decided rather than only where this is read.
 
 Nothing in the compiler changes. The code already gave this answer; what it lacked was a reason to
 keep giving it.
+
+What the JVM can emit is what its output is specified to be, and not the class file's limits
+alone. E2105 and E2111 refuse programs whose classes a JVM would load: two modules a disk takes
+for one directory, and a class called what a package is called, which Java source cannot then name
+the classes of. Both are refused here, for every output, by the same sentence. ADR-0131 says why
+the second is on this side of the line and a name Java merely cannot write is not.
 
 The #1065 spike is unaffected either way. Every shape it emitted — whole numbers, truth values, a
 behavior body, `if`, a call, a record construction, a composition — is one the JVM can hold, so its

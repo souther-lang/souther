@@ -14,8 +14,8 @@ import souther.runtime.ConstraintViolation;
 
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 
@@ -134,12 +134,11 @@ class TextHoldingHalfASurrogatePairIsRefusedAtEveryDoorTest {
             assertThrows(ConstraintViolation.class, () -> Codecs.apply(identity, half));
         }
 
-        Constructor<?> in = loader.loadClass("demo.In").getDeclaredConstructor(String.class);
-        in.setAccessible(true);
-        in.newInstance(PAIR);
+        Method in = loader.loadClass("demo.In").getMethod("__construct", String.class);
+        in.invoke(null, PAIR);
         for (String half : HALVES) {
             InvocationTargetException thrown =
-                    assertThrows(InvocationTargetException.class, () -> in.newInstance(half));
+                    assertThrows(InvocationTargetException.class, () -> in.invoke(null, half));
             assertInstanceOf(ConstraintViolation.class, thrown.getCause());
         }
     }

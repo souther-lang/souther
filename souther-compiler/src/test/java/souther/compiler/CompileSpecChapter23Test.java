@@ -107,9 +107,9 @@ class CompileSpecChapter23Test {
     @Test
     void theChapter23ModelCompiles() {
         Map<String, ClassFileImage> classes = Compiler.compile(MODULE);
-        assertTrue(classes.containsKey("example.businesstrip.事前承認する"));
+        assertTrue(classes.containsKey(Emitted.behaviorInterface("example.businesstrip", "事前承認する")));
         assertTrue(classes.containsKey(Emitted.decoder("example.businesstrip", "出張申請", DecoderKind.VALUE)), "the state sum derives a decoder");
-        assertTrue(classes.containsKey("example.businesstrip.現在時刻"), "the clock gets a Java base class");
+        assertTrue(classes.containsKey(Emitted.behaviorInterface("example.businesstrip", "現在時刻")), "the clock gets a Java base class");
     }
 
     /** The nested sum of 8.3 dispatches over its leaves, so 自社負担 never appears on the wire. */
@@ -130,7 +130,7 @@ class CompileSpecChapter23Test {
         classes.put("example.businesstrip.固定時刻", Subclasses.compile(classes,
                 "example.businesstrip.固定時刻", """
                         package example.businesstrip;
-                        public final class 固定時刻 extends 現在時刻 {
+                        public final class 固定時刻 extends $Behavior.現在時刻 {
                             public java.time.LocalDateTime apply() {
                                 return java.time.LocalDateTime.parse("2026-07-15T12:00:00");
                             }
@@ -148,7 +148,7 @@ class CompileSpecChapter23Test {
                 "事前承認理由リスト", List.of(Map.of("type", "高額出張", "基準金額", 100000L)));
         Object 事前承認待ち = Codecs.decoded(loader, "example.businesstrip.事前承認待ち", 申請);
 
-        Class<?> 現在時刻 = loader.loadClass("example.businesstrip.現在時刻");
+        Class<?> 現在時刻 = Emitted.behaviorInterface(loader, "example.businesstrip", "現在時刻");
         Object clock = loader.loadClass("example.businesstrip.固定時刻").getConstructor().newInstance();
         Object 事前承認する = Emitted.behavior(loader, "example.businesstrip", "事前承認する")
                 .getConstructor(現在時刻).newInstance(clock);

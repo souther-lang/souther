@@ -2,6 +2,7 @@ package souther.compiler.query;
 
 import souther.compiler.execute.jvm.JvmExampleDeadlines;
 import souther.compiler.execute.jvm.JvmProgramImages;
+import souther.compiler.CompileTerms;
 import souther.compiler.DefaultStdlib;
 import souther.compiler.source.SourceId;
 
@@ -22,12 +23,13 @@ import souther.compiler.diag.Repair;
 import souther.compiler.diag.ReportContext;
 import souther.compiler.diag.SourceProvenance;
 import souther.compiler.diag.WhereCodeIsWritten;
+import souther.compiler.codegen.TextsOfModules;
+import souther.compiler.execute.RunStop;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.numeric.Today;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -83,16 +85,13 @@ public final class Compilation {
      *  one it has is still a loader over what there is. */
     private final LoaderOverClasses loader = new LoaderOverClasses();
 
-    private Compilation() {
-        // Read now, so this compilation is held to what the settings said when it started rather than
-        // to what the first compile in this JVM happened to read. A caller with a reason of its own
-        // says so with withEvaluationPolicy.
-        db.set(new Front.Policy(), souther.compiler.execute.EvaluationPolicy.fromSettings());
-        // The day rows are written on, read once as the compilation starts, so that every row of
-        // one compilation is written on the same day however long it runs. The day where this
-        // runs, which is the day the person reading the rows is on. A caller with a day of its own
-        // says so with writtenOn.
-        db.set(new Front.Day(), new Today(LocalDate.now(ZoneId.systemDefault())));
+    private Compilation(CompileTerms terms) {
+        // What the one asking for this compile said it is held to and what day it is, set before
+        // anything is asked so every row of one compilation is under the same policy and written on
+        // the same day however long it runs. Nothing here reads them off the process: a caller
+        // that has no terms of its own takes the process's through CompileTerms.ofThisProcess.
+        db.set(new Front.Policy(), terms.evaluationPolicy());
+        db.set(new Front.Day(), new Today(terms.writtenOn()));
         // The one place a reading policy is made. Everything that reads a declaration is handed
         // this one, so a declaration read twice in one compilation is read the same way both times.
         db.set(new Front.Reading(), Front.Reading.STANDARD);
@@ -126,9 +125,15 @@ public final class Compilation {
     }
 
     /** A compile of several sources identified by their position, the way a build hands them over.
-     * An import naming no module among them is resolved against {@code path}. */
+     * An import naming no module among them is resolved against {@code path}. On the terms this
+     * process asks for. */
     public static Compilation ofSources(List<String> sources, ModulePath path) {
-        Compilation c = new Compilation();
+        return ofSources(sources, path, CompileTerms.ofThisProcess());
+    }
+
+    /** As {@link #ofSources(List, ModulePath)}, on {@code terms}. */
+    public static Compilation ofSources(List<String> sources, ModulePath path, CompileTerms terms) {
+        Compilation c = new Compilation(terms);
         List<SourceId> ids = new ArrayList<>();
         for (int i = 0; i < sources.size(); i++) {
             SourceId id = idOfSourceIndex(i);
@@ -174,7 +179,13 @@ public final class Compilation {
      * are separate, and this is the second of them.
      */
     public static Compilation ofSource(String source, String defaultModuleName, ModulePath path) {
-        Compilation c = ofSources(List.of(source), path);
+        return ofSource(source, defaultModuleName, path, CompileTerms.ofThisProcess());
+    }
+
+    /** As {@link #ofSource(String, String, ModulePath)}, on {@code terms}. */
+    public static Compilation ofSource(String source, String defaultModuleName, ModulePath path,
+                                       CompileTerms terms) {
+        Compilation c = ofSources(List.of(source), path, terms);
         c.db.set(new Front.DefaultName(), defaultModuleName);
         return c;
     }
@@ -186,7 +197,13 @@ public final class Compilation {
      */
     public static Compilation ofDocuments(Map<String, String> byId, Set<String> broken,
                                           ModulePath path) {
-        Compilation c = new Compilation();
+        return ofDocuments(byId, broken, path, CompileTerms.ofThisProcess());
+    }
+
+    /** As {@link #ofDocuments(Map, Set, ModulePath)}, on {@code terms}. */
+    public static Compilation ofDocuments(Map<String, String> byId, Set<String> broken,
+                                          ModulePath path, CompileTerms terms) {
+        Compilation c = new Compilation(terms);
         for (Map.Entry<String, String> e : byId.entrySet()) {
             c.db.set(new Front.Text(new SourceId(e.getKey())), e.getValue());
         }
@@ -209,6 +226,10 @@ public final class Compilation {
      * across requests — an editor's, across midnight — and the day it was made on is not the day
      * a row it writes for this request is written on. Said with every update, so that no keeper
      * can bring the sources up to date and leave the day behind; the same day sets nothing.
+     *
+     * <p>The day and not the policy. The policy is a term of the compilation and stays what it was
+     * made on for as long as it is kept; a keeper whose policy is fixed for longer than a day hands
+     * it over when the compilation is made, and one whose policy changes makes another.
      */
     public void update(Map<String, String> byId, Set<String> broken, LocalDate writtenOn) {
         db.set(new Front.Day(), new Today(writtenOn));
@@ -295,6 +316,29 @@ public final class Compilation {
         return loader.of(classes, () -> Output.loader(db, classes));
     }
 
+    /**
+     * A loader over the classes of every module {@code module} reaches, each saying where each step
+     * that may end a run is written ({@link Output.SayingWhereRunsStop}), over the modules this was
+     * compiled against. None where they could not be generated.
+     *
+     * <p>A loader of its own each time it is asked: what is run through it is a test of where runs
+     * stop, which keeps the one it is handed for as long as it runs.
+     */
+    public Optional<ClassLoader> loaderSayingWhereRunsStop(String module) {
+        return Optional.ofNullable(db.ask(new Output.SayingWhereRunsStop(module)).value())
+                .map(classes -> Output.loader(db, classes));
+    }
+
+    /**
+     * Where {@code place} is written, as a run through classes that say where runs stop says it
+     * ({@link TextsOfModules#writtenAt}); none where this compilation holds no text laid out
+     * there.
+     */
+    public Optional<RunStop.Site> writtenAt(SourcePos place) {
+        return new TheTextsThisCompileHolds(db).writtenAt(place)
+                .map(at -> new RunStop.Site(at.module(), at.sits().line(), at.sits().column()));
+    }
+
     /** A module as everything below the check reads it — derived, desugared, and carrying the
      * recursive prelude helpers it reaches. Null where it did not get that far. */
     public Prepared module(String name) {
@@ -344,7 +388,7 @@ public final class Compilation {
             for (SourceId id : exampleSourcesOf(module)) {
                 db.ask(new Front.RowNames(id));
                 db.ask(new Names.StandInBlocks(id));
-                db.ask(Output.Examples.asked(db, module, id));
+                db.ask(new Output.Examples(module, id));
             }
             db.ask(new Output.SaidDisagreements(module));
             answerWarnings(module);
@@ -625,6 +669,47 @@ public final class Compilation {
      */
     public String moduleOf(SourceId sourceId) {
         return db.ask(new Front.ModuleOf(sourceId)).value();
+    }
+
+    /**
+     * The classes of {@link #classes()}, under the source that declares the module each one is of,
+     * named as the caller names its sources: {@code ownerOfEachSource} has one name for each source,
+     * in the order they were given ({@link #sourceIds}).
+     *
+     * <p>A source that declares no module, or one whose module generated nothing, has no entry: what a
+     * source of rows is for is the module it is part of, and its classes are that module's.
+     *
+     * @throws IllegalArgumentException when there is not one name for each source, or a name is
+     *         given to two
+     */
+    public Map<String, Map<String, ClassFileImage>> classesByOwner(List<String> ownerOfEachSource) {
+        List<SourceId> ids = sourceIds();
+        if (ownerOfEachSource.size() != ids.size()) {
+            throw new IllegalArgumentException(ownerOfEachSource.size() + " names for "
+                    + ids.size() + " sources");
+        }
+        // One name for one source: two sources under one name would have the classes of one
+        // replace the other's here.
+        if (Set.copyOf(ownerOfEachSource).size() != ownerOfEachSource.size()) {
+            throw new IllegalArgumentException("a name is given to two sources: " + ownerOfEachSource);
+        }
+        Map<SourceId, String> ownerOf = new LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i++) {
+            ownerOf.put(ids.get(i), ownerOfEachSource.get(i));
+        }
+        Map<String, Map<String, ClassFileImage>> byOwner = new LinkedHashMap<>();
+        for (String module : modules()) {
+            Map<String, ClassFileImage> classes = db.ask(new Output.Classes(module)).value();
+            if (classes != null) {
+                String owner = ownerOf.get(sourceIdOf(module));
+                if (owner == null) {
+                    throw new IllegalStateException(
+                            module + " is declared by no source of this compilation");
+                }
+                byOwner.put(owner, classes);
+            }
+        }
+        return byOwner;
     }
 
     /**

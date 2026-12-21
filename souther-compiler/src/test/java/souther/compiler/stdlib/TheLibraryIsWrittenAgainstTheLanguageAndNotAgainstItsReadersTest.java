@@ -1,6 +1,7 @@
 package souther.compiler.stdlib;
 
 import org.junit.jupiter.api.Test;
+import souther.test.RepositoryLayout;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * no import line to see — is caught too.
  */
 class TheLibraryIsWrittenAgainstTheLanguageAndNotAgainstItsReadersTest {
+
+    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
 
     /** Everything that reads the library, and everything that reads what reads it. */
     private static final List<String> ITS_READERS = List.of(
@@ -55,7 +58,7 @@ class TheLibraryIsWrittenAgainstTheLanguageAndNotAgainstItsReadersTest {
             String text = Files.readString(source);
             for (String reader : ITS_READERS) {
                 if (text.contains(reader)) {
-                    naming.add(source.getFileName() + " names " + reader);
+                    naming.add(REPOSITORY.nameOf(source) + " names " + reader);
                 }
             }
         }
@@ -72,7 +75,7 @@ class TheLibraryIsWrittenAgainstTheLanguageAndNotAgainstItsReadersTest {
             String text = Files.readString(source);
             for (String physical : ONE_BACKENDS_ANSWER) {
                 if (text.contains(physical)) {
-                    naming.add(source.getFileName() + " names " + physical);
+                    naming.add(REPOSITORY.nameOf(source) + " names " + physical);
                 }
             }
         }

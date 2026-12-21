@@ -250,6 +250,9 @@ public sealed interface Readback<T> {
 
         /** A {@code let} and a data of the module are written under this one spelling. */
         record ALetAndADataShareASpelling(String declaration) implements DeclarationRejection {}
+
+        /** A behavior and a data of the module are written under this one spelling. */
+        record ABehaviorAndADataShareASpelling(String declaration) implements DeclarationRejection {}
     }
 
     /**

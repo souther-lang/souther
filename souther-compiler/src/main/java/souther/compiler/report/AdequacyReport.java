@@ -3517,7 +3517,8 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                         .append(' ')
                         .append(page.say(behavior.rowCount().isPresent()
                                 ? new ReportMessage.RowsAndPending(
-                                        String.format("%-4d", behavior.rowCount().getAsInt()),
+                                        String.format(Locale.ROOT, "%-4d",
+                                                behavior.rowCount().getAsInt()),
                                         Integer.toString(behavior.pending().getAsInt()))
                                 : new ReportMessage.RowsNotRead()))
                         .append(NEW_LINE);
@@ -3595,10 +3596,10 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             out.append("  ").append(page.say(new ReportMessage.WhatKeepsItOpen())).append('\n');
             out.append("    ").append(DisplayColumns.padRight(
                             page.say(new ReportMessage.StoppedAtAFigureOfThisCompiler()), 36))
-                    .append(String.format("   %3d", open.atAFigure())).append(NEW_LINE);
+                    .append(String.format(Locale.ROOT, "   %3d", open.atAFigure())).append(NEW_LINE);
             out.append("    ").append(DisplayColumns.padRight(
                             page.say(new ReportMessage.StoppedAtNoFigure()), 36))
-                    .append(String.format("   %3d", open.atNoFigure())).append(NEW_LINE);
+                    .append(String.format(Locale.ROOT, "   %3d", open.atNoFigure())).append(NEW_LINE);
             // And which they are. The counts alone told a reader how many things held the verdict
             // open and nothing about what they were, with no mark in the body to find them by; the
             // lines below name each one and say where it leaves them, both read from what the
@@ -5944,7 +5945,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             return;
         }
         out.append(line).append(NEW_LINE);
-        order.forEach(said -> out.append(String.format("          · %d — %s%n",
+        order.forEach(said -> out.append(String.format(Locale.ROOT, "          · %d — %s%n",
                 counted.get(said.said()), page.say(said.said()))));
     }
 
@@ -6638,7 +6639,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             case ItemAssessment.Attempt.Unresolved it -> {
                 String said = page.say(GeneratedRows.beside(saidOrWhy(it.why()), it.why(), page,
                         places));
-                String word = it.why().reason().provesInfeasible() ? said
+                String word = it.proves() ? said
                         : page.say(new ReportMessage.NothingComposedOne(said));
                 String leftOut =
                         whatTheRegionLeftOut(it.unaccountedFor(), shown, page, declaredIn);
@@ -7612,8 +7613,6 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                 case CallPassage.Open(var why) -> switch (why) {
                     case CallPassage.WhyOpen.NoBody _ ->
                             new ReportMessage.TheCalledBehaviorHasNoBody(called);
-                    case CallPassage.WhyOpen.OnACycle _ ->
-                            new ReportMessage.TheCalledBehaviorReachesItself(called);
                     case CallPassage.WhyOpen.NotRead _ ->
                             new ReportMessage.TheCalledBehaviorIsNotRead(called);
                     case CallPassage.WhyOpen.MayStopAt(var next) ->
@@ -7657,18 +7656,18 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         for (EveryRunStops stop : stops) {
             List<String> where = new ArrayList<>();
             for (EveryRunStops.Within within : stop.where()) {
+                String form = within.written();
                 where.add(page.say(
                         within.least() != null && within.least().equals(within.greatest())
-                                ? new ReportMessage.ItIs(within.form(),
-                                        String.valueOf(within.least()))
+                                ? new ReportMessage.ItIs(form, String.valueOf(within.least()))
                                 : within.least() != null && within.greatest() != null
-                                ? new ReportMessage.ItIsFromTo(within.form(),
+                                ? new ReportMessage.ItIsFromTo(form,
                                         String.valueOf(within.least()),
                                         String.valueOf(within.greatest()))
                                 : within.least() != null
-                                ? new ReportMessage.ItIsAtLeast(within.form(),
+                                ? new ReportMessage.ItIsAtLeast(form,
                                         String.valueOf(within.least()))
-                                : new ReportMessage.ItIsAtMost(within.form(),
+                                : new ReportMessage.ItIsAtMost(form,
                                         String.valueOf(within.greatest()))));
             }
             each.add(page.say(new ReportMessage.StopsIn(stop.operation(), both(page, where))));
@@ -8503,7 +8502,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         // A quantity that is no form weighs no terms, and is the quantity it names itself as: how
         // many elements of which container meet what.
         if (!(quantity instanceof LinearQuantity form)) {
-            into.put("counted", quantity.identity());
+            into.put("counted", quantity.spelledWhole());
             return;
         }
         ArrayNode terms = into.putArray("terms");
@@ -8636,7 +8635,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                 into.put("kind", "occurrences_in_every_container");
                 into.put("position", it.subjectPath().discriminated());
                 if (it.selection() != null) {
-                    into.put("kept_by", it.selection().key());
+                    into.put("kept_by", it.selection().spelling().toString());
                 }
             }
             // How often the value an input holds occurs among every occurrence of the place.
@@ -8680,7 +8679,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                 }
                 elementComputation(into.putObject("computation"), it.value());
                 if (it.selection() != null) {
-                    into.put("kept_by", it.selection().key());
+                    into.put("kept_by", it.selection().spelling().toString());
                 }
             }
             // The same number for the key an input holds, which is the number of the elements of
@@ -11737,7 +11736,6 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             case CallPassage.Open(var why) -> {
                 switch (why) {
                     case CallPassage.WhyOpen.NoBody _ -> into.put("reason", "no_body");
-                    case CallPassage.WhyOpen.OnACycle _ -> into.put("reason", "reaches_itself");
                     case CallPassage.WhyOpen.NotRead _ -> into.put("reason", "not_read");
                     case CallPassage.WhyOpen.MayStopAt(var place) -> {
                         into.put("reason", "may_stop");
@@ -11856,7 +11854,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                 ArrayNode where = one.putArray("where");
                 for (EveryRunStops.Within within : each.where()) {
                     ObjectNode bound = where.addObject();
-                    bound.put("form", within.form());
+                    bound.put("form", within.written());
                     if (within.least() != null) {
                         bound.put("least", within.least());
                     }

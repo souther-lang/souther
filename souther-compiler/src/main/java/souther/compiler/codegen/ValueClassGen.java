@@ -14,6 +14,7 @@ import souther.compiler.core.ValueShape;
 import souther.compiler.jvm.DecoderKind;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.LinkageProjection;
+import souther.compiler.jvm.SoutherJvmAbi;
 import java.lang.classfile.Attribute;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
@@ -44,7 +45,7 @@ import static souther.compiler.codegen.Descriptors.*;
 import static souther.compiler.codegen.JvmTypes.*;
 
 /**
- * Generates a data/sum/unit value class: its fields, package-private constructor, accessors, value
+ * Generates a data/sum/unit value class: its fields, private constructor, accessors, value
  * equality/hashCode, and the invariant-checking {@code __construct} (spec §builtin-types, §jvm-output). Each
  * type's codecs are emitted by the {@link CodecGen} it holds; body expressions through a {@link BodyGen}
  * built per method.
@@ -72,6 +73,12 @@ final class ValueClassGen {
             Collections.unmodifiableSequencedMap(new LinkedHashMap<>());
 
     private int pub(String name) { return ctx.pub(name); }
+
+    /** What the field a model calls {@code field} is called on the class: its component, the field
+     *  behind it and its accessor alike. */
+    private static String member(String field) {
+        return SoutherJvmAbi.fieldName(field);
+    }
     private ClassDesc jvmType(Type type) { return JvmTypes.jvmType(type, ctx); }
     private ClassDesc[] fieldDescs(SequencedMap<String, Type> fields) {
         return JvmTypes.fieldDescs(fields, ctx);
@@ -112,7 +119,7 @@ final class ValueClassGen {
         ClassDesc cdName = cd(data);
         SequencedMap<String, Type> fields = fieldTypes(data);
 
-        out.put(valueOf(data), build(cdName, cb -> {
+        out.put(valueOf(data), ctx.build(cdName, cb -> {
             cb.withFlags(pub(data.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withSuperclass(CD_Record);
             cb.with(recordComponents(fields));
@@ -138,12 +145,17 @@ final class ValueClassGen {
             }
             emitConstructMethod(cb, cdName, data, fields);
             emitAccessors(cb, cdName, fields);
-            boolean mapInput = codec.isMapInput(data);
-            codec.emitFactory(cb, "decoder", CD_RDecoder, data, new GeneratedClass.Decoder(valueOf(data), DecoderKind.VALUE));
-            codec.emitSourceFactory(cb, data, CodecGen.Src.JSON, mapInput);
-            if (codec.recordCompatible(data)) codec.emitSourceFactory(cb, data, CodecGen.Src.JOOQ, mapInput);
-            codec.emitFactory(cb, "encoder", CD_REncoder, data, new GeneratedClass.Encoder(valueOf(data)));
         }));
+        boolean mapInput = codec.isMapInput(data);
+        List<CodecGen.Factory> factories = new ArrayList<>();
+        factories.add(codec.decoderFactory(data));
+        factories.add(codec.sourceFactory(data, CodecGen.Src.JSON, mapInput));
+        if (codec.recordCompatible(data)) {
+            factories.add(codec.sourceFactory(data, CodecGen.Src.JOOQ, mapInput));
+        }
+        factories.add(codec.encoderFactory(data));
+        out.put(new GeneratedClass.Codec(valueOf(data)),
+                codec.generateCodec(valueOf(data), pub(data.name()), factories));
 
         Hir.DecoderDef dec = symbols.derived(data).decoder();
         out.put(new GeneratedClass.Decoder(valueOf(data), DecoderKind.VALUE),
@@ -181,9 +193,9 @@ final class ValueClassGen {
         ClassDesc cdName = cd(data);
         ClassDesc cdCtfe = cd(new GeneratedClass.Ctfe(valueOf(data)));
         List<ValueShape.Invariant> clauses = shapeOf(data).invariants();
-        out.put(new GeneratedClass.Ctfe(valueOf(data)), build(cdCtfe, cb -> {
+        out.put(new GeneratedClass.Ctfe(valueOf(data)), ctx.build(cdCtfe, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
-            emitClauseCheck(cb, "check", cdName, data, fields, clauses);
+            emitClauseCheck(cb, CTFE_CHECK, cdName, data, fields, clauses);
             for (int i = 0; i < clauses.size(); i++) {
                 emitClauseCheck(cb, ctfeClauseCheck(i), cdName, data, fields,
                         List.of(clauses.get(i)));
@@ -191,15 +203,23 @@ final class ValueClassGen {
         }));
     }
 
+    /**
+     * The name of the {@code $Ctfe} method checking the whole invariant. Each of its methods is a
+     * domain's entry ({@link CodegenContext#inside(String)}): the invariant is run over what the
+     * compiler or a decoder hands it, and a host is to name no way to run the model's code over
+     * anything else.
+     */
+    static final String CTFE_CHECK = CodegenContext.inside("check");
+
     /** The name of the {@code $Ctfe} method checking the clause declared {@code i}th. */
     static String ctfeClauseCheck(int index) {
-        return "check$" + index;
+        return CodegenContext.inside("check$" + index);
     }
 
     private void emitClauseCheck(ClassBuilder cb, String method, ClassDesc cdName, Hir.Data data,
                                  SequencedMap<String, Type> fields, List<ValueShape.Invariant> clauses) {
         cb.withMethodBody(method, MethodTypeDesc.of(ConstantDescs.CD_boolean, fieldDescs(fields)),
-                ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC, code -> {
+                CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
                     BodyGen gen = new BodyGen(ctx, code, data, cdName, 0, Places.NUMBERED_NOWHERE);
                     bindFields(gen, data);
                     for (ValueShape.Invariant clause : clauses) {
@@ -230,7 +250,7 @@ final class ValueClassGen {
         Boundary.Alternatives alternatives =
                 Boundary.of(Type.ref(sum.declares()), ctx.kinds, ctx.sums);
         boolean enumeration = alternatives.representation() instanceof Boundary.Representation.Enumeration;
-        out.put(valueOf(sum), build(cdX, cb -> {
+        out.put(valueOf(sum), ctx.build(cdX, cb -> {
             cb.withFlags(pub(sum.name()) | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT);
             // A sum may itself be a case of another sum (spec §sum-data), and then it carries that sum's
             // interface as a product or unit case does. Only the direct link is recorded, which is
@@ -245,7 +265,7 @@ final class ValueClassGen {
             // each case record's accessor of the same name and descriptor. Which fields those are
             // is what the sum offers another module's classes, so it is read off that.
             for (LinkageProjection.Field field : ctx.declaredType(sum.declaredKey()).fields()) {
-                cb.withMethod(field.name(), MethodTypeDesc.of(jvmType(field.type())),
+                cb.withMethod(member(field.name()), MethodTypeDesc.of(jvmType(field.type())),
                         ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT, mb -> { });
             }
             // An enumeration travels as its case's name (issue #161): one place says which name that
@@ -264,13 +284,20 @@ final class ValueClassGen {
             if (ctx.declaredType(sum.declaredKey()).order().isPresent()) {
                 emitOrderMethods(cb, cdX, alternatives.atoms());
             }
-            codec.emitCodecFactory(cb, "decoder", CD_RDecoder, cd(new GeneratedClass.Decoder(valueOf(sum), DecoderKind.VALUE)),
-                    CodecGen.decoderSig(cdX, !enumeration));
-            codec.emitSourceFactory(cb, sum, CodecGen.Src.JSON, !enumeration);
-            if (codec.recordCompatible(sum)) codec.emitSourceFactory(cb, sum, CodecGen.Src.JOOQ, true);
-            codec.emitCodecFactory(cb, "encoder", CD_REncoder, cd(new GeneratedClass.Encoder(valueOf(sum))),
-                    CodecGen.encoderSig(cdX, enumeration ? CD_String : CD_Map));
         }));
+        List<CodecGen.Factory> factories = new ArrayList<>();
+        factories.add(new CodecGen.Factory(SoutherJvmAbi.CodecFactory.DECODER,
+                cd(new GeneratedClass.Decoder(valueOf(sum), DecoderKind.VALUE)),
+                CodecGen.decoderSig(cdX, !enumeration)));
+        factories.add(codec.sourceFactory(sum, CodecGen.Src.JSON, !enumeration));
+        if (codec.recordCompatible(sum)) {
+            factories.add(codec.sourceFactory(sum, CodecGen.Src.JOOQ, true));
+        }
+        factories.add(new CodecGen.Factory(SoutherJvmAbi.CodecFactory.ENCODER,
+                cd(new GeneratedClass.Encoder(valueOf(sum))),
+                CodecGen.encoderSig(cdX, enumeration ? CD_String : CD_Map)));
+        out.put(new GeneratedClass.Codec(valueOf(sum)),
+                codec.generateCodec(valueOf(sum), pub(sum.name()), factories));
         out.put(new GeneratedClass.Decoder(valueOf(sum), DecoderKind.VALUE), enumeration
                 ? codec.generateEnumSumDecoder(sum, alternatives, CodecGen.Src.NEUTRAL)
                 : codec.generateSumDecoder(sum, alternatives, CodecGen.Src.NEUTRAL));
@@ -363,17 +390,26 @@ final class ValueClassGen {
         for (GeneratedClass.BehaviorResult union : unions) {
             ifaces.add(cd(union));
         }
-        return build(cdB, cb -> {
+        return ctx.build(cdB, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             cb.withSuperclass(CD_Record);
             cb.with(recordComponents(held));
             cb.withInterfaceSymbols(ifaces);
             emitField(cb, "value", held.get("value"));
-            // Public, unlike a case class's: a bridge case carries no invariant of its own and the
-            // value it holds was already built through that type's own checking path, so there is
-            // nothing here for a non-public constructor to guard. A Java implementation of an
-            // injected behavior has to be able to answer with this member.
-            emitCtor(cb, cdB, held, ClassFile.ACC_PUBLIC);
+            // Public, unlike a case class's: a Java implementation of an injected behavior has to be
+            // able to answer with this member. A bridge case carries no invariant of its own, so
+            // what is left to hold of the value Java hands it is that it is a value of the member's
+            // type, and it is let in here.
+            ClassDesc value = jvmType(held.get("value"));
+            emitCtor(cb, cdB, held, MethodTypeDesc.of(ConstantDescs.CD_void, value),
+                    ClassFile.ACC_PUBLIC, true);
+            // Generated code answering with the member is handing over a value the domain holds,
+            // so it builds the case through one that stores it as it is. A record has one
+            // canonical constructor, so this one takes a second argument that only tells the two
+            // apart.
+            MethodTypeDesc stores = MethodTypeDesc.of(ConstantDescs.CD_void, value, ConstantDescs.CD_Void);
+            emitCtor(cb, cdB, held, stores, ClassFile.ACC_PRIVATE, false);
+            emitNewInside(cb, cdB, held, stores);
             emitValueEquality(cb, cdB, held);
             emitToString(cb, cdB, cdB.displayName(), held);
             emitAccessors(cb, cdB, held);
@@ -384,7 +420,7 @@ final class ValueClassGen {
         ClassDesc cdU = cd(unit);
         ClassDesc cdDec = cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.VALUE));
         ClassDesc cdEnc = cd(new GeneratedClass.Encoder(valueOf(unit)));
-        out.put(valueOf(unit), build(cdU, cb -> {
+        out.put(valueOf(unit), ctx.build(cdU, cb -> {
             cb.withFlags(pub(unit.name()) | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
             // a unit is a field-less data, so it is a record with no components: `case 承認済み()`
             // deconstructs it in a Java switch as its sibling product cases do (spec §jvm-product)
@@ -403,16 +439,22 @@ final class ValueClassGen {
             // Java too — which costs nothing a unit was protecting: it carries no invariant, and
             // construction is governed by `constructs` rather than by visibility (ADR-0059).
             emitSharedInstance(cb, cdU);
-            // a unit is a field-less data: its codec reads/writes nothing but the tag the sum adds
-            // A unit ignores its input, so it decodes from every source. Generate all three so
-            // unit cases of a JSON/record sum have a matching decoder to dispatch to.
-            codec.emitCodecFactory(cb, "decoder", CD_RDecoder, cdDec, CodecGen.decoderSig(cdU, false));
-            codec.emitCodecFactory(cb, "jsonDecoder", CD_RDecoder, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON)),
-                    CodecGen.decoderSigFor(CodecGen.Src.JSON, cdU, false));
-            codec.emitCodecFactory(cb, "recordDecoder", CD_RDecoder, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD)),
-                    CodecGen.decoderSigFor(CodecGen.Src.JOOQ, cdU, false));
-            codec.emitCodecFactory(cb, "encoder", CD_REncoder, cdEnc, CodecGen.encoderSig(cdU, CD_Map));
         }));
+        // a unit is a field-less data: its codec reads/writes nothing but the tag the sum adds
+        // A unit ignores its input, so it decodes from every source. Generate all three so
+        // unit cases of a JSON/record sum have a matching decoder to dispatch to.
+        out.put(new GeneratedClass.Codec(valueOf(unit)), codec.generateCodec(valueOf(unit),
+                pub(unit.name()), List.of(
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.DECODER, cdDec,
+                                CodecGen.decoderSig(cdU, false)),
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.JSON_DECODER,
+                                cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON)),
+                                CodecGen.decoderSigFor(CodecGen.Src.JSON, cdU, false)),
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.RECORD_DECODER,
+                                cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD)),
+                                CodecGen.decoderSigFor(CodecGen.Src.JOOQ, cdU, false)),
+                        new CodecGen.Factory(SoutherJvmAbi.CodecFactory.ENCODER, cdEnc,
+                                CodecGen.encoderSig(cdU, CD_Map)))));
         out.put(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.VALUE), codec.generateUnitDecoder(cdU, cdDec));
         out.put(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON), codec.generateUnitDecoder(cdU, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.JSON))));
         out.put(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD), codec.generateUnitDecoder(cdU, cd(new GeneratedClass.Decoder(valueOf(unit), DecoderKind.RECORD))));
@@ -444,9 +486,9 @@ final class ValueClassGen {
                         for (Map.Entry<String, Type> f : fields.entrySet()) {
                             Type t = f.getValue();
                             code.aload(0);
-                            code.getfield(cdName, f.getKey(), jvmType(t));
+                            code.getfield(cdName, member(f.getKey()), jvmType(t));
                             code.aload(2);
-                            code.getfield(cdName, f.getKey(), jvmType(t));
+                            code.getfield(cdName, member(f.getKey()), jvmType(t));
                             if (t == Type.INT) {
                                 code.lcmp();
                                 code.ifne(differs);
@@ -477,7 +519,7 @@ final class ValueClassGen {
                         code.loadConstant(31);
                         code.imul();
                         code.aload(0);
-                        code.getfield(cdName, f.getKey(), jvmType(t));
+                        code.getfield(cdName, member(f.getKey()), jvmType(t));
                         if (t == Type.INT) {
                             code.invokestatic(CD_Long, "hashCode", MTD_Long_hashCode);
                         } else if (t == Type.BOOL) {
@@ -576,7 +618,7 @@ final class ValueClassGen {
                 first = false;
                 Type t = f.getValue();
                 code.aload(0);
-                code.getfield(cdName, f.getKey(), jvmType(t));
+                code.getfield(cdName, member(f.getKey()), jvmType(t));
                 if (t == Type.INT) {
                     code.invokevirtual(CD_StringBuilder, "append", MTD_SB_appendLong);
                 } else if (t == Type.BOOL) {
@@ -618,12 +660,12 @@ final class ValueClassGen {
         cb.withMethodBody("compareTo", MethodTypeDesc.of(ConstantDescs.CD_int, cdName),
                 ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL, code -> {
                     code.aload(0);
-                    code.getfield(cdName, value.getKey(), fd);
+                    code.getfield(cdName, member(value.getKey()), fd);
                     if (how instanceof Ordering.Places places) {
                         code.invokestatic(cd(places.enumeration()), ORDER_METHOD, MTD_order, true);
                     }
                     code.aload(1);
-                    code.getfield(cdName, value.getKey(), fd);
+                    code.getfield(cdName, member(value.getKey()), fd);
                     switch (how) {
                         case Ordering.Longs _ ->
                                 code.lcmp();   // -1 / 0 / 1, which is compareTo's contract
@@ -683,7 +725,7 @@ final class ValueClassGen {
             String sig = JvmTypes.genericSig(ft, ctx);
             List<TypeAnnotation> nonNull =
                     JvmTypes.nonNullPositions(ft, TypeAnnotation.TargetInfo.ofMethodReturn());
-            cb.withMethod(f.getKey(), MethodTypeDesc.of(fd),
+            cb.withMethod(member(f.getKey()), MethodTypeDesc.of(fd),
                     ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL, mb -> {
                         if (sig != null) mb.with(SignatureAttribute.of(MethodSignature.parseFrom("()" + sig)));
                         if (!nonNull.isEmpty()) {
@@ -691,7 +733,7 @@ final class ValueClassGen {
                         }
                         mb.withCode(code -> {
                             code.aload(0);
-                            code.getfield(cdName, f.getKey(), fd);
+                            code.getfield(cdName, member(f.getKey()), fd);
                             if (ft == Type.INT) {
                                 code.lreturn();
                             } else if (ft == Type.BOOL) {
@@ -722,7 +764,7 @@ final class ValueClassGen {
             List<TypeAnnotation> nonNull =
                     JvmTypes.nonNullPositions(type, TypeAnnotation.TargetInfo.ofField());
             if (!nonNull.isEmpty()) attrs.add(RuntimeVisibleTypeAnnotationsAttribute.of(nonNull));
-            components.add(RecordComponentInfo.of(f.getKey(), jvmType(type), attrs));
+            components.add(RecordComponentInfo.of(member(f.getKey()), jvmType(type), attrs));
         }
         return RecordAttribute.of(components);
     }
@@ -736,41 +778,74 @@ final class ValueClassGen {
      */
     private void emitField(ClassBuilder cb, String name, Type type) {
         String sig = JvmTypes.genericSig(type, ctx);
-        cb.withField(name, jvmType(type), fb -> {
+        cb.withField(member(name), jvmType(type), fb -> {
             fb.withFlags(ClassFile.ACC_PRIVATE | ClassFile.ACC_FINAL);
             if (sig != null) fb.with(SignatureAttribute.of(Signature.parseFrom(sig)));
         });
     }
 
     /**
-     * Emits the canonical constructor: the components in declaration order, package-private, so a
-     * value is built inside the module or through the invariant-checking {@code __construct} and not
-     * by a Java caller writing {@code new} (spec §field-visibility). Package-private is not foreign
-     * closed off, though — an injected behavior's Java implementation shares this package and can
-     * write {@code new} directly, exactly as it can call the {@code protected} factory
-     * ({@code Backend.emitDataFactory}) or the record's own accessor. This is that construction's
-     * one choke point regardless of which of those three a caller used, so each field is
-     * canonicalized here, once, rather than trusted to have been canonicalized by whichever door the
-     * caller happened to take.
+     * Emits the canonical constructor: the components in declaration order, private, so Java does
+     * not build a value by writing {@code new}, from this package or any other (spec
+     * §jvm-construction-privacy). Generated code builds one through the domain's entry beside it
+     * ({@link #emitNewInside}), with values the domain holds, and Java through the
+     * invariant-checking {@code __construct}, which lets in what it is handed first; so the
+     * constructor stores what it is handed.
      */
     private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields) {
-        emitCtor(cb, cdName, fields, 0);
+        MethodTypeDesc stores = MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(fields));
+        emitCtor(cb, cdName, fields, stores, ClassFile.ACC_PRIVATE, false);
+        emitNewInside(cb, cdName, fields, stores);
     }
 
-    private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields, int flags) {
-        cb.withMethodBody("<init>", MethodTypeDesc.of(ConstantDescs.CD_void, fieldDescs(fields)), flags, code -> {
+    /**
+     * Emits a constructor of type {@code type} with {@code flags}, storing the fields, which it
+     * takes first, and letting each in ({@link Admission}) where {@code admits}: where Java can
+     * call it, what it is handed is whatever Java holds.
+     */
+    private void emitCtor(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields,
+                          MethodTypeDesc type, int flags, boolean admits) {
+        cb.withMethodBody("<init>", type, flags, code -> {
             code.aload(0);
             code.invokespecial(CD_Record, "<init>", MTD_void);
             int slot = 1;
             for (Map.Entry<String, Type> f : fields.entrySet()) {
                 code.aload(0);
                 load(code, slot, f.getValue());
-                CanonicalizeAtCrossing.emit(ctx, code, f.getValue());
-                code.putfield(cdName, f.getKey(), jvmType(f.getValue()));
+                if (admits) {
+                    Admission.emit(ctx, code, f.getValue(), jvmType(f.getValue()));
+                }
+                code.putfield(cdName, member(f.getKey()), jvmType(f.getValue()));
                 slot += width(f.getValue());
             }
             code.return_();
         });
+    }
+
+    /**
+     * Emits {@code new:inside} ({@link CodegenContext#NEW_INSIDE}): a static taking the
+     * fields and answering the value {@code stores}, a constructor that does not let them in,
+     * builds of them. Its name is none Java source can write, so it is generated code's way to build
+     * a value of the type, whichever module the code is in. A constructor that takes more than the
+     * fields is handed {@code null} for the rest.
+     */
+    private void emitNewInside(ClassBuilder cb, ClassDesc cdName, SequencedMap<String, Type> fields,
+                               MethodTypeDesc stores) {
+        cb.withMethodBody(CodegenContext.NEW_INSIDE, MethodTypeDesc.of(cdName, fieldDescs(fields)),
+                CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, code -> {
+                    code.new_(cdName);
+                    code.dup();
+                    int slot = 0;
+                    for (Type t : fields.values()) {
+                        load(code, slot, t);
+                        slot += width(t);
+                    }
+                    for (int i = fields.size(); i < stores.parameterCount(); i++) {
+                        code.aconst_null();
+                    }
+                    code.invokespecial(cdName, "<init>", stores);
+                    code.areturn();
+                });
     }
 
     private void emitConstructMethod(ClassBuilder cb, ClassDesc cdName, Hir.Data data,
@@ -786,29 +861,28 @@ final class ValueClassGen {
             throw new IllegalStateException("`" + data.declaredKey() + "` declares __construct"
                     + declared.descriptorString() + ", and it offers " + offered.descriptor());
         }
+        // Java calls __construct with what it holds, so it lets each field in and goes on as the
+        // domain's entry beside it, which generated code calls with values the domain holds.
+        String inside = CodegenContext.inside(offered.method());
         cb.withMethod(offered.method(), offered.methodType(),
                 ClassFile.ACC_STATIC | ctx.pub(data.name()), mb -> {
                     mb.with(SignatureAttribute.of(
                             MethodSignature.parseFrom(constructSignature(fields, cdName))));
                     mb.withCode(code -> {
-                        BodyGen gen = new BodyGen(ctx, code, data, cdName, 0,
-                                Places.NUMBERED_NOWHERE);
-
-                        // Canonicalized in the argument slots themselves, before a clause below reads
-                        // any of them by the binding bindFields is about to install: a public
-                        // __construct is a crossing in its own right (ADR-0002 lets another module
-                        // call it directly, not only through the canonicalizing factory this module's
-                        // own behaviors go through), and a clause reading a slot this skipped would
-                        // check the invariant against a value the constructor is about to replace.
                         int argSlot = 0;
                         for (Type t : fields.values()) {
-                            if (CanonicalizeAtCrossing.reachesString(t)) {
-                                load(code, argSlot, t);
-                                CanonicalizeAtCrossing.emit(ctx, code, t);
-                                store(code, argSlot, t);
-                            }
+                            load(code, argSlot, t);
+                            Admission.emit(ctx, code, t, jvmType(t));
                             argSlot += width(t);
                         }
+                        code.invokestatic(cdName, inside, offered.methodType());
+                        code.areturn();
+                    });
+                });
+        cb.withMethod(inside, offered.methodType(), CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC, mb -> {
+                    mb.withCode(code -> {
+                        BodyGen gen = new BodyGen(ctx, code, data, cdName, 0,
+                                Places.NUMBERED_NOWHERE);
 
                         bindFields(gen, data);
 

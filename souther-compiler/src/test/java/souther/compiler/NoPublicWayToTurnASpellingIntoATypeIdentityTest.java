@@ -13,6 +13,7 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.TypeSymbol;
 import souther.test.RepositoryJavaSources;
+import souther.test.SealedHierarchy;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -146,9 +147,7 @@ class NoPublicWayToTurnASpellingIntoATypeIdentityTest {
                 souther.compiler.types.TypeSymbols.class,
                 souther.compiler.check.Declarations.class, souther.compiler.check.TypeScope.class,
                 souther.compiler.check.Registry.class, Symbols.class, Hir.Def.class));
-        java.util.Collections.addAll(read, TypeSymbol.class.getPermittedSubclasses());
-        java.util.Collections.addAll(read,
-                TypeSymbol.OfLanguage.class.getPermittedSubclasses());
+        read.addAll(SealedHierarchy.under(TypeSymbol.class));
         for (Class<?> c : read) {
             for (Method m : c.getMethods()) {
                 if (!List.of(m.getParameterTypes()).contains(souther.compiler.types.TypeKey.class)) {
@@ -202,36 +201,36 @@ class NoPublicWayToTurnASpellingIntoATypeIdentityTest {
         Set<String> handed = new LinkedHashSet<>();
         for (Path source : EveryShippedMessageCatalogIsCompleteAndValidTest.mainSources()) {
             for (String argument : argumentsOf(RepositoryJavaSources.forThisFork().mainText(source), "TypeSymbols.declared(")) {
-                handed.add(source.getFileName() + ": " + argument);
+                handed.add(TheCompilersSources.nameOf(source) + ": " + argument);
             }
         }
         assertEquals(Set.of(
                         // The declaration says which one it is: indexing what a module writes,
                         // assembling a module's scope out of the declarations it and its imports
                         // have, and writing a declaration's class into the metadata.
-                        "SyntaxSymbols.java: def.declaredKey()",
-                        "Front.java: def.declaredKey()",
-                        "Scoping.java: own.declaredKey()",
-                        "Scoping.java: declared.declaredKey()",
-                        "ModuleMetadata.java: def.declaredKey()",
+                        "check/SyntaxSymbols.java: def.declaredKey()",
+                        "query/Front.java: def.declaredKey()",
+                        "check/Scoping.java: own.declaredKey()",
+                        "check/Scoping.java: declared.declaredKey()",
+                        "meta/ModuleMetadata.java: def.declaredKey()",
                         // The identity a module's metadata recorded for a type its values are
                         // answered with: the writer wrote the identity and this reads it back,
                         // where no declaration of the type is in hand.
-                        "ValueAnswers.java: new TypeKey(module, text())",
+                        "meta/ValueAnswers.java: new TypeKey(module, text())",
                         // The library's own declarations, each under the module of the library that
                         // writes it. `souther.decimal` declares `RoundingMode`, and that is the
                         // identity — what a source may write it as is a separate answer, and
                         // `LibraryNames` is where that one is.
-                        "StdlibLoader.java: def.declaredKey()",
+                        "check/StdlibLoader.java: def.declaredKey()",
                         // The address a declaration world has just been asked about and answered for.
-                        "Registry.java: address",
-                        "Declarations.java: address",
-                        "Stdlib.java: address",
-                        "TypeOps.java: address",
+                        "check/Registry.java: address",
+                        "check/Declarations.java: address",
+                        "stdlib/Stdlib.java: address",
+                        "check/TypeOps.java: address",
                         // The declaration a store question is keyed by, which the reading that asked
                         // it had already resolved: the question reads that declaration and no other.
-                        "Machines.java: named",
-                        "Shapes.java: named"),
+                        "query/Machines.java: named",
+                        "query/Shapes.java: named"),
                 handed,
                 "an identity is exchanged for a declaration, or for an address one was found at");
     }

@@ -55,7 +55,7 @@ class WhatIsReadOfTheRepositorysSourcesIsReadOnceTest {
         AtomicInteger reads = new AtomicInteger();
         RepositoryJavaSources sources = new RepositoryJavaSources(REPOSITORY, each -> {
             reads.incrementAndGet();
-            return each.getFileName().toString();
+            return REPOSITORY.nameOf(each);
         });
 
         Map<Path, String> first = sources.mainTexts();

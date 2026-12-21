@@ -22,7 +22,8 @@ public enum RetiredDiagnosticCode {
     E1601,
     E1612,
     E1625,
-    E1801;
+    E1801,
+    E2106;
 
     /** The anchor of this code's retirement note in the specification. */
     public String docAnchor() {

@@ -5,8 +5,10 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
+import java.lang.classfile.attribute.InnerClassInfo;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -91,6 +93,34 @@ public sealed interface LinkageProjection {
         }
     }
 
+    /**
+     * A class that is a member of another, as every class file naming it says it: the class, the
+     * class it is a member of, the name it has there and the modifiers it is declared with.
+     *
+     * <p>A class file names a class by its binary name alone, and the name does not say whether the
+     * class is a member: that is said in each file that names it. A class of another module says
+     * it of a member this module declares from here, and not from how the name is spelled.
+     *
+     * @param cls       the member's descriptor
+     * @param of        the descriptor of the class it is a member of
+     * @param name      what it is called there
+     * @param modifiers the access flags a member class is declared with
+     */
+    record MemberClass(String cls, String of, String name, int modifiers) {
+
+        /** This, as a class file naming the class writes it. */
+        public InnerClassInfo written() {
+            return InnerClassInfo.of(ClassDesc.ofDescriptor(cls),
+                    Optional.of(ClassDesc.ofDescriptor(of)), Optional.of(name), modifiers);
+        }
+
+        String shown() {
+            return AccessFlag.maskToAccessFlags(modifiers, AccessFlag.Location.INNER_CLASS).stream()
+                    .map(AccessFlag::name)
+                    .collect(Collectors.joining(" ")) + " " + name + " of " + of;
+        }
+    }
+
     /** The instructions a class elsewhere invokes a declaration's methods with. */
     enum Opcode {
         STATIC, VIRTUAL, INTERFACE;
@@ -121,19 +151,41 @@ public sealed interface LinkageProjection {
      * @param construction    how a class elsewhere builds it, where it has an implementation to build
      * @param answeredThrough the bridge case each member of an output union that its own module did
      *                        not declare is reached through, in the order the union lists them
+     * @param checkedWhereCalled the check every class calling it runs over what it answered, where
+     *                        its answer comes from outside the program and it declares what it
+     *                        answers; empty where its own body checks it or there is nothing to
+     *                        check. A caller in any module runs it, since an answer Java supplies
+     *                        enters the program at each call whichever module makes the call
+     * @param declaredAs      the member class its own class is, which a class naming that class
+     *                        says of it
+     * @param answersAs       the member class the union it answers with is, where it answers one
+     * @param answerCodecsAs  the member class of that union its codecs are asked of, where it
+     *                        answers one
      */
     record Behavior(ValueName.Behavior behavior, Realization realization, boolean exposed,
                     List<Type> takes, Type answers, String heldAs, Invocation apply,
-                    Optional<Construction> construction, List<Bridged> answeredThrough)
+                    Optional<Construction> construction, List<Bridged> answeredThrough,
+                    Optional<Invocation> checkedWhereCalled, MemberClass declaredAs,
+                    Optional<MemberClass> answersAs, Optional<MemberClass> answerCodecsAs)
             implements LinkageProjection {
 
         public Behavior {
             takes = List.copyOf(takes);
             answeredThrough = List.copyOf(answeredThrough);
+            if (answersAs.isPresent() != answers instanceof Type.Union
+                    || answerCodecsAs.isPresent() != answersAs.isPresent()) {
+                throw new IllegalArgumentException("`" + behavior + "` answers "
+                        + shown(answers) + ", and a union is a class, with a class its codecs"
+                        + " are asked of, exactly when that is one");
+            }
             if (construction.isPresent() != (realization == Realization.IMPLEMENTED)) {
                 throw new IllegalArgumentException("`" + behavior + "` is " + realization
                         + ", and a class elsewhere builds a behavior exactly when it has an"
                         + " implementation to build");
+            }
+            if (checkedWhereCalled.isPresent() && realization != Realization.SUPPLIED_BY_JAVA) {
+                throw new IllegalArgumentException("`" + behavior + "` is " + realization
+                        + ", and only an answer from outside is checked where it is called");
             }
         }
 
@@ -155,6 +207,10 @@ public sealed interface LinkageProjection {
             facts.add(new Fact("takes", takes.stream().map(LinkageProjection::shown)
                     .collect(Collectors.joining(", ", "(", ")"))));
             facts.add(new Fact("answers", shown(answers)));
+            facts.add(new Fact("declared as", declaredAs.shown()));
+            answersAs.ifPresent(union -> facts.add(new Fact("answers as", union.shown())));
+            answerCodecsAs.ifPresent(codecs ->
+                    facts.add(new Fact("answer's codecs asked of", codecs.shown())));
             facts.add(new Fact("held as", heldAs));
             facts.add(new Fact("applied by", apply.shown()));
             construction.ifPresent(built -> {
@@ -168,6 +224,8 @@ public sealed interface LinkageProjection {
                 facts.add(new Fact("answers " + shown(bridged.member()) + " through",
                         bridged.bridge() + ".value" + bridged.value()));
             }
+            checkedWhereCalled.ifPresent(check ->
+                    facts.add(new Fact("checked where called by", check.shown())));
             return List.copyOf(facts);
         }
     }
@@ -257,9 +315,11 @@ public sealed interface LinkageProjection {
      * @param construction the entry a class elsewhere builds one through — a product's and a
      *                     newtype's {@code __construct}; a sum is built as one of its cases and a
      *                     unit is its one value, so neither has one
+     * @param codecsAs     the member class of its class its codecs are asked of
      */
     record Data(TypeKey key, Form form, boolean exposed, String carrier, Optional<HeldOrder> order,
-                List<Field> fields, List<TypeSymbol> cases, Optional<Invocation> construction)
+                List<Field> fields, List<TypeSymbol> cases, Optional<Invocation> construction,
+                MemberClass codecsAs)
             implements LinkageProjection {
 
         public Data {
@@ -324,6 +384,7 @@ public sealed interface LinkageProjection {
                         .collect(Collectors.joining(" | "))));
             }
             construction.ifPresent(entry -> facts.add(new Fact("built by", entry.shown())));
+            facts.add(new Fact("codecs asked of", codecsAs.shown()));
             return List.copyOf(facts);
         }
     }

@@ -4,6 +4,7 @@ import souther.architecture.ARosterWrittenByName.Told;
 import souther.compiler.ast.ConstructionOrigin;
 import souther.compiler.ast.Hir;
 import souther.compiler.diag.SourcePos;
+import souther.test.SealedHierarchy;
 
 import org.junit.jupiter.api.Test;
 
@@ -551,7 +552,7 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
         Set<String> descriptors = new LinkedHashSet<>();
         descriptors.add(descriptorOf(Hir.Fields.class));
         descriptors.add(descriptorOf(ConstructionOrigin.class));
-        for (Class<?> arm : ConstructionOrigin.class.getPermittedSubclasses()) {
+        for (Class<?> arm : SealedHierarchy.under(ConstructionOrigin.class)) {
             descriptors.add(descriptorOf(arm));
         }
         return descriptors;

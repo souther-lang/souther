@@ -4,12 +4,15 @@ import souther.cli.CliProcess.Ran;
 import souther.compiler.fmt.Formatter;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The CLI compiles a multi-file project, resolving imports across the given source files. */
@@ -41,6 +44,42 @@ class MainTest {
 
         assertTrue(Files.exists(out.resolve("a/従業員ID.class")), "module a's class is written");
         assertTrue(Files.exists(out.resolve("b/Trip.class")), "module b's class, which imports a, is written");
+    }
+
+    /**
+     * Two compiles into one directory, the second of a source whose class differs from one of the
+     * first's only in case: the second is refused, and what the first wrote is as it was.
+     */
+    @Test
+    void aSecondCompileDoesNotWriteOverAClassAnotherSourceWrote() throws Exception {
+        Path dir = Files.createTempDirectory("souther-cli");
+        Path first = Files.writeString(dir.resolve("first.sou"), """
+                module shop
+
+                data Order = Int
+                """);
+        Path second = Files.writeString(dir.resolve("second.sou"), """
+                module store
+
+                data Receipt = Int
+                """);
+        Path respelled = Files.writeString(dir.resolve("respelled.sou"), """
+                module shop
+
+                data ORDER = Int
+                """);
+        Path out = dir.resolve("out");
+        Main.compileToDir(List.of(first), out);
+        byte[] written = Files.readAllBytes(out.resolve("shop/Order.class"));
+
+        Main.compileToDir(List.of(second), out);
+        IOException refused = assertThrows(IOException.class,
+                () -> Main.compileToDir(List.of(respelled), out));
+
+        assertTrue(refused.getMessage().contains("shop/ORDER.class"), refused.getMessage());
+        assertArrayEquals(written, Files.readAllBytes(out.resolve("shop/Order.class")));
+        assertTrue(Files.exists(out.resolve("store/Receipt.class")),
+                "a source of other classes compiles beside it");
     }
 
     @Test

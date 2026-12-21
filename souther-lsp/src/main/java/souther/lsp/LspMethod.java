@@ -102,19 +102,9 @@ public enum LspMethod {
         static final Advertisement WORKSPACE_FILE_WATCHER = new Advertisement.DynamicRegistration(
                 "souther-workspace-watcher", Map.of("watchers", workspaceWatchers()));
 
-        /**
-         * Every change to a source, and every change to a class output.
-         *
-         * <p>Every kind of change, a class rewritten in place included: a build writes its classes
-         * over the ones it wrote before, and a compile that read the old ones has to hear of it.
-         */
+        /** Every change to a source, which is all of a workspace the server reads. */
         private static List<Map<String, Object>> workspaceWatchers() {
-            List<Map<String, Object>> watchers = new ArrayList<>();
-            watchers.add(Map.of("globPattern", Workspace.sourceGlob()));
-            for (String glob : Workspace.classOutputGlobs()) {
-                watchers.add(Map.of("globPattern", glob));
-            }
-            return List.copyOf(watchers);
+            return List.of(Map.of("globPattern", Workspace.sourceGlob()));
         }
 
         private static Map<String, Object> semanticTokens() {

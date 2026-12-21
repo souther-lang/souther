@@ -2,6 +2,7 @@ package souther.compiler.program;
 
 import souther.compiler.DefaultStdlib;
 import souther.compiler.abort.AbortSites;
+import souther.compiler.copied.CopyContract;
 import souther.compiler.core.KernelContracts;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
+import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -97,6 +99,6 @@ class WhatTheLanguageDeclaresCrossesAsADeclarationTest {
 
     private static CheckedModule module(String name, CheckedData declares) {
         return new CheckedModule(name, List.of(), List.of(), List.of(), List.of(), List.of(declares),
-                Set.of(), Set.of());
+                Set.of(), Set.of(), new CopyContract(new TreeMap<>(), new TreeMap<>()));
     }
 }

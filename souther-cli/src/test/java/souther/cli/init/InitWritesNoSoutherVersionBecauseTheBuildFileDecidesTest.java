@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,7 +28,7 @@ class InitWritesNoSoutherVersionBecauseTheBuildFileDecidesTest {
         ByteArrayOutputStream sink = new ByteArrayOutputStream();
         PrintStream said = new PrintStream(sink, true, StandardCharsets.UTF_8);
         return InitCommand.run(new String[] {"com.example:hello", "--build", build,
-                "-d", directory.toString()}, Locale.ENGLISH, said, said, directory, "9.9.9", null);
+                "-d", directory.toString()}, Locale.ENGLISH, said, said, directory, "9.9.9", Map.of());
     }
 
     @Test

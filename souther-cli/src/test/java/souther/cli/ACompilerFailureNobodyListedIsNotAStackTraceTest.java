@@ -65,6 +65,36 @@ class ACompilerFailureNobodyListedIsNotAStackTraceTest {
                 captured.toString(StandardCharsets.UTF_8));
     }
 
+    /** What the exception was caused by is part of what a report of it is filed with. */
+    @Test
+    void whatCausedItIsSaidToo() {
+        String said = Main.internalFailure(new IllegalStateException("no pool to write into",
+                new IllegalArgumentException("a negative size")));
+
+        assertTrue(said.contains("a negative size"), said);
+    }
+
+    /**
+     * An error the JVM goes on after is the compiler's failure like any other, and is said as one;
+     * one it does not, out of stack or memory, is the JVM's end and is left to it.
+     */
+    @Test
+    void anErrorIsSaidUnlessItEndsTheProcess() {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        PrintStream err = new PrintStream(captured, true, StandardCharsets.UTF_8);
+
+        int code = Main.guarded(err, () -> {
+            throw new AssertionError("a case nobody wrote");
+        });
+
+        assertEquals(1, code);
+        assertTrue(captured.toString(StandardCharsets.UTF_8).contains("a case nobody wrote"),
+                captured.toString(StandardCharsets.UTF_8));
+        assertThrows(StackOverflowError.class, () -> Main.guarded(err, () -> {
+            throw new StackOverflowError();
+        }));
+    }
+
     @Test
     void aDiagnosticGoesOnPastTheBoundaryToBeRenderedAsOne() {
         PrintStream err = new PrintStream(new ByteArrayOutputStream(), true,

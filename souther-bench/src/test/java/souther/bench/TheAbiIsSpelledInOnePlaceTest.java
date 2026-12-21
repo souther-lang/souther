@@ -8,14 +8,17 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.TypeSymbol;
 import souther.test.CompiledClasses;
+import souther.test.SealedHierarchy;
 
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.constantpool.StringEntry;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -67,7 +70,7 @@ class TheAbiIsSpelledInOnePlaceTest {
     void noMainClassOutsideTheAbiAssemblesAGeneratedClassName() {
         // What the spellings are is stated in the contract test, not here. This only needs to know
         // that there are some and what they look like now.
-        Set<String> spellings = abiSpellings();
+        Set<String> spellings = spellings();
         assertFalse(spellings.isEmpty(), "the ABI adds nothing to any name, which cannot be right");
         assertFalse(spellings.contains(""), "a kind of class whose name is its base: " + spellings);
 
@@ -92,17 +95,18 @@ class TheAbiIsSpelledInOnePlaceTest {
      *  clean tree read the same. */
     @Test
     void andTheScanWouldSeeOneIfItWereThere() {
-        Set<String> spellings = abiSpellings();
+        Set<String> spellings = spellings();
         // Every case is built out of a spelling the ABI gave, so this class holds no name of its own
         // for the scan above to catch, and the control cannot drift from what is looked for.
-        String suffixed = spellings.stream().filter(sp -> sp.contains("$")).findFirst().orElseThrow();
-        String worded = spellings.stream().filter(sp -> !sp.contains("$")).findFirst().orElseThrow();
-        assertTrue(offends(JOINT + "." + JOINT + worded, spellings), "a joint before a spelling");
+        assertTrue(spellings.stream().allMatch(sp -> sp.contains("$")),
+                "every spelling holds what no declaration's name does: " + spellings);
+        String suffixed = spellings.stream().findFirst().orElseThrow();
+        assertTrue(offends(JOINT + "." + JOINT + suffixed, spellings), "a joint before a spelling");
         assertTrue(offends("bench.runtime." + JOINT + suffixed, spellings), "and one in the middle");
         assertTrue(offends(JOINT + ".Foo" + suffixed, spellings),
                 "and a constant tail, where the joint is not against the spelling");
-        assertFalse(offends("a diagnostic mentioning " + worded + " and nothing joined", spellings),
-                "prose using the same word is not a joint");
+        assertFalse(offends("a diagnostic mentioning Result and nothing joined", spellings),
+                "prose using a word of a spelling is not a joint");
         assertFalse(offends("demo.Quote", spellings), "nor is a name with no spelling in it");
         // What this cannot see. A behavior's interface has no spelling of its own — it is the
         // behavior's name with its first letter capitalized — so a reader rebuilding one leaves a
@@ -155,38 +159,102 @@ class TheAbiIsSpelledInOnePlaceTest {
         });
     }
 
+    /** The kinds of class whose name the ABI adds nothing to: a declared type's own name, and a
+     *  behavior's name capitalized, which the test above holds. */
+    private static final Set<Class<? extends GeneratedClass>> SPELLED_AS_THE_DECLARATION =
+            Set.of(GeneratedClass.Value.class, GeneratedClass.BehaviorInterface.class);
+
+    /**
+     * Every kind of class this compiler generates has a spelling the scan looks for, or is named as
+     * the declaration it is generated for, and not both. A kind added to the compiler and not to
+     * {@link #abiSpellings} would be a name the scan does not look for.
+     */
+    @Test
+    void andEveryKindOfGeneratedClassHasASpellingTheScanLooksFor() {
+        Set<Class<? extends GeneratedClass>> spelled = new HashSet<>();
+        abiSpellings().forEach(each -> spelled.add(each.kind()));
+        Set<Class<?>> both = new HashSet<>(spelled);
+        both.retainAll(SPELLED_AS_THE_DECLARATION);
+        assertEquals(Set.of(), both, "a kind both spelled and named as its declaration");
+
+        Set<Class<?>> placed = new HashSet<>(spelled);
+        placed.addAll(SPELLED_AS_THE_DECLARATION);
+        assertEquals(SealedHierarchy.leaves(GeneratedClass.class), placed);
+    }
+
+    /** What the ABI adds to the name of a kind of class, as the scan looks for it. */
+    private record AbiSpelling(Class<? extends GeneratedClass> kind, String spelling) {
+
+        AbiSpelling map(UnaryOperator<String> part) {
+            return new AbiSpelling(kind, part.apply(spelling));
+        }
+    }
+
+    /** The spellings the scan looks for. */
+    private static Set<String> spellings() {
+        Set<String> out = new LinkedHashSet<>();
+        abiSpellings().forEach(each -> out.add(each.spelling()));
+        return out;
+    }
+
     /**
      * What this ABI adds to a name, asked of the ABI. A derived class is its base plus a suffix, and a
      * module-level one is the module plus a suffix, so the difference is the spelling in both cases.
      */
-    private static Set<String> abiSpellings() {
+    private static List<AbiSpelling> abiSpellings() {
         TypeSymbol x = TypeSymbols.declared(new TypeKey("m", "X"));
         GeneratedClass.Value value = new GeneratedClass.Value(x);
-        Set<String> out = new LinkedHashSet<>();
+        GeneratedClass.BridgeCase ofDeclared =
+                new GeneratedClass.BridgeCase("m", TypeSymbols.declared(new TypeKey("n", "X")));
+        List<AbiSpelling> out = new ArrayList<>();
         out.add(beyond(new GeneratedClass.BehaviorImpl("m", "x"),
                 new GeneratedClass.BehaviorInterface("m", "x")));
         out.add(beyond(new GeneratedClass.BehaviorResult("m", "x"),
                 new GeneratedClass.BehaviorInterface("m", "x")));
-        out.add(beyond(new GeneratedClass.BridgeCase("m", TypeSymbols.declared(new TypeKey("n", "X"))), value));
+        // A behavior's class is named after the class its module's behaviors are members of, and a
+        // bridge case after the kind of its member, each with the behavior or the member after it.
+        out.add(afterTheModule(new GeneratedClass.Behaviors("m")));
+        out.add(afterTheModule(ofDeclared).map(name -> upTo("$Case$", name)));
+        out.add(afterTheModule(ofDeclared).map(name -> between("$Case$", "n$X", name)));
+        out.add(afterTheModule(new GeneratedClass.BridgeCase("m", TypeSymbol.primitive("Int")))
+                .map(name -> between("$Case$", "Int", name)));
         out.add(beyond(new GeneratedClass.Encoder(value), value));
         for (DecoderKind kind : DecoderKind.values()) {
             out.add(beyond(new GeneratedClass.Decoder(value, kind), value));
         }
         out.add(beyond(new GeneratedClass.Ctfe(value), value));
+        out.add(beyond(new GeneratedClass.Codec(value), value));
         GeneratedClass.BehaviorInterface behavior = new GeneratedClass.BehaviorInterface("m", "x");
-        out.add(beyond(new GeneratedClass.ExampleFake(behavior), behavior));
+        out.add(beyond(new GeneratedClass.BehaviorStandIn(behavior), behavior));
+        out.add(beyond(new GeneratedClass.Ensures(behavior), behavior));
         out.add(afterTheModule(new GeneratedClass.ModuleDeclarations("m")));
         out.add(afterTheModule(new GeneratedClass.Helpers("m")));
+        out.add(afterTheModule(new GeneratedClass.Values("m")));
         // A lambda is numbered, and the number is not part of the spelling.
-        out.add(afterTheModule(new GeneratedClass.Lambda("m", 0)).replaceAll("\\d+$", ""));
+        out.add(afterTheModule(new GeneratedClass.Lambda("m", 0))
+                .map(name -> name.replaceAll("\\d+$", "")));
         return out;
     }
 
-    private static String beyond(GeneratedClass derived, GeneratedClass base) {
+    /** {@code name} as far as the end of {@code mark}, which it holds. */
+    private static String upTo(String mark, String name) {
+        int at = name.indexOf(mark);
+        assertTrue(at >= 0, name + " holds no " + mark);
+        return name.substring(0, at + mark.length());
+    }
+
+    /** What {@code name} holds after {@code mark} and before {@code end}, which it ends with. */
+    private static String between(String mark, String end, String name) {
+        int at = name.indexOf(mark);
+        assertTrue(at >= 0 && name.endsWith(end), name + " is not " + mark + " … " + end);
+        return name.substring(at + mark.length(), name.length() - end.length());
+    }
+
+    private static AbiSpelling beyond(GeneratedClass derived, GeneratedClass base) {
         String name = SoutherJvmAbi.nameOf(derived).binaryName();
         String of = SoutherJvmAbi.nameOf(base).binaryName();
         assertTrue(name.startsWith(of), name + " is not " + of + " with something after it");
-        return name.substring(of.length());
+        return new AbiSpelling(derived.getClass(), name.substring(of.length()));
     }
 
     /**
@@ -196,8 +264,9 @@ class TheAbiIsSpelledInOnePlaceTest {
      * {@code module + ".$Fns"} puts the joint before the dot, not before the {@code $}. Stripping the
      * dot here left the scan looking for something no recipe holds, and two of these went unseen.
      */
-    private static String afterTheModule(GeneratedClass generated) {
-        return SoutherJvmAbi.nameOf(generated).binaryName().substring("m".length());
+    private static AbiSpelling afterTheModule(GeneratedClass generated) {
+        return new AbiSpelling(generated.getClass(),
+                SoutherJvmAbi.nameOf(generated).binaryName().substring("m".length()));
     }
 
     /**

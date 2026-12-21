@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -78,7 +79,13 @@ class ABackendIsFetchedAsTheNewestReleaseBuiltAgainstThisSoutherTest {
             throws Exception {
         return BackendFetch.whereAbsent(backends,
                 Central.at(repository.uri(), new Central.Patience(answer, stall), wire), "wasm",
-                HERE, release -> { });
+                HERE, release -> { },
+                this::nothingLeft);
+    }
+
+    /** What every fetch here lets go of whole: a fetch that left something fails the test. */
+    private void nothingLeft(Unavailable.Line line) {
+        fail("the fetch left something: " + line);
     }
 
     private Central.Failure failedWaiting(ScriptedWire wire, Duration answer, Duration stall)
@@ -89,11 +96,13 @@ class ABackendIsFetchedAsTheNewestReleaseBuiltAgainstThisSoutherTest {
 
     private BackendFetch.Supplied fetch(String target) throws Exception {
         return BackendFetch.whereAbsent(backends, central(), target, HERE,
-                release -> { });
+                release -> { },
+                this::nothingLeft);
     }
 
     private BackendFetch.Refreshed again(String target) throws Exception {
-        return BackendFetch.again(backends, central(), target, HERE, release -> { });
+        return BackendFetch.again(backends, central(), target, HERE, release -> { },
+                this::nothingLeft);
     }
 
     private Central.Failure failed(String target) throws Exception {
@@ -378,7 +387,8 @@ class ABackendIsFetchedAsTheNewestReleaseBuiltAgainstThisSoutherTest {
         repository.release(WASM, "0.1.1", "cli", HERE, jar("second", "wasm", HERE));
 
         BackendFetch.Fetched again = assertInstanceOf(BackendFetch.Fetched.class,
-                BackendFetch.again(backends, central(), "wasm", HERE, release -> { }));
+                BackendFetch.again(backends, central(), "wasm", HERE, release -> { },
+                        this::nothingLeft));
 
         assertEquals("0.1.1", again.release().version());
         assertEquals(List.of("wasm-" + HERE + ".jar"), held());
@@ -386,7 +396,8 @@ class ABackendIsFetchedAsTheNewestReleaseBuiltAgainstThisSoutherTest {
         Files.delete(again.backend().jar());
         Path byHand = FakeBackend.write(home.resolve("mine.jar"), "wasm", HERE, "mine");
         Backends.Refused refused = assertThrows(Backends.Refused.class,
-                () -> BackendFetch.again(backends, central(), "wasm", HERE, release -> { }));
+                () -> BackendFetch.again(backends, central(), "wasm", HERE, release -> { },
+                        this::nothingLeft));
         assertEquals("cli.backend.fetch.held", refused.key());
         assertEquals(List.of(byHand.getFileName().toString()), held());
     }

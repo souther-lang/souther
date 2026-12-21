@@ -69,7 +69,7 @@ class CompileCrossModuleUnionTest {
         assertEquals(List.of(loader.loadClass("ship.Shipped"), loader.loadClass(Emitted.bridgeCase("ship", TypeSymbols.declared(new TypeKey("inv", "Shortage"))))),
                 Arrays.asList(loader.loadClass(Emitted.result("ship", "allocateAndShip")).getPermittedSubclasses()));
 
-        Object composed = loader.loadClass("ship.AllocateAndShip").getMethod("of").invoke(null);
+        Object composed = Emitted.behaviorInterface(loader, "ship", "allocateAndShip").getMethod("of").invoke(null);
         assertEquals("ship.Shipped",
                 Codecs.apply(composed, Codecs.decoded(loader, "inv.Sku", "SKU-1")).getClass().getName());
         Object departed = Codecs.apply(composed, Codecs.decoded(loader, "inv.Sku", ""));
@@ -106,14 +106,13 @@ class CompileCrossModuleUnionTest {
         ClassFileImage reader = Subclasses.compile(classes, "consumer.Reader", """
                 package consumer;
                 import inv.Sku;
-                import ship.Ship;
-                import ship.ShipResult;
+                import ship.$Behavior.Ship;
                 public final class Reader {
                     public static String read(Sku sku) {
-                        ShipResult r = Ship.of().apply(sku);
+                        Ship.Result r = Ship.of().apply(sku);
                         return switch (r) {
                             case ship.Shipped s      -> "shipped " + s.sku().value();
-                            case ship.ShortageCase c -> "short of " + c.value().sku().value();
+                            case ship.$Case$Declared$inv$Shortage c -> "short of " + c.value().sku().value();
                         };
                     }
                 }
@@ -198,7 +197,7 @@ class CompileCrossModuleUnionTest {
         Object shipped = Codecs.decoded(loader, "ship.Shipped",
                 Map.of("sku", "SKU-1", "label", Map.of("text", "L")));
         int[] calls = new int[1];
-        Object instruct = Proxy.newProxyInstance(loader, new Class<?>[] {loader.loadClass("ship.Instruct")},
+        Object instruct = Proxy.newProxyInstance(loader, new Class<?>[] {Emitted.behaviorInterface(loader, "ship", "instruct")},
                 (proxy, method, args) -> {
                     if (!method.getName().equals("apply")) {
                         return method.getName().equals("toString") ? "instruct" : Boolean.FALSE;
@@ -206,8 +205,8 @@ class CompileCrossModuleUnionTest {
                     calls[0]++;
                     return shipped;
                 });
-        Object composed = loader.loadClass("ship.AllocateAndShip")
-                .getMethod("bind", loader.loadClass("ship.Instruct")).invoke(null, instruct);
+        Object composed = Emitted.behaviorInterface(loader, "ship", "allocateAndShip")
+                .getMethod("bind", Emitted.behaviorInterface(loader, "ship", "instruct")).invoke(null, instruct);
 
         assertSame(shipped, Codecs.apply(composed, Codecs.decoded(loader, "inv.Sku", "SKU-1")),
                 "the mainline reaches the received stage and its answer is the answer");
@@ -245,11 +244,12 @@ class CompileCrossModuleUnionTest {
                     | NoToken -> Unstamped
                 """;
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(issuing, stamping));
-        // The call is not run here: `up.Mint` is an abstract class with a protected constructor, so a
-        // stand-in cannot be made by reflection alone. What the bug produced was a descriptor naming a
-        // class nothing emits, which is what is checked — the call linked to `down.MintResult` before.
-        assertEquals("()Lup/MintResult;",
-                calleeDescriptor(classes.get(Emitted.impl("down", "stamp")).bytes(), "up/Mint"));
+        // The call is not run here: the class of `up.mint` is abstract with a protected constructor,
+        // so a stand-in cannot be made by reflection alone. What is checked is the descriptor: it
+        // names the union of the module declaring `mint`, and not one of `down`, which nothing emits.
+        assertEquals("()L" + Emitted.result("up", "mint").replace('.', '/') + ";",
+                calleeDescriptor(classes.get(Emitted.impl("down", "stamp")).bytes(),
+                        Emitted.behaviorInterface("up", "mint").replace('.', '/')));
         assertTrue(classes.containsKey(Emitted.result("up", "mint")), "and that class is one this compilation wrote");
     }
 

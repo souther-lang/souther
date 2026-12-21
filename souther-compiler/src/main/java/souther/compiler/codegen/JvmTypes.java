@@ -123,9 +123,10 @@ final class JvmTypes {
         emitDefaultCtor(cb, CD_Object);
     }
 
-    /** Emits a package-private default constructor that chains to {@code superCd}'s. */
+    /** Emits a private default constructor that chains to {@code superCd}'s, for a class holding its
+     *  one instance itself ({@link #emitSharedInstance}): nothing else makes one. */
     static void emitDefaultCtor(ClassBuilder cb, ClassDesc superCd) {
-        cb.withMethodBody("<init>", MTD_void, 0, code -> {
+        cb.withMethodBody("<init>", MTD_void, ClassFile.ACC_PRIVATE, code -> {
             code.aload(0);
             code.invokespecial(superCd, "<init>", MTD_void);
             code.return_();

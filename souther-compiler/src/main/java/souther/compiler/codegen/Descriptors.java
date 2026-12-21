@@ -1,15 +1,21 @@
 package souther.compiler.codegen;
 
+import souther.compiler.jvm.SoutherJvmAbi;
+
 import java.lang.classfile.Annotation;
 import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassElement;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.SourceFileAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -35,6 +41,16 @@ final class Descriptors {
                         : ClassHierarchyResolver.ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object);
             }));
 
+    /** The class {@code bytes} hold, read with what built it. */
+    static ClassModel parse(byte[] bytes) {
+        return CF.parse(bytes);
+    }
+
+    /** {@code model} written again through {@code transform}, by what built it. */
+    static byte[] transform(ClassModel model, ClassTransform transform) {
+        return CF.transformClass(model, transform);
+    }
+
     /**
      * Builds a class targeting Java 25 (spec §target-jdk), carrying JSpecify's {@code @NullMarked}.
      *
@@ -53,28 +69,33 @@ final class Descriptors {
      * modules that own no Java of their own (issue #150). It is read by name, so neither this compiler nor
      * anything downstream needs the JSpecify jar.
      */
-    static byte[] build(ClassDesc cd, Consumer<ClassBuilder> handler) {
+    static byte[] build(ClassDesc cd, ClassElement memberClasses,
+                        Consumer<ClassBuilder> handler) {
         return CF.build(cd, cb -> {
             cb.withVersion(ClassFile.JAVA_25_VERSION, 0);
             cb.with(SourceFileAttribute.of(sourceFileName(cd)));
             cb.with(RuntimeVisibleAnnotationsAttribute.of(Annotation.of(CD_NullMarked)));
             handler.accept(cb);
+            // After everything the handler gave the class, so that it is written after it and
+            // reads a constant pool nothing is added to any more.
+            cb.with(memberClasses);
         });
     }
 
     /**
      * The {@code .sou} source file a generated class came from, for its {@code SourceFile} attribute:
-     * the module's simple name plus {@code .sou}. A class's package is its module name (a class is
-     * {@code module + "." + name}), so the file name is derived from {@link ClassDesc#packageName()}
-     * without threading the original path down. A single-file module named after its file (ADR-0043)
-     * makes this exact; a multi-segment module resolves to its last segment.
+     * the module's simple name plus {@code .sou}. A class's package is its module's
+     * ({@link SoutherJvmAbi#packageOf}), so the file name is derived from
+     * {@link ClassDesc#packageName()} without threading the original path down. A single-file
+     * module named after its file (ADR-0043) makes this exact; a multi-segment module resolves to
+     * its last segment.
      */
     private static String sourceFileName(ClassDesc cd) {
-        String pkg = cd.packageName();
-        if (pkg.isEmpty()) {
+        String module = SoutherJvmAbi.moduleIn(cd.packageName());
+        if (module.isEmpty()) {
             return "source.sou";
         }
-        return pkg.substring(pkg.lastIndexOf('.') + 1) + ".sou";
+        return module.substring(module.lastIndexOf('.') + 1) + ".sou";
     }
 
     static final ClassDesc CD_Object = ConstantDescs.CD_Object;
@@ -299,13 +320,17 @@ final class Descriptors {
     static final MethodTypeDesc MTD_Integer_compare =
             MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int);
     static final MethodTypeDesc MTD_Map_put = MethodTypeDesc.of(CD_Object, CD_Object, CD_Object);
-    static final MethodTypeDesc MTD_Map_containsKey =
-            MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_Object);
     static final MethodTypeDesc MTD_apply = MethodTypeDesc.of(CD_Object, CD_Object);
     static final MethodTypeDesc MTD_orThrow = MethodTypeDesc.of(CD_Object, CD_Result);
     /** {@code orThrow(Result, module, line, column)}: the same, naming the construction. */
     static final MethodTypeDesc MTD_orThrowAt = MethodTypeDesc.of(CD_Object, CD_Result, CD_String,
             ConstantDescs.CD_int, ConstantDescs.CD_int);
+    static final MethodTypeDesc MTD_placedAt = MethodTypeDesc.of(CD_ConstraintViolation, CD_String,
+            ConstantDescs.CD_int, ConstantDescs.CD_int);
+    static final ClassDesc CD_StepsGotPast = ClassDesc.of("souther.compiler.execute.StepsGotPast");
+    static final MethodTypeDesc MTD_passed = MethodTypeDesc.of(ConstantDescs.CD_void, CD_String,
+            ConstantDescs.CD_int, ConstantDescs.CD_int);
+    static final MethodTypeDesc MTD_left = MethodTypeDesc.of(ConstantDescs.CD_void);
     static final ClassDesc CD_StringBuilder = ClassDesc.of("java.lang.StringBuilder");
     static final MethodTypeDesc MTD_SB_appendString =
             MethodTypeDesc.of(CD_StringBuilder, CD_String);
@@ -460,27 +485,18 @@ final class Descriptors {
     static final MethodTypeDesc MTD_Path_append = MethodTypeDesc.of(CD_RPath, CD_String);
     static final MethodTypeDesc MTD_mapKeys = MethodTypeDesc.of(CD_Map, CD_Map, CD_Function);
     static final MethodTypeDesc MTD_mapKeysWith = MethodTypeDesc.of(CD_Map, CD_Function, CD_Map);
-    /** {@code Lists.map(Function, List)} — a crossing's canonicalization recursing into a
-     *  {@code List}'s elements. */
-    static final MethodTypeDesc MTD_Lists_map = MethodTypeDesc.of(CD_List, CD_Function, CD_List);
-    /** {@code Sets.map(Function, Set)} — the same, deduplicating where canonicalization collapses
-     *  two elements into one. */
-    static final MethodTypeDesc MTD_Sets_map = MethodTypeDesc.of(CD_Set, CD_Function, CD_Set);
-    /** {@code Options.mapWith(Function, Option)} — the same, keeping the {@code Option} shape
-     *  rather than unwrapping it the way {@link #MTD_encodedOrNull} does. */
-    static final MethodTypeDesc MTD_optionMapWith = MethodTypeDesc.of(CD_Option, CD_Function, CD_Option);
-    /** {@code Maps.canonicalizeWith(Map, Function, Function)} — key and value in one pass, failing
-     *  on a canonicalization collision rather than the encoder-side {@link #MTD_mapKeysWith}'s
-     *  overwrite ({@code CanonicalizeAtCrossing}). */
-    static final MethodTypeDesc MTD_mapsCanonicalizeWith =
-            MethodTypeDesc.of(CD_Map, CD_Map, CD_Function, CD_Function);
-    /** {@code Maps.canonicalizeWithCaptured(Function, Function, Map)} — the same, the map last, for
-     *  a {@code Map} nested inside another container's single captured element function. */
-    static final MethodTypeDesc MTD_mapsCanonicalizeWithCaptured =
-            MethodTypeDesc.of(CD_Map, CD_Function, CD_Function, CD_Map);
-    /** {@code Function.identity()} — the side of a crossing's {@code Map} canonicalization that
-     *  does not reach a {@code String}. */
-    static final MethodTypeDesc MTD_functionIdentity = MethodTypeDesc.of(CD_Function);
+    /** {@code souther.runtime.Admissions}: what a value a host hands over is let in by, one part
+     *  per kind of type, each a static whose last parameter is the value. */
+    static final ClassDesc CD_Admissions = ClassDesc.of("souther.runtime.Admissions");
+    static final MethodTypeDesc MTD_Admissions_ofAClass =
+            MethodTypeDesc.of(CD_Object, CD_Class, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_text = MethodTypeDesc.of(CD_Object, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_ofOne =
+            MethodTypeDesc.of(CD_Object, CD_Function, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_map =
+            MethodTypeDesc.of(CD_Object, CD_Function, CD_Function, CD_Object);
+    static final MethodTypeDesc MTD_Admissions_either =
+            MethodTypeDesc.of(CD_Object, CD_Class, CD_Function, CD_Function, CD_Object);
     /** {@code Encoder.contramap(Function)}: pre-processes the value an element encoder receives —
      * a nested Set is listed, a nested newtype-keyed Map has its keys rendered bare. */
     static final MethodTypeDesc MTD_Rencoder_contramap = MethodTypeDesc.of(CD_REncoder, CD_Function);
@@ -558,6 +574,17 @@ final class Descriptors {
     // Per-source (JSON / jOOQ) decode targets (spec §codec-generation). Every source's `field` answers a
     // `CombinePart`; the three differ only in the input type they read, which is erased.
     static final ClassDesc CD_JooqRecordDecoder = ClassDesc.of("net.unit8.raoh.jooq.JooqRecordDecoder");
+    /**
+     * The classes generated code names from a library this compiler is not built against, each a
+     * class of its package and a member of none.
+     *
+     * <p>A class of the runtime or of the platform is asked what it is, and these cannot be: a
+     * program reading database records brings the library, and a compiler run without it still
+     * writes the decoders that call it. So what each is, is said here beside its name.
+     */
+    static final Set<ClassDesc> OF_A_LIBRARY_NOT_HELD = Set.of(
+            CD_JooqDecoders, CD_JooqRecordDecoder,
+            ClassDesc.of("org.jooq.Record"));
     static final MethodTypeDesc MTD_fieldJooq =
             MethodTypeDesc.of(CD_CombinePart, CD_String, CD_RDecoder);
     static final MethodTypeDesc MTD_nullableFieldJooq =

@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.core.Core;
+import souther.compiler.diag.SourcePos;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,6 +69,14 @@ public record AnalysisBody(Core core, ElementProvenance elements, ValueTemplates
                             + " rather than one holding nothing");
         }
         templatesAfterTheirBuilders = List.copyOf(templatesAfterTheirBuilders);
+    }
+
+    /**
+     * Where this body is written: a fact about the body and not a reading of its tree, so a reader
+     * that wants only the place has nothing to decide about the templates.
+     */
+    public SourcePos writtenAt() {
+        return core.pos();
     }
 
     /** A body nothing has checked yet, with the order its templates are read in worked out from

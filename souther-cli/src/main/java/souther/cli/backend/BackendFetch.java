@@ -1,5 +1,7 @@
 package souther.cli.backend;
 
+import souther.compiler.command.Why;
+
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -9,6 +11,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -88,30 +91,37 @@ public final class BackendFetch {
     /**
      * The backend for the pair, fetched where the directories still do not hold it once this run has
      * the directory to itself.
+     *
+     * <p>{@code left} is told what the fetch could not let go of — a file it downloaded into, the
+     * directory's lock, the record that it wrote the jar — as it is left. None of these changes
+     * what the fetch answers or throws, and each is told whichever that is, so it is told beside
+     * the answer on every way out rather than carried by one of them.
      */
     public static Supplied whereAbsent(Backends backends, Source source, String target,
-                                       String southerVersion, Consumer<Central.Release> starting)
+                                       String southerVersion, Consumer<Central.Release> starting,
+                                       Consumer<Unavailable.Line> left)
             throws Backends.Refused, InterruptedException {
-        return fetching(backends, source, target, failed -> failed, (central, directory) -> {
+        return fetching(backends, source, target, failed -> failed, left, (central, directory) -> {
             if (backends.find(target, southerVersion) instanceof Backends.Found found) {
                 return new Present(found.backend());
             }
             return switch (central.release(target, southerVersion)) {
                 case Central.Failure failure -> new Failed(failure);
-                case Central.Release release ->
-                        download(backends, central, release, southerVersion, directory, starting);
+                case Central.Release release -> download(backends, central, release,
+                        southerVersion, directory, starting, left);
             };
         });
     }
 
     /**
      * The newest release for the pair, fetched whether or not one is held, in place of one this
-     * command fetched before.
+     * command fetched before. {@code left} is told as {@link #whereAbsent} tells it.
      */
     public static Refreshed again(Backends backends, Source source, String target,
-                                  String southerVersion, Consumer<Central.Release> starting)
+                                  String southerVersion, Consumer<Central.Release> starting,
+                                  Consumer<Unavailable.Line> left)
             throws Backends.Refused, InterruptedException {
-        return fetching(backends, source, target, failed -> failed, (central, directory) ->
+        return fetching(backends, source, target, failed -> failed, left, (central, directory) ->
                 switch (central.release(target, southerVersion)) {
                     case Central.Failure failure -> new Failed(failure);
                     case Central.Release release -> {
@@ -119,7 +129,7 @@ public final class BackendFetch {
                                 backends.fetchedBefore(release, southerVersion);
                         yield before.isPresent() ? new Current(before.get(), release)
                                 : download(backends, central, release, southerVersion, directory,
-                                        starting);
+                                        starting, left);
                     }
                 });
     }
@@ -141,16 +151,18 @@ public final class BackendFetch {
      * with the directories searched, as every other reason nothing was fetched is.
      */
     private static <T> T fetching(Backends backends, Source source, String target,
-                                  Function<Failed, T> failing, Held<T> held)
+                                  Function<Failed, T> failing, Consumer<Unavailable.Line> left,
+                                  Held<T> held)
             throws Backends.Refused, InterruptedException {
         return switch (source) {
             case Configured.Unusable unusable -> failing.apply(new Failed(unusable.why()));
-            case Central central -> fetching(backends, central, target, failing, held);
+            case Central central -> fetching(backends, central, target, failing, left, held);
         };
     }
 
     private static <T> T fetching(Backends backends, Central central, String target,
-                                  Function<Failed, T> failing, Held<T> held)
+                                  Function<Failed, T> failing, Consumer<Unavailable.Line> left,
+                                  Held<T> held)
             throws Backends.Refused, InterruptedException {
         Optional<Central.Failure.Unregistered> unregistered = central.unregistered(target);
         if (unregistered.isPresent()) {
@@ -160,22 +172,48 @@ public final class BackendFetch {
         try {
             Files.createDirectories(directory);
             synchronized (FETCHING) {
-                try (FileChannel channel = FileChannel.open(directory.resolve(LOCK),
-                        StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                     FileLock _ = channel.lock()) {
-                    return held.run(central, directory);
+                Path named = directory.resolve(LOCK);
+                FileChannel channel = FileChannel.open(named, StandardOpenOption.CREATE,
+                        StandardOpenOption.WRITE);
+                try {
+                    FileLock lock = channel.lock();
+                    try {
+                        return held.run(central, directory);
+                    } finally {
+                        letGo(lock, "cli.backend.left.lock", named, left);
+                    }
+                } finally {
+                    letGo(channel, "cli.backend.left.lock", named, left);
                 }
             }
         } catch (IOException e) {
-            return failing.apply(new Failed(new Central.Failure.Unwritable(directory,
-                    e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage())));
+            return failing.apply(new Failed(
+                    new Central.Failure.Unwritable(directory, Why.of(e))));
+        }
+    }
+
+    /**
+     * Lets go of what a fetch held while it worked: the directory's lock, its channel, a file it
+     * downloaded into. By then what the fetch answers is decided, the jar in place or the reason
+     * it is not, and one of these not closing or not deleting changes neither; thrown, it would
+     * take the answer's place, and a jar that was fetched would be said to be unavailable. So
+     * what could not be let go of is told to {@code left}, under {@code key}, naming
+     * {@code what}, and the answer goes on as it was. A lock goes with its channel and a channel
+     * with the process, and a part left behind is read by no search as a backend.
+     */
+    static void letGo(AutoCloseable held, String key, Path what, Consumer<Unavailable.Line> left) {
+        try {
+            held.close();
+        } catch (Exception e) {
+            left.accept(new Unavailable.Line(key, List.of(what, Why.of(e))));
         }
     }
 
     /** Downloads the release, once the directory has said a fetch may write the pair's name. */
     private static Asked download(Backends backends, Central central, Central.Release release,
                                   String southerVersion, Path directory,
-                                  Consumer<Central.Release> starting)
+                                  Consumer<Central.Release> starting,
+                                  Consumer<Unavailable.Line> left)
             throws Backends.Refused, IOException, InterruptedException {
         backends.clearToFetch(release, southerVersion);
         starting.accept(release);
@@ -191,11 +229,11 @@ public final class BackendFetch {
             if (Files.getFileStore(part).supportsFileAttributeView(PosixFileAttributeView.class)) {
                 Files.setPosixFilePermissions(part, READABLE);
             }
-            return new Fetched(backends.install(part, release, southerVersion), release);
+            return new Fetched(backends.install(part, release, southerVersion, left), release);
         } catch (Central.Stop stop) {
             return new Failed(stop.failure());
         } finally {
-            Files.deleteIfExists(part);
+            letGo(() -> Files.deleteIfExists(part), "cli.backend.left.part", part, left);
         }
     }
 

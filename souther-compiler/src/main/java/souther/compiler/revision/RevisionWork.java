@@ -1,5 +1,8 @@
 package souther.compiler.revision;
 
+import souther.compiler.diag.SourcePos;
+import souther.compiler.diag.WhereItFailed;
+
 /**
  * Work whose answer is settled by the value that describes it and by the allowance the work mints
  * for itself, and by nothing else.
@@ -33,4 +36,12 @@ public interface RevisionWork<A> {
     /** The answer, worked out here and now, borrowing whatever other work it needs from
      *  {@code revision}. */
     A workedOut(RevisionKnowledge revision);
+
+    /**
+     * Where the body this work reads is written, or null where it reads none: what a failure in it
+     * is said to have been reading ({@link WhereItFailed}).
+     */
+    default SourcePos bodyRead() {
+        return null;
+    }
 }

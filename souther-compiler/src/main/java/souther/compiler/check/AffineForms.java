@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -258,6 +259,28 @@ public final class AffineForms {
          */
         default void bound(Core.LetIn binding, E at) {
             unobserved(binding);
+        }
+
+        /**
+         * Whether this reading reads where a run may end beside the value it reads: at the value
+         * bound before a body that did not read it ({@link #bound}), at the parts of a
+         * construction worked out beside the field read off it ({@link #unobserved} of the
+         * field), and at what reaching a list written out works out beside its elements
+         * ({@link #listWrittenOutBy}). A reading that does not reads the value as a run that got
+         * there has it, and those are nothing to it.
+         *
+         * <p>Only that: the operations the value is composed of are told to every reading
+         * ({@link #composed}, {@link #constructed}, {@link #answeredByTheLibrary}), whatever this
+         * says, since they are the value.
+         *
+         * <p>Whether a run gets past such a part is the analysis of the behaviors called under it
+         * ({@link ARowsRun}), so the walk works it out for a reading that reads it and for no
+         * other ({@link #mayEndARunBeside}). A reading of the value alone, the one a type is
+         * checked with among them, is not to wait on that analysis for an answer it does nothing
+         * with.
+         */
+        default boolean isToldOfTheRun() {
+            return false;
         }
 
         /**
@@ -580,6 +603,11 @@ public final class AffineForms {
         @Override
         public void bound(Core.LetIn binding, E at) {
             of.bound(binding, at);
+        }
+
+        @Override
+        public boolean isToldOfTheRun() {
+            return of.isToldOfTheRun();
         }
 
         @Override
@@ -1216,6 +1244,11 @@ public final class AffineForms {
         @Override
         void bound(Core.LetIn binding, E at);
 
+        /** Whether this reads where a run may end beside the value ({@link Reading#isToldOfTheRun}):
+         *  a reading that answers every hook may still ask only for the value on some walks. */
+        @Override
+        boolean isToldOfTheRun();
+
         /** A node read without telling of every operation it works out
          *  ({@link Reading#unobserved}). */
         @Override
@@ -1534,7 +1567,8 @@ public final class AffineForms {
      * <p>Where a list stands is a question of values, and the standing of a {@code let} is the
      * value its body ends at, which leaves out the initializer: it is worked out all the same. So
      * the list is taken as written only where the container, as it is written, ends no run beyond
-     * its elements. A name the container reads is not asked: what it is bound to is worked out
+     * its elements — for a reading that reads where a run may end; one that reads the value alone
+     * takes it as written wherever it is ({@link #mayEndARunBeside}). A name the container reads is not asked: what it is bound to is worked out
      * where it is bound, which the walk that reached the container has read.
      */
     public static <A, E> Optional<ListWrittenOut<E>> listWrittenOutBy(Core container, E at,
@@ -1547,8 +1581,21 @@ public final class AffineForms {
         for (Core element : written.get().list().elements()) {
             elements.add(Core.withoutStanding(element));
         }
-        return ARowsRun.getsPastBeneathApart(container, elements,
-                reading.declarations().answers()) ? written : Optional.empty();
+        return mayEndARunBeside(reading, () -> ARowsRun.getsPastBeneathApart(container, elements,
+                reading.declarations().answers())) ? Optional.empty() : written;
+    }
+
+    /**
+     * Whether a run may end at a part the walk works out beside the value, for {@code reading}:
+     * false for a reading that does not read that ({@link Reading#isToldOfTheRun}), and otherwise
+     * whether {@code getsPast} says no run of a row is shown to get past the part.
+     *
+     * <p>The one place the walk asks it. The question is the called behaviors' analysis, which a
+     * check of a body is not to wait on, so it is worked out here and only for a reading that
+     * reads the answer; a part of the walk asking it beside this would ask it of every reading.
+     */
+    private static boolean mayEndARunBeside(Reading<?, ?> reading, BooleanSupplier getsPast) {
+        return reading.isToldOfTheRun() && !getsPast.getAsBoolean();
     }
 
     /** The list {@code call} counts, where it is {@code List.length} of a list written out; empty
@@ -1721,9 +1768,10 @@ public final class AffineForms {
                     }
                     // Read off the construction that gave the value, whose other parts are worked
                     // out all the same: untold where one of them can end a run.
-                    if (!ValueStanding.theConstructionAndItsRestEndNone(fa, at, reading,
-                            following, reading::makingEndsNoRunOver,
-                            reading.declarations().answers())) {
+                    if (mayEndARunBeside(reading,
+                            () -> ValueStanding.theConstructionAndItsRestEndNone(fa, at, reading,
+                                    following, reading::makingEndsNoRunOver,
+                                    reading.declarations().answers()))) {
                         reading.unobserved(e, at);
                     }
                     yield commonForm(eliminated, e, at, following, stopped);
@@ -1762,8 +1810,8 @@ public final class AffineForms {
                 // not taken — is read nowhere else. Where the body composed nothing the walk
                 // stopped in it, and what it stopped at is whoever reads that one's to answer for.
                 if (body != null && (bound == null || following.timesRead(bound) == readBefore)
-                        && !ARowsRun.getsPastBeneath(li.value(),
-                                reading.declarations().answers())) {
+                        && mayEndARunBeside(reading, () -> ARowsRun.getsPastBeneath(li.value(),
+                                reading.declarations().answers()))) {
                     reading.bound(li, at);
                 }
                 yield body;

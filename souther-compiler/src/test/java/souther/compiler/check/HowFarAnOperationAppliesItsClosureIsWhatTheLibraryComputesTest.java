@@ -4,9 +4,11 @@ import net.unit8.raoh.Ok;
 import net.unit8.raoh.Path;
 import net.unit8.raoh.decode.Decoder;
 import org.junit.jupiter.api.Test;
+import souther.compiler.Codecs;
 import souther.compiler.Compiler;
 import souther.compiler.DefaultStdlib;
 import souther.compiler.Emitted;
+import souther.compiler.execute.RunStop;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.semantics.Combinator;
 import souther.compiler.semantics.HowAClosureIsApplied;
@@ -14,7 +16,6 @@ import souther.compiler.stdlib.Stdlib;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 import souther.runtime.Behavior;
-import souther.runtime.ConstraintViolation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -199,7 +200,10 @@ class HowFarAnOperationAppliesItsClosureIsWhatTheLibraryComputesTest {
     }
 
     /** Whether running {@code module}, which takes {@code demo.In} and answers {@code demo.Out},
-     *  aborted. */
+     *  stopped at an operation the language refuses to finish, which the closure's on the
+     *  second element is and nothing else of the module is. A run that stopped otherwise — a
+     *  construction refused, an {@code unreachable} reached — is none of what this asks, and is
+     *  thrown. */
     static boolean aborts(String module) throws Exception {
         Map<String, ClassFileImage> classes = Compiler.compile(module);
         ClassLoader loader = new ClassLoader(
@@ -216,7 +220,7 @@ class HowFarAnOperationAppliesItsClosureIsWhatTheLibraryComputesTest {
             }
         };
         @SuppressWarnings("unchecked")
-        Decoder<Object, ?> decoder = (Decoder<Object, ?>) loader.loadClass("demo.In")
+        Decoder<Object, ?> decoder = (Decoder<Object, ?>) Codecs.of(loader.loadClass("demo.In"))
                 .getMethod("decoder").invoke(null);
         Object in = ((Ok<?>) decoder.decode(Map.of("n", 0L), Path.ROOT)).value();
         @SuppressWarnings("unchecked")
@@ -226,10 +230,8 @@ class HowFarAnOperationAppliesItsClosureIsWhatTheLibraryComputesTest {
             behavior.apply(in);
             return false;
         } catch (RuntimeException stopped) {
-            for (Throwable cause = stopped; cause != null; cause = cause.getCause()) {
-                if (cause instanceof ConstraintViolation) {
-                    return true;
-                }
+            if (RunStop.ofTheEndOf(stopped).orElse(null) instanceof RunStop.AtAnEnd) {
+                return true;
             }
             throw stopped;
         }

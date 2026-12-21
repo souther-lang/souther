@@ -315,8 +315,16 @@ public final class McpServer {
             }
         };
 
-        private Session(ClassLoader loader) {
+        /** The directory {@code jar_api} reads under, and a relative class path entry is read from. */
+        private final Path workingDirectory;
+
+        /** The class path {@code jar_api} falls back on where a call names none. */
+        private final String classPath;
+
+        private Session(ClassLoader loader, Path workingDirectory, String classPath) {
             this.loader = loader;
+            this.workingDirectory = workingDirectory;
+            this.classPath = classPath;
         }
 
         private Documents documents() {
@@ -329,15 +337,31 @@ public final class McpServer {
 
     private McpServer() {}
 
+    /** Serves in this process's working directory, over this process's class path. */
     public static int serve(InputStream in, OutputStream out) {
         return serve(in, out, McpServer.class.getClassLoader());
     }
 
+    /**
+     * Serves for a run that is not this process: {@code jar_api} reads only under
+     * {@code workingDirectory}, reads a relative class path entry from it, and falls back on
+     * {@code classPath} where a call names none.
+     */
+    public static int serve(InputStream in, OutputStream out, Path workingDirectory,
+                            String classPath) {
+        return serve(in, out, McpServer.class.getClassLoader(), workingDirectory, classPath);
+    }
+
     /** The same, over the doc sets {@code loader} carries. */
     static int serve(InputStream in, OutputStream out, ClassLoader loader) {
+        return serve(in, out, loader, Path.of(""), System.getProperty("java.class.path", ""));
+    }
+
+    private static int serve(InputStream in, OutputStream out, ClassLoader loader,
+                             Path workingDirectory, String classPath) {
         BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         PrintWriter writer = new PrintWriter(out, true, StandardCharsets.UTF_8);
-        Session session = new Session(loader);
+        Session session = new Session(loader, workingDirectory, classPath);
         try {
             while (true) {
                 String line;
@@ -591,7 +615,8 @@ public final class McpServer {
                         : new String[]{argument(arguments, "name"), "-cp", classpath};
                 // The argument comes from a client that may be an agent reading untrusted text, so
                 // it does not choose which part of the disk is read.
-                yield JapiCommand.runConfined(args, stream, stream, Path.of("."), session.sources);
+                yield JapiCommand.runConfined(args, stream, stream, session.workingDirectory,
+                        session.classPath, session.workingDirectory::resolve, session.sources);
             }
             default -> {
                 stream.println("no tool `" + tool + "`");

@@ -3,6 +3,8 @@ package souther.compiler.check;
 import souther.compiler.WhereItSits;
 import souther.compiler.diag.Primary;
 
+import souther.compiler.ACompiledModel;
+import souther.compiler.query.Compilation;
 import souther.compiler.source.SourceId;
 import souther.compiler.diag.QuotedFrom;
 
@@ -212,9 +214,12 @@ class AHelperSaysTheSameThingWhereverItIsDeclaredTest {
         return diagnosticsOf(sources, ModulePath.EMPTY);
     }
 
+    /** Every model here is refused for the construction the invariant reaches, and for nothing
+     *  else; how many times, and in which files, is what each test says. */
     private static Map<SourceId, List<Located>> diagnosticsOf(Map<String, String> sources,
                                                             ModulePath path) {
-        return Compiler.diagnoseModules(sources, Set.of(), path);
+        return ACompiledModel.refusedOnlyWith(Set.of("E1105"),
+                Compilation.ofDocuments(sources, Set.of(), path)).diagnostics();
     }
 
     /** The declaring module as another project built it: classes alone, no source. */

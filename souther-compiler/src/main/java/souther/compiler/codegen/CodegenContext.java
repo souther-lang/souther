@@ -1,6 +1,5 @@
 package souther.compiler.codegen;
 
-import souther.compiler.check.AtomSpace;
 import souther.compiler.core.Core;
 import souther.compiler.core.EnsuresEnforcement;
 import souther.compiler.coverage.ConditionOutcomeSite;
@@ -34,6 +33,7 @@ import souther.compiler.jvm.LinkageProjection;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.ValueName;
 
+import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.SequencedMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.Set;
 
 import static souther.compiler.codegen.Descriptors.*;
@@ -146,39 +147,16 @@ final class CodegenContext {
     }
 
     /**
-     * Where a place is written, as data rather than as a line of a class: the module of the text
-     * it is quoted from, and where it sits in that text where this compilation holds it laid out.
+     * Where a place is written, as data rather than as a line of a class
+     * ({@link TextsOfModules#writtenAt}).
      *
      * <p>Beside {@link #sits} and not a looser {@code sits}. A line table can only name the class's
      * own text, so that one refuses every other; a construction's site is said to whoever reads a
      * run, which can be told a module and a place in its text, so this answers for any text this
      * compilation holds.
-     *
-     * <p>None where the place has no text, its text is no module's this compilation knows, or the
-     * text is not laid out: a place said as another module's, or as a module with no line, would
-     * be a place the reader of the run is told and the construction is not at.
      */
-    Optional<WrittenAt> writtenAt(SourcePos place) {
-        if (place == null) {
-            return Optional.empty();
-        }
-        Optional<String> module = layouts.moduleOf(place.quotedFrom());
-        PhysicalPos sits = module.isEmpty() ? null : layouts.resolve(place);
-        return sits == null ? Optional.empty() : Optional.of(new WrittenAt(module.get(), sits));
-    }
-
-    /**
-     * A place as {@link #writtenAt} says it.
-     *
-     * @param module the module whose text the place is in
-     * @param sits   where it sits in that text
-     */
-    record WrittenAt(String module, PhysicalPos sits) {
-
-        WrittenAt {
-            Objects.requireNonNull(module, "a place is in some module's text");
-            Objects.requireNonNull(sits, "a place sits somewhere in its text");
-        }
+    Optional<TextsOfModules.WrittenAt> writtenAt(SourcePos place) {
+        return layouts.writtenAt(place);
     }
 
     /** Synthetic {@code Fn} classes generated for escaping lambdas (spec §blocks), merged into the
@@ -234,6 +212,48 @@ final class CodegenContext {
                         + " none"));
     }
 
+    /**
+     * The name of the domain's entry beside the entry called {@code offered}, which a host calls.
+     *
+     * <p>The two take the same values and keep the same clauses; the domain's does not let what it
+     * is handed in, since generated code hands it only values the domain built. Its name holds a
+     * {@code :}, which the JVM takes in a method's name and neither Java nor Kotlin source can write,
+     * so no host can call it or override it (spec
+     * {@code [#the-domains-entry-is-no-name-a-host-can-write]}).
+     */
+    static String inside(String offered) {
+        return offered + ":inside";
+    }
+
+    /** The access of a domain's entry: public, so generated code of any module reaches it, and
+     *  synthetic, since no source declares it — which is also what keeps it out of what a reader of
+     *  the Java API is shown. */
+    static final int INSIDE_ACCESS = ClassFile.ACC_PUBLIC | ClassFile.ACC_SYNTHETIC;
+
+    /** The domain's entry beside a value class's constructor: a static taking the fields and
+     *  answering the value built of them as they are handed. */
+    static final String NEW_INSIDE = inside("new");
+
+    /** Builds a {@code value} of the fields on the stack, typed {@code fields}, through the domain's
+     *  entry beside its constructor ({@link #NEW_INSIDE}). */
+    static void newInside(CodeBuilder code, ClassDesc value, ClassDesc... fields) {
+        code.invokestatic(value, NEW_INSIDE, MethodTypeDesc.of(value, fields));
+    }
+
+    /** The entry generated code builds {@code type} through: the domain's entry beside the one the
+     *  type offers ({@link #construction}). */
+    LinkageProjection.Invocation constructionInside(TypeSymbol.AtModule type) {
+        return inside(construction(type));
+    }
+
+    /** The domain's entry beside {@code offered}: the same class, the same values, the name
+     *  {@link #inside(String)} gives. Generated code builds a value and calls a behavior's
+     *  implementation through it, whichever module declares them. */
+    static LinkageProjection.Invocation inside(LinkageProjection.Invocation offered) {
+        return new LinkageProjection.Invocation(offered.opcode(), offered.owner(),
+                inside(offered.method()), offered.descriptor());
+    }
+
     /** Emits the instruction {@code invocation} describes. */
     static void invoke(CodeBuilder code, LinkageProjection.Invocation invocation) {
         switch (invocation.opcode()) {
@@ -265,12 +285,9 @@ final class CodegenContext {
     }
 
     /**
-     * What is being done about {@code behavior}'s clause.
-     *
-     * <p>{@link EnsuresEnforcement.NotDecidedHere} for a behavior another module declared, which the
-     * lookup answers rather than this: a table of this compilation's decisions holds one for every
-     * behavior it declares, so a name it has nothing under is a name from somewhere else — which is
-     * not the same answer as having decided there is no check.
+     * What is being done about the clause of {@code behavior}, one this module declares — which is
+     * where its {@code apply} is emitted. A call reads whether it checks what comes back off the
+     * callee's projection instead, the same answer for a callee of any module.
      */
     EnsuresEnforcement ensuresCheckOf(ValueName.Behavior behavior) {
         return EnsuresEnforcement.in(ensuresChecks, pkg, behavior);
@@ -355,6 +372,18 @@ final class CodegenContext {
 
     boolean counting() {
         return counting;
+    }
+
+    /** Whether this generation says where each step that may end a run is written
+     *  ({@link Instrumentation#saysWhereRunsStop}). */
+    private boolean sayingWhereRunsStop;
+
+    void setSayingWhereRunsStop(boolean saying) {
+        this.sayingWhereRunsStop = saying;
+    }
+
+    boolean sayingWhereRunsStop() {
+        return sayingWhereRunsStop;
     }
 
     /**
@@ -642,6 +671,12 @@ final class CodegenContext {
     // lives on the context, so it is per module generated and never outlives it.
     private final Map<GeneratedClass, ClassDesc> descs = new HashMap<>();
 
+    /** The class {@code cd} of this module, built as every generated class is and saying what each
+     * member class it names is. */
+    byte[] build(ClassDesc cd, Consumer<ClassBuilder> handler) {
+        return Descriptors.build(cd, linkage.memberClasses(cd), handler);
+    }
+
     /** The descriptor of a generated class. What it is called is {@link SoutherJvmAbi}'s to say; this
      * only remembers the answer. A class of another module's declaration named here is a class this
      * module is built against, and is recorded as that declaration. */
@@ -742,30 +777,17 @@ final class CodegenContext {
      * this module declared — then the union's JVM form and its Souther form are the same values and
      * neither boundary converts anything. */
     List<TypeSymbol> bridgedMembers(Type out) {
-        return bridgedMembersIn(pkg, out);
+        return JvmClassNames.bridgedMembers(pkg, out, kinds, sums);
     }
 
-    private List<TypeSymbol> bridgedMembersIn(String module, Type out) {
-        if (!(out instanceof Type.Union)) {
-            return List.of();
-        }
-        List<TypeSymbol> bridged = new ArrayList<>();
-        for (TypeSymbol member : AtomSpace.subjectAtoms(out, kinds, sums)) {
-            if (member.isDeclaredByLanguage()
-                    || !(member instanceof TypeSymbol.AtModule at)
-                    || !at.module().equals(module)) {
-                bridged.add(member);
-            }
-        }
-        return bridged;
-    }
-
-    /** The {@code $Fns} method name for a definition the module emits. A module-own helper keeps its
-     * bare name; one reached under a qualified name ({@code List.foldFrom}) has the dot mangled to
-     * {@code $}, since a JVM method name cannot contain a dot. Public because an {@code example} run
-     * looks its operand's method up by this name, and the name is decided here. */
+    /** The {@code $Fns} method name for a definition the module emits: the domain's entry for it
+     * ({@link #inside(String)}), since what it takes is what generated code hands it and a host is
+     * to name no way to hand it anything. A module-own helper is entered by its bare name; one
+     * reached under a qualified name ({@code List.foldFrom}) has the dot mangled to {@code $}, since
+     * a JVM method name cannot contain a dot. Public because an {@code example} run looks its
+     * operand's method up by this name, and the name is decided here. */
     public static String helperMethod(String name) {
-        return name.replace('.', '$');
+        return inside(name.replace('.', '$'));
     }
 
     /** The JVM class of an output case. The built-in {@code DivisionByZero}/{@code NotANumber} need
@@ -807,7 +829,7 @@ final class CodegenContext {
 
     /**
      * The single reference class a behavior's input or output success type maps to, for a generic
-     * {@code Behavior<In, Out>} signature: the {@code <名>Result} interface for an anonymous union, the
+     * {@code Behavior<In, Out>} signature: the behavior's {@code Result} interface for an anonymous union, the
      * named data/sum for a single case, the boxed class for a primitive. Returns {@code null} for a
      * list/option/map, which has no single reference class to name here.
      */

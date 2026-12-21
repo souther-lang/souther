@@ -1,6 +1,7 @@
 package souther.compiler.program;
 
 import souther.compiler.CompilationSources;
+import souther.compiler.CompileTerms;
 import souther.compiler.Compiler;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.Hir;
@@ -8,6 +9,7 @@ import souther.compiler.check.AtomSpace;
 import souther.compiler.check.BehaviorBodies;
 import souther.compiler.check.BehaviorImplementation;
 import souther.compiler.check.BehaviorRequirement;
+import souther.compiler.check.CheckedEnsures;
 import souther.compiler.check.Boundary;
 import souther.compiler.check.BoundaryInput;
 import souther.compiler.check.BoundaryOutput;
@@ -22,6 +24,7 @@ import souther.compiler.check.Sig;
 import souther.compiler.check.SpecImplementation;
 import souther.compiler.check.Symbols;
 import souther.compiler.check.TypeOps;
+import souther.compiler.copied.CopyContract;
 import souther.compiler.derive.CodecShape;
 import souther.compiler.derive.Deriver;
 import souther.compiler.abort.AbortSites;
@@ -42,9 +45,11 @@ import souther.compiler.observe.RowStatement;
 import souther.compiler.observe.StoodIn;
 import souther.compiler.observe.ValueTypes;
 import souther.compiler.query.Acceptance;
+import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Compositions;
+import souther.compiler.query.Copies;
 import souther.compiler.query.Db;
 import souther.compiler.query.Front;
 import souther.compiler.query.Names;
@@ -81,13 +86,14 @@ final class CheckedProgramAssembler {
 
     private CheckedProgramAssembler() {}
 
-    static CheckedProgram of(CompilationSources sources, ModulePath path) {
+    static CheckedProgram of(CompilationSources sources, ModulePath path, CompileTerms terms) {
         // The language's verdict, asked by the batch compile itself rather than restated here.
         // Stopping at the check would make this the one reading that accepts a program with a row
         // that disagrees, and building the compilation apart from it would make this the one that
         // names a lone file differently — and an output built on either would ship an artifact for
         // what another output refuses to build.
-        return assembled(Compiler.compiled(sources, path, new ArrayList<>()));
+        return assembled(Compiler.compiled(sources, path, new ArrayList<>(), Adequacy.Asked.NOTHING,
+                terms));
     }
 
     /**
@@ -99,7 +105,7 @@ final class CheckedProgramAssembler {
      * and an output outside it hands over sources.
      *
      * <p>The language's verdict is asked here, of {@link Acceptance} as the batch compile asks it, so
-     * a program this answers is one {@link #of(CompilationSources, ModulePath)} answers too, and one
+     * a program this answers is one {@link #of(CompilationSources, ModulePath, CompileTerms)} answers too, and one
      * it refuses is refused there. What a refusal lists is what the compilation has found, which for
      * one whose every question was asked can be more than a batch compile finds before it stops.
      * What the sources are named by is the caller's: the compilation was built by whoever holds it.
@@ -284,7 +290,8 @@ final class CheckedProgramAssembler {
             CheckedImplementation implementation = implementedAs(state, named, declared,
                     implementations, module.checked(), module.compositions());
             BehaviorTarget target = new BehaviorTarget(signature, implementation,
-                    constructionRequirementsOf(named, module.requirements()));
+                    constructionRequirementsOf(named, module.requirements()),
+                    EnsuresEnforcement.in(module.checks(), module.name(), named));
             file(targets, named, target);
             declares.put(named, target);
         }
@@ -320,12 +327,17 @@ final class CheckedProgramAssembler {
             // the module to what it was built against.
             Map<String, List<BehaviorRequirement>> requirements =
                     db.ask(new Bodies.Requirements(module)).value();
+            // What each declares of its answer, placed by the rule the module's own compilation
+            // placed it by: a call here to one of these checks what comes back exactly where a
+            // call in that module would.
+            Map<String, CheckedEnsures> contracts = db.ask(new Bodies.Contracts(module)).value();
             if (declares == null || signatures == null || declaredSignatures == null
-                    || implementations == null || requirements == null) {
+                    || implementations == null || requirements == null || contracts == null) {
                 throw new IllegalStateException("`" + module + "` was read off the path and this"
                         + " compile has nothing to say about the behaviors it declares");
             }
             Map<String, List<ValueName.Behavior>> required = requirementsOf(requirements);
+            Map<String, Contract> executable = CheckedEnsures.executable(contracts);
             for (Ast.BehaviorDef declared : declares.behaviors()) {
                 ValueName.Behavior named = new ValueName.Behavior(module, declared.name());
                 CheckedSignature signature = switch (declared) {
@@ -344,7 +356,9 @@ final class CheckedProgramAssembler {
                 }
                 CheckedImplementation implementation = publishedAs(implementations.of(named));
                 file(targets, named, new BehaviorTarget(signature, implementation,
-                        constructionRequirementsOf(named, required)));
+                        constructionRequirementsOf(named, required),
+                        EnsuresEnforcement.of(executable.get(declared.name()),
+                                implementations.of(named).isInjectionTarget())));
             }
         }
     }
@@ -510,7 +524,8 @@ final class CheckedProgramAssembler {
                                  Map<String, List<Output.RowsRead.ReadRow>> rowsByBehavior,
                                  Map<String, List<ValueName.Behavior>> requirements,
                                  Set<String> published,
-                                 Set<ValueName.Helper> valuesDeclared) {}
+                                 Set<ValueName.Helper> valuesDeclared,
+                                 CopyContract copies) {}
 
     /**
      * The rows this compile read for {@code module}, by the behavior each is a row of.
@@ -587,6 +602,14 @@ final class CheckedProgramAssembler {
         // second reading of a decision the check already made — and the two would agree until one
         // of them learnt something.
         Set<String> published = db.ask(new Front.PublishedNames(module)).value();
+        // What the module's code copied of other modules' declarations and offers them to copy:
+        // the contract the JVM classes are stamped with, asked of the same query, so a backend
+        // holding its objects to one another holds them to what the checker copied.
+        CopyContract copies = db.ask(new Copies.Contract(module)).value();
+        if (copies == null) {
+            throw new IllegalStateException("`" + module + "` was taken as checked and what it"
+                    + " copied was not read");
+        }
         if (published == null) {
             // The same reading as every other answer above: a module taken as checked is one every
             // question about it has been answered for, and nothing here turns an answer that was
@@ -609,7 +632,8 @@ final class CheckedProgramAssembler {
                 implementations,
                 compositions, checks,
                 dataOf(declarations, db, shapes, codecDefs),
-                rowsOf(db, module), requirementsOf(requirements), published, valuesDeclared);
+                rowsOf(db, module), requirementsOf(requirements), published, valuesDeclared,
+                copies);
     }
 
     /**
@@ -641,11 +665,11 @@ final class CheckedProgramAssembler {
         List<CheckedBehavior> behaviors = new ArrayList<>();
         module.declared().forEach((named, target) ->
                 behaviors.add(new CheckedBehavior(named, target,
-                        EnsuresEnforcement.in(read.checks(), read.name(), named),
                         rowsOf(read.rowsByBehavior().getOrDefault(named.name(), List.of()), types,
                                 target.signature(), targets, emitted.rowValues()))));
         return new CheckedModule(read.name(), behaviors, emitted.helpers(), emitted.values(),
-                emitted.valueEntries(), read.data(), read.published(), read.valuesDeclared());
+                emitted.valueEntries(), read.data(), read.published(), read.valuesDeclared(),
+                read.copies());
     }
 
     /**

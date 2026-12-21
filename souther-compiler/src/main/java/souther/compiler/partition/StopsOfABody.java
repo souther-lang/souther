@@ -34,6 +34,7 @@ import souther.compiler.inputs.WhatKeepsEveryRunGoing;
 import souther.compiler.inputs.WhyAConstructionStopIsNotShown;
 import souther.compiler.inputs.WhyAStopIsNotShown;
 import souther.compiler.inputs.WrittenOutElements;
+import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
@@ -55,7 +56,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -704,7 +704,7 @@ final class StopsOfABody {
         }
         Ways ways = waysTo(step);
         // One figure for the question, spent along every way and every way of its values.
-        StopAssessment.Tries tries = new StopAssessment.Tries();
+        Tries tries = StopAssessment.aSitesTries();
         List<List<StopAssessment.Judgement>> byWay = new ArrayList<>();
         for (Reached each : ways.each()) {
             byWay.add(onAWay(step, each, within, tries));
@@ -739,15 +739,38 @@ final class StopsOfABody {
             if (sites == null) {
                 continue;
             }
+            List<UndividedByARelation.IntOperation> met = operandsOf(step, each.reads());
             for (StopAssessment.Site site : sites) {
                 if (site instanceof StopAssessment.Site.PastItsEnds(var operation)
                         && !left.keepsWithinItsEnds(operation)) {
                     out.addAll(UndividedByARelation.everyRunStopsAt(operation, read,
-                            List.of(reaching.region())));
+                            List.of(reaching.region()), met));
                 }
             }
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * Each operand of {@code step}, as what it comes to ({@link #operand}) held to an
+     * {@code Int}: a value a run getting to the step holds, however it was worked out, so that
+     * the rows the step is said to stop at are rows a run gets there at.
+     */
+    private List<UndividedByARelation.IntOperation> operandsOf(Core step, InputReads at) {
+        List<UndividedByARelation.IntOperation> out = new ArrayList<>();
+        if (Core.withoutStanding(step) instanceof Core.Binary binary
+                && binary.type() == Type.INT) {
+            for (Core side : List.of(binary.left(), binary.right())) {
+                LinearForm<UndividedByARelation.IntOperand> form = operand(side, at);
+                if (form != null) {
+                    out.add(new UndividedByARelation.IntOperation(form,
+                            BigInteger.valueOf(Long.MIN_VALUE),
+                            BigInteger.valueOf(Long.MAX_VALUE), List.of(), true,
+                            new UndividedByARelation.IntOperation.Origin(side)));
+                }
+            }
+        }
+        return out;
     }
 
     /**
@@ -774,8 +797,7 @@ final class StopsOfABody {
                 continue;
             }
             List<Map<NumericTerm, Attainment>> ways = new ArrayList<>();
-            if (!waysOf(List.copyOf(worked.keySet()), 0, new LinkedHashMap<>(), new ArrayList<>(),
-                    worked, ways, new boolean[1]) || ways.isEmpty()
+            if (!waysOfEach(List.copyOf(worked.keySet()), worked, List.of(), ways) || ways.isEmpty()
                     || worked.values().stream().anyMatch(each -> each.ways().isEmpty())) {
                 return null;
             }
@@ -788,7 +810,7 @@ final class StopsOfABody {
     /** What is shown of {@code step}'s operations by one way a run gets to it. */
     private List<StopAssessment.Judgement> onAWay(Core step, Reached reached,
                                                   List<TakenConstraint.Affine> within,
-                                                  StopAssessment.Tries tries) {
+                                                  Tries tries) {
         WhatAWayLeavesOfAValue left = WhatAWayLeavesOfAValue.along(read, reached.reach().way());
         if (left == null) {
             return List.of(new StopAssessment.Judgement.Safe(null,
@@ -1125,70 +1147,60 @@ final class StopsOfABody {
             keptBy.add(kept);
             droppedBy.add(dropped);
         }
+        // Each way of keeping the elements: each one kept, and dropped by each way its dropping
+        // holds ({@link #alternativesOf}). Some are left where the figure is reached, where the
+        // total kept so far has no form, and where a dropping was not read — the last two a way
+        // there may be and nothing here worked out, which no figure raised would find.
         List<Attainment> ways = new ArrayList<>();
-        boolean left = !waysOfKeeping(forms, keptBy, droppedBy, 0,
-                LinearForm.constant(ExactRatio.ZERO), new ArrayList<>(), ways, new boolean[1]);
-        return new Keeping(new Attainments(ways, left), range);
-    }
-
-    /** Each way of keeping the elements from {@code at} on, after {@code sofar} under
-     *  {@code holding}, into {@code out}, as many as {@link #MOST_WAYS_OF_KEEPING}: an element
-     *  kept, and dropped by each way its dropping holds ({@link #alternativesOf}). False where
-     *  some were left, for the figure or for a dropping not read. */
-    private static boolean waysOfKeeping(List<LinearForm<NumericTerm>> forms,
-                                         List<List<TakenConstraint.Affine>> keptBy,
-                                         List<List<List<TakenConstraint.Affine>>> droppedBy,
-                                         int at, LinearForm<NumericTerm> sofar,
-                                         List<TakenConstraint.Affine> holding,
-                                         List<Attainment> out, boolean[] full) {
-        // Past the figure nothing more is made, and nothing more is looked at to make it.
-        if (full[0]) {
-            return false;
-        }
-        if (at == forms.size()) {
-            if (out.size() >= MOST_WAYS_OF_KEEPING) {
-                full[0] = true;
-                return false;
-            }
-            out.add(new Attainment(sofar, List.copyOf(holding)));
-            return true;
-        }
-        boolean all = true;
-        if (forms.get(at).plus(sofar) instanceof ExactAnswer.Held<LinearForm<NumericTerm>>(
-                var kept)) {
-            all = under(keptBy.get(at), holding, () ->
-                    waysOfKeeping(forms, keptBy, droppedBy, at + 1, kept, holding, out, full));
-        } else {
-            all = false;
-        }
-        if (droppedBy.get(at) == null) {
-            return false;
-        }
-        for (List<TakenConstraint.Affine> dropping : droppedBy.get(at)) {
-            all &= under(dropping, holding, () ->
-                    waysOfKeeping(forms, keptBy, droppedBy, at + 1, sofar, holding, out, full));
-        }
-        return all;
+        boolean[] unread = {false};
+        DepthFirst.Walked walked = DepthFirst.walk(
+                new Along<>(0, LinearForm.<NumericTerm>constant(ExactRatio.ZERO), List.of()),
+                new Tries(MOST_WAYS_OF_KEEPING), sofar -> {
+                    int next = sofar.at();
+                    if (next == forms.size()) {
+                        return null;
+                    }
+                    List<Along<LinearForm<NumericTerm>>> out = new ArrayList<>();
+                    if (forms.get(next).plus(sofar.sofar())
+                            instanceof ExactAnswer.Held<LinearForm<NumericTerm>>(var kept)) {
+                        sofar.with(kept, keptBy.get(next), out);
+                    } else {
+                        unread[0] = true;
+                    }
+                    if (droppedBy.get(next) == null) {
+                        unread[0] = true;
+                    } else {
+                        for (List<TakenConstraint.Affine> dropping : droppedBy.get(next)) {
+                            sofar.with(sofar.sofar(), dropping, out);
+                        }
+                    }
+                    return out;
+                }, way -> ways.add(new Attainment(way.sofar(), way.holding())));
+        return new Keeping(new Attainments(ways,
+                walked == DepthFirst.Walked.CUT_SHORT || unread[0]), range);
     }
 
     /**
-     * What {@code then} answers with {@code more} held beside {@code holding}, which is left as it
-     * was; true without asking it where one of {@code more} is the denial of one held, which no row
-     * meets both of.
+     * A walk over positions, each taking something under relations held beside what the ones
+     * before it hold: past {@code at} positions, what they came to, and the relations they hold.
      */
-    private static boolean under(List<TakenConstraint.Affine> more,
-                                 List<TakenConstraint.Affine> holding, BooleanSupplier then) {
-        for (TakenConstraint.Affine each : more) {
-            if (holding.contains(new TakenConstraint.Affine(each.form(), each.rel().denied()))) {
-                return true;
+    private record Along<V>(int at, V sofar, List<TakenConstraint.Affine> holding) {
+
+        /**
+         * The next position taking {@code next} under {@code more}, into {@code out} — and nothing
+         * where one of {@code more} is the denial of one held, which no row meets both of.
+         */
+        void with(V next, List<TakenConstraint.Affine> more, List<Along<V>> out) {
+            for (TakenConstraint.Affine each : more) {
+                TakenConstraint.Affine denied =
+                        new TakenConstraint.Affine(each.form(), each.rel().denied());
+                if (holding.contains(denied)) {
+                    return;
+                }
             }
-        }
-        int mark = holding.size();
-        holding.addAll(more);
-        try {
-            return then.getAsBoolean();
-        } finally {
-            holding.subList(mark, holding.size()).clear();
+            List<TakenConstraint.Affine> both = new ArrayList<>(holding);
+            both.addAll(more);
+            out.add(new Along<>(at + 1, next, List.copyOf(both)));
         }
     }
 
@@ -1197,7 +1209,8 @@ final class StopsOfABody {
      * under, as the relations of numbers of the input a row meets for it on a list of one element
      * — the list a value looked for at the element is ({@link AValueOfTheInput#ofTheOnlyElement}):
      * that the container holds some element meeting something is that its one element meets it.
-     * Null where some part of it is no relation read so.
+     * Null where some part of it is no relation read so. That the container holds the one element
+     * at all is {@link #holdingAnElement}'s.
      */
     private List<TakenConstraint.Affine> madeOnTheElementAs(Proposition made) {
         List<TakenConstraint.Affine> out = new ArrayList<>();
@@ -1213,6 +1226,41 @@ final class StopsOfABody {
                 return null;
             }
             out.addAll(relations);
+        }
+        return out;
+    }
+
+    /**
+     * That each container {@code made} asks some element of holds one, as the relation of
+     * numbers of the input every run getting to the site meets: how many it holds is at least
+     * one. An application standing for every element is made only where there is an element, so
+     * a value no element of which is held gets to nothing inside it, whatever the site comes to.
+     *
+     * <p>At least one and not one. A value looked for at the element is written as a list of one
+     * ({@link AValueOfTheInput#ofTheOnlyElement}), and that is how it is written, not what a run
+     * getting there meets: where an element stands runs up to one below how many the list holds,
+     * and a way held to one element would say of every run what only the runs of a list of one
+     * meet — which a reading proving no run stops would take as proved of them all.
+     *
+     * <p>Of the container and of no element of it, so it is no statement of another element than
+     * the one the site is over. Null where a container is no list at a place of the input, which
+     * holds no count a row can be asked for.
+     */
+    private List<TakenConstraint.Affine> holdingAnElement(Proposition made) {
+        List<TakenConstraint.Affine> out = new ArrayList<>();
+        for (Proposition part : made instanceof Proposition.All(var all, var _, var _) ? all
+                : List.of(made)) {
+            if (!(part instanceof Proposition.Some(var container, var _, boolean holds, var _))
+                    || !holds) {
+                continue;
+            }
+            NumericTerm count = container instanceof DecisionSubject.AnInput(var at, var _)
+                    ? AValueOfTheInput.howMany(at, read) : null;
+            if (count == null) {
+                return null;
+            }
+            out.add(new TakenConstraint.Affine(new LinearForm<>(ExactRatio.ONE.negated(),
+                    Map.of(count, ExactRatio.ONE)), Rel.GE));
         }
         return out;
     }
@@ -1257,28 +1305,46 @@ final class StopsOfABody {
                 ? any : List.of(stated);
         List<List<TakenConstraint.Affine>> out = new ArrayList<>();
         for (Proposition part : parts) {
-            List<TakenConstraint.Affine> relations = relationsOf(part);
-            if (relations == null) {
+            List<List<TakenConstraint.Affine>> ways = waysOf(part);
+            if (ways == null) {
                 return null;
             }
-            out.add(relations);
+            out.addAll(ways);
         }
         return out;
     }
 
-    /** {@code stated} as the relations of numbers of the input a row meets for it, or null where
-     *  it asks anything else of a row ({@link DemandReading#asked}). */
-    private List<TakenConstraint.Affine> relationsOf(Proposition stated) {
+    /**
+     * {@code stated} as the ways a row meets it: none where the source settles it false, which
+     * no row meets, and otherwise one, the relations of numbers of the input a row meets for it.
+     * Null where it asks anything else of a row ({@link DemandReading#asked}). A condition the
+     * source settles is read to the end, and is no condition this reading fell short on.
+     */
+    private List<List<TakenConstraint.Affine>> waysOf(Proposition stated) {
         List<TakenConstraint.Affine> out = new ArrayList<>();
         for (DemandReading.Read each : DemandReading.asked(stated, read)) {
             if (each instanceof DemandReading.Read.Demands(
                     RowDemand.Relational(TakenConstraint.Affine affine))) {
                 out.add(affine);
-            } else if (!(each instanceof DemandReading.Read.Settled(boolean thisWay) && thisWay)) {
+            } else if (each instanceof DemandReading.Read.Settled(boolean thisWay)) {
+                if (!thisWay) {
+                    return List.of();
+                }
+            } else {
                 return null;
             }
         }
-        return out;
+        return List.of(out);
+    }
+
+    /**
+     * {@code stated} as the relations of numbers of the input a row meets for it, or null where
+     * it asks anything else of a row, or no row meets it: a reader of relations held together
+     * says a statement no row meets by none of them, which is not what holding none says.
+     */
+    private List<TakenConstraint.Affine> relationsOf(Proposition stated) {
+        List<List<TakenConstraint.Affine>> ways = waysOf(stated);
+        return (ways == null || ways.isEmpty()) ? null : ways.getFirst();
     }
 
     /** {@code number} moved by {@code by}, or null where that is no number held exactly. */
@@ -1318,7 +1384,7 @@ final class StopsOfABody {
                         instanceof ExactAnswer.Held<ExactRatio>(var bound))) {
                     continue;
                 }
-                Rel rel = coef.signum() > 0 ? each.rel() : each.rel().turned();
+                Rel rel = each.rel().scaledBySign(coef.signum());
                 boolean oneIn = whole && bound.isWhole() && (rel == Rel.GT || rel == Rel.LT);
                 ExactRatio from = (oneIn && rel == Rel.GT) ? stepped(bound, 1) : bound;
                 ExactRatio to = (oneIn && rel == Rel.LT) ? stepped(bound, -1) : bound;
@@ -1588,7 +1654,7 @@ final class StopsOfABody {
     private StopAssessment.Judgement judgedOn(StopAssessment.Site site, Reached reached,
                                               WhatAWayLeavesOfAValue left,
                                               List<TakenConstraint.Affine> within,
-                                              StopAssessment.Tries tries) {
+                                              Tries tries) {
         switch (site) {
             case StopAssessment.Site.PastItsEnds(var operation) -> {
                 if (left.keepsWithinItsEnds(operation)) {
@@ -1640,11 +1706,15 @@ final class StopsOfABody {
         // the way are, so that it is a statement of that element and not of another.
         List<TakenConstraint.Affine> made = List.of();
         if (reached.forEvery()) {
-            made = madeOnTheElementAs(reached.made());
-            if (made == null || !overTheNumbersOf(made, site, ways)) {
+            List<TakenConstraint.Affine> ofTheElement = madeOnTheElementAs(reached.made());
+            List<TakenConstraint.Affine> held = holdingAnElement(reached.made());
+            if (ofTheElement == null || held == null
+                    || !overTheNumbersOf(ofTheElement, site, ways)) {
                 return new StopAssessment.Judgement.Unresolved(site,
                         WhyAStopIsNotShown.A_CONDITION_NOT_READ);
             }
+            made = new ArrayList<>(ofTheElement);
+            made.addAll(held);
         }
         // A condition that came out one of several ways is got past along any of them, each way
         // read as one reading of the site ({@link WhatEveryWayShows}).
@@ -1678,7 +1748,7 @@ final class StopsOfABody {
     private StopAssessment.Judgement lookedForByEachWay(StopAssessment.Site site, GotPast gotPast,
                                                         WhatAWayLeavesOfAValue left,
                                                         List<TakenConstraint.Affine> way,
-                                                        StopAssessment.Tries tries) {
+                                                        Tries tries) {
         Map<NumericTerm, Attainments> worked = new LinkedHashMap<>();
         switch (site) {
             case StopAssessment.Site.PastItsEnds(var operation) ->
@@ -1699,8 +1769,7 @@ final class StopsOfABody {
         }
         List<NumericTerm> values = List.copyOf(worked.keySet());
         List<Map<NumericTerm, Attainment>> ways = new ArrayList<>();
-        boolean cutShort = !waysOf(values, 0, new LinkedHashMap<>(), new ArrayList<>(way), worked,
-                ways, new boolean[1]);
+        boolean cutShort = !waysOfEach(values, worked, way, ways);
         StopAssessment.Judgement safe = new StopAssessment.Judgement.Safe(site,
                 site instanceof StopAssessment.Site.ByNought
                         ? StopAssessment.WhyNone.DIVISOR_AWAY_FROM_NOUGHT
@@ -1913,36 +1982,53 @@ final class StopsOfABody {
      *  ({@link #heldAs}), with the ways a row makes it a number ({@link #ownCount}). */
     private final Map<NumericTerm, Attainments> countsHeld = new HashMap<>();
 
-    /** Every way of putting a way of each of {@code values} from {@code at} on, after
-     *  {@code sofar} under {@code holding}, into {@code out}, as many as
-     *  {@link #MOST_WAYS_TRIED}: none whose relations deny each other ({@link #under}). False
-     *  where more were left, or some value's ways were left unmade. */
-    private static boolean waysOf(List<NumericTerm> values, int at,
-                                  Map<NumericTerm, Attainment> sofar,
-                                  List<TakenConstraint.Affine> holding,
-                                  Map<NumericTerm, Attainments> worked,
-                                  List<Map<NumericTerm, Attainment>> out, boolean[] full) {
-        // Past the figure nothing more is made, and nothing more is looked at to make it.
-        if (full[0]) {
+    /**
+     * Every way of putting a way of each of {@code values} together under {@code way}, into
+     * {@code out}, walked {@link DepthFirst}; false where some were left.
+     *
+     * <p>A value no way makes a number of leaves no way of putting them together, whatever the
+     * others have, so nothing is walked and nothing is left: the ways made of the others, and any
+     * they left unmade, meet nothing at it. Where no value is such but one has its ways left unmade
+     * at the figure, there are ways and none of them was made. Answered before the walk, which
+     * would otherwise go through every way of the values ahead of it and find none at the end.
+     */
+    private static boolean waysOfEach(List<NumericTerm> values, Map<NumericTerm, Attainments> worked,
+                                      List<TakenConstraint.Affine> way,
+                                      List<Map<NumericTerm, Attainment>> out) {
+        boolean leftUnmade = false;
+        for (NumericTerm value : values) {
+            Attainments ways = worked.get(value);
+            if (ways.ways().isEmpty()) {
+                if (!ways.leftUnmade()) {
+                    return true;
+                }
+                leftUnmade = true;
+            }
+        }
+        if (leftUnmade) {
             return false;
         }
-        if (at == values.size()) {
-            if (out.size() >= MOST_WAYS_TRIED) {
-                full[0] = true;
-                return false;
-            }
-            out.add(Map.copyOf(sofar));
-            return true;
-        }
-        Attainments ways = worked.get(values.get(at));
-        boolean all = !ways.leftUnmade();
-        for (Attainment way : ways.ways()) {
-            sofar.put(values.get(at), way);
-            all &= under(way.holding(), holding, () ->
-                    waysOf(values, at + 1, sofar, holding, worked, out, full));
-            sofar.remove(values.get(at));
-        }
-        return all;
+        // None whose relations deny each other ({@link Along#with}), as many as the figure — and
+        // where some value's ways were left unmade, the ways put together are not all there are.
+        boolean[] unmade = {false};
+        DepthFirst.Walked walked = DepthFirst.walk(
+                new Along<Map<NumericTerm, Attainment>>(0, Map.of(), List.copyOf(way)),
+                new Tries(MOST_WAYS_TRIED), at -> {
+                    if (at.at() == values.size()) {
+                        return null;
+                    }
+                    NumericTerm value = values.get(at.at());
+                    Attainments ways = worked.get(value);
+                    unmade[0] |= ways.leftUnmade();
+                    List<Along<Map<NumericTerm, Attainment>>> next = new ArrayList<>();
+                    for (Attainment one : ways.ways()) {
+                        Map<NumericTerm, Attainment> sofar = new LinkedHashMap<>(at.sofar());
+                        sofar.put(value, one);
+                        at.with(Collections.unmodifiableMap(sofar), one.holding(), next);
+                    }
+                    return next;
+                }, each -> out.add(each.sofar()));
+        return walked == DepthFirst.Walked.EVERY_END_REACHED && !unmade[0];
     }
 
     /** {@code operation} over numbers of the input, each value worked out it is over put as

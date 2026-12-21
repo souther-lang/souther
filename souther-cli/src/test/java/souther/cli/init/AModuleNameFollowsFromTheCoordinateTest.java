@@ -2,6 +2,8 @@ package souther.cli.init;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -68,6 +70,11 @@ class AModuleNameFollowsFromTheCoordinateTest {
         assertNull(Coordinate.written(":hello"));
         assertNull(Coordinate.written("com.example:"));
         assertNull(Coordinate.written("com.example:hello:1.0"));
+        for (String noPart : List.of("com.example:..", "com.example:a/b", "com.example:-x",
+                "com.example:a b", "com.example:é", "../x:hello")) {
+            assertNull(Coordinate.written(noPart), noPart);
+        }
+        assertEquals("com.example:a-b_c.d", Coordinate.written("com.example:a-b_c.d").toString());
     }
 
     @Test

@@ -47,8 +47,6 @@ import souther.compiler.codegen.Emissions;
 import souther.compiler.codegen.Instrumentation;
 import souther.compiler.codegen.LinkageReader;
 import souther.compiler.copied.CopyContract;
-import souther.compiler.copied.CopyRecord;
-import souther.compiler.copied.CopyTarget;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.Diagnostic;
@@ -77,7 +75,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.SortedMap;
 
 /**
  * The bytecode a module comes to, and the two things that can only be asked once it exists: whether
@@ -130,9 +127,8 @@ public final class Output {
             }
             // What these classes offer another module to copy, and what they copied: worked out where
             // the bodies were expanded, and stamped with the declarations.
-            Answer<Copies.Of> offers = db.ask(new Copies.Provided(name));
-            Answer<SortedMap<CopyTarget, CopyRecord>> copied = db.ask(new Copies.Required(name));
-            if (!offers.present() || !copied.present()) {
+            Answer<CopyContract> copies = db.ask(new Copies.Contract(name));
+            if (!copies.present()) {
                 return Answer.absent();
             }
             try {
@@ -143,7 +139,7 @@ public final class Output {
                         in.requirements(), in.checked(), in.compositions(),
                         in.shapes(), in.checks(),
                         in.standingCalls(), new TheTextsThisCompileHolds(db), in.linkage());
-                emitted.copied(new CopyContract(offers.value().provides(), copied.value()));
+                emitted.copied(copies.value());
                 publishDeclarations(db, emitted);
                 return Answer.of(emitted.seal());
             } catch (CompileException e) {
@@ -579,6 +575,51 @@ public final class Output {
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
+        }
+    }
+
+    /**
+     * The classes of every module {@code name} reaches that this compilation generates, each saying
+     * where each step that may end a run is written ({@link Instrumentation#saysWhereRunsStop}):
+     * what a reader runs that holds what a report says of a step to what runs do at it.
+     *
+     * <p>Every module reached and not the one named alone. A step in an import that ended a run and
+     * said no place would leave the place to be said by the step the run was in when it left the
+     * import, which is another step. Neither counted nor measured: what these are run for is where
+     * runs stop, and nothing else is asked of them. Never stamped and never written out.
+     */
+    public record SayingWhereRunsStop(String name) implements Key<Map<String, ClassFileImage>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Map<String, ClassFileImage>> compute(Db db) {
+            List<String> generated = generatedReach(db, name);
+            if (generated == null) {
+                return Answer.absent();
+            }
+            Map<String, ClassFileImage> linked = new LinkedHashMap<>();
+            for (String reached : generated) {
+                Classes.Inputs in = Classes.inputs(db, reached, Classes.Elaboration.OBSERVABLE);
+                if (in == null) {
+                    return Answer.absent();
+                }
+                try {
+                    linked.putAll(Backend.generate(
+                            in.lowered(), in.scope(), in.published(), in.kinds(),
+                            in.scope().library().kernelSignatures(),
+                            in.typePackages(), in.sigs(),
+                            in.requirements(), in.checked(), in.compositions(),
+                            in.shapes(), in.checks(),
+                            in.standingCalls(), new TheTextsThisCompileHolds(db), in.linkage(),
+                            Instrumentation.NONE.sayingWhereRunsStop()).seal());
+                } catch (CompileException e) {
+                    return Answer.absent(e);
+                }
+            }
+            return Answer.of(Ordered.map(linked));
         }
     }
 
@@ -1386,7 +1427,7 @@ public final class Output {
             List<souther.compiler.observe.Incompleteness> everywhere = new ArrayList<>();
             Set<String> named = new LinkedHashSet<>();
             for (SourceId sourceId : origins) {
-                Examples.Of observed = db.ask(new Examples(name, sourceId, arms)).value();
+                Examples.Of observed = db.ask(new Examples(name, sourceId)).value();
                 // What this source wrote and what became of reading it, put together here — where
                 // both are still this source's. Flattened first and matched afterwards, a row of
                 // one source takes a reason that happened in another: two sources exampling one
@@ -1477,12 +1518,12 @@ public final class Output {
             for (souther.compiler.check.Prepared.Example block
                     : prepared.forExamplesWrittenIn(sourceId).examples()) {
                 souther.compiler.ast.Hir.Example written = block.read();
-                List<ReadRow> mine = into.computeIfAbsent(written.target(),
+                List<ReadRow> mine = into.computeIfAbsent(written.named(),
                         _ -> new ArrayList<>());
-                named.add(written.target());
+                named.add(written.named());
                 for (souther.compiler.ast.Hir.ExampleRow row : written.rows()) {
                     souther.compiler.observe.RowOutcome came = observed == null ? null
-                            : among(observed.rows(), written.target(), row);
+                            : among(observed.rows(), written.named(), row);
                     if (came != null) {
                         mine.add(new ReadRow.Ran(came, inputDefinitions(prepared, row),
                                 standInDefinitions(prepared, row, came),
@@ -1490,17 +1531,17 @@ public final class Output {
                         continue;
                     }
                     mine.add(new ReadRow.NotRun(row.identity(), row.pos(),
-                            whyNothingCameBack(written.target(), row, observed, sourceId)));
+                            whyNothingCameBack(written.named(), row, observed, sourceId)));
                     if (observed == null) {
                         // Nothing came back for this row and the row is known, so what the measure
                         // is short of is this row. The reason its reading recorded is elsewhere in
                         // the observation and is filed by the caller; this one the observation
                         // never said, because there was no observation to say it.
-                        stopped.computeIfAbsent(written.target(), _ -> new ArrayList<>())
+                        stopped.computeIfAbsent(written.named(), _ -> new ArrayList<>())
                                 .add(souther.compiler.observe.Incompleteness.ofRow(
                                         souther.compiler.observe.Incompleteness.Code
                                                 .OBSERVATION_ABSENT,
-                                        written.target(), row.identity(), row.pos()));
+                                        written.named(), row.identity(), row.pos()));
                     }
                 }
             }
@@ -1724,26 +1765,16 @@ public final class Output {
      * The examples of one module, evaluated. Every module's examples are evaluated before any
      * failure stops a compile, so a change to a widely-imported data says how far it reaches in one
      * compile rather than one module per round.
+     *
+     * <p>Run the one way this compilation runs them, which is not part of the key. What a
+     * measurement needs beyond a compile is the arms each row took, and asking for that as a second
+     * key ran every row a second time — against different bytecode, on a second wait, with a second
+     * chance to be reported differently. Two sets of outcomes for one model can disagree, and a
+     * report built half from each says a case is verified and its branch unreached in the same
+     * breath. So the program the rows run against is the one this compilation evaluates the module
+     * as, and nothing a caller says picks another.
      */
-    public record Examples(String name, SourceId sourceId, ArmObservation arms)
-            implements Key<Examples.Of> {
-
-        /**
-         * The rows of one source, run the one way this compilation runs them.
-         *
-         * <p>Which mode is derived here rather than chosen by the caller, so that a compile evaluates
-         * its rows once. What a measurement needs beyond a compile is the arms each row took, and
-         * asking for that as a second key ran every row a second time — against different bytecode,
-         * on a second wait, with a second chance to be reported differently. Two sets of outcomes for
-         * one model can disagree, and a report built half from each says a case is verified and its
-         * branch unreached in the same breath.
-         *
-         * <p>Keyed on what is actually emitted rather than on the adequacy level, because two levels
-         * that measure the same thing should not be two compiles.
-         */
-        public static Examples asked(Db db, String name, SourceId sourceId) {
-            return new Examples(name, sourceId, Adequacy.armsAsked(db));
-        }
+    public record Examples(String name, SourceId sourceId) implements Key<Examples.Of> {
 
         /**
          * What this source's rows turned out to be.
@@ -1774,17 +1805,10 @@ public final class Output {
             return sourceId;
         }
 
-        /**
-         * The rows this source wrote, run — and the fakes it wrote, built.
-         *
-         * <p>The fakes here rather than in {@link #evaluate}, which a measurement runs a second time
-         * against instrumented classes. Whether a table can be built
-         * is not a question a measurement asks, and asking it twice would have one table answered for
-         * by two builds.
-         */
+        /** The rows this source wrote, run — and the fakes it wrote, built. */
         @Override
         public Answer<Examples.Of> compute(Db db) {
-            Answer<Examples.Of> ran = evaluate(db, name, sourceId, arms);
+            Answer<Examples.Of> ran = evaluate(db, name, sourceId);
             if (!(fakeTables(db, name, sourceId)
                     instanceof souther.compiler.observe.TableBuild.Built(
                             List<Diagnostic> wrong))) {
@@ -1829,17 +1853,8 @@ public final class Output {
                     : db.execution().fakeTables(asked, sourceId);
         }
 
-        /**
-         * The rows of one source, run.
-         *
-         * <p>What varies between running rows to compile a module and running them to measure it is
-         * what the run records, and that is what is passed. Which classes carry it is the runner's,
-         * so the two cannot become two evaluations by a caller reaching for a different set: a row
-         * that held under one and failed under the other would be a difference in the measurement
-         * and not in the model, and the report has no way to tell.
-         */
-        static Answer<Examples.Of> evaluate(Db db, String name, SourceId sourceId,
-                                            ArmObservation arms) {
+        /** The rows of one source, run. */
+        private static Answer<Examples.Of> evaluate(Db db, String name, SourceId sourceId) {
             ExampleExecution asked = ExampleExecutions.of(db, name);
             if (asked == null) {
                 return Answer.absent();   // nothing here can have its examples evaluated yet
@@ -1851,13 +1866,13 @@ public final class Output {
             if (!reports.isEmpty()) {
                 return Answer.absent(reports);   // a row naming one would read the other declaration
             }
-            if (!(db.execution().run(asked, sourceId, arms)
+            if (!(db.execution().run(asked, sourceId)
                     instanceof souther.compiler.observe.RowRun.Ran(Observations observed))) {
                 // Nothing ran. Where the arms were wanted, that is a measurement nobody made and it
                 // is said so — falling back to a run that records nothing is not open, because what
                 // holds a row to a budget is the counting and a row run without it is back on the
                 // clock. Where they were not, nothing was worked out at all.
-                return arms == ArmObservation.OMIT ? Answer.absent()
+                return Adequacy.armsAsked(db) == ArmObservation.OMIT ? Answer.absent()
                         : Answer.of(new Examples.Of(List.of(), List.of(
                                 souther.compiler.observe.Incompleteness.of(
                                         souther.compiler.observe.Incompleteness.Code.INSTRUMENTATION_ABSENT,

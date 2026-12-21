@@ -20,6 +20,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static souther.compiler.codegen.Descriptors.CD_ConstraintViolation;
@@ -30,18 +31,17 @@ import static souther.compiler.codegen.Descriptors.MTD_declaredCase;
 import static souther.compiler.codegen.Descriptors.MTD_ensuresFailure;
 import static souther.compiler.codegen.Descriptors.MTD_equalsObject;
 import static souther.compiler.codegen.Descriptors.MTD_notHeld;
-import static souther.compiler.codegen.Descriptors.build;
 import static souther.compiler.codegen.JvmTypes.unbox;
 
 /**
  * The class a behavior's declared relation is checked by.
  *
- * <p>{@code check(Object p0, …, Object pn, Object value)} runs every rule the answer satisfies and
+ * <p>{@code check:inside(Object p0, …, Object pn, Object value)} runs every rule the answer satisfies and
  * aborts at the first that does not hold. Three callers reach it — the behavior's own {@code apply},
  * the crossing an injected answer enters generated code by, and a row validating a fixture — so it
  * is a class of its own with one address they all name the same way.
  *
- * <p>{@code checkCase(Object p0, …, Object pn, String case)} is the same declaration asked of
+ * <p>{@code checkCase:inside(Object p0, …, Object pn, String case)} is the same declaration asked of
  * weaker evidence: the case the answer is, where no value was written. An {@code example} row
  * writing a bare case name has stated that much — an arm is a reference to the answer — so the
  * rules that case decides on its own are run and the rest stay undecided. Two entry points and one
@@ -62,10 +62,31 @@ import static souther.compiler.codegen.JvmTypes.unbox;
  */
 final class EnsuresGen {
 
+    /**
+     * The entry checking an answer, and the one checking a case. Each is a domain's entry
+     * ({@link CodegenContext#inside(String)}): what a rule is run over is what generated code
+     * hands it — a value the domain built, or one a crossing has let in — and a host is to name no
+     * way to run the model's code over anything else.
+     */
+    static final String CHECK = CodegenContext.inside("check");
+
+    static final String CHECK_CASE = CodegenContext.inside("checkCase");
+
     private final CodegenContext ctx;
 
     EnsuresGen(CodegenContext ctx) {
         this.ctx = ctx;
+    }
+
+    /**
+     * What a behavior taking {@code inputs} has its answer checked by: each input and then the
+     * answer, every one a reference (ADR-0104), and nothing back. Said once, here where the method
+     * is written, for every class that calls it.
+     */
+    public static MethodTypeDesc checkType(int inputs) {
+        ClassDesc[] params = new ClassDesc[inputs + 1];
+        Arrays.fill(params, ConstantDescs.CD_Object);
+        return MethodTypeDesc.of(ConstantDescs.CD_void, params);
     }
 
     /** The class carrying {@code contract}'s check. */
@@ -73,21 +94,17 @@ final class EnsuresGen {
         ClassDesc cd = ctx.cd(new GeneratedClass.Ensures(
                 new GeneratedClass.BehaviorInterface(contract.behavior().module(),
                         contract.behavior().name())));
-        List<ClassDesc> params = new ArrayList<>();
-        for (int i = 0; i <= contract.params().size(); i++) {
-            params.add(ConstantDescs.CD_Object);
-        }
-        MethodTypeDesc check = MethodTypeDesc.of(ConstantDescs.CD_void,
-                params.toArray(new ClassDesc[0]));
-        List<ClassDesc> byCase = new ArrayList<>(params);
+        MethodTypeDesc check = checkType(contract.params().size());
+        List<ClassDesc> byCase = new ArrayList<>(check.parameterList());
         byCase.set(contract.params().size(), CD_String);
         MethodTypeDesc checkCase = MethodTypeDesc.of(ConstantDescs.CD_void,
                 byCase.toArray(new ClassDesc[0]));
-        return build(cd, cb -> {
+        return ctx.build(cd, cb -> {
             cb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER);
-            cb.withMethodBody("check", check, ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC,
+            cb.withMethodBody(CHECK, check, CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC,
                     code -> emitCheck(code, cd, contract));
-            cb.withMethodBody("checkCase", checkCase, ClassFile.ACC_STATIC | ClassFile.ACC_PUBLIC,
+            cb.withMethodBody(CHECK_CASE, checkCase,
+                    CodegenContext.INSIDE_ACCESS | ClassFile.ACC_STATIC,
                     code -> emitCheckByCase(code, cd, contract));
         });
     }

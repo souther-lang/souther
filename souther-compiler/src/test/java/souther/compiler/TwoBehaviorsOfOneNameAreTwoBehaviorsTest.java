@@ -128,8 +128,9 @@ class TwoBehaviorsOfOneNameAreTwoBehaviorsTest {
         // `app.a.f` is built where it is declared, so this composition requires nothing injected.
         assertEquals(List.of(), c.db().ask(new Bodies.Requirements("app.own")).value().get("flow"));
         Map<String, ClassFileImage> classes = c.db().ask(new Output.Classes("app.own")).value();
-        assertTrue(classes.containsKey("app.own.F"), classes.keySet().toString());
-        assertEquals("app.own.F", declaredBy(classes.get("app.own.F").bytes()));
+        String f = Emitted.behaviorInterface("app.own", "f");
+        assertTrue(classes.containsKey(f), classes.keySet().toString());
+        assertEquals(f, declaredBy(classes.get(f).bytes()));
     }
 
     /** And the other way round: the module's own is built here and the one it reaches is injected
@@ -205,7 +206,7 @@ class TwoBehaviorsOfOneNameAreTwoBehaviorsTest {
                 dependenciesOf(c, "app.own", "flow"),
                 "one requirement each, in the order the stages name them");
         Map<String, ClassFileImage> classes = c.db().ask(new Output.Classes("app.own")).value();
-        List<String> fields = fieldNames(classes.get("app.own.Flow$Impl").bytes());
+        List<String> fields = fieldNames(classes.get(Emitted.impl("app.own", "flow")).bytes());
         assertEquals(2, fields.size(), "two dependencies, two fields: " + fields);
         assertEquals(2, Set.copyOf(fields).size(),
                 "and two names — a field name is the class's own, so one name cannot answer for"

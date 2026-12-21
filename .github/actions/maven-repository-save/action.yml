@@ -1,0 +1,32 @@
+name: Save the Maven repository
+description: >-
+  Saves what Maven downloaded for one job when the job downloaded anything since
+  maven-repository-restore ran, whether the job passed or not, under the key the restore made.
+  Run it with `if: success() || failure()`, and not on a cancelled job, whose downloads may be cut
+  short. Where the job stopped before its restore was done, it saves nothing and passes.
+inputs:
+  cache:
+    description: The name given to maven-repository-restore.
+    required: true
+runs:
+  using: composite
+  steps:
+    # A job that failed while downloading keeps what it got, so a job that starts from nothing
+    # gets further each time it is run rather than starting from nothing again. to-save.sh says
+    # what counts as downloaded, what is dropped first, and what it needs of the restore.
+    #
+    # Metadata alone is not saved. A cache keeps no record of when metadata was last asked for, so
+    # a job asks for the metadata it reads once on each run whatever is saved. Those few small
+    # requests cost less than saving the whole repository whenever metadata changed.
+    - id: downloaded
+      shell: bash
+      env:
+        CACHE: ${{ inputs.cache }}
+      run: |
+        record="$("$GITHUB_ACTION_PATH/record.sh" "$CACHE")"
+        "$GITHUB_ACTION_PATH/to-save.sh" "$record" >> "$GITHUB_OUTPUT"
+    - if: steps.downloaded.outputs.any == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.downloaded.outputs.path }}
+        key: ${{ steps.downloaded.outputs.key }}

@@ -3,6 +3,7 @@ package souther.compiler.examples;
 import souther.compiler.check.Sig;
 import souther.compiler.io.BoundedRead;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.JvmClassName;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.meta.ClassFileDeclarations;
 import souther.compiler.meta.PublishedClasses;
@@ -273,12 +274,18 @@ final class BoundImplementation implements Answerer {
 
     /** The class file of {@code binaryName} as the bound loader has it, or null where it has none.
      *  A loader is asked for the resource and not for the class: what is wanted is the bytes the
-     *  declarations are stamped on, and loading would define a class nothing applies. */
+     *  declarations are stamped on, and loading would define a class nothing applies. A resource is
+     *  found by its name and not by what it holds, so it is the class only where it says it is
+     *  ({@link JvmClassName#declaredBy}), as loading it would hold it to. */
     private static byte[] bytesOf(ClassLoader loader, String binaryName) {
-        String resource = binaryName.replace('.', '/') + ".class";
+        String resource = JvmClassName.classFile(binaryName);
         ClassLoader from = loader == null ? ClassLoader.getSystemClassLoader() : loader;
         try (InputStream in = from.getResourceAsStream(resource)) {
-            return in == null ? null : BoundedRead.bytes(in, BoundedRead.CLASS_FILE_BYTES);
+            if (in == null) {
+                return null;
+            }
+            byte[] bytes = BoundedRead.bytes(in, BoundedRead.CLASS_FILE_BYTES);
+            return JvmClassName.declaredBy(bytes, binaryName) ? bytes : null;
         } catch (IOException _) {
             return null;
         }

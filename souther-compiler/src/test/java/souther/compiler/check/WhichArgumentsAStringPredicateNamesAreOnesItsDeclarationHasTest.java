@@ -6,6 +6,7 @@ import net.unit8.raoh.Path;
 import net.unit8.raoh.decode.Decoder;
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.Codecs;
 import souther.compiler.Compiler;
 import souther.compiler.DefaultStdlib;
 import souther.compiler.Emitted;
@@ -143,8 +144,8 @@ class WhichArgumentsAStringPredicateNamesAreOnesItsDeclarationHasTest {
             };
             return new Runs((Behavior<Object, Object>) Emitted.behavior(loader, "demo", "run")
                     .getConstructor().newInstance(),
-                    (Decoder<Object, ?>) loader.loadClass("demo.In").getMethod("decoder")
-                            .invoke(null));
+                    (Decoder<Object, ?>) Codecs.of(loader.loadClass("demo.In"))
+                            .getMethod("decoder").invoke(null));
         }
 
         boolean holds(String s) {

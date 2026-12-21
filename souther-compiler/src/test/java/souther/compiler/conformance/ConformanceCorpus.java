@@ -261,7 +261,7 @@ public record ConformanceCorpus(String name, List<String> files, List<String> so
         List<Located> warnings = new ArrayList<>();
         Compilation compilation = ACompiledModel.refusedWith(refusedWith(),
                 Compiler.analyzedModules(sources, ModulePath.EMPTY, warnings,
-                        Adequacy.Asked.fullReport(), TestDay.DATE));
+                        Adequacy.Asked.fullReport(), TestDay.terms()));
         return new Analysed(this, compilation, compilation.errors(), warnings,
                 AdequacyReport.of(compilation));
     }

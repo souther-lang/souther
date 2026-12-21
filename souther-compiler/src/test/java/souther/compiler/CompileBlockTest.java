@@ -79,7 +79,7 @@ class CompileBlockTest {
 
                 let 明細を検証する (xs) = map(x -> 検証済み明細 { コード = x.コード }, xs)
                 """;
-        assertTrue(Compiler.compile(src).containsKey("demo.明細を検証する"));
+        assertTrue(Compiler.compile(src).containsKey(Emitted.behaviorInterface("demo", "明細を検証する")));
     }
 
     @Test
@@ -114,10 +114,10 @@ class CompileBlockTest {
                 let 全部引く (xs, 名前を引く) = map(x -> 名前を引く(x), xs)
                 """;
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Class<?> c = loader.loadClass("demo.全部引く");
+        Class<?> c = Emitted.behaviorInterface(loader, "demo", "全部引く");
+        Class<?> required = Emitted.behaviorInterface(loader, "demo", "名前を引く");
         // the requirement became the behavior's own, so it is injected like any other
-        assertEquals("demo.名前を引く", c.getMethod("bind", loader.loadClass("demo.名前を引く"))
-                .getParameterTypes()[0].getName());
+        assertEquals(required, c.getMethod("bind", required).getParameterTypes()[0]);
     }
 
     @Test
