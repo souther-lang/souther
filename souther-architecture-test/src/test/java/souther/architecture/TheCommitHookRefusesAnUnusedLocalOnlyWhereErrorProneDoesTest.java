@@ -55,6 +55,8 @@ class TheCommitHookRefusesAnUnusedLocalOnlyWhereErrorProneDoesTest {
                     "void f() { int ignored = 1; }"),
             acceptedByBoth("a local whose name begins with unused",
                     "void f() { int unusedThing = 1; }"),
+            acceptedByBoth("a local whose name begins with unused in another case",
+                    "void f() { int UNUSED = 1; int UnusedToo = 2; }"),
             acceptedByBoth("a local with no name",
                     "void f() { int _ = 1; }"),
             acceptedByBoth("a binding of instanceof named ignored",
@@ -63,6 +65,18 @@ class TheCommitHookRefusesAnUnusedLocalOnlyWhereErrorProneDoesTest {
                     "boolean f(Object o) { return o instanceof String unusedS; }"),
             acceptedByBoth("a binding of a switch case named ignored",
                     "int f(Opt o) { return switch (o) { case None ignored -> 1; case Some _ -> 2; }; }"),
+
+            // What is read where it is written.
+            acceptedByBoth("a local whose assignment is what is returned",
+                    "int f() { int x; return x = 1; }"),
+            acceptedByBoth("a local whose assignment is what is asked",
+                    "void f() { boolean x; if (x = true) { } }"),
+
+            // What Error Prone lets stand by its annotation.
+            acceptedByBoth("a local marked to be kept",
+                    "@interface Keep { }\n    void f() { @Keep int x = 0; }"),
+            acceptedByBoth("a local that suppresses it",
+                    "void f() { @SuppressWarnings(\"unused\") int x = 1; }"),
 
             // What Error Prone does not read.
             acceptedByBoth("the resource of a try",

@@ -46,6 +46,7 @@ class TheCommitHookRefusesAnOperandOfAnotherPrecedenceWhereErrorProneDoesTest {
             refusedByBoth("a sum under a shift", "(x + y << z) > 0"),
             refusedByBoth("a difference under an unsigned shift", "(x - y >>> z) > 0"),
             refusedByBoth("a product under a shift, on the right", "(x >> y * z) > 0"),
+            acceptedByBoth("a remainder under a shift", "(1 << x % 32) > 0"),
             acceptedByBoth("a shift in parentheses under a sum", "((x << y) + z) > 0"),
             acceptedByBoth("a product under a sum", "x * y + z > 0"));
 

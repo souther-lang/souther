@@ -87,6 +87,12 @@ class TheCommitHookRefusesTheCollectionClassesErrorProneRefusesInASignatureTest 
                             + "        @Override public LinkedList<String> all(HashMap<String, String> m)"
                             + " { return null; }\n"
                             + "    }"),
+            refusedByBoth("what is overridden, and not the override marked with the package",
+                    "interface Reads { int size(ArrayList<String> value); }\n"
+                            + "    static class Read implements Reads {\n"
+                            + "        @java.lang.Override public int size(ArrayList<String> value)"
+                            + " { return 0; }\n"
+                            + "    }"),
             refusedByBoth("a method of an anonymous class made by an override",
                     "@Override public String toString() {\n"
                             + "        return new Object() { ArrayList<String> g() { return null; } }"
@@ -111,6 +117,19 @@ class TheCommitHookRefusesTheCollectionClassesErrorProneRefusesInASignatureTest 
                     "Function<ArrayList<String>, Integer> f = (ArrayList<String> l) -> 1;"),
             acceptedByBoth("a class that extends one",
                     "static class Mine extends ArrayList<String> { }\n    Mine f() { return null; }"),
+
+            // What is not the class of that name in java.util.
+            acceptedByBoth("a class of the file's own",
+                    "static class HashMap<A, B> { }\n    HashMap<String, String> f() { return null; }"),
+            acceptedByBoth("a class of another class",
+                    "static class Own { static class ArrayList { } }\n    Own.ArrayList f() { return null; }"),
+            acceptedByBoth("a type variable",
+                    "<ArrayList> ArrayList f(ArrayList x) { return null; }"),
+            acceptedByBoth("a class nested in one",
+                    "HashMap.SimpleEntry<String, String> f() { return null; }"),
+            acceptedByBoth("the argument of an annotation on a type",
+                    "@Target(ElementType.TYPE_USE) @interface Of { Class<?> value(); }\n"
+                            + "    List<@Of(ArrayList.class) String> f() { return null; }"),
 
             // What Error Prone does not look into.
             acceptedByBoth("an array result",
@@ -167,6 +186,9 @@ class TheCommitHookRefusesTheCollectionClassesErrorProneRefusesInASignatureTest 
                     "@SuppressWarnings(\"NonApiType\")\nfinal class Fixture {\n"
                             + "    ArrayList<String> f() { return null; }\n"
                             + "    void g(HashMap<String, String> m) { }\n}"),
+            acceptedByBoth("a method of an enum constant that suppresses it",
+                    "enum E { @SuppressWarnings(\"NonApiType\") A {"
+                            + " ArrayList<String> f() { return null; } } }"),
             refusedByBoth("a method that suppresses something else",
                     "@SuppressWarnings(\"unused\") ArrayList<String> f() { return null; }"),
             refusedByBoth("the method beside one that suppresses it",
@@ -177,10 +199,29 @@ class TheCommitHookRefusesTheCollectionClassesErrorProneRefusesInASignatureTest 
     void theHookStandsToErrorProneAsEachCaseSays(@TempDir Path dir) throws Exception {
         assertEquals(List.of(), TheCommitHook.disagreements(dir, "NonApiType", "NonApiType",
                 CASES, (i, source) -> """
-                        import java.util.*;
-                        import java.util.function.*;
+                        import java.lang.annotation.ElementType;
+                        import java.lang.annotation.Target;
+                        import java.util.ArrayList;
+                        import java.util.HashMap;
+                        import java.util.HashSet;
+                        import java.util.LinkedHashMap;
+                        import java.util.LinkedHashSet;
+                        import java.util.LinkedList;
+                        import java.util.List;
+                        import java.util.Map;
+                        import java.util.TreeMap;
+                        import java.util.TreeSet;
+                        import java.util.function.Function;
 
                         %s
                         """.formatted(source.replace("Fixture", "Fixture" + i))));
+    }
+
+    @Test
+    void aClassImportedWithItsWholePackageIsLeftToCI(@TempDir Path dir) throws Exception {
+        assertEquals(List.of(), TheCommitHook.disagreements(dir, "NonApiType", "NonApiType",
+                List.of(Filed.hookStandsAside("a result of a class imported with its package",
+                        inClass("ArrayList<String> f() { return null; }"))),
+                (i, source) -> "import java.util.*;\n\n" + source.replace("Fixture", "Fixture" + i)));
     }
 }

@@ -18,8 +18,8 @@
     UnusedLocalVariable    UnusedVariable
     EqualsHashCode         EqualsHashCode
     FallThrough            FallThrough
-    ModifierOrder          ModifierOrder
     ArrayTypeStyle         MixedArrayDimensions
+    MatchXpath             StringCaseLocaleUsage
     MatchXpath             NonApiType
     MatchXpath             OperatorPrecedence
     MatchXpath             JavaTimeDefaultTimeZone
@@ -27,6 +27,20 @@
   What a rule here refuses is never more than what the check it mirrors refuses, because a rule
   that is stricter stops a commit CI would have accepted. It may refuse less, and where it does the
   comment on the rule says what it leaves to CI.
+
+  So the two halves of a rule are not read alike. What it refuses, it refuses where the source
+  shows that the check does. What it lets stand, it lets stand wherever the source leaves that
+  open: an annotation is known by its last name, with or without its package, and a
+  @SuppressWarnings given anything but a plain string is taken to name the check. Every rule but
+  UnusedImports stands aside for a @SuppressWarnings that names its check, as the check does;
+  RemoveUnusedImports is asked of a file, where no annotation reaches it.
+
+  A name is the JDK's class where the file imports that class by name, or writes the package, and
+  gives the name to nothing of its own. A class imported with `*` is left to CI.
+
+  Two things are refused here without being shown, because what would show them is in another file:
+  a name that a class inherits and that hides an import, and a `toLowerCase()` with no argument on
+  a type that declares one and is not a string. Nothing here has either.
 
   NonApiType is asked of the eight collection classes it names at any visibility: `ArrayList`,
   `LinkedList`, `HashSet`, `LinkedHashSet`, `TreeSet`, `HashMap`, `LinkedHashMap` and `TreeMap`.
@@ -40,8 +54,9 @@
     - a field, a local variable and the parameter of a lambda are not asked;
     - a type that is an array, and so a variable-arity parameter, is not looked into, nor is the
       lower bound of `? super`;
-    - a method marked `@Override` is not asked: its parameters are the overridden method's to
-      choose, and so is a result the overridden method names a collection class in;
+    - a method marked `@Override`, by that name or as `@java.lang.Override`, is not asked: its
+      parameters are the overridden method's to choose, and so is a result the overridden method
+      names a collection class in;
     - a `@SuppressWarnings("NonApiType")` or `@SuppressWarnings("all")` on the parameter, the
       method or any class around it stands.
 
@@ -50,8 +65,6 @@
   and what else NonApiType names, such as an `Optional` parameter or a Guava immutable collection.
   An override with no `@Override` is found here and not by NonApiType, and CI refuses it as a
   MissingOverride.
-  Checkstyle resolves no types, so a class of another package that is also named `HashMap` is found
-  too; nothing here has one.
 
   Each of these is held against Error Prone itself, which the architecture tests run over the same
   sources, so that this is not a reading of its documentation or of its source.
@@ -60,14 +73,14 @@
   name means two things, whether an override says so, whether a call prints an object rather than
   its contents — each needs the types, which is a compile.
 
-  One of these is stricter than what it mirrors: the case-fold rule is a search through text
-  rather than a reading of types, so it would also find a `toLowerCase()` on something that is not
-  a string — which nothing here has.
+  The type a method is called on is one of these, so the case-fold rule takes `toLowerCase()` with
+  no argument to be a string's unless the file declares a method of that name.
 
-  UnusedVariable lets a local stand when its name is `ignored` or begins with `unused`, and it
-  reads a binding only where `x instanceof T name` introduces it, not where a switch case or a
-  record pattern does. UnusedLocalVariable reads all of them, so the rule stands aside for the
-  names and the bindings Error Prone passes, and is asked of the rest.
+  UnusedVariable lets a local stand when its name is `ignored` or begins with `unused` in any
+  case, when an annotation says to keep it, and when an assignment to it is itself read as a
+  value. It reads a binding only where `x instanceof T name` introduces it, not where a switch case
+  or a record pattern does. UnusedLocalVariable reads all of them, so the rule stands aside for
+  what Error Prone passes, and is asked of the rest.
 
   processJavadoc is what keeps the import answers the same. Error Prone reads documentation, so an
   import only a {@link} mentions is used; Checkstyle does not read it unless asked, and unasked it
@@ -96,12 +109,34 @@
         <module name="UnusedImports">
             <property name="processJavadoc" value="true"/>
         </module>
+        <!--
+          What a @SuppressWarnings lets stand under every rule: what it names `all`, and what it
+          gives a parser no name for, which is a constant, a sum, a text block or an escape. The
+          names of a rule's own check are beside the rule.
+        -->
+        <module name="SuppressionXpathSingleFilter">
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //EXPR/*[not(self::STRING_LITERAL[matches(@text, '^[A-Za-z0-9_.:-]*$')
+                                                                                               and @text != 'all'])]]
+                                 /descendant-or-self::*"/>
+        </module>
         <module name="UnusedLocalVariable"/>
         <module name="SuppressionXpathSingleFilter">
             <property name="checks" value="UnusedLocalVariable"/>
             <property name="query"
-                      value="//VARIABLE_DEF[./IDENT[@text='ignored' or starts-with(@text, 'unused')]]/TYPE
-                             | //PATTERN_VARIABLE_DEF/IDENT[@text='ignored' or starts-with(@text, 'unused')]"/>
+                      value="//VARIABLE_DEF[IDENT[@text='ignored' or starts-with(lower-case(@text), 'unused')]
+                                              or MODIFIERS/ANNOTATION
+                                              or IDENT/@text = ancestor::SLIST[last()]
+                                                  //*[self::ASSIGN or self::PLUS_ASSIGN or self::MINUS_ASSIGN
+                                                      or self::STAR_ASSIGN or self::DIV_ASSIGN or self::MOD_ASSIGN
+                                                      or self::SL_ASSIGN or self::SR_ASSIGN or self::BSR_ASSIGN
+                                                      or self::BAND_ASSIGN or self::BOR_ASSIGN or self::BXOR_ASSIGN
+                                                      or self::INC or self::DEC or self::POST_INC or self::POST_DEC]
+                                                  [not(parent::EXPR/(parent::SLIST | parent::ELIST/parent::FOR_ITERATOR))]
+                                                  /IDENT[1]/@text]
+                                  /descendant-or-self::*
+                             | //PATTERN_VARIABLE_DEF/IDENT[@text='ignored' or starts-with(lower-case(@text), 'unused')]"/>
         </module>
         <module name="SuppressionXpathSingleFilter">
             <property name="checks" value="UnusedLocalVariable"/>
@@ -109,53 +144,114 @@
                       value="//PATTERN_VARIABLE_DEF[not(parent::LITERAL_INSTANCEOF)]/IDENT"/>
         </module>
         <module name="EqualsHashCode"/>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="checks" value="UnusedLocalVariable"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('UnusedVariable', 'unused', 'UnusedParameters')]
+                                 /descendant-or-self::*"/>
+        </module>
         <!--
-          A record that spells its own hash is not asked to spell its own equality.
+          One of the two methods written in a class that does not write the other, where the other
+          is Object's. That much a parser sees in a class that extends nothing, so a class with a
+          superclass is left to CI, and an anonymous class with it. A record is not asked: its
+          equality is written by the compiler over every component it has and every component it is
+          given later, and a hash written by hand beside it is one a later component costs a
+          collision, not one that disagrees.
 
-          What this rule mirrors is one direction: an equality written by hand beside a hash the
-          class did not write is two answers that disagree. Checkstyle also asks the other way
-          round, and CI does not — so unasked, this rule stops a commit CI would have accepted,
-          and the thing it stops is the safer of the two shapes. A record's equality is written by
-          the compiler over every component it has and every component it is given later; a hash
-          written by hand beside it is one a later component costs a collision. Answering this
-          rule by writing the equality out as well is answering it by making the loss of a
-          component take that component out of what the value is.
+          Nor is a body that adds nothing asked: one that throws, one that hands the question to
+          another `equals`, to the superclass or to the identity.
         -->
         <module name="SuppressionXpathSingleFilter">
             <property name="checks" value="EqualsHashCode"/>
             <property name="query"
-                      value="//RECORD_DEF//METHOD_DEF[./IDENT[@text='hashCode']]"/>
+                      value="//METHOD_DEF[not(parent::OBJBLOCK/parent::CLASS_DEF[not(EXTENDS_CLAUSE)])
+                                          or SLIST/*[1][self::LITERAL_THROW]
+                                          or SLIST/*[1][self::LITERAL_RETURN]/EXPR/METHOD_CALL
+                                          or 'Object' = (//CLASS_DEF | //INTERFACE_DEF | //ENUM_DEF | //RECORD_DEF
+                                                 | //ANNOTATION_DEF | //TYPE_PARAMETER)/IDENT/@text]"/>
         </module>
-        <module name="FallThrough"/>
-        <module name="ModifierOrder"/>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="checks" value="EqualsHashCode"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('EqualsHashCode')]
+                                 /descendant-or-self::*"/>
+        </module>
+        <!-- The comment that says a case is meant to run into the next is the one Error Prone reads.
+             A case that ends in a switch of its own is left to CI: whether that one completes is
+             asked of its arrows as well, which this rule does not read. -->
+        <module name="FallThrough">
+            <property name="reliefPattern" value="(?i)\bfalls?.?through\b"/>
+        </module>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="checks" value="FallThrough"/>
+            <property name="query"
+                      value="//CASE_GROUP[preceding-sibling::CASE_GROUP[1]//LITERAL_SWITCH]/descendant-or-self::*"/>
+        </module>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="checks" value="FallThrough"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('FallThrough', 'fallthrough')]
+                                 /descendant-or-self::*"/>
+        </module>
         <module name="ArrayTypeStyle"/>
-        <module name="RegexpSinglelineJava">
-            <property name="format" value="\.to(Lower|Upper)Case\(\s*\)"/>
-            <property name="ignoreComments" value="true"/>
-            <property name="message"
-                      value="a case fold with no locale is the platform's, and on a Turkish one
-                             `INFO` lowercases to `ınfo`: pass Locale.ROOT"/>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="checks" value="ArrayTypeStyle"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('MixedArrayDimensions')]
+                                 /descendant-or-self::*"/>
+        </module>
+        <module name="MatchXpath">
+            <property name="id" value="StringCaseLocaleUsage"/>
+            <property name="query"
+                      value="//METHOD_CALL[not(ELIST/*)]/DOT/IDENT[last()][@text=('toLowerCase', 'toUpperCase')]
+                                [not(@text = //METHOD_DEF/IDENT/@text)]"/>
+            <message key="matchxpath.match"
+                     value="a case fold with no locale is the platform's, and on a Turkish one
+                            `INFO` lowercases to `ınfo`: pass Locale.ROOT
+                            (Error Prone StringCaseLocaleUsage)"/>
+        </module>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="id" value="StringCaseLocaleUsage"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('StringCaseLocaleUsage')]
+                                 /descendant-or-self::*"/>
         </module>
         <module name="MatchXpath">
             <property name="id" value="NonApiType"/>
             <property name="query"
                       value="(//METHOD_DEF | //CTOR_DEF)[not(parent::OBJBLOCK/parent::RECORD_DEF)]
-                             [not(MODIFIERS/ANNOTATION/IDENT[@text='Override'])]
+                             [not(MODIFIERS/ANNOTATION/(IDENT | DOT/IDENT[last()])/@text = 'Override')]
                              /(TYPE | PARAMETERS/PARAMETER_DEF[not(ELLIPSIS)]/TYPE)
                              //IDENT[@text=('ArrayList', 'LinkedList', 'HashSet', 'LinkedHashSet', 'TreeSet', 'HashMap', 'LinkedHashMap', 'TreeMap')]
+                             [if (parent::DOT)
+                              then preceding-sibling::*[1][self::DOT[IDENT[1]/@text = 'java'][IDENT[2]/@text = 'util']]
+                              else @text = //IMPORT/DOT[DOT[IDENT[1]/@text = 'java'][IDENT[2]/@text = 'util']]/IDENT/@text
+                                   and not(@text = (//CLASS_DEF | //INTERFACE_DEF | //ENUM_DEF | //RECORD_DEF
+                                                 | //ANNOTATION_DEF | //TYPE_PARAMETER)/IDENT/@text)]
                              [not(ancestor::*[./ARRAY_DECLARATOR])]
                              [not(ancestor::TYPE_LOWER_BOUNDS)]
-                             [not(ancestor::*[./MODIFIERS/ANNOTATION[./IDENT[@text='SuppressWarnings']]
-                                                                     [.//STRING_LITERAL[@text=('NonApiType', 'all')]]])]"/>
+                             [not(ancestor::ANNOTATION)]"/>
             <message key="matchxpath.match"
                      value="a parameter or a result named for the class that holds it ties every
                             caller to that class: take or return the List, Set or Map it is
                             (Error Prone NonApiType)"/>
         </module>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="id" value="NonApiType"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('NonApiType')]
+                                 /descendant-or-self::*"/>
+        </module>
         <!--
           An operand that is itself an operation of another precedence, written without
-          parentheses, where the two are both among `&&`, `||`, `&`, `|` and `^`, or where an
-          arithmetic operation is an operand of a shift. A parenthesised operand is a node of its
+          parentheses, where the two are both among `&&`, `||`, `&`, `|` and `^`, or where a
+          sum, a difference, a product or a quotient is an operand of a shift. A parenthesised operand is a node of its
           own to javac and is not asked; to Checkstyle the parentheses are the operand's siblings,
           so the one written just before it is what says it was parenthesised.
         -->
@@ -166,13 +262,20 @@
                                 [parent::LAND or parent::LOR or parent::BAND or parent::BOR or parent::BXOR]
                                 [local-name() != local-name(..)]
                                 [not(preceding-sibling::*[1][self::LPAREN])]
-                             | //*[self::PLUS or self::MINUS or self::STAR or self::DIV or self::MOD]
+                             | //*[self::PLUS or self::MINUS or self::STAR or self::DIV]
                                 [parent::SL or parent::SR or parent::BSR]
                                 [not(preceding-sibling::*[1][self::LPAREN])]"/>
             <message key="matchxpath.match"
                      value="an operation of another precedence written as an operand with no
                             parentheses reads as either grouping: write the parentheses
                             (Error Prone OperatorPrecedence)"/>
+        </module>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="id" value="OperatorPrecedence"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('OperatorPrecedence')]
+                                 /descendant-or-self::*"/>
         </module>
         <!--
           A reading of the clock that takes the zone from the machine without saying so: `now()`
@@ -184,15 +287,26 @@
         <module name="MatchXpath">
             <property name="id" value="JavaTimeDefaultTimeZone"/>
             <property name="query"
-                      value="//METHOD_CALL[not(ELIST/*)]
-                                [DOT[IDENT[1][@text=('LocalDate', 'LocalDateTime', 'LocalTime', 'MonthDay', 'OffsetDateTime', 'OffsetTime', 'Year', 'YearMonth', 'ZonedDateTime')]]
-                                    [IDENT[2][@text='now']]]
-                             | //METHOD_CALL[not(ELIST/*)]
-                                [DOT[IDENT[1][@text='Clock']][IDENT[2][@text='systemDefaultZone']]]"/>
+                      value="//METHOD_CALL[not(ELIST/*)]/DOT
+                                [IDENT[1]/@text = ('LocalDate', 'LocalDateTime', 'LocalTime', 'MonthDay', 'OffsetDateTime', 'OffsetTime', 'Year', 'YearMonth', 'ZonedDateTime')
+                                    and IDENT[2]/@text = 'now'
+                                 or IDENT[1]/@text = 'Clock' and IDENT[2]/@text = 'systemDefaultZone']
+                                [IDENT[1]/@text = //IMPORT/DOT[DOT[IDENT[1]/@text = 'java'][IDENT[2]/@text = 'time']]/IDENT/@text]
+                                [not(IDENT[1]/@text = (//CLASS_DEF | //INTERFACE_DEF | //ENUM_DEF | //RECORD_DEF
+                                                 | //ANNOTATION_DEF | //TYPE_PARAMETER | //LAMBDA | //VARIABLE_DEF
+                                                 | //PARAMETER_DEF | //PATTERN_VARIABLE_DEF | //RESOURCE
+                                                 | //RECORD_COMPONENT_DEF | //ENUM_CONSTANT_DEF)/IDENT/@text)]"/>
             <message key="matchxpath.match"
                      value="a reading of the clock with no zone takes the machine's without
                             saying so: pass ZoneId.systemDefault(), or a Clock
                             (Error Prone JavaTimeDefaultTimeZone)"/>
+        </module>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="id" value="JavaTimeDefaultTimeZone"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('JavaTimeDefaultTimeZone')]
+                                 /descendant-or-self::*"/>
         </module>
     </module>
 </module>

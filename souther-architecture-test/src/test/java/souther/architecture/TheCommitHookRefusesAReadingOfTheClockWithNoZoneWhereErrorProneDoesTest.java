@@ -70,4 +70,30 @@ class TheCommitHookRefusesAReadingOfTheClockWithNoZoneWhereErrorProneDoesTest {
                         }
                         """.formatted(i, expression)));
     }
+
+    /** Each is the members of a class whose file imports the clock's own classes. */
+    @Test
+    void aNameTheFileGivesToSomethingElseIsNotTheClocks(@TempDir Path dir) throws Exception {
+        assertEquals(List.of(), TheCommitHook.disagreements(dir, "JavaTimeDefaultTimeZone",
+                "JavaTimeDefaultTimeZone", List.of(
+                        refusedByBoth("the date that is imported", "Object f() { return LocalDate.now(); }"),
+                        acceptedByBoth("a class of the file's own",
+                                "static class LocalDate { static LocalDate now() { return null; } }\n"
+                                        + "    Object f() { return LocalDate.now(); }"),
+                        acceptedByBoth("a clock of the file's own",
+                                "static class Clock { static Clock systemDefaultZone() { return null; } }\n"
+                                        + "    Object f() { return Clock.systemDefaultZone(); }"),
+                        acceptedByBoth("a parameter",
+                                "static class Counter { int now() { return 1; } }\n"
+                                        + "    int f(Counter Year) { return Year.now(); }")),
+                (i, members) -> """
+                        import java.time.Clock;
+                        import java.time.LocalDate;
+                        import java.time.Year;
+
+                        final class Fixture%d {
+                            %s
+                        }
+                        """.formatted(i, members)));
+    }
 }
