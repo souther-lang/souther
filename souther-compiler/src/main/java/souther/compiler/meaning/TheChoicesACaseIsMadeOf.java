@@ -319,7 +319,7 @@ public final class TheChoicesACaseIsMadeOf {
                     }
                 }
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
 
         /**

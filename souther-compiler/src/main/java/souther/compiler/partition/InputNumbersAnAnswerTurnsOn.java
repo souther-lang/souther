@@ -315,7 +315,7 @@ public final class InputNumbersAnAnswerTurnsOn {
                 }
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private static ExactRatio coefficientOf(LinearForm<Quantity> form, NumericTerm term) {
@@ -377,7 +377,7 @@ public final class InputNumbersAnAnswerTurnsOn {
         if (looked.cutShort()) {
             stoppedBy.add(lookedFigure);
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private static ExactRatio plusOne(ExactRatio value) {
@@ -408,7 +408,7 @@ public final class InputNumbersAnAnswerTurnsOn {
         }
         out.add(ExactRatio.ZERO);
         out.add(ExactRatio.ONE);
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** {@code pool} without repeats and without what the way does not allow, in the order it was

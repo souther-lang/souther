@@ -5,6 +5,7 @@ import souther.compiler.inputs.NumericTerm;
 import souther.compiler.types.ModelOccurrence;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -112,6 +113,6 @@ public record DerivedValue(AuthoredLine line, List<ModelOccurrence> copies) {
         for (ModelOccurrence copy : by.readAt()) {
             out.add(new Cut(new Reading(by.authoredLine(), copy), place, form, by));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 }

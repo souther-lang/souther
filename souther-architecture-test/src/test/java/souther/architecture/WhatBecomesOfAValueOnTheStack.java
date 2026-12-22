@@ -35,6 +35,7 @@ import java.lang.classfile.instruction.ThrowInstruction;
 import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -311,7 +312,7 @@ final class WhatBecomesOfAValueOnTheStack {
                 out.add(placeOf(placed, handler.handler()));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private static Map<Label, Integer> placesOf(List<CodeElement> elements) {

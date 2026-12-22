@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -162,7 +163,7 @@ class EveryPositionOfATypeIsRewrittenTest {
         for (Class<?> under : permitted) {
             out.addAll(constructorsOf(under));
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     private static Set<Class<?>> classesOf(List<Type> samples) {

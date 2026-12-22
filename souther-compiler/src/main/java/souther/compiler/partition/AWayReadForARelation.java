@@ -703,7 +703,7 @@ final class AWayReadForARelation {
             }
             OrderedRuns its = form == null ? null : left.runs().get(form);
             if (its == null) {
-                return every;
+                return Collections.unmodifiableList(every);
             }
             OrderedInterval way = its.hull();
             int before = 0;
@@ -726,7 +726,7 @@ final class AWayReadForARelation {
                 }
             }
             found.sort(Integer::compare);
-            return found;
+            return Collections.unmodifiableList(found);
         }
 
         /** Lowest first, no end lowest of all ({@link Endpoint#lower}). */

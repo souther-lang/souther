@@ -2548,7 +2548,7 @@ final class ContainersAddingUp {
                 }
                 out.put(decided.get(r), at.get(i));
             }
-            return out;
+            return Collections.unmodifiableMap(out);
         }
 
         /** What of this compiler's the values {@link #besideFor} hands out met, as last read. */

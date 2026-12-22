@@ -12,6 +12,7 @@ import souther.compiler.query.PartitionEvidence;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -189,7 +190,7 @@ class AnElementsCaseMatchedInAClosureIsPairedWithTheListsLengthTest {
                 for (Generator.GeneratedRow row : generated.candidates()) {
                     out.add(row.inputs().getFirst().text());
                 }
-                return out;
+                return Collections.unmodifiableList(out);
             }
         }
         throw new AssertionError("nothing is owed at " + classes + ": " + said);

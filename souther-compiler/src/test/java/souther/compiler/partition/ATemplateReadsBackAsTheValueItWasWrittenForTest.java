@@ -9,6 +9,7 @@ import souther.compiler.numeric.Text;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -49,6 +50,6 @@ class ATemplateReadsBackAsTheValueItWasWrittenForTest {
         if (carrier == Carrier.DENSE) {
             out.add(new Count(new BigDecimal("-1.25")));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 }

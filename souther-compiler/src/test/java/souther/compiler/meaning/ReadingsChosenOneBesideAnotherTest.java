@@ -6,6 +6,7 @@ import souther.compiler.inputs.TermPath;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -557,7 +558,7 @@ class ReadingsChosenOneBesideAnotherTest {
         }
         Set<Proposition> out = new LinkedHashSet<>(all.getFirst());
         all.forEach(out::retainAll);
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /** What the fold reads as held on every way is what every way holds, at every case. */

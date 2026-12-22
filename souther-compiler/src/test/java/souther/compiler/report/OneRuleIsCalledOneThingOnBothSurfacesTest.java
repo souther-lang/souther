@@ -23,6 +23,7 @@ import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.ValueName;
 import souther.compiler.types.WrittenOwner;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -112,7 +113,7 @@ class OneRuleIsCalledOneThingOnBothSurfacesTest {
         for (Class<?> each : permits) {
             out.addAll(kindsOf(each));
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

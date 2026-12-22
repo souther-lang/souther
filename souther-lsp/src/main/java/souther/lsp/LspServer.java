@@ -35,6 +35,7 @@ import java.io.OutputStream;
 import java.time.Clock;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -543,7 +544,7 @@ public final class LspServer {
         for (DocumentSymbol s : analyzer.documentSymbols(uri, text)) {
             out.add(symbolJson(s));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private Object symbolJson(DocumentSymbol s) {

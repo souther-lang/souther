@@ -14,6 +14,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -293,7 +294,7 @@ class ACanonicalPublicationOrderIsCompleteAndOnePerKindTest {
             for (Incompleteness.Code code : Incompleteness.Code.values()) {
                 out.add(anObservationOf(code));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
         if (arm == ReadingGap.ReachNotRead.class) {
             // One per word, whatever figure it was met at: the figure is where it was met.
@@ -301,7 +302,7 @@ class ACanonicalPublicationOrderIsCompleteAndOnePerKindTest {
             for (ReadingGap.ReachNotRead.Why why : ReadingGap.ReachNotRead.Why.values()) {
                 out.add(new ReadingGap.ReachNotRead(why));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
         if (arm == ReadingGap.CasesNotWorkedOut.class) {
             // One, whatever figures it was met at.
@@ -335,7 +336,7 @@ class ACanonicalPublicationOrderIsCompleteAndOnePerKindTest {
             for (List<Object> each : combinations) {
                 out.add(arm.getDeclaredConstructor(types).newInstance(each.toArray()));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
         return fail(arm.getSimpleName() + " holds more than names of something finite, so the"
                 + " values it has are not something this can count: say here how they are");

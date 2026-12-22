@@ -4,6 +4,7 @@ import souther.compiler.inputs.Quantities;
 import souther.compiler.meaning.Proposition;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -217,7 +218,7 @@ public final class CasesTheRowsTook {
             casesOfTheOrdersOf(stated, row, out);
         });
         out.retainAll(owed);
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

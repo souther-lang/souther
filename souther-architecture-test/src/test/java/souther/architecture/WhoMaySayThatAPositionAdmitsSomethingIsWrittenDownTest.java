@@ -18,6 +18,7 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -1143,7 +1144,7 @@ class WhoMaySayThatAPositionAdmitsSomethingIsWrittenDownTest {
                     out.add(handle.methodName());
                 }
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
         return List.of();
     }

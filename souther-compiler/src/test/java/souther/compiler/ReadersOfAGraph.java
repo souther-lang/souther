@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -225,7 +226,7 @@ public final class ReadersOfAGraph {
         int half = asks.size() / 2;
         slow.addAll(past(visits, asks.subList(0, half)));
         slow.addAll(past(visits, asks.subList(half, asks.size())));
-        return slow;
+        return Collections.unmodifiableSet(slow);
     }
 
     /**

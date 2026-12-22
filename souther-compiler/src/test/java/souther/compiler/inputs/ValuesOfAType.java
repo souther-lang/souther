@@ -17,6 +17,7 @@ import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -245,7 +246,7 @@ final class ValuesOfAType {
             for (Class<?> member : c.getPermittedSubclasses()) {
                 out.addAll(of(member));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
         throw new AssertionError("no value of " + c.getName() + " can be made here: it is not a"
                 + " record, a sealed type or an enum, and nothing says how one is made");

@@ -2308,7 +2308,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                 out.put(together.get(at).number(), value);
             }
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**
@@ -4699,7 +4699,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                 out.put(sides.get(at).number(), side);
             }
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /** Whether the way's reading of the side at {@code at} settles it at whole numbers, which is
@@ -9636,7 +9636,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                 out.add(new WhatARelationLeavesUndivided.JointSupport(members, together));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -11430,7 +11430,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                     }
                 });
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
         if (side.picked() != null) {
             return List.of(FilingCoordinate.of(new NumericTerm.ValueOf(side.picked().element())));
@@ -11443,7 +11443,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         if (side.kept().seed() instanceof Quantity.KeptSoFar.Seed.OfTheInput(var from)) {
             out.add(FilingCoordinate.of(from));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -11604,7 +11604,7 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         out.set(pair.second(), WhatARelationLeavesUndivided.leavesByTheirDifference(terms, 1,
                 pair.beside(), relation, held.statements(), FilingCoordinate::sharesAPlaceWith,
                 greatestOf(on), operations, pair.standing(), sizesAreRowsComputed, holes));
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

@@ -30,6 +30,7 @@ import souther.compiler.values.Value;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -1000,7 +1001,7 @@ public final class CountWitnesses {
                 }
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

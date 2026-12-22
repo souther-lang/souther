@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -402,7 +403,7 @@ public final class DocumentShape {
             if (of.has("required")) {
                 of.get("required").forEach(each -> out.add(each.asString()));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
 
         /**
@@ -428,7 +429,7 @@ public final class DocumentShape {
             for (JsonNode each : not.get("anyOf")) {
                 out.addAll(required(each));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
 
         /** Every keyword of this schema object, held to what this walk was taught. */

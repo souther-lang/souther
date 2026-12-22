@@ -161,7 +161,7 @@ public final class Sameness<A> {
         }
         Set<Block<A>> out = new LinkedHashSet<>();
         block.members().forEach(each -> out.add(blockOf(each)));
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

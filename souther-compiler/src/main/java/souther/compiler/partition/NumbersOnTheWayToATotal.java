@@ -28,6 +28,7 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +99,7 @@ final class NumbersOnTheWayToATotal {
         List<Core> shifts = new ArrayList<>();
         Core.forEachChild(Core.withoutStanding(node), date -> shifts.addAll(
                 InputNumber.theShiftsATakingOfItStandsFor(date, at, read.rules())));
-        return shifts;
+        return Collections.unmodifiableList(shifts);
     }
 
     /**

@@ -25,6 +25,7 @@ import souther.compiler.types.WrittenTypeMeaning;
 import souther.compiler.types.TypeSymbols;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -1259,7 +1260,7 @@ public final class TypeOps {
         }
         onThePath.remove(named);
         out.add(data);
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

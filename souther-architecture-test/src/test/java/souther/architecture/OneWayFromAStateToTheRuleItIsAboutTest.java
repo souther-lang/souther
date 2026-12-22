@@ -13,6 +13,7 @@ import java.lang.classfile.attribute.RecordComponentInfo;
 import java.lang.classfile.attribute.SignatureAttribute;
 import java.lang.reflect.AccessFlag;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -425,7 +426,7 @@ class OneWayFromAStateToTheRuleItIsAboutTest {
                             new Given(bounded.boundType(), below, givenToBelow));
                 }
             }
-            return out;
+            return Collections.unmodifiableMap(out);
         }
 
         /**

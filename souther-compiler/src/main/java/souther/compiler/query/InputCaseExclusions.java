@@ -7,6 +7,7 @@ import souther.compiler.inputs.Position;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.types.TypeSymbol;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -63,9 +64,10 @@ public sealed interface InputCaseExclusions {
             if (stands == null) {
                 return Set.of();   // nothing was read about the position, so nothing is proven of it
             }
-            return declared.stream()
+            Set<TypeSymbol> refused = declared.stream()
                     .filter(each -> stands.admissionOf(each) instanceof Admits.Refused)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
+            return Collections.unmodifiableSet(refused);
         }
     }
 

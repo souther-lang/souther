@@ -97,6 +97,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -326,7 +327,7 @@ public final class Analyzer {
                     LspDiagnostic.ERROR, e.code().name(),
                     Messages.render(e.said(), EDITOR_LANGUAGE)));
         }
-        return found;
+        return Collections.unmodifiableList(found);
     }
 
     /**
@@ -970,7 +971,7 @@ public final class Analyzer {
                 out.add(new CodeLens(lensAnchorRange(texts, behavior.pos()), title));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -1118,7 +1119,7 @@ public final class Analyzer {
         List<CodeAction> out = new ArrayList<>();
         Reading reading = readingOf(uri, text, graph.isOpen(uri));
         if (!reading.parses()) {
-            return out;   // a semantic answer needs a clean parse
+            return Collections.unmodifiableList(out);   // a semantic answer needs a clean parse
         }
         try {
             Compilation compilation = compileOf(graph);
@@ -1127,7 +1128,7 @@ public final class Analyzer {
         } catch (RuntimeException | StackOverflowError _) {
             return List.of();   // nothing to offer, which is an answer; the diagnose says what broke
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -1894,7 +1895,7 @@ public final class Analyzer {
         for (WrittenName at : written) {
             nameAt(at, declaringFile(compilation, target, uri), graph).ifPresent(out::add);
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** The file a value's declaration is in where its position does not name one. */
@@ -2130,7 +2131,7 @@ public final class Analyzer {
         for (String keyword : CstLexer.keywords()) {
             byLabel.putIfAbsent(keyword, new CompletionItem(keyword, CompletionItem.KEYWORD, null));
         }
-        return new ArrayList<>(byLabel.values());
+        return Collections.unmodifiableList(new ArrayList<>(byLabel.values()));
     }
 
     /**
@@ -3910,7 +3911,7 @@ public final class Analyzer {
             for (Diagnostic d : e.diagnostics()) {
                 out.add(fromDiagnostic(text, laidOut, d));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
         return List.of(new LspDiagnostic(theHeadOfTheDocument(), LspDiagnostic.ERROR, null,
                 cleanMessage(e.getMessage())));

@@ -295,7 +295,7 @@ sealed interface StatedByClauses {
                     out.add(position);
                 }
             });
-            return out;
+            return Collections.unmodifiableSet(out);
         }
 
         /** The same end reached two ways, which is what a conjunction of two parts comes to. */

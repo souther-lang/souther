@@ -14,6 +14,7 @@ import souther.compiler.types.ReachName;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -301,7 +302,7 @@ public record ElementBindings(Map<BindingId, List<HeldIn>> containers,
                 each.written().ifPresent(by::add);
             }
         }
-        return by;
+        return Collections.unmodifiableSet(by);
     }
 
     public boolean isEmpty() {

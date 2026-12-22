@@ -11,6 +11,7 @@ import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,7 +115,7 @@ final class RowAims {
                 out.add(number);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private static boolean meets(ExactRatio constant, ExactRatio weight, Rel rel,

@@ -5,6 +5,7 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.ValueName;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -110,7 +111,7 @@ public record AnswerDependencies(Map<ReachName.Declaration, Set<Integer>> bySlot
         }
         Set<Integer> out = new LinkedHashSet<>();
         dependsOn(written.expr(), params, bySlot::get, new LinkedHashMap<>(), NamedCallables.NONE, out);
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

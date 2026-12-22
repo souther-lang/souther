@@ -12,6 +12,7 @@ import souther.compiler.query.Front;
 import souther.compiler.source.SourceId;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,7 +66,7 @@ final class WrittenEnsures {
                 out.put(spec.name(), written);
             }
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**

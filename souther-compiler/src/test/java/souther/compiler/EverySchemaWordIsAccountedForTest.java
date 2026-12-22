@@ -81,6 +81,7 @@ import souther.compiler.publish.ThroughStepWord;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.ValueName;
 
+import java.util.Collections;
 import java.util.Optional;
 
 import tools.jackson.databind.JsonNode;
@@ -1722,7 +1723,7 @@ class EverySchemaWordIsAccountedForTest {
         for (Class<?> each : permitted) {
             out.addAll(armsOf(each));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** Every enumerated field of the schema is either held above or named as the exception. */
@@ -1906,9 +1907,10 @@ class EverySchemaWordIsAccountedForTest {
             throw new IllegalArgumentException(source.getSimpleName()
                     + " is not an enum, so a vocabulary over it has to write its words out");
         }
-        return Arrays.stream(constants)
+        Set<String> words = Arrays.stream(constants)
                 .map(constant -> AdequacyReport.word((Enum<?>) constant))
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        return Collections.unmodifiableSet(words);
     }
 
     /**

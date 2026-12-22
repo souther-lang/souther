@@ -9,6 +9,7 @@ import souther.compiler.numeric.WholeNumberRuns;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,7 +119,7 @@ public sealed interface Standing {
                 out.add(WholeNumberRuns.one(r, r));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

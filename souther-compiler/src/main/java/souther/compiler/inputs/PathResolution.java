@@ -1,6 +1,7 @@
 package souther.compiler.inputs;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
@@ -203,7 +204,7 @@ sealed interface PathResolution {
                 out.add(both);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** The alternatives a value stands at or is made of, or null where it came from none. */

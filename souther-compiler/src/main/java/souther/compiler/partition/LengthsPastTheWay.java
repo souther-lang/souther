@@ -13,6 +13,7 @@ import net.unit8.notation199x.pattern.PatternMeaning;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -202,7 +203,7 @@ final class LengthsPastTheWay {
             if (most.compareTo(LONGEST) < 0) {
                 out.add(ValuesWithin.longerThan(ValueSet.ANY, most.longValueExact()));
             }
-            return out;
+            return Collections.unmodifiableList(out);
         }
 
         /** The most a pattern of these lengths counts: none at the longest string, which no string

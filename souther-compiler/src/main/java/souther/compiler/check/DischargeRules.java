@@ -18,6 +18,7 @@ import souther.compiler.types.ValueName;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -444,7 +445,7 @@ final class DischargeRules {
                 containers.add(argument);
             }
         }
-        return containers;
+        return Collections.unmodifiableList(containers);
     }
 
     /** Where {@code call} reads the container it states its predicate of, or null where it is not a

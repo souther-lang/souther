@@ -2918,7 +2918,7 @@ public final class InputReads {
             }
             out.add(written.get());
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

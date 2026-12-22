@@ -8,6 +8,7 @@ import souther.compiler.partition.OneOfEach.Walked;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -495,7 +496,7 @@ class TheWaysOfConditionsOfSeveralWaysAreTheirGroupsAddedUpTest {
                 out.add(new WrittenOut(way.asks(), taken));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** Whether some value is left at every position {@code asked} asks of. */

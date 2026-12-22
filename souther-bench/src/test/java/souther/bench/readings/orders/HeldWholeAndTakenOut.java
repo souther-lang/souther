@@ -263,7 +263,7 @@ public final class HeldWholeAndTakenOut {
         if (holder.toArray(target) != target) {
             return List.of();
         }
-        return new ArrayList<>(target[0]);
+        return Collections.unmodifiableList(new ArrayList<>(target[0]));
     }
 
     @SuppressWarnings("unchecked")

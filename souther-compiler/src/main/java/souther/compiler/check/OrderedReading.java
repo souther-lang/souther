@@ -194,7 +194,7 @@ final class OrderedReading {
                 out.add(each);
             }
         });
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /** A leaf this reading could not follow, which leaves every position where it was. */

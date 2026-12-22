@@ -2362,11 +2362,11 @@ final class Predicates {
         List<FactSubject> keys = new ArrayList<>();
         keys.add(written);
         if (!(Core.withoutStanding(inv) instanceof Core.PreservedCall call)) {
-            return keys;
+            return Collections.unmodifiableList(keys);
         }
         Carrying carried = DischargeRules.carried(call);
         if (carried == null) {
-            return keys;
+            return Collections.unmodifiableList(keys);
         }
         // The predicate over each container the one it names was built from. The container is the
         // construction's own expression, so the operations peeled off are the ones the body wrote.
@@ -2390,7 +2390,7 @@ final class Predicates {
             stated = next;
             container = source;
         }
-        return keys;
+        return Collections.unmodifiableList(keys);
     }
 
     /**

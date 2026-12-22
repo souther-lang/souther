@@ -7,6 +7,7 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -265,6 +266,6 @@ class AScopeOfAModelStillHoldsWhatItCouldNotAnswerTest {
         for (Adequacy.DeclaredDebt each : module.owedByDeclarations().owed().owed()) {
             out.put(each.debt().point(), each);
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 }

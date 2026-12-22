@@ -19,6 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,7 +104,7 @@ class EveryKindOfRuleADocumentCanNameHasAnIdentityAndAWordTest {
         for (Class<?> each : permits) {
             out.addAll(kindsOf(each));
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     @Test

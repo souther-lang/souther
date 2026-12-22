@@ -6,6 +6,7 @@ import souther.compiler.numeric.Rel;
 import souther.compiler.regex.WhatAStringSaysOfItsLength;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,7 +100,7 @@ record NumericConstraint(LinearForm<FactSubject> form, Rel rel)
                 out.add(new NumericConstraint(new LinearForm<>(weakest, first.getKey()), Rel.LE));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** What {@code condition} of the lengths of strings, each named by an atom, states as a

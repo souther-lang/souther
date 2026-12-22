@@ -29,6 +29,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -887,7 +888,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                 out.add(new PassedConstruction(states, construction.pos(), each.clause()));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

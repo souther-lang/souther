@@ -20,6 +20,7 @@ import souther.compiler.observe.WorkFigure;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -1472,7 +1473,7 @@ public final class WhatARelationLeavesUndivided {
                 return Map.of();
             }
         }
-        return at;
+        return Collections.unmodifiableMap(at);
     }
 
     /** The term called {@code key} cut to the values a row that gets past {@code sum} takes, or
@@ -2008,7 +2009,7 @@ public final class WhatARelationLeavesUndivided {
             out.add(new WholeRun(least.negate().add(BigInteger.ONE), null));
             out.add(new WholeRun(null, least.subtract(BigInteger.ONE)));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -3786,7 +3787,7 @@ public final class WhatARelationLeavesUndivided {
         }
         Set<P> out = new LinkedHashSet<>(terms.get(0).madeOf());
         out.addAll(terms.get(1).madeOf());
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

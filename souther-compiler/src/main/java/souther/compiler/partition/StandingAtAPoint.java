@@ -1096,7 +1096,7 @@ public final class StandingAtAPoint {
                     firstNotReadAfter = firstNotReadHere;
                 }
             }
-            return out;
+            return Collections.unmodifiableMap(out);
         }
 
         /**

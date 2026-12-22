@@ -3486,7 +3486,7 @@ final class Pullback {
                     out.add(StopEvidence.OnAnArm.takenWhere(taken, stops));
                 }
             });
-            return out;
+            return Collections.unmodifiableList(out);
         }
 
         void tell(Relation relation, UndividedByARelation.Working told) {
@@ -4362,7 +4362,7 @@ final class Pullback {
                     new ClauseOfAConstruction.Held(clauses.inOrder().get(each).clause()),
                     reading.pulled(new Derivation.ItWasBuilt(List.of(holds.get(each))))));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -13579,7 +13579,7 @@ final class Pullback {
             }
             out.add(each.get());
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
