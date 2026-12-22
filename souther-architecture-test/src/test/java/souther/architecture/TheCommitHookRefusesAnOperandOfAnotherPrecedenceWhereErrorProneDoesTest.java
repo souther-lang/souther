@@ -53,7 +53,7 @@ class TheCommitHookRefusesAnOperandOfAnotherPrecedenceWhereErrorProneDoesTest {
     @Test
     void theHookStandsToErrorProneAsEachCaseSays(@TempDir Path dir) throws Exception {
         assertEquals(List.of(), TheCommitHook.disagreements(dir, "OperatorPrecedence",
-                "OperatorPrecedence", CASES, (i, expression) -> """
+                CASES, (i, expression) -> """
                         final class Fixture%d {
                             Object f(boolean a, boolean b, boolean c, boolean d, int x, int y, int z) {
                                 return %s;

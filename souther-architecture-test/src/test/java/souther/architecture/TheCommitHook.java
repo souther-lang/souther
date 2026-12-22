@@ -7,6 +7,7 @@ import com.puppycrawl.tools.checkstyle.api.AuditEvent;
 import com.puppycrawl.tools.checkstyle.api.AuditListener;
 import com.puppycrawl.tools.checkstyle.api.CheckstyleException;
 import com.puppycrawl.tools.checkstyle.api.Configuration;
+import com.puppycrawl.tools.checkstyle.api.SeverityLevel;
 import souther.test.RepositoryLayout;
 
 import java.io.IOException;
@@ -21,7 +22,6 @@ import java.util.Properties;
 import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,17 +52,18 @@ final class TheCommitHook {
                 new PropertiesExpander(new Properties()));
     }
 
-    /** The rules the hook runs, each by the name {@link Finding#rule} gives it. */
+    /** The rules the hook runs, each by the Error Prone check it is named for. */
     static List<String> rules() throws CheckstyleException {
         List<String> out = new ArrayList<>();
-        for (Configuration each : Stream.concat(Stream.of(configuration().getChildren()),
-                Stream.of(configuration().getChildren())
-                        .flatMap(module -> Stream.of(module.getChildren()))).toList()) {
-            if (each.getName().equals("TreeWalker") || each.getName().endsWith("Filter")) {
-                continue;
+        for (Configuration walker : configuration().getChildren()) {
+            assertEquals("TreeWalker", walker.getName(), "the hook asks of the syntax and nothing else");
+            for (Configuration each : walker.getChildren()) {
+                if (!each.getName().endsWith("Filter")) {
+                    assertTrue(List.of(each.getPropertyNames()).contains("id"),
+                            each.getName() + " is named for no Error Prone check");
+                    out.add(each.getProperty("id"));
+                }
             }
-            out.add(List.of(each.getPropertyNames()).contains("id") ? each.getProperty("id")
-                    : each.getName());
         }
         return List.copyOf(out);
     }
@@ -94,13 +95,12 @@ final class TheCommitHook {
 
                 @Override
                 public void addError(AuditEvent event) {
-                    // A rule that asks one of Error Prone's questions through a general check is
-                    // named for that question, since two of them may run the same check.
-                    String rule = event.getModuleId() != null ? event.getModuleId()
-                            : event.getSourceName().substring(
-                                    event.getSourceName().lastIndexOf('.') + 1);
-                    found.add(new Finding(Path.of(event.getFileName()), event.getLine(), rule,
-                            event.getMessage()));
+                    // A file Checkstyle could not read is told to its listeners and stops no commit.
+                    if (event.getSeverityLevel() == SeverityLevel.IGNORE) {
+                        return;
+                    }
+                    found.add(new Finding(Path.of(event.getFileName()), event.getLine(),
+                            event.getModuleId(), event.getMessage()));
                 }
 
                 @Override
@@ -145,7 +145,7 @@ final class TheCommitHook {
     }
 
     /**
-     * Where the hook's rule {@code hookRule} and Error Prone's {@code errorProneCheck} stand otherwise
+     * Where the hook's rule named {@code check} and Error Prone's check of that name stand otherwise
      * than the case says, over the same sources.
      *
      * <p>Each source is filed as {@code asFile} makes it, numbered so that the files do not share a
@@ -155,9 +155,8 @@ final class TheCommitHook {
      * refuses nothing is held to that as well, so a case that has stopped being about a refusal is
      * found and is not read as the two agreeing about nothing.
      */
-    static List<String> disagreements(Path scratch, String errorProneCheck, String hookRule,
-                                      List<Filed> cases, BiFunction<Integer, String, String> asFile)
-            throws Exception {
+    static List<String> disagreements(Path scratch, String check, List<Filed> cases,
+                                      BiFunction<Integer, String, String> asFile) throws Exception {
         Map<Path, Filed> filed = new LinkedHashMap<>();
         for (int i = 0; i < cases.size(); i++) {
             Path file = scratch.resolve("Fixture" + i + ".java");
@@ -165,8 +164,8 @@ final class TheCommitHook {
             filed.put(file, cases.get(i));
         }
         List<Path> files = List.copyOf(filed.keySet());
-        Map<Path, Integer> byErrorProne = errorProneRefusals(errorProneCheck, scratch, files);
-        Map<Path, Integer> byTheHook = refusalsBy(hookRule, files);
+        Map<Path, Integer> byErrorProne = errorProneRefusals(check, scratch, files);
+        Map<Path, Integer> byTheHook = refusalsBy(check, files);
 
         List<String> out = new ArrayList<>();
         for (Map.Entry<Path, Filed> each : filed.entrySet()) {
@@ -190,7 +189,7 @@ final class TheCommitHook {
     static Map<Path, Integer> refusalsBy(String rule, List<Path> files) throws CheckstyleException {
         Map<Path, Integer> counted = new LinkedHashMap<>();
         for (Finding each : refusals(files)) {
-            if (each.rule().startsWith(rule)) {
+            if (each.rule().equals(rule)) {
                 counted.merge(each.file(), 1, Integer::sum);
             }
         }

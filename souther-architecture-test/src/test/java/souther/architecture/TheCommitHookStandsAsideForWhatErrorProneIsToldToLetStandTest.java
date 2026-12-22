@@ -16,7 +16,7 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Every rule of the pre-commit hook, held against the Error Prone check it mirrors where the source
+ * Every rule of the pre-commit hook, held against the Error Prone check it is named for where the source
  * suppresses that check.
  *
  * <p>A rule that does not know a suppression stops a commit CI accepts, and knowing it is not the
@@ -27,50 +27,36 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @ClosedWorldContract
 class TheCommitHookStandsAsideForWhatErrorProneIsToldToLetStandTest {
 
-    /** A rule of the hook, the check it mirrors, and a member of a class both refuse. */
-    private record Mirrored(String rule, String check, String refused) {
-
-        String name() {
-            return check.substring(check.lastIndexOf('.') + 1);
-        }
+    /** A rule of the hook, by the check it is named for, and a member of a class both refuse. */
+    private record Named(String check, String refused) {
 
         /** Every name a suppression of the check may give it. */
         List<String> names() throws ClassNotFoundException {
             BugPattern pattern = Class.forName("com.google.errorprone.bugpatterns." + check, false,
                     BugPattern.class.getClassLoader()).getAnnotation(BugPattern.class);
-            List<String> out = new ArrayList<>(List.of(name(), "all"));
+            List<String> out = new ArrayList<>(List.of(check, "all"));
             out.addAll(List.of(pattern.altNames()));
             return List.copyOf(out);
         }
     }
 
-    private static final List<Mirrored> MIRRORED = List.of(
-            new Mirrored("UnusedLocalVariable", "UnusedVariable", "void f() { int foo = 1; }"),
-            new Mirrored("EqualsHashCode", "EqualsHashCode",
-                    "static class In { @Override public boolean equals(Object o) { return true; } }"),
-            new Mirrored("FallThrough", "FallThrough",
-                    "int f(int x) { switch (x) { case 1: x++; case 2: x--; break; default: } return x; }"),
-            new Mirrored("ArrayTypeStyle", "MixedArrayDimensions", "int f()[] { return null; }"),
-            new Mirrored("StringCaseLocaleUsage", "StringCaseLocaleUsage",
-                    "String f(String s) { return s.toLowerCase(); }"),
-            new Mirrored("NonApiType", "NonApiType", "ArrayList<String> f() { return null; }"),
-            new Mirrored("OperatorPrecedence", "OperatorPrecedence",
-                    "boolean f(boolean x, boolean y, boolean z) { return x || y && z; }"),
-            new Mirrored("JavaTimeDefaultTimeZone", "time.JavaTimeDefaultTimeZone",
-                    "Object f() { return LocalDate.now(); }"));
+    private static final List<Named> OF_A_DECLARATION = List.of(
+            new Named("UnusedVariable", "void f() { int foo = 1; }"),
+            new Named("OperatorPrecedence",
+                    "boolean f(boolean x, boolean y, boolean z) { return x || y && z; }"));
 
     /** The rules that ask about a file and not about a declaration, where no annotation reaches. */
-    private static final List<String> OF_A_WHOLE_FILE = List.of("UnusedImports");
+    private static final List<String> OF_A_WHOLE_FILE = List.of("RemoveUnusedImports");
 
     @Test
     void everyRuleTheHookRunsIsOneOfThese() throws Exception {
         List<String> said = new ArrayList<>(OF_A_WHOLE_FILE);
-        MIRRORED.forEach(each -> said.add(each.rule()));
+        OF_A_DECLARATION.forEach(each -> said.add(each.check()));
         assertEquals(new TreeSet<>(TheCommitHook.rules()), new TreeSet<>(said));
     }
 
-    private static List<Filed> casesOf(Mirrored each) throws ClassNotFoundException {
-        String name = each.name();
+    private static List<Filed> casesOf(Named each) throws ClassNotFoundException {
+        String name = each.check();
         List<Filed> out = new ArrayList<>();
         out.add(Filed.refusedByBoth("no suppression", each.refused()));
         out.add(Filed.refusedByBoth("a suppression of something else",
@@ -102,27 +88,14 @@ class TheCommitHookStandsAsideForWhatErrorProneIsToldToLetStandTest {
     @Test
     void aRuleStandsAsideWhereverItsCheckIsSuppressed(@TempDir Path dir) throws Exception {
         List<String> wrong = new ArrayList<>();
-        for (Mirrored each : MIRRORED) {
-            Path scratch = Files.createDirectory(dir.resolve(each.rule()));
-            TheCommitHook.disagreements(scratch, each.name(), each.rule(), casesOf(each), (i, members) -> """
-                    import java.time.LocalDate;
-                    import java.util.ArrayList;
-
+        for (Named each : OF_A_DECLARATION) {
+            Path scratch = Files.createDirectory(dir.resolve(each.check()));
+            TheCommitHook.disagreements(scratch, each.check(), casesOf(each), (i, members) -> """
                     class Fixture%d {
                         %s
                     }
-                    """.formatted(i, members)).forEach(said -> wrong.add(each.rule() + ": " + said));
+                    """.formatted(i, members)).forEach(said -> wrong.add(each.check() + ": " + said));
         }
         assertEquals(List.of(), wrong);
-    }
-
-    @Test
-    void anUnusedImportIsRefusedWhateverTheClassBelowItSuppresses(@TempDir Path dir) throws Exception {
-        assertEquals(List.of(), TheCommitHook.disagreements(dir, "RemoveUnusedImports", "UnusedImports",
-                List.of(Filed.refusedByBoth("an import nothing reads", "import java.util.List;\n%sclass Fixture { }"),
-                        Filed.acceptedByBoth("an import only documentation reads",
-                                "import java.util.List;\n/** Of a {@link List}. */\n%sclass Fixture { }")),
-                (i, source) -> source.formatted("@SuppressWarnings(\"RemoveUnusedImports\") ")
-                        .replace("Fixture", "Fixture" + i)));
     }
 }

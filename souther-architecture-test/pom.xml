@@ -115,8 +115,8 @@
             <version>${checkstyle.version}</version>
             <scope>test</scope>
         </dependency>
-        <!-- The Error Prone the lint build runs, at the version it runs: the hook's rule for
-             NonApiType is held against the check itself, which is run over the same sources. -->
+        <!-- The Error Prone the lint build runs, at the version it runs: each of the hook's
+             rules is held against the check it is named for, run over the same sources. -->
         <dependency>
             <groupId>com.google.errorprone</groupId>
             <artifactId>error_prone_core</artifactId>

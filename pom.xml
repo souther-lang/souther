@@ -650,10 +650,7 @@
                                      may be split or whether a boundary is being crossed. Raised
                                      to an error so that the next one stops the build it arrived
                                      in. The check reads documentation too, so an import only a
-                                     {@link} mentions is not one of these.
-                                     MixedArrayDimensions ships as a suggestion too, and is raised
-                                     for the same reason: the commit hook refuses an array written
-                                     `int x[]`, and what the hook refuses this build refuses. -->
+                                     {@link} mentions is not one of these. -->
                                 <!-- Off, because what each reports this compiler writes on purpose
                                      and the check cannot be told so:
                                      ReferenceEquality — identity is the question a rewrite, an enum
@@ -725,7 +722,7 @@
                                      -Werror one switch a run, each run naming a switch the one
                                      before had not; as an error it is said where it is found, as
                                      the others above are. -->
-                                <arg>-Xplugin:ErrorProne -Xep:UnicodeInCode:OFF -Xep:BadInstanceof:OFF -Xep:ReferenceEquality:OFF -Xep:StringSplitter:OFF -Xep:UnnecessaryParentheses:OFF -Xep:BooleanLiteral:OFF -Xep:IdentityHashMapUsage:OFF -Xep:ClassInitializationDeadlock:OFF -Xep:ArrayRecordComponent:OFF -Xep:ImmutableEnumChecker:OFF -Xep:StringConcatToTextBlock:OFF -Xep:EffectivelyPrivate:OFF -Xep:VoidUsed:OFF -Xep:NotJavadoc:OFF -Xep:AvoidCommonTypeNames:OFF -Xep:InlineFormatString:OFF -Xep:RethrowReflectiveOperationExceptionAsLinkageError:OFF -Xep:JavaLocalTimeGetNano:OFF -Xep:JavaLocalDateTimeGetNano:OFF -Xep:RemoveUnusedImports:ERROR -Xep:MixedArrayDimensions:ERROR -Xep:ObjectToString:ERROR -Xep:DuplicateBranches:ERROR -Xep:UnusedVariable:ERROR -Xep:UnusedMethod:ERROR -Xep:SameNameButDifferent:ERROR -Xep:MissingOverride:ERROR -Xep:OperatorPrecedence:ERROR -Xep:StringCaseLocaleUsage:ERROR -Xep:RefactorSwitch:ERROR ${nullaway.args}</arg>
+                                <arg>-Xplugin:ErrorProne -Xep:UnicodeInCode:OFF -Xep:BadInstanceof:OFF -Xep:ReferenceEquality:OFF -Xep:StringSplitter:OFF -Xep:UnnecessaryParentheses:OFF -Xep:BooleanLiteral:OFF -Xep:IdentityHashMapUsage:OFF -Xep:ClassInitializationDeadlock:OFF -Xep:ArrayRecordComponent:OFF -Xep:ImmutableEnumChecker:OFF -Xep:StringConcatToTextBlock:OFF -Xep:EffectivelyPrivate:OFF -Xep:VoidUsed:OFF -Xep:NotJavadoc:OFF -Xep:AvoidCommonTypeNames:OFF -Xep:InlineFormatString:OFF -Xep:RethrowReflectiveOperationExceptionAsLinkageError:OFF -Xep:JavaLocalTimeGetNano:OFF -Xep:JavaLocalDateTimeGetNano:OFF -Xep:RemoveUnusedImports:ERROR -Xep:ObjectToString:ERROR -Xep:DuplicateBranches:ERROR -Xep:UnusedVariable:ERROR -Xep:UnusedMethod:ERROR -Xep:SameNameButDifferent:ERROR -Xep:MissingOverride:ERROR -Xep:OperatorPrecedence:ERROR -Xep:StringCaseLocaleUsage:ERROR -Xep:RefactorSwitch:ERROR ${nullaway.args}</arg>
                             </compilerArgs>
                             <annotationProcessorPaths>
                                 <path>

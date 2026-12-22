@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stops a commit that adds what CI is going to refuse and a parser can already see.
+# Stops a commit that adds what CI is going to refuse and one file's syntax already proves.
 #
 # CI answers the same questions with Error Prone, but only after the push and only on a `clean`
 # build that takes twenty minutes. This runs Checkstyle over the staged Java files alone, which is
