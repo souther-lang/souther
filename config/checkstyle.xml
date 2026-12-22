@@ -40,11 +40,16 @@
     - a field, a local variable and the parameter of a lambda are not asked;
     - a type that is an array, and so a variable-arity parameter, is not looked into, nor is the
       lower bound of `? super`;
+    - a method marked `@Override` is not asked: its parameters are the overridden method's to
+      choose, and so is a result the overridden method names a collection class in;
     - a `@SuppressWarnings("NonApiType")` or `@SuppressWarnings("all")` on the parameter, the
       method or any class around it stands.
 
   What it leaves to CI: the bound of a type variable, which Error Prone reads and a parser cannot,
+  the result of an override that names a collection class where the overridden method names none,
   and what else NonApiType names, such as an `Optional` parameter or a Guava immutable collection.
+  An override with no `@Override` is found here and not by NonApiType, and CI refuses it as a
+  MissingOverride.
   Checkstyle resolves no types, so a class of another package that is also named `HashMap` is found
   too; nothing here has one.
 
@@ -135,6 +140,7 @@
             <property name="id" value="NonApiType"/>
             <property name="query"
                       value="(//METHOD_DEF | //CTOR_DEF)[not(parent::OBJBLOCK/parent::RECORD_DEF)]
+                             [not(MODIFIERS/ANNOTATION/IDENT[@text='Override'])]
                              /(TYPE | PARAMETERS/PARAMETER_DEF[not(ELLIPSIS)]/TYPE)
                              //IDENT[@text=('ArrayList', 'LinkedList', 'HashSet', 'LinkedHashSet', 'TreeSet', 'HashMap', 'LinkedHashMap', 'TreeMap')]
                              [not(ancestor::*[./ARRAY_DECLARATOR])]

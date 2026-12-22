@@ -400,7 +400,7 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
                 names.addAll(namesOf(job, name));
             }
         }
-        return names;
+        return List.copyOf(names);
     }
 
     /**

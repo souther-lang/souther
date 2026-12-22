@@ -21,8 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * count read off its documentation or its source.
  *
  * <p>The hook may refuse less than Error Prone, and where it does the case says so: a type
- * variable's bound is something Error Prone reads and a parser cannot. It may not refuse more, and
- * every case is checked for that as well as for what it says.
+ * variable's bound, and what an overridden method names, are something Error Prone reads and a parser
+ * cannot. It may not refuse more, and every case is checked for that as well as for what it says.
  */
 class TheCommitHookRefusesTheCollectionClassesErrorProneRefusesInASignatureTest {
 
@@ -74,17 +74,29 @@ class TheCommitHookRefusesTheCollectionClassesErrorProneRefusesInASignatureTest 
                     "void f(@Deprecated ArrayList<String> m) { }"),
             refusedByBoth("a method of an enum",
                     "enum E { A; ArrayList<String> f() { return null; } }"),
-            refusedByBoth("a method of the body of an enum constant and the one it implements",
-                    "enum E { A { ArrayList<String> g() { return null; } }; abstract ArrayList<String> g(); }"),
+            refusedByBoth("an abstract method of an enum, and not the constant's that implements it",
+                    "enum E { A { @Override ArrayList<String> g() { return null; } };"
+                            + " abstract ArrayList<String> g(); }"),
             refusedByBoth("a method of an anonymous class",
                     "Object f() { return new Object() { ArrayList<String> g() { return null; } }; }"),
             refusedByBoth("two in one signature",
                     "HashSet<String> f(HashMap<String, String> m) { return null; }"),
-            Filed.refusedByBoth("an override and what it overrides",
-                    "interface Reads { LinkedList<String> all(); }\n"
-                            + "final class Fixture implements Reads {\n"
-                            + "    @Override public LinkedList<String> all() { return null; }\n"
-                            + "}"),
+            refusedByBoth("what is overridden, and not the override",
+                    "interface Reads { LinkedList<String> all(HashMap<String, String> m); }\n"
+                            + "    static class Read implements Reads {\n"
+                            + "        @Override public LinkedList<String> all(HashMap<String, String> m)"
+                            + " { return null; }\n"
+                            + "    }"),
+            refusedByBoth("a method of an anonymous class made by an override",
+                    "@Override public String toString() {\n"
+                            + "        return new Object() { ArrayList<String> g() { return null; } }"
+                            + ".toString();\n"
+                            + "    }"),
+            Filed.hookStandsAside("an override whose result names one where what it overrides does not",
+                    inClass("interface Reads { List<String> all(); }\n"
+                            + "    static class Read implements Reads {\n"
+                            + "        @Override public ArrayList<String> all() { return null; }\n"
+                            + "    }")),
 
             // What is not a parameter or a result.
             acceptedByBoth("a field",
