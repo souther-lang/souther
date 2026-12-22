@@ -7,6 +7,7 @@ import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -173,7 +174,7 @@ public final class Requirements {
             for (ValueName.Behavior dependency : declared) {
                 add(brought, dependency, name.name());
             }
-            return brought;
+            return Collections.unmodifiableMap(brought);
         }
         if (!inProgress.add(name)) {
             StringBuilder written = new StringBuilder();
@@ -228,8 +229,9 @@ public final class Requirements {
             }
         }
         inProgress.remove(name);
-        memo.put(name, acc);
-        return acc;
+        Map<ValueName.Behavior, List<String>> answer = Collections.unmodifiableMap(acc);
+        memo.put(name, answer);
+        return answer;
     }
 
     /** Records {@code requester} as wanting {@code dependency}, keeping the dependency at the

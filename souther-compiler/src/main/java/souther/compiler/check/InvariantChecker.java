@@ -1468,7 +1468,7 @@ public final class InvariantChecker {
                 }
             }
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**
@@ -4007,7 +4007,7 @@ public final class InvariantChecker {
                 out.addAll(terms.get(i).madeOf());
             }
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

@@ -8,6 +8,7 @@ import souther.compiler.numeric.Rel;
 import souther.compiler.identity.DecidedByTheRest;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -345,7 +346,7 @@ public record Choice(Kind kind, List<Arm> arms) {
             }
             out.add(new ADefinitionCase(answers, given));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

@@ -15,6 +15,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -165,7 +166,7 @@ public final class JvmClassNames {
                 bridged.add(member);
             }
         }
-        return bridged;
+        return Collections.unmodifiableList(bridged);
     }
 
     /**

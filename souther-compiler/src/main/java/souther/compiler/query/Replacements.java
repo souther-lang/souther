@@ -35,6 +35,7 @@ import souther.compiler.partition.RewriteSearch;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -204,7 +205,7 @@ public final class Replacements {
                 }
                 rows.add(inputs);
             }
-            return rows;
+            return Collections.unmodifiableList(rows);
         }
 
         /**

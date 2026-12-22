@@ -19,6 +19,7 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -245,7 +246,7 @@ public final class BehaviorChecker {
             rules.add(new Rule(new Guard.Case(selected), value, arm.expr(),
                     new RuleId(named, clause, ordinal, selected.name()), arm.pos()));
         }
-        return rules;
+        return Collections.unmodifiableList(rules);
     }
 
     /**

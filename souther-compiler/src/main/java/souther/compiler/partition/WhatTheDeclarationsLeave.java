@@ -33,6 +33,7 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -243,7 +244,7 @@ public final class WhatTheDeclarationsLeave {
             }
             out.add(sum.leaf());
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

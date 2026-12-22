@@ -9,6 +9,7 @@ import souther.compiler.cst.SyntaxToken;
 import souther.test.ClosedWorldContract;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -120,7 +121,7 @@ class TheSpacingRuleIsAskedOnlyWhereACanonicalLineHoldsBothTest {
                 out.add(new Adjacency(joining, left.kind(), right.kind()));
             }
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /** The canonical form of {@code source} with one of its forced breaks written as a space, one

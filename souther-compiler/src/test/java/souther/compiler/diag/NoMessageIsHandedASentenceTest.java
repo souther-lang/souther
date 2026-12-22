@@ -75,16 +75,16 @@ class NoMessageIsHandedASentenceTest {
         int depth = 1;
         int at = from;
         while (at < text.length() && depth > 0) {
-            char c = text.charAt(at);
-            if (c == '"') {
-                at++;
-                while (at < text.length() && text.charAt(at) != '"') {
-                    at += text.charAt(at) == '\\' ? 2 : 1;
+            switch (text.charAt(at)) {
+                case '"' -> {
+                    at++;
+                    while (at < text.length() && text.charAt(at) != '"') {
+                        at += text.charAt(at) == '\\' ? 2 : 1;
+                    }
                 }
-            } else if (c == '(') {
-                depth++;
-            } else if (c == ')') {
-                depth--;
+                case '(' -> depth++;
+                case ')' -> depth--;
+                default -> { }
             }
             at++;
         }

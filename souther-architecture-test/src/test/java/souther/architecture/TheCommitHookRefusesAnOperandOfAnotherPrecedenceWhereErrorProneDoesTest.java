@@ -46,13 +46,14 @@ class TheCommitHookRefusesAnOperandOfAnotherPrecedenceWhereErrorProneDoesTest {
             refusedByBoth("a sum under a shift", "(x + y << z) > 0"),
             refusedByBoth("a difference under an unsigned shift", "(x - y >>> z) > 0"),
             refusedByBoth("a product under a shift, on the right", "(x >> y * z) > 0"),
+            acceptedByBoth("a remainder under a shift", "(1 << x % 32) > 0"),
             acceptedByBoth("a shift in parentheses under a sum", "((x << y) + z) > 0"),
             acceptedByBoth("a product under a sum", "x * y + z > 0"));
 
     @Test
     void theHookStandsToErrorProneAsEachCaseSays(@TempDir Path dir) throws Exception {
         assertEquals(List.of(), TheCommitHook.disagreements(dir, "OperatorPrecedence",
-                "OperatorPrecedence", CASES, (i, expression) -> """
+                CASES, (i, expression) -> """
                         final class Fixture%d {
                             Object f(boolean a, boolean b, boolean c, boolean d, int x, int y, int z) {
                                 return %s;

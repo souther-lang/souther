@@ -273,7 +273,7 @@ public record TiltOfADerivedValue(DerivedValue value, SequencedMap<NumericTerm, 
                 out.add(undecided(borders, complete, more.tried() && fewer.tried()));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

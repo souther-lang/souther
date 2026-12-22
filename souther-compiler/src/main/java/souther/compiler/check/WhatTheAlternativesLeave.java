@@ -2,6 +2,7 @@ package souther.compiler.check;
 
 import souther.compiler.numeric.OrderedInterval;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -217,7 +218,7 @@ record WhatTheAlternativesLeave(Set<FactSubject> mayHoldDownOnLeft,
                 out.add(each);
             }
         });
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     private static Set<FactSubject> union(Set<FactSubject> these, Set<FactSubject> those) {

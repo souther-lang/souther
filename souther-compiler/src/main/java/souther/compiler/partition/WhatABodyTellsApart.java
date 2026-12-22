@@ -198,7 +198,7 @@ final class WhatABodyTellsApart {
                 }
             }
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

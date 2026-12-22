@@ -36,6 +36,7 @@ import souther.compiler.types.ValueName;
 import souther.compiler.values.Operand;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -870,7 +871,7 @@ public sealed interface Derivation {
             }
             List<Derivation> shared = new ArrayList<>(new TreeMap<>(conditions).values());
             shared.add(reading);
-            return shared;
+            return Collections.unmodifiableList(shared);
         }
 
         @Override

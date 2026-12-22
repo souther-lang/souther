@@ -1433,7 +1433,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         owed.owed().forEach(each -> lines.addAll(each.debt().met().values()));
         owed.lines().forEach(each -> lines.add(each.read()));
         owed.excluded().forEach(each -> lines.add(each.read()));
-        return lines;
+        return Collections.unmodifiableList(lines);
     }
 
     /**
@@ -1488,7 +1488,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                 case DecisionReading.ImpossiblePath _ -> { }
             }
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**
@@ -1552,7 +1552,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         for (DecisionReading.Ruled way : ways) {
             out.put(way, conditionsOf(compilation.db(), module, places, way));
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**
@@ -1636,7 +1636,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         for (ObligationIdentity.OfACombinationOfDecisions combination : about) {
             out.put(combination, waysOf(compilation.db(), module, places, meetings, combination));
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**
@@ -2165,7 +2165,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                         anchor -> Sites.placeOf(compilation.db(), anchor));
             }
         }
-        return places;
+        return Collections.unmodifiableMap(places);
     }
 
     /**
@@ -4762,7 +4762,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                 shown.addAll(rule.places());
             }
         }
-        return shown;
+        return Collections.unmodifiableList(shown);
     }
 
     /**
@@ -6363,7 +6363,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                                         .distinct().toList()));
             });
         }
-        return said;
+        return Collections.unmodifiableList(said);
     }
 
     /**

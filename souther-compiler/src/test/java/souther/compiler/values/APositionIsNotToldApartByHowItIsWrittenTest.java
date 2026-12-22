@@ -3,6 +3,7 @@ package souther.compiler.values;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -141,7 +142,7 @@ class APositionIsNotToldApartByHowItIsWrittenTest {
                 out.add(made);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** That the fake above is the case this is about: a set of them keeps all three. */

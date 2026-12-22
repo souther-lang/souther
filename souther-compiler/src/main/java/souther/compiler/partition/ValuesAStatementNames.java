@@ -21,6 +21,7 @@ import souther.compiler.values.Value;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -219,7 +220,7 @@ final class ValuesAStatementNames {
                 out.add(written);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private static void named(TermPath place, List<Value> values,

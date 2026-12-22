@@ -32,6 +32,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -112,7 +113,7 @@ public final class InputNumber {
                 out.add(slot);
             }
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

@@ -11,6 +11,7 @@ import souther.compiler.diag.msg.BehaviorMessage;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -506,7 +507,7 @@ final class TotalityChecker {
                 s.add(local.id());
             }
             s.addAll(eq.getOrDefault(local.id(), Set.of()));
-            return s;
+            return Collections.unmodifiableSet(s);
         }
         return Set.of();
     }

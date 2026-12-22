@@ -13,6 +13,7 @@ import java.io.Writer;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Formatter;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -607,7 +608,7 @@ final class HeldCopies {
         if (ofTheReceiver) {
             addTextOf(call.receiver(), out, false, false);
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     private static void addTextOf(Val value, Set<Tag> into, boolean saysItsElements,
@@ -811,7 +812,7 @@ final class HeldCopies {
         for (Val each : call.args()) {
             out.addAll(each.functions());
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /** What the reading says of a call that holds a copy whole and is not followed. */
@@ -1071,11 +1072,11 @@ final class HeldCopies {
                 // A container made of another holds what the other held.
                 out.addAll(held(args.get(0)));
             }
-            return out;
+            return Collections.unmodifiableSet(out);
         }
         if (PUTS_ALL.contains(name) && !args.isEmpty()) {
             out.addAll(held(args.get(args.size() - 1)));
-            return out;
+            return Collections.unmodifiableSet(out);
         }
         Optional<Placement> where = placementOf(name, args.size());
         if (where.isPresent()) {
@@ -1084,7 +1085,7 @@ final class HeldCopies {
             }
             out.addAll(putIn(ELEMENT, args.get(where.get().value())));
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     // ---- paths

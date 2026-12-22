@@ -16,6 +16,7 @@ import souther.compiler.values.ValueSet;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -227,7 +228,7 @@ final class ValuesOfAnElement {
             }
             out.add(worn);
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

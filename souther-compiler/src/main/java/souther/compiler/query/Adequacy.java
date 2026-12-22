@@ -3632,7 +3632,7 @@ public final class Adequacy {
                         }
                     }
                 }
-                return out;
+                return Collections.unmodifiableSet(out);
             }
 
             /** The places of {@code arm} a row took a proof back at, where without that the arm
@@ -8431,7 +8431,7 @@ public final class Adequacy {
                 unread.add(parameter.name());
             }
         }
-        return unread;
+        return Collections.unmodifiableSet(unread);
     }
 
     /** A row, and what building it came to. */

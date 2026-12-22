@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.ast.Hir;
 import souther.compiler.types.TypeSymbol;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -79,6 +80,6 @@ public record CardinalityPremise(Set<Long> counts, boolean everyRuleReached) {
         for (String field : source.fieldTypes().of(at).keySet()) {
             paths.add(RuleKey.of(field));
         }
-        return paths;
+        return Collections.unmodifiableSet(paths);
     }
 }

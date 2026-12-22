@@ -912,7 +912,7 @@ sealed interface ComparisonAssessment {
                     }
                 }
             }
-            return out;
+            return Collections.unmodifiableMap(out);
         }
 
         /**
@@ -991,7 +991,7 @@ sealed interface ComparisonAssessment {
                     }
                 });
             }
-            return out;
+            return Collections.unmodifiableSet(out);
         }
 
         /** The choice the line {@code id} is a place of answers an arm of

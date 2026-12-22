@@ -3479,7 +3479,7 @@ public final class Generator {
                 }
             });
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** The first of {@code values}, asked for when it is reached. */
@@ -5559,7 +5559,7 @@ public final class Generator {
                     where[j] = cls;
                 }
             }
-            return changed;
+            return Collections.unmodifiableList(changed);
         }
 
         @Override
@@ -11508,7 +11508,7 @@ public final class Generator {
                     // A row nothing could watch says nothing of the choices after it: whether a
                     // later one is seen making the combination is for its run to say.
                     if (found instanceof Witness.Certified) {
-                        return attempts;
+                        return Collections.unmodifiableList(attempts);
                     }
                 }
                 // What the looking left undone over every choice, the ones passed over above
@@ -11520,7 +11520,7 @@ public final class Generator {
             attempts.add(new Witness.Limited(classesOf(tried), SearchShortfall.NONE, List.of(),
                     false, cutShort));
         }
-        return attempts;
+        return Collections.unmodifiableList(attempts);
     }
 
     /** What the decisions of a combination ask, together, of the input: nothing there is. */

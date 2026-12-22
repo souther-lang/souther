@@ -12,6 +12,7 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -125,6 +126,6 @@ class ARealizationHoldsItsDemandsInOneOrderWhateverOrderTheyWereGivenTest {
                 out.add(whole);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 }

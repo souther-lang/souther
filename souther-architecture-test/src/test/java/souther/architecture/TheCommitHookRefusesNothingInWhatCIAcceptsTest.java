@@ -22,10 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * at a time, in the first commit that happened to touch a file written that way.
  *
  * <p>This asks every rule at once, over the whole of what is tracked, so that the next shape is found
- * where it is written and not in somebody's commit. The two rules that have a pair of cases per
- * shape — {@link TheCommitHookRefusesAnUnusedLocalOnlyWhereErrorProneDoesTest} and
- * {@link TheCommitHookRefusesTheCollectionClassesErrorProneRefusesInASignatureTest} — say where the
- * edge of each is; this says that there is no edge left that the sources cross.
+ * where it is written and not in somebody's commit. The cases beside this one say where the edge of
+ * each rule is; this says that there is no edge left that the sources cross.
  *
  * <p>Left to the nightly, because every rule reads every tracked source, javadoc included, and that
  * is more than a minute. No cheaper way to ask it was found: a sample of the files would not be the

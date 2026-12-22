@@ -269,7 +269,7 @@ final class ReadingEvidence {
                 out.add(each);
             }
         });
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /** The reading of values adopted {@code statement} into the set it holds. */
@@ -351,7 +351,7 @@ final class ReadingEvidence {
                 out.add(each);
             }
         });
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**
@@ -378,7 +378,7 @@ final class ReadingEvidence {
                 out.add(each.sentTo());
             }
         });
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /**

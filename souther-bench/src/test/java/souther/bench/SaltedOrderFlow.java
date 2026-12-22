@@ -54,6 +54,7 @@ import java.lang.reflect.AccessFlag;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -446,7 +447,7 @@ final class SaltedOrderFlow {
                 }
             }
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     private Reading finish() {
@@ -1646,7 +1647,7 @@ final class SaltedOrderFlow {
                     holding.addAll(each.tags());
                 }
             }
-            return holding;
+            return Collections.unmodifiableSet(holding);
         }
         Val receiver;
         List<Val> args;
@@ -1673,7 +1674,7 @@ final class SaltedOrderFlow {
             reached.computeIfAbsent(ref.copyOrigin(), k -> new LinkedHashSet<>());
             made.add(new Tag(Kind.COLLECTION, ref.copyOrigin()));
         }
-        return made;
+        return Collections.unmodifiableSet(made);
     }
 
     private static boolean keepsPositionInAnInt(String name) {

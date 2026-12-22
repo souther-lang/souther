@@ -23,15 +23,17 @@ final class LetBound {
     static Core resolved(Core e, Map<BindingId, Core> given) {
         Core here = Core.withoutStanding(e);
         while (true) {
-            if (here instanceof Core.LetIn let) {
-                given.put(let.binder().binding(), let.value());
-                here = Core.withoutStanding(let.body());
-            } else if (here instanceof Core.Widen widened) {
-                here = Core.withoutStanding(widened.value());
-            } else if (here instanceof Core.Read read && given.containsKey(read.binding())) {
-                here = Core.withoutStanding(given.get(read.binding()));
-            } else {
-                return here;
+            switch (here) {
+                case Core.LetIn let -> {
+                    given.put(let.binder().binding(), let.value());
+                    here = Core.withoutStanding(let.body());
+                }
+                case Core.Widen widened -> here = Core.withoutStanding(widened.value());
+                case Core.Read read when given.containsKey(read.binding()) ->
+                        here = Core.withoutStanding(given.get(read.binding()));
+                case null, default -> {
+                    return here;
+                }
             }
         }
     }

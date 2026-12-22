@@ -4,76 +4,32 @@
     "https://checkstyle.org/dtds/configuration_1_3.dtd">
 
 <!--
-  The half of CI a parser can answer, run by the pre-commit hook in .githooks and by nothing else.
+  The part of CI one file's syntax settles, run by the pre-commit hook in .githooks and by nothing
+  else.
 
-  Every rule here is one CI already fails on. The `lint` profile in the root pom hands javac Error
-  Prone with `-Werror`, so a finding of any check it leaves on stops that build; the checks below
-  are the ones whose question needs a parse tree and nothing more. That run needs `clean` and
-  costs twenty minutes, so a finding first reaches the author long after the push. This is the
-  same question asked of a parser, cheaply enough to answer before the commit is written.
+  Every rule here is an Error Prone check, by its name, that stops CI's `lint` job. The hook asks
+  it of a parser, before the commit is written.
 
-  What each mirrors:
+  A rule refuses only what the syntax of the file proves the check refuses. A hook stricter than CI
+  stops a commit nothing is wrong with, so where the file leaves the answer open the rule says
+  nothing and CI answers. That decides which checks are here at all: one whose answer turns on what
+  a name resolves to, what a class inherits, whether a method overrides another, what a constant is
+  worth or where a run can reach is not asked, however near a parser could come to it. Coming near
+  is a list of exceptions that is never finished. What is left is
 
-    UnusedImports          RemoveUnusedImports
-    UnusedLocalVariable    UnusedVariable
-    EqualsHashCode         EqualsHashCode
-    FallThrough            FallThrough
-    ModifierOrder          ModifierOrder
-    ArrayTypeStyle         MixedArrayDimensions
-    MatchXpath             NonApiType
-    MatchXpath             OperatorPrecedence
-    MatchXpath             JavaTimeDefaultTimeZone
+    RemoveUnusedImports    a name imported and written nowhere else in the file
+    UnusedVariable         a local whose name is written nowhere else in the method
+    OperatorPrecedence     two operators and no parentheses
 
-  What a rule here refuses is never more than what the check it mirrors refuses, because a rule
-  that is stricter stops a commit CI would have accepted. It may refuse less, and where it does the
-  comment on the rule says what it leaves to CI.
+  and in the first two it is the absence of the name that proves it: whatever the name would have
+  meant, nothing says it. The name written once more, as anything, leaves the question to CI.
 
-  NonApiType is asked of the eight collection classes it names at any visibility: `ArrayList`,
-  `LinkedList`, `HashSet`, `LinkedHashSet`, `TreeSet`, `HashMap`, `LinkedHashMap` and `TreeMap`.
-  Error Prone visits the methods and constructors that a record does not own, and in each the type
-  of every parameter and of the result, looking into type arguments, so `Map<String, ArrayList<X>>`
-  is found as `ArrayList<X>` is, and so is `List<? extends ArrayList<X>>`. This rule visits the
-  same and no more:
+  Every rule stands aside where a @SuppressWarnings may name its check. An import is outside every
+  declaration, so none reaches it.
 
-    - a method or constructor that a record owns is not asked, though one in a class nested in the
-      record is;
-    - a field, a local variable and the parameter of a lambda are not asked;
-    - a type that is an array, and so a variable-arity parameter, is not looked into, nor is the
-      lower bound of `? super`;
-    - a `@SuppressWarnings("NonApiType")` or `@SuppressWarnings("all")` on the parameter, the
-      method or any class around it stands.
-
-  What it leaves to CI: the bound of a type variable, which Error Prone reads and a parser cannot,
-  and what else NonApiType names, such as an `Optional` parameter or a Guava immutable collection.
-  Checkstyle resolves no types, so a class of another package that is also named `HashMap` is found
-  too; nothing here has one.
-
-  Each of these is held against Error Prone itself, which the architecture tests run over the same
-  sources, so that this is not a reading of its documentation or of its source.
-
-  Nothing else Error Prone reports can be asked here. Whether two branches are the same, whether a
-  name means two things, whether an override says so, whether a call prints an object rather than
-  its contents — each needs the types, which is a compile.
-
-  One of these is stricter than what it mirrors: the case-fold rule is a search through text
-  rather than a reading of types, so it would also find a `toLowerCase()` on something that is not
-  a string — which nothing here has.
-
-  UnusedVariable lets a local stand when its name is `ignored` or begins with `unused`, and it
-  reads a binding only where `x instanceof T name` introduces it, not where a switch case or a
-  record pattern does. UnusedLocalVariable reads all of them, so the rule stands aside for the
-  names and the bindings Error Prone passes, and is asked of the rest.
-
-  processJavadoc is what keeps the import answers the same. Error Prone reads documentation, so an
-  import only a {@link} mentions is used; Checkstyle does not read it unless asked, and unasked it
-  would stop commits CI would have accepted. A comment it cannot parse, such as one that writes
-  `Map<String, T>` outside a tag, is reported by UnusedImports as a violation, and Error Prone
-  finds nothing wrong with the same comment, so that report is suppressed. The messages are asked
-  for in English so that the suppression does not depend on the language of the machine.
-
-  That none of these is stricter than CI over the code this repository holds is a test, not a
-  hope: the architecture tests run every rule here over every Java file git tracks, and CI is green
-  over them.
+  Each is held against Error Prone itself by the architecture tests, which run it over the same
+  sources with the argument the lint build gives it. And they run every rule here over every Java
+  file git tracks, over which CI is green.
 -->
 <module name="Checker">
     <property name="charset" value="UTF-8"/>
@@ -82,76 +38,83 @@
     <property name="localeCountry" value="US"/>
     <property name="fileExtensions" value="java"/>
 
-    <module name="SuppressionSingleFilter">
-        <property name="checks" value="UnusedImports"/>
-        <property name="message" value="Javadoc comment at column \d+ has parse error.*"/>
-    </module>
-
     <module name="TreeWalker">
-        <module name="UnusedImports">
-            <property name="processJavadoc" value="true"/>
-        </module>
-        <module name="UnusedLocalVariable"/>
-        <module name="SuppressionXpathSingleFilter">
-            <property name="checks" value="UnusedLocalVariable"/>
-            <property name="query"
-                      value="//VARIABLE_DEF[./IDENT[@text='ignored' or starts-with(@text, 'unused')]]/TYPE
-                             | //PATTERN_VARIABLE_DEF/IDENT[@text='ignored' or starts-with(@text, 'unused')]"/>
-        </module>
-        <module name="SuppressionXpathSingleFilter">
-            <property name="checks" value="UnusedLocalVariable"/>
-            <property name="query"
-                      value="//PATTERN_VARIABLE_DEF[not(parent::LITERAL_INSTANCEOF)]/IDENT"/>
-        </module>
-        <module name="EqualsHashCode"/>
+        <!-- A file this parser cannot read proves nothing. -->
+        <property name="skipFileOnJavaParseException" value="true"/>
+        <property name="javaParseExceptionSeverity" value="ignore"/>
         <!--
-          A record that spells its own hash is not asked to spell its own equality.
-
-          What this rule mirrors is one direction: an equality written by hand beside a hash the
-          class did not write is two answers that disagree. Checkstyle also asks the other way
-          round, and CI does not — so unasked, this rule stops a commit CI would have accepted,
-          and the thing it stops is the safer of the two shapes. A record's equality is written by
-          the compiler over every component it has and every component it is given later; a hash
-          written by hand beside it is one a later component costs a collision. Answering this
-          rule by writing the equality out as well is answering it by making the loss of a
-          component take that component out of what the value is.
+          Nor does one that writes a character of its code or its documentation as a Unicode escape.
+          Javac reads the character; this parser drops the backslash and reads `u004cist` where the
+          name is `List`.
         -->
         <module name="SuppressionXpathSingleFilter">
-            <property name="checks" value="EqualsHashCode"/>
             <property name="query"
-                      value="//RECORD_DEF//METHOD_DEF[./IDENT[@text='hashCode']]"/>
+                      value="//*[//IDENT[matches(@text, '^u+[0-9A-Fa-f]{4}')]
+                                 or //COMMENT_CONTENT[matches(@text, '\\u+[0-9A-Fa-f]{4}')]]"/>
         </module>
-        <module name="FallThrough"/>
-        <module name="ModifierOrder"/>
-        <module name="ArrayTypeStyle"/>
-        <module name="RegexpSinglelineJava">
-            <property name="format" value="\.to(Lower|Upper)Case\(\s*\)"/>
-            <property name="ignoreComments" value="true"/>
-            <property name="message"
-                      value="a case fold with no locale is the platform's, and on a Turkish one
-                             `INFO` lowercases to `ınfo`: pass Locale.ROOT"/>
+        <!--
+          What a @SuppressWarnings lets stand under every rule: what it names `all`, and what it
+          gives a parser no name for, which is a constant, a sum, a text block or an escape. The
+          names of a rule's own check are beside the rule. The annotation is known by its last name,
+          with or without its package.
+        -->
+        <module name="SuppressionXpathSingleFilter">
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //EXPR/*[not(self::STRING_LITERAL[matches(@text, '^[A-Za-z0-9_.:-]*$')
+                                                                                               and @text != 'all'])]]
+                                 /descendant-or-self::*"/>
         </module>
+        <!--
+          An import whose name no identifier in the file is and no documentation comment holds.
+          Documentation is read as text, in either of its forms, so a word that happens to be the
+          name leaves the import to CI.
+        -->
         <module name="MatchXpath">
-            <property name="id" value="NonApiType"/>
+            <property name="id" value="RemoveUnusedImports"/>
             <property name="query"
-                      value="(//METHOD_DEF | //CTOR_DEF)[not(parent::OBJBLOCK/parent::RECORD_DEF)]
-                             /(TYPE | PARAMETERS/PARAMETER_DEF[not(ELLIPSIS)]/TYPE)
-                             //IDENT[@text=('ArrayList', 'LinkedList', 'HashSet', 'LinkedHashSet', 'TreeSet', 'HashMap', 'LinkedHashMap', 'TreeMap')]
-                             [not(ancestor::*[./ARRAY_DECLARATOR])]
-                             [not(ancestor::TYPE_LOWER_BOUNDS)]
-                             [not(ancestor::*[./MODIFIERS/ANNOTATION[./IDENT[@text='SuppressWarnings']]
-                                                                     [.//STRING_LITERAL[@text=('NonApiType', 'all')]]])]"/>
+                      value="(//IMPORT | //STATIC_IMPORT)
+                                [for $name in DOT/IDENT[last()]/@text
+                                 return not($name = //IDENT[not(ancestor::IMPORT or ancestor::STATIC_IMPORT)]/@text)
+                                    and not(//COMMENT_CONTENT[starts-with(@text, '*') or starts-with(@text, '/')]
+                                                             [contains(@text, $name)])]"/>
             <message key="matchxpath.match"
-                     value="a parameter or a result named for the class that holds it ties every
-                            caller to that class: take or return the List, Set or Map it is
-                            (Error Prone NonApiType)"/>
+                     value="nothing in the file says the name this imports (Error Prone RemoveUnusedImports)"/>
+        </module>
+        <!--
+          A local, or what `instanceof` binds, whose name is written once in the member that holds
+          it. Error Prone passes one named `ignored` or beginning with `unused` in any case, one an
+          annotation says to keep, and every one in a file with a native method. A binding of a
+          `case` or of a record pattern, and a resource, it does not ask about.
+        -->
+        <module name="MatchXpath">
+            <property name="id" value="UnusedVariable"/>
+            <property name="query"
+                      value="(//VARIABLE_DEF[parent::SLIST or parent::FOR_INIT or parent::FOR_EACH_CLAUSE]
+                                 | //LITERAL_INSTANCEOF/PATTERN_VARIABLE_DEF)
+                                [not(MODIFIERS/ANNOTATION)]
+                                [not(//LITERAL_NATIVE)]
+                                [for $name in IDENT/@text
+                                 return not($name = ('_', 'ignored') or starts-with(lower-case($name), 'unused'))
+                                    and count(ancestor::*[parent::OBJBLOCK][1]//IDENT[@text = $name]) = 1]"/>
+            <message key="matchxpath.match"
+                     value="nothing reads this local: its name is written nowhere else
+                            (Error Prone UnusedVariable)"/>
+        </module>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="id" value="UnusedVariable"/>
+            <property name="query"
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('UnusedVariable', 'unused', 'UnusedParameters')]
+                                 /descendant-or-self::*"/>
         </module>
         <!--
           An operand that is itself an operation of another precedence, written without
-          parentheses, where the two are both among `&&`, `||`, `&`, `|` and `^`, or where an
-          arithmetic operation is an operand of a shift. A parenthesised operand is a node of its
-          own to javac and is not asked; to Checkstyle the parentheses are the operand's siblings,
-          so the one written just before it is what says it was parenthesised.
+          parentheses, where the two are both among `&&`, `||`, `&`, `|` and `^`, or where a
+          sum, a difference, a product or a quotient is an operand of a shift. A parenthesised
+          operand is a node of its own to javac and is not asked; to Checkstyle the parentheses are
+          the operand's siblings, so the one written just before it is what says it was
+          parenthesised.
         -->
         <module name="MatchXpath">
             <property name="id" value="OperatorPrecedence"/>
@@ -160,7 +123,7 @@
                                 [parent::LAND or parent::LOR or parent::BAND or parent::BOR or parent::BXOR]
                                 [local-name() != local-name(..)]
                                 [not(preceding-sibling::*[1][self::LPAREN])]
-                             | //*[self::PLUS or self::MINUS or self::STAR or self::DIV or self::MOD]
+                             | //*[self::PLUS or self::MINUS or self::STAR or self::DIV]
                                 [parent::SL or parent::SR or parent::BSR]
                                 [not(preceding-sibling::*[1][self::LPAREN])]"/>
             <message key="matchxpath.match"
@@ -168,25 +131,12 @@
                             parentheses reads as either grouping: write the parentheses
                             (Error Prone OperatorPrecedence)"/>
         </module>
-        <!--
-          A reading of the clock that takes the zone from the machine without saying so: `now()`
-          with no argument on a calendar type named by its simple name, and
-          `Clock.systemDefaultZone()`. A zone passed, `ZoneId.systemDefault()` included, is said,
-          and so is a clock. What it leaves to CI: a `now()` imported statically or written with
-          its package, and `dateNow()` on a chronology.
-        -->
-        <module name="MatchXpath">
-            <property name="id" value="JavaTimeDefaultTimeZone"/>
+        <module name="SuppressionXpathSingleFilter">
+            <property name="id" value="OperatorPrecedence"/>
             <property name="query"
-                      value="//METHOD_CALL[not(ELIST/*)]
-                                [DOT[IDENT[1][@text=('LocalDate', 'LocalDateTime', 'LocalTime', 'MonthDay', 'OffsetDateTime', 'OffsetTime', 'Year', 'YearMonth', 'ZonedDateTime')]]
-                                    [IDENT[2][@text='now']]]
-                             | //METHOD_CALL[not(ELIST/*)]
-                                [DOT[IDENT[1][@text='Clock']][IDENT[2][@text='systemDefaultZone']]]"/>
-            <message key="matchxpath.match"
-                     value="a reading of the clock with no zone takes the machine's without
-                            saying so: pass ZoneId.systemDefault(), or a Clock
-                            (Error Prone JavaTimeDefaultTimeZone)"/>
+                      value="//*[(MODIFIERS | ANNOTATIONS)/ANNOTATION[(IDENT | DOT/IDENT[last()])/@text = 'SuppressWarnings']
+                                                             //STRING_LITERAL/@text = ('OperatorPrecedence')]
+                                 /descendant-or-self::*"/>
         </module>
     </module>
 </module>

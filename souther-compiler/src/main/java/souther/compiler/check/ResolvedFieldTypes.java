@@ -5,6 +5,7 @@ import souther.compiler.observe.FieldTypes;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -67,7 +68,7 @@ public final class ResolvedFieldTypes implements FieldTypes {
                 out.put(field, is);
             }
         });
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**

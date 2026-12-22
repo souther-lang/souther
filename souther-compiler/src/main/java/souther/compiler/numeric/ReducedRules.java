@@ -190,7 +190,7 @@ final class ReducedRules<A> {
                 out.add(scratch.written(all, each));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     private static <T> List<T> joined(List<T> first, List<T> second) {

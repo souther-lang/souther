@@ -12,6 +12,7 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -193,7 +194,7 @@ final class DataOrigins {
             }
             out.addAll(each);
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     /** {@code path} and {@code binding}: a walk that goes on from here has met it, and the walks
@@ -220,7 +221,7 @@ final class DataOrigins {
                     out.add(new Location(each.root(), withElement(each.path())));
                 }
             }
-            return out;
+            return Collections.unmodifiableSet(out);
         }
         if (at.meaningOf(name, read.rules().symbols(), read.rules().newtypes())
                 instanceof ReadMeaning.Through through) {
@@ -244,7 +245,7 @@ final class DataOrigins {
         for (Location each : of) {
             out.add(each.then(readFrom, field, read.rules().newtypes()));
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 
     private static List<String> withElement(List<String> path) {

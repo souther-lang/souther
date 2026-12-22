@@ -4,6 +4,7 @@ import souther.compiler.numeric.NumericDomain.Bounds;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,7 +69,7 @@ public final class ValueGuarantees {
                 }
             });
         }
-        return guaranteed;
+        return Collections.unmodifiableMap(guaranteed);
     }
 
     /** The reading of {@code named}, or null where it fell over. A reading that fell over is one

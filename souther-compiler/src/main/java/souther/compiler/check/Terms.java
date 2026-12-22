@@ -47,6 +47,7 @@ import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -2404,7 +2405,7 @@ final class Terms {
         // derivation depend on how deeply an author nested a field rather than on what was declared.
         walk.from(root, RuleKey.THE_VALUE, inside, GuaranteeWalk.Scope.everyName(),
                 (path, guarantee) -> out.addAll(guarantee.owed().relations()));
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -2817,7 +2818,7 @@ final class Terms {
                 }
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** The size atom {@code number} names over the arguments {@code applied} was handed, or null

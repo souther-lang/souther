@@ -9,6 +9,7 @@ import souther.compiler.query.Compilation;
 import souther.compiler.query.PartitionEvidence;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -167,7 +168,7 @@ class ALineAtANumberNoCarrierCountsToIsAnsweredForTest {
                     stopped.add(name + " — " + guard + " — " + e);
                 }
             });
-            return stopped;
+            return Collections.unmodifiableList(stopped);
         }
     }
 

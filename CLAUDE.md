@@ -73,6 +73,10 @@ precedent. Judge this as you type the comment, not afterwards.
   question and use the answer.
 - A text block puts the `%s` far from the `.formatted()` arguments. Count both
   when you edit either.
+- A collection is written to where it is built and by nobody it is handed to: return
+  `Collections.unmodifiableList(out)`, `unmodifiableSet` or `unmodifiableMap`, on every path
+  (`MixedMutabilityReturnType`). Not `Set.copyOf` or `Map.copyOf` where anything reads the order:
+  theirs changes from run to run. This is about the collection; what it holds is as writable as it was.
 - `new HashMap<>() {{ put(...); }}` is refused (`DoubleBraceInitialization`). It
   makes an anonymous subclass, which is not what a collection literal wants.
   Declare the collection and fill it — `put`/`putAll` for a map, `add`/`addAll`

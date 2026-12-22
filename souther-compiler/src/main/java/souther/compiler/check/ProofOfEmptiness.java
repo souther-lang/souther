@@ -5,6 +5,7 @@ import souther.compiler.values.Refusal;
 import souther.compiler.values.Sameness;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -166,7 +167,7 @@ final class ProofOfEmptiness {
                 out.add(place);
             }
         });
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -200,7 +201,7 @@ final class ProofOfEmptiness {
                 out.add(place);
             }
         });
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** Where the value declares each of a block's positions, in that order, or null where it

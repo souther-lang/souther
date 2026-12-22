@@ -463,7 +463,7 @@ public record Border(BoundaryTarget cut, LineOrigin origin, Map<DomainPoint, Poi
                 out.add(owedAt(line, each, settled, new ReadingSeat.Untied(point), threshold));
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

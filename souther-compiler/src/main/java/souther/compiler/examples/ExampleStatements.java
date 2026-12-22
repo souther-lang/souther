@@ -34,6 +34,7 @@ import souther.compiler.types.ValueName;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -706,7 +707,7 @@ public final class ExampleStatements {
                 blocks.add(block.read());
             }
         }
-        return blocks;
+        return Collections.unmodifiableList(blocks);
     }
 
     /** One recorded row, read as far as it can be without running it. What it says is left as written

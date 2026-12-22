@@ -4,6 +4,7 @@ import souther.compiler.numeric.AffineConstraint.Read;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -203,7 +204,7 @@ final class RulesAsWritten {
                 out.add(order);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -229,7 +230,7 @@ final class RulesAsWritten {
             dealt.addAll(rest);
             out.add(dealt);
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

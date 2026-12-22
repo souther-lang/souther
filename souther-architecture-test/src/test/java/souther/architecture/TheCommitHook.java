@@ -6,6 +6,8 @@ import com.puppycrawl.tools.checkstyle.PropertiesExpander;
 import com.puppycrawl.tools.checkstyle.api.AuditEvent;
 import com.puppycrawl.tools.checkstyle.api.AuditListener;
 import com.puppycrawl.tools.checkstyle.api.CheckstyleException;
+import com.puppycrawl.tools.checkstyle.api.Configuration;
+import com.puppycrawl.tools.checkstyle.api.SeverityLevel;
 import souther.test.RepositoryLayout;
 
 import java.io.IOException;
@@ -29,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>The hook is Checkstyle running {@code config/checkstyle.xml}, the file the hook reads, and
  * nothing is configured here. Error Prone is the compiler plugin at the version the lint build runs,
- * in a {@code javac} of its own with one check turned on, so what it says is what it says and not a
+ * in a {@code javac} of its own with the argument the root pom gives it there, so which checks are on
+ * and how loudly each speaks is what that build has, and what it says is what it says and not a
  * reading of its documentation or its source.
  */
 final class TheCommitHook {
@@ -43,6 +46,28 @@ final class TheCommitHook {
     private TheCommitHook() {
     }
 
+    private static Configuration configuration() throws CheckstyleException {
+        return ConfigurationLoader.loadConfiguration(
+                REPOSITORY.root().resolve("config/checkstyle.xml").toString(),
+                new PropertiesExpander(new Properties()));
+    }
+
+    /** The rules the hook runs, each by the Error Prone check it is named for. */
+    static List<String> rules() throws CheckstyleException {
+        List<String> out = new ArrayList<>();
+        for (Configuration walker : configuration().getChildren()) {
+            assertEquals("TreeWalker", walker.getName(), "the hook asks of the syntax and nothing else");
+            for (Configuration each : walker.getChildren()) {
+                if (!each.getName().endsWith("Filter")) {
+                    assertTrue(List.of(each.getPropertyNames()).contains("id"),
+                            each.getName() + " is named for no Error Prone check");
+                    out.add(each.getProperty("id"));
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
     /** What the hook refuses in {@code files}, by every rule it runs. */
     static List<Finding> refusals(List<Path> files) throws CheckstyleException {
         List<Finding> found = new ArrayList<>();
@@ -50,9 +75,7 @@ final class TheCommitHook {
         Checker checker = new Checker();
         try {
             checker.setModuleClassLoader(Checker.class.getClassLoader());
-            checker.configure(ConfigurationLoader.loadConfiguration(
-                    REPOSITORY.root().resolve("config/checkstyle.xml").toString(),
-                    new PropertiesExpander(new Properties())));
+            checker.configure(configuration());
             checker.addListener(new AuditListener() {
                 @Override
                 public void auditStarted(AuditEvent event) {
@@ -72,13 +95,12 @@ final class TheCommitHook {
 
                 @Override
                 public void addError(AuditEvent event) {
-                    // A rule that asks one of Error Prone's questions through a general check is
-                    // named for that question, since two of them may run the same check.
-                    String rule = event.getModuleId() != null ? event.getModuleId()
-                            : event.getSourceName().substring(
-                                    event.getSourceName().lastIndexOf('.') + 1);
-                    found.add(new Finding(Path.of(event.getFileName()), event.getLine(), rule,
-                            event.getMessage()));
+                    // A file Checkstyle could not read is told to its listeners and stops no commit.
+                    if (event.getSeverityLevel() == SeverityLevel.IGNORE) {
+                        return;
+                    }
+                    found.add(new Finding(Path.of(event.getFileName()), event.getLine(),
+                            event.getModuleId(), event.getMessage()));
                 }
 
                 @Override
@@ -123,7 +145,7 @@ final class TheCommitHook {
     }
 
     /**
-     * Where the hook's rule {@code hookRule} and Error Prone's {@code errorProneCheck} stand otherwise
+     * Where the hook's rule named {@code check} and Error Prone's check of that name stand otherwise
      * than the case says, over the same sources.
      *
      * <p>Each source is filed as {@code asFile} makes it, numbered so that the files do not share a
@@ -133,9 +155,8 @@ final class TheCommitHook {
      * refuses nothing is held to that as well, so a case that has stopped being about a refusal is
      * found and is not read as the two agreeing about nothing.
      */
-    static List<String> disagreements(Path scratch, String errorProneCheck, String hookRule,
-                                      List<Filed> cases, BiFunction<Integer, String, String> asFile)
-            throws Exception {
+    static List<String> disagreements(Path scratch, String check, List<Filed> cases,
+                                      BiFunction<Integer, String, String> asFile) throws Exception {
         Map<Path, Filed> filed = new LinkedHashMap<>();
         for (int i = 0; i < cases.size(); i++) {
             Path file = scratch.resolve("Fixture" + i + ".java");
@@ -143,8 +164,8 @@ final class TheCommitHook {
             filed.put(file, cases.get(i));
         }
         List<Path> files = List.copyOf(filed.keySet());
-        Map<Path, Integer> byErrorProne = errorProneRefusals(errorProneCheck, scratch, files);
-        Map<Path, Integer> byTheHook = refusalsBy(hookRule, files);
+        Map<Path, Integer> byErrorProne = errorProneRefusals(check, scratch, files);
+        Map<Path, Integer> byTheHook = refusalsBy(check, files);
 
         List<String> out = new ArrayList<>();
         for (Map.Entry<Path, Filed> each : filed.entrySet()) {
@@ -168,7 +189,7 @@ final class TheCommitHook {
     static Map<Path, Integer> refusalsBy(String rule, List<Path> files) throws CheckstyleException {
         Map<Path, Integer> counted = new LinkedHashMap<>();
         for (Finding each : refusals(files)) {
-            if (each.rule().startsWith(rule)) {
+            if (each.rule().equals(rule)) {
                 counted.merge(each.file(), 1, Integer::sum);
             }
         }
@@ -180,6 +201,9 @@ final class TheCommitHook {
      *
      * <p>Run in a {@code javac} of the JDK this test runs on, because Error Prone needs the compiler's
      * packages opened to it and a test's own JVM does not open them. The sources have to compile.
+     *
+     * <p>What it refuses is what stops the lint build, a warning or an error. A check that only
+     * suggests prints a note, and the build goes on.
      */
     static Map<Path, Integer> errorProneRefusals(String check, Path scratch, List<Path> files)
             throws IOException, InterruptedException {
@@ -193,18 +217,18 @@ final class TheCommitHook {
         }
         command.add("-J--add-opens=jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED");
         command.add("-J--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED");
+        command.add("-J-Duser.language=en");
         command.addAll(List.of("-XDcompilePolicy=simple", "--should-stop=ifError=FLOW",
                 "-Xmaxwarns", "10000", "-Xmaxerrs", "10000",
                 "-processorpath", System.getProperty("java.class.path"),
-                "-Xplugin:ErrorProne -XepDisableAllChecks -Xep:" + check + ":WARN"));
+                lintArgument() + " -XepAllErrorsAsWarnings"));
         files.forEach(file -> command.add(file.toString()));
 
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, process.waitFor(), "javac with Error Prone failed:\n" + output);
 
-        // What javac calls a warning depends on the locale it runs in; the check's own tag does not.
-        Pattern refusal = Pattern.compile("^(.*\\.java):\\d+: [^\\n]*?\\[" + Pattern.quote(check) + "]",
+        Pattern refusal = Pattern.compile("^(.*\\.java):\\d+: warning: \\[" + Pattern.quote(check) + "]",
                 Pattern.MULTILINE);
         Map<Path, Integer> counted = new LinkedHashMap<>();
         Matcher found = refusal.matcher(output);
@@ -212,5 +236,14 @@ final class TheCommitHook {
             counted.merge(Path.of(found.group(1)), 1, Integer::sum);
         }
         return counted;
+    }
+
+    /** What the lint build hands javac for Error Prone, less NullAway, which is another plugin's and
+     *  asks nothing the hook does. */
+    private static String lintArgument() throws IOException {
+        Matcher written = Pattern.compile("<arg>(-Xplugin:ErrorProne [^<]*?-Xep:MissingOverride:[^<]*)</arg>")
+                .matcher(Files.readString(REPOSITORY.root().resolve("pom.xml")));
+        assertTrue(written.find(), "the lint profile of the root pom hands javac Error Prone");
+        return written.group(1).replace("${nullaway.args}", "").strip();
     }
 }

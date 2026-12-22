@@ -14,6 +14,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
@@ -339,7 +340,7 @@ public final class Backends {
             }
             found.add(describe(entry));
         }
-        return found;
+        return Collections.unmodifiableList(found);
     }
 
     /** What the jar's descriptor says, without loading anything from it. */

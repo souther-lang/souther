@@ -4,6 +4,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -183,7 +184,7 @@ sealed interface ValueReading {
         for (TypeSymbol leaf : sum.reaches().cases()) {
             out.add(Type.ref(leaf));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** The types a compound holds. */

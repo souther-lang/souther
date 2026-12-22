@@ -7,6 +7,7 @@ import souther.compiler.numeric.Count;
 import souther.compiler.numeric.Place;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -130,6 +131,6 @@ public final class RowsARunIsTriedFor {
                 out.add(fixing);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 }

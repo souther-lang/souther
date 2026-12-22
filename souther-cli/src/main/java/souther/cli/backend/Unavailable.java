@@ -3,6 +3,7 @@ package souther.cli.backend;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -102,7 +103,7 @@ public final class Unavailable {
             // Said, and not repeated: it is served text that did not read as a version.
             lines.add(line("cli.backend.central.notversions", repository));
         }
-        return lines;
+        return Collections.unmodifiableList(lines);
     }
 
     private static Line answered(Central.Failure failure, String repository) {

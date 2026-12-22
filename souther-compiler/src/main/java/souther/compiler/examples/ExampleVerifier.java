@@ -72,6 +72,7 @@ import souther.compiler.meta.Readback;
 import souther.compiler.meta.ReadbackReasons;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -360,7 +361,7 @@ public final class ExampleVerifier {
                     fixtures.shown(fixtures.structured(entry.answer().value()), sig.outputType()),
                     alsoBy));
         }
-        return entries;
+        return Collections.unmodifiableList(entries);
     }
 
     /** A recorded row and the arguments it states, read without running it. */
@@ -1565,7 +1566,7 @@ public final class ExampleVerifier {
             out.add(ran.orElseGet(() -> ranOut(replaced,
                     Optional.of(WorkFigure.COMPILER_TIME.at(within(deadline))))));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

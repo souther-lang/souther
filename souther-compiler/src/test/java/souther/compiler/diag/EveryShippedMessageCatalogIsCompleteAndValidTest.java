@@ -31,6 +31,7 @@ import java.text.MessageFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -345,7 +346,7 @@ public class EveryShippedMessageCatalogIsCompleteAndValidTest {
                 named.add(i);
             }
         }
-        return named;
+        return Collections.unmodifiableSet(named);
     }
 
     /** Stands in for an argument while its pattern is rendered; no message writes one. */

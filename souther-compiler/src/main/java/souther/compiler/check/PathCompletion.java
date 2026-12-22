@@ -15,6 +15,7 @@ import souther.compiler.types.BinOp;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -373,7 +374,7 @@ final class PathCompletion {
                 && !k.numbers().entails(below, Rel.GE)) {
             out.add(new NumericConstraint(below, Rel.GE));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

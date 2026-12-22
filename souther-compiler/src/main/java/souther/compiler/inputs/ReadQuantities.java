@@ -2556,7 +2556,7 @@ final class ReadQuantities implements Quantities {
                 moved--;
             }
             if (moved < 0) {
-                return out;
+                return Collections.unmodifiableList(out);
             }
             at[moved]++;
             for (int i = moved + 1; i < at.length; i++) {

@@ -859,7 +859,7 @@ public final class Output {
                     : TypeOps.invariantHeadersGoverning(check.type(), scope.value())) {
                 named.add(new ConstantConstruction.Clause(clause.name()));
             }
-            return named;
+            return Collections.unmodifiableList(named);
         }
 
         /** The construction as the source wrote it, for the message that quotes it — a decimal in
@@ -1603,7 +1603,7 @@ public final class Output {
             for (StoodIn stoodIn : stated.standIns()) {
                 byDependency.put(stoodIn.dependency(), definitionsOf(prepared, row, stoodIn));
             }
-            return byDependency;
+            return Collections.unmodifiableMap(byDependency);
         }
 
         /** What computes each value {@code stoodIn} states: a {@code with} on the row, or a table
@@ -1917,7 +1917,7 @@ public final class Output {
                     break;   // the files after this one are their own key's to report
                 }
             }
-            return reports;
+            return Collections.unmodifiableList(reports);
         }
 
         /** The names the values of one source declare, or none where nothing parsed it. */

@@ -12,6 +12,7 @@ import souther.compiler.types.ValueName;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -201,7 +202,7 @@ final class WhatATotalIsMadeOf {
             }
             Map<Term, Long> out = new LinkedHashMap<>();
             inner.forEach((leaf, times) -> out.put(around.of(leaf, interned), times));
-            return out;
+            return Collections.unmodifiableMap(out);
         }
         if (joinsWhatItHolds(operation) && args.size() == 1
                 && args.getFirst().shape() == Term.Shape.LIST) {
@@ -225,7 +226,7 @@ final class WhatATotalIsMadeOf {
                 }
             }
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /** Adds {@code times} to what {@code into} holds of {@code leaf}, and answers whether the

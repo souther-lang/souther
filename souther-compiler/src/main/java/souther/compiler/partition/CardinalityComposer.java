@@ -34,6 +34,7 @@ import souther.compiler.types.Type;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1195,7 +1196,7 @@ final class CardinalityComposer {
                 out.add(value);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -1235,7 +1236,7 @@ final class CardinalityComposer {
         for (int size = 0; size <= MOST_HELD_UNASKED; size++) {
             sizes.add(new ObservedValue.Integer(size));
         }
-        return sizes;
+        return Collections.unmodifiableList(sizes);
     }
 
     /** How many the container at {@code at} holds, as a statement asked reads it — or null where

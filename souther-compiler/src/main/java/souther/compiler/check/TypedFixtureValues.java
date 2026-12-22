@@ -8,6 +8,7 @@ import souther.compiler.types.ValueName;
 import souther.compiler.types.WrittenTypeMeaning;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -158,7 +159,7 @@ public final class TypedFixtureValues {
             }
             out.computeIfAbsent(of, _ -> new ArrayList<>()).add(entry.reachedAs());
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     /**

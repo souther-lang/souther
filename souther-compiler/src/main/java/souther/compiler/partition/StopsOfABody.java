@@ -835,7 +835,7 @@ final class StopsOfABody {
         for (StopAssessment.Site site : sites) {
             out.add(judgedOn(site, reached, left, within, tries));
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -865,7 +865,7 @@ final class StopsOfABody {
             }
         }
         if (!told.isEmpty()) {
-            return told;
+            return Collections.unmodifiableList(told);
         }
         // Told of nothing, a date moved by months stops where the month it lands in is past the
         // calendar, which the reading of the input answers of the node itself.
@@ -908,7 +908,7 @@ final class StopsOfABody {
                 }
                 if (!count.leftUnmade() && count.ways().stream().allMatch(way ->
                         way.form().coefs().isEmpty() && !way.form().constant().isZero())) {
-                    return out;
+                    return Collections.unmodifiableList(out);
                 }
                 NumericTerm held = heldAs(new Denotation(Core.withoutStanding(quotient.right()),
                         reached.reads()));
@@ -920,7 +920,7 @@ final class StopsOfABody {
         // Nothing of its own told, where the reading says every stop a run may meet in it
         // (StopEvidence#everyStopSaid), is that working it out here stops no run. Where it leaves
         // one untold, or to another owner, nothing here reads it.
-        return (out.isEmpty() && !evidence.everyStopSaid()) ? null : out;
+        return (out.isEmpty() && !evidence.everyStopSaid()) ? null : Collections.unmodifiableList(out);
     }
 
     /**
@@ -2275,7 +2275,7 @@ final class StopsOfABody {
             }
         }
         if (!out.isEmpty()) {
-            return out;
+            return Collections.unmodifiableList(out);
         }
         if (!every) {
             return List.of(new StopAssessment.Judgement.Unresolved(null,

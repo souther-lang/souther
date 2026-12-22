@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -446,7 +447,7 @@ class NoStandardLibraryCallTheSpecificationWritesContradictsItsSignatureTest {
             }
         }
         args.add(inside.substring(start).strip());
-        return args;
+        return Collections.unmodifiableList(args);
     }
 
     /** The index of a top-level {@code ->}, which makes what is written an anonymous block. */

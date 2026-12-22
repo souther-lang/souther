@@ -24,6 +24,7 @@ import souther.compiler.values.Operand;
 import souther.compiler.values.Value;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -533,7 +534,7 @@ class ADemandOverEveryElementIsAskedOnceForEachElementTest {
                 out.add(one);
             }
         }
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /**

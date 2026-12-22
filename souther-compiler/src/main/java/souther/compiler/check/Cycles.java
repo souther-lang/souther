@@ -137,7 +137,7 @@ final class Cycles {
             N next = here.next();
             if (next.equals(start)) {
                 path.add(start);
-                return path;
+                return Collections.unmodifiableList(path);
             }
             if (seen.add(next)) {
                 path.add(next);

@@ -316,7 +316,7 @@ public final class OnOneElement {
         }
         List<Proposition> out = new ArrayList<>();
         all.parts().forEach(each -> out.addAll(conjunctsOf(each)));
-        return out;
+        return Collections.unmodifiableList(out);
     }
 
     /** That {@code form} is at or above nought. */

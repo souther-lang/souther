@@ -3184,7 +3184,7 @@ public final class Bodies {
                 names.add(named.denotes().name());
             }
         }
-        return names;
+        return Collections.unmodifiableSet(names);
     }
 
     /** One behavior's declaration, so what a body is checked against is the behavior it implements
