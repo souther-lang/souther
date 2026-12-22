@@ -750,9 +750,12 @@ public final class Runner {
      * <p>Input with nothing in it reads as the missing node rather than as no node at all, so an
      * empty {@code --input} reaches the same refusal as input of the wrong shape.
      *
-     * <p>What fails is told apart by the type the mapper throws, never by its text, and each type is
-     * said as what it is. A number whose exponent no {@code BigDecimal} keeps in its 32-bit scale is
-     * valid JSON and a {@code Decimal}, and is the run having no room to write it (spec §jvm-abort).
+     * <p>What fails is told apart by the type the mapper throws and the type of its cause, never by
+     * its text, and each is said as what it is. A number whose exponent no {@code BigDecimal} keeps in
+     * its 32-bit scale is valid JSON and a {@code Decimal}, and is the run having no room to write it
+     * (spec §jvm-abort). It is a {@code StreamReadException} as a syntax error is, and the
+     * {@code NumberFormatException} that caused it is what a syntax error does not have: the reader
+     * makes a number only of text it has already read as one.
      * The reader's own limits — a number, a name or a document too long — refuse text that is as much
      * JSON. A member named twice is valid JSON that the tree would read as the last of them, so it is
      * refused. A second value after the first is not JSON as a document, which is asked of the parser
@@ -776,7 +779,7 @@ public final class Runner {
             if (refusedForDepth(e, where, READ_REFUSAL_DEPTH)) {
                 throw tooDeep("run.input.toodeep", where, READ_DEPTH_LIMIT);
             }
-            if (e instanceof NumberFormatException) {
+            if (e instanceof StreamReadException && e.getCause() instanceof NumberFormatException) {
                 throw fail("run.input.outofroom", depthPath(where));
             }
             if (e instanceof MismatchedInputException) {
