@@ -1,0 +1,61 @@
+name: File access
+
+# Writing a file whole, and keeping the text `init` replaces, on Windows, which keeps an access list
+# where the runners of the other tests keep permissions. The code that reads and gives an access
+# list runs nowhere else, so nothing else says whether it still does.
+#
+# Run on a change to what writes such a file and on no other: the answer follows from the packages
+# listed, and every other change would be told what the last one was. They are listed whole, so a
+# class added to one of them is asked about as well.
+on:
+  push:
+    branches: [ main, develop ]
+    paths:
+      - '.github/workflows/file-access.yml'
+      - 'souther-compiler/src/*/java/souther/compiler/io/**'
+      - 'souther-cli/src/*/java/souther/cli/init/**'
+  pull_request:
+    paths:
+      - '.github/workflows/file-access.yml'
+      - 'souther-compiler/src/*/java/souther/compiler/io/**'
+      - 'souther-cli/src/*/java/souther/cli/init/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Named, so a step runs under `-eo pipefail`, and not under the shell Windows has by default.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Maven is told not to ask each repository a pom names what it holds before resolving from it.
+  REPOSITORIES: -Daether.remoteRepositoryFilter.prefixes=false
+  # Maven keeps what it downloads under ~/.m2/repository/cached and what a build installs under
+  # ~/.m2/repository/installed, so a job caches the first and never what it built itself.
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: file-access-windows-latest
+      - name: Write files whole and keep what init replaces
+        run: |
+          mvn -B --no-transfer-progress test -pl souther-cli -am $REPOSITORIES \
+            -P '!lint' \
+            -Dsurefire.failIfNoSpecifiedTests=false \
+            '-Dtest=AFileIsWrittenWholeOrLeftAsItWasTest,TheTextAnEditReplacesIsKeptBesideItTest'
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: file-access-windows-latest

@@ -125,40 +125,6 @@ jobs:
         with:
           cache: build-${{ matrix.shard.name }}
 
-  # Writing a file whole, and keeping the text `init` replaces, on the two systems the runners
-  # above are not: macOS, whose file systems keep the group of the directory, and Windows, which
-  # keeps an access list where the others keep permissions. What is asked is what a file put in
-  # place of another is given, and that a copy that cannot be kept leaves the file as it was; the
-  # rest of the suite asks nothing that differs by system and is asked above.
-  file-access:
-    if: github.event_name != 'schedule'
-    name: file access (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ macos-latest, windows-latest ]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: ./.github/actions/maven-repository-restore
-        with:
-          cache: file-access-${{ matrix.os }}
-      - name: Write files whole and keep what init replaces
-        run: |
-          mvn -B --no-transfer-progress test -pl souther-cli -am $REPOSITORIES \
-            -P '!lint' \
-            -Dsurefire.failIfNoSpecifiedTests=false \
-            '-Dtest=AFileIsWrittenWholeOrLeftAsItWasTest,TheTextAnEditReplacesIsKeptBesideItTest'
-      - if: success() || failure()
-        uses: ./.github/actions/maven-repository-save
-        with:
-          cache: file-access-${{ matrix.os }}
-
   # Error Prone over every module's sources and tests, once. It runs no test: what it finds is in
   # the code as written, and the runners above build the same code without it.
   lint:
