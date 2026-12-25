@@ -3,10 +3,15 @@ package souther.compiler.query;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
+import souther.compiler.check.BoundaryOutput;
+import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.StoodInAnswer;
+import souther.compiler.types.LeafScalar;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -85,6 +90,35 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
                                 each.answer().settlement().search())
                         .flatMap(each -> each.ways().stream())
                         .map(each -> each.why().reason()).toList());
+    }
+
+    /**
+     * A dependency nothing is asked of is looked for a value once, however many points of the input
+     * a row is looked for at. Where every value is refused the looking goes to its end, and what it
+     * comes to is the same at each.
+     */
+    @Test
+    void aValueNothingIsAskedOfIsLookedForOnce() {
+        Db db = checked("""
+                module m
+
+                behavior load : () -> Int
+
+                behavior find : () -> Int
+                    depends on load
+                let find (load) = load()
+                """);
+        List<BoundaryOutput> looked = new ArrayList<>();
+        AnswersForARule answers = new AnswersForARule(RequiredDependencies.of(db, "m", "find"),
+                Map.of(), db.ask(new Names.FakeTables("m")).value(), Map.of(), answered -> {
+                    looked.add(answered);
+                    return Generator.CandidateCheck.ANY;
+                });
+
+        answers.of(AnswersDemanded.NOTHING);
+        answers.of(AnswersDemanded.NOTHING);
+
+        assertEquals(List.of(new BoundaryOutput.Scalar(LeafScalar.INT)), looked);
     }
 
     private static String written(List<StoodInAnswer> answers) {

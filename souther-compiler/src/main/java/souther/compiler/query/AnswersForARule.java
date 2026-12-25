@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -60,24 +61,52 @@ import java.util.function.Function;
  * its target requires is a row nothing applies, and one that wants a table no module states is one
  * this compiler does not write — both are said in the words a search comes back with, so that no
  * reader downstream has to work out what an empty list meant.
- *
- * @param requires what the behavior has to stand in for, in the order it requires them
- * @param standing one subject per dependency a value can be composed for, and no entry for one
- *                 whose answer no position stands at. Handed in rather than made: where a reading
- *                 of a type is made is where every reading of a behavior's input is made
- * @param blocks   what the module's {@code fake} blocks declare, which is what says whether a
- *                 dependency is answered without the row writing anything
- * @param mostValues for each dependency, how many values each of its parameters takes at most,
- *                   -1 where nothing bounds them. What lets a table with no {@code _} row be
- *                   known to answer every call
- * @param checking what says whether a value can be built as what a dependency answers, which every
- *                 value composed here is put through
  */
-record AnswersForARule(RequiredDependencies requires,
-                       Map<ValueName.Behavior, AnswerSubjects> standing,
-                       FakeTables blocks,
-                       Map<ValueName.Behavior, List<Long>> mostValues,
-                       Function<BoundaryOutput, Generator.CandidateCheck> checking) {
+final class AnswersForARule {
+
+    private final RequiredDependencies requires;
+
+    private final Map<ValueName.Behavior, AnswerSubjects> standing;
+
+    private final FakeTables blocks;
+
+    private final Map<ValueName.Behavior, List<Long>> mostValues;
+
+    private final Function<BoundaryOutput, Generator.CandidateCheck> checking;
+
+    /**
+     * What composing an answer nothing is asked of came to, for each dependency that was.
+     *
+     * <p>Every search for a row at a point asks nothing of any dependency, and what is composed
+     * then turns on the dependency alone: the numbers a row is put at reach a value only through a
+     * statement about it. An answer that is asked something is composed each time it is asked for.
+     */
+    private final Map<ValueName.Behavior, Composing> askedNothing = new ConcurrentHashMap<>();
+
+    /**
+     * @param requires what the behavior has to stand in for, in the order it requires them
+     * @param standing one subject per dependency a value can be composed for, and no entry for one
+     *                 whose answer no position stands at. Handed in rather than made: where a
+     *                 reading of a type is made is where every reading of a behavior's input is made
+     * @param blocks   what the module's {@code fake} blocks declare, which is what says whether a
+     *                 dependency is answered without the row writing anything
+     * @param mostValues for each dependency, how many values each of its parameters takes at most,
+     *                   -1 where nothing bounds them. What lets a table with no {@code _} row be
+     *                   known to answer every call
+     * @param checking what says whether a value can be built as what a dependency answers, which
+     *                 every value composed here is put through
+     */
+    AnswersForARule(RequiredDependencies requires,
+                    Map<ValueName.Behavior, AnswerSubjects> standing,
+                    FakeTables blocks,
+                    Map<ValueName.Behavior, List<Long>> mostValues,
+                    Function<BoundaryOutput, Generator.CandidateCheck> checking) {
+        this.requires = requires;
+        this.standing = standing;
+        this.blocks = blocks;
+        this.mostValues = mostValues;
+        this.checking = checking;
+    }
 
     /**
      * The subject a value for the whole of what {@code dependency} answers is composed over, or
@@ -492,6 +521,22 @@ record AnswersForARule(RequiredDependencies requires,
     private Composing composed(RequiredDependencies.Required required,
                                List<AnswerDemand> demands,
                                Map<NumericTerm, ExactRatio> pinned) {
+        if (!demands.isEmpty()) {
+            return composing(required, demands, pinned);
+        }
+        Composing had = askedNothing.get(required.dependency());
+        if (had != null) {
+            return had;
+        }
+        Composing made = composing(required, demands, pinned);
+        Composing kept = askedNothing.putIfAbsent(required.dependency(), made);
+        return kept == null ? made : kept;
+    }
+
+    /** {@link #composed}, worked out. */
+    private Composing composing(RequiredDependencies.Required required,
+                                List<AnswerDemand> demands,
+                                Map<NumericTerm, ExactRatio> pinned) {
         AnswerSubjects subjects = standing.get(required.dependency());
         List<AnswerSubjects.Feasible> over = subjects == null ? List.of()
                 : subjects.against(demands);

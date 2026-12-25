@@ -542,7 +542,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             Map.entry("souther.compiler.partition.AnAnswerComposed#of("
                             + "Lsouther/compiler/partition/MeasuredInput;"
                             + "Lsouther/compiler/partition/StatementsOfAnInput;"
-                            + "Ljava/util/Map;Ljava/util/List;)"
+                            + "Ljava/util/Map;Ljava/util/List;"
+                            + "Lsouther/compiler/partition/Generator$CandidateCheck;)"
                             + "Lsouther/compiler/partition/AnAnswerComposed$Attempt;",
                     "past the figure does not look along the ways of a statement, and says that"
                             + " nothing was composed against it"),
