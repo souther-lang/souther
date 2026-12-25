@@ -24,6 +24,22 @@ public final class JvmAbortMapping {
 
     private JvmAbortMapping() {}
 
+    /**
+     * Whether {@code thrown} is what this backend represents some {@link AbortKind} with.
+     *
+     * <p>By name: the code that threw it may have run under a loader with a runtime of its own,
+     * whose class is another one of the same name.
+     */
+    public static boolean isAnAbort(Throwable thrown) {
+        String name = thrown.getClass().getName();
+        for (AbortKind kind : AbortKind.values()) {
+            if (representationOf(kind).getName().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The JVM exception class {@code kind} is represented by. */
     public static Class<? extends RuntimeException> representationOf(AbortKind kind) {
         return switch (kind) {

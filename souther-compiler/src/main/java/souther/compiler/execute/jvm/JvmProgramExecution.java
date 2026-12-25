@@ -2,6 +2,7 @@ package souther.compiler.execute.jvm;
 
 import souther.compiler.codegen.Backend;
 import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.execute.ConstantConstruction;
 import souther.compiler.execute.ConstantOutcome;
 import souther.compiler.execute.EvaluationPolicy;
@@ -188,7 +189,7 @@ public final class JvmProgramExecution implements ProgramExecution {
             // is ADR-0032's own degradation and one of the three answers. A check that was
             // generated wrongly is this compiler failing and is not left to the program, and it
             // arrives wrapped where the call reached it.
-            GeneratedLinkage.rejectDefect(e);
+            rejectDefect(e);
             return new ConstantOutcome.NotEvaluatedHere();
         }
         return new ConstantOutcome.Violates(failingClause(ctfe, written));
@@ -274,6 +275,15 @@ public final class JvmProgramExecution implements ProgramExecution {
         return method.invoke(null, handed);
     }
 
+    /** Throws where {@code failure} is a check generated wrongly: one that does not link, or one
+     *  that ended with what no program ends with. */
+    private static void rejectDefect(Throwable failure) {
+        GeneratedLinkage.rejectDefect(failure);
+        if (failure instanceof InvocationTargetException ended) {
+            GeneratedCodeEnding.rejectDefect(ended.getCause());
+        }
+    }
+
     /**
      * The clause the value breaks, or none where the clause carries no name of its own or the check
      * for it cannot be run.
@@ -291,7 +301,7 @@ public final class JvmProgramExecution implements ProgramExecution {
                     return clauses.get(i).name();
                 }
             } catch (ReflectiveOperationException | LinkageError e) {
-                GeneratedLinkage.rejectDefect(e);
+                rejectDefect(e);
                 return Optional.empty();
             }
         }

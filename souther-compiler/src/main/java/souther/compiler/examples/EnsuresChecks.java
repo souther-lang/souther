@@ -3,8 +3,8 @@ package souther.compiler.examples;
 import souther.compiler.codegen.Backend;
 import souther.compiler.core.Contract;
 import souther.compiler.core.EnsuresEnforcement;
+import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.execute.DeclaredEnsures;
-import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
@@ -247,7 +247,7 @@ final class EnsuresChecks {
         try {
             call.call();
         } catch (InvocationTargetException ite) {
-            GeneratedLinkage.rejectDefect(ite);
+            GeneratedCodeEnding.rejectDefect(ite.getCause());
             switch (ite.getCause()) {
                 case null -> throw new GeneratedClassDefect("the check of `" + behavior
                         + "` threw nothing", ite);

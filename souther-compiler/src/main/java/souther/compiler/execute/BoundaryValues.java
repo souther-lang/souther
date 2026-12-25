@@ -80,6 +80,13 @@ public interface BoundaryValues {
          * so nothing was asked. Not a refusal: such a type is decoded by the value that holds it.
          */
         record NoDecoderOfItsOwn() implements OnItsOwn {}
+
+        /**
+         * The building ran out before the decoder answered — of the stack, or of the platform's
+         * room. Not a refusal: a refusal here is a proof about every value holding this one, and a
+         * platform with more to give might build it.
+         */
+        record RanOut() implements OnItsOwn {}
     }
 
     /** What came of building one value. */
@@ -88,7 +95,13 @@ public interface BoundaryValues {
         /** It built, and this is what it came to. */
         record Value(ObservedValue observed) implements Built {}
 
-        /** It did not, and why. Never a claim that no value of the shape can be built. */
+        /**
+         * It did not, and why: the value is refused, or the building ran out of the stack or of the
+         * platform's room. Never a claim that no value of the shape can be built.
+         *
+         * <p>And never this compiler failing. What it generated not being as it made it says nothing
+         * about the value, and is thrown.
+         */
         record Refused(String why) implements Built {}
     }
 }

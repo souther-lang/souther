@@ -1,7 +1,11 @@
 package souther.compiler.examples;
 
 import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.generated.GeneratedLinkage;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
+
+import java.lang.reflect.InvocationTargetException;
 
 /**
  * Whose classes a live value is of, which decides what it means when reading one of its members
@@ -33,15 +37,22 @@ final class ValueOwnership {
      * not be read, and otherwise raises what it says.
      *
      * <p>A stop is raised, since the value was fine and the evaluation ran out. So is a defect that
-     * something below already found, wherever it was wrapped. And so is a link failure in a value
-     * of this compile's own classes. A link failure in a value of any other class returns, which is
-     * a member that cannot be read.
+     * something below already found, wherever it was wrapped. And in a value of this compile's own
+     * classes so is a link failure, a member that is not there or cannot be called, and a member
+     * that ended with anything a program cannot end with. Any of those in a value of any other
+     * class returns, which is a member that cannot be read.
      */
     void readFailed(Object live, Throwable failure) {
         EvaluationContext.rethrowIfOverspent(failure);
         GeneratedLinkage.rethrowClassified(failure);
         if (own != null && live.getClass().getClassLoader() == own) {
             GeneratedLinkage.rejectDefect(failure);
+            if (failure instanceof InvocationTargetException ended) {
+                GeneratedCodeEnding.rejectDefect(ended.getCause());
+            } else if (failure instanceof ReflectiveOperationException) {
+                throw new GeneratedClassDefect("a member of `" + live.getClass().getName()
+                        + "` could not be reached", failure);
+            }
         }
     }
 }

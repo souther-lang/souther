@@ -2,6 +2,7 @@ package souther.compiler.examples;
 
 import souther.compiler.evaluate.DepthLimitExceeded;
 import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.evaluate.StepLimitExceeded;
 import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.observe.Figure;
@@ -37,7 +38,7 @@ final class RunLimits {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable each = thrown; each != null && seen.add(each); each = each.getCause()) {
             if (each instanceof StackOverflowError || each instanceof StackExhaustedException
-                    || each instanceof OutOfRoom) {
+                    || GeneratedCodeEnding.shortOfRoom(each)) {
                 return true;
             }
         }

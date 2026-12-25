@@ -367,6 +367,11 @@ final class NeutralForm {
                         instanceof Boundary.Representation.Enumeration;
     }
 
+    /** Whether the decoder of {@code name} is handed an object ({@link Boundary#readsAnObject}). */
+    boolean readsAnObject(TypeSymbol name) {
+        return Boundary.readsAnObject(symbols.declaredNode(name), kinds, sums);
+    }
+
     /** Every field a value of {@code typeName} holds, in the order it is laid out. */
     Map<String, Type> fieldTypes(TypeSymbol typeName) {
         return fields.of(typeName);

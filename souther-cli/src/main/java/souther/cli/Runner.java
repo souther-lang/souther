@@ -6,6 +6,7 @@ import souther.compiler.CompileTerms;
 import souther.compiler.Compiler;
 import souther.compiler.command.Environment;
 import souther.compiler.command.Why;
+import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.generated.GeneratedBehavior;
 import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.JsonBoundary;
@@ -655,11 +656,12 @@ public final class Runner {
      * The behavior applied to its arguments, with the two ways that fails told apart.
      *
      * <p>The behavior itself throwing arrives as an {@code InvocationTargetException} and is the
-     * behavior's failure. Anything else — the class not there, no no-arg constructor, no reachable
-     * {@code apply} — is the runner unable to start it, which after the exposed check is codegen and
-     * the runner disagreeing rather than anything the module did. Reported as one, the second reads
-     * as the behavior having run and failed, and sends the author looking through a body that was
-     * never entered.
+     * behavior's failure, where it is something a program can end with; what no program ends with is
+     * the compiler's output failing. Anything else — the class not there, no no-arg constructor, no
+     * reachable {@code apply} — is the runner unable to start it, which after the exposed check is
+     * codegen and the runner disagreeing rather than anything the module did. Reported as one, the
+     * second reads as the behavior having run and failed, and sends the author looking through a
+     * body that was never entered.
      */
     static Object invoke(ClassLoader loader, String pkg, String behavior, Object[] args) {
         try {
@@ -674,7 +676,7 @@ public final class Runner {
             throw fail("run.behavior.failed", behavior, String.valueOf(ended));
         } catch (java.lang.reflect.InvocationTargetException e) {
             Throwable cause = e.getCause();
-            GeneratedLinkage.rejectDefect(cause);
+            GeneratedCodeEnding.rejectDefect(cause);
             Throwable ended = whatTheInitializerThrew(cause);
             throw fail("run.behavior.failed", behavior, String.valueOf(ended));
         } catch (ReflectiveOperationException e) {

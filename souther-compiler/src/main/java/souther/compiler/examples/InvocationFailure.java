@@ -1,5 +1,6 @@
 package souther.compiler.examples;
 
+import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.generated.GeneratedLinkage;
 
 /**
@@ -46,13 +47,15 @@ public final class InvocationFailure extends RuntimeException implements Generat
     /**
      * What a generated class of this compile ended with, carried out.
      *
-     * <p>The one place that says the code was this compile's own, which is what makes a link
-     * failure in it this compiler's output failing: raised here, as {@link
-     * GeneratedLinkage#rejectDefect} does, and not carried as something the applied code ended
-     * with. Applied code that may be supplied from outside is carried by the constructor.
+     * <p>The one place that says the code was this compile's own, which is what makes anything a
+     * program cannot end with this compiler's output failing: raised here, as {@link
+     * GeneratedCodeEnding#rejectDefect} does, and not carried as something the applied code ended
+     * with. So what is carried from here is an abort of the language, the run being short of what
+     * it needed, or the machine failing. Applied code that may be supplied from outside is carried
+     * by the constructor.
      */
     public static InvocationFailure ofGeneratedCode(Throwable cause) {
-        GeneratedLinkage.rejectDefect(cause);
+        GeneratedCodeEnding.rejectDefect(cause);
         return new InvocationFailure(cause);
     }
 }

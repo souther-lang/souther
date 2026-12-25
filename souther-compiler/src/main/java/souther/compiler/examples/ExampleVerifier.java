@@ -39,6 +39,7 @@ import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.Supporting;
 import souther.compiler.evaluate.DepthLimitExceeded;
 import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.evaluate.StepLimitExceeded;
 import souther.runtime.Values;
 import souther.compiler.diag.SourcePos;
@@ -1767,7 +1768,7 @@ public final class ExampleVerifier {
                 }
                 // And so does a run short of the platform's room outside the behavior — a decoder
                 // or an encoder writing a number past what its representation keeps.
-                if (isShortOfRoom(cause)) {
+                if (GeneratedCodeEnding.shortOfRoom(cause)) {
                     out.add(shortOfRoom(row, cause));
                     evaluation.state.incomplete(FailurePhase.OUT_OF_ROOM);
                     rows.add(outcomeOf(target, row, evaluation.state, List.of()));
@@ -1834,12 +1835,6 @@ public final class ExampleVerifier {
                 .hint(depth ? new ExampleMessage.ReachingTheDepthLimitIsNotDiverging()
                         : new ExampleMessage.SpendingTheBudgetIsNotDiverging())
                 .build();
-    }
-
-    /** Whether {@code cause} is a run short of the platform's room ({@code souther.runtime.OutOfRoom}),
-     *  matched by name: the applied code runs under its own loader. */
-    private static boolean isShortOfRoom(Throwable cause) {
-        return cause != null && "souther.runtime.OutOfRoom".equals(cause.getClass().getName());
     }
 
     /** A row short of the platform's room for an answer it worked out (E1941): undecided, since
@@ -2148,14 +2143,8 @@ public final class ExampleVerifier {
      * that name — the same projection, in the direction that reads rather than the one that derives.
      */
     private TypeSymbol caseWritten(FixtureReader fixtures, Hir.Expr fixture, Type position) {
-        try {
-            return fixtures.caseUnder(
-                    TypeView.asWritten(position, symbols, kinds, sums).wrappers(), fixture);
-        } catch (RuntimeException e) {
-            // the row's budget is gone, or the row was given up on; it is not a form that could not be read
-            EvaluationContext.rethrowUnlessAboutTheValue(e);
-            return null;
-        }
+        return fixtures.caseUnder(
+                TypeView.asWritten(position, symbols, kinds, sums).wrappers(), fixture);
     }
 
     /**
@@ -2703,9 +2692,8 @@ public final class ExampleVerifier {
             return;
         }
         // Short of the platform's room for an answer the language defines: the row is not wrong,
-        // and what it would have decided is what was not found out. Matched by name for the reason
-        // an unreachable point is.
-        if (isShortOfRoom(cause)) {
+        // and what it would have decided is what was not found out.
+        if (GeneratedCodeEnding.shortOfRoom(cause)) {
             out.add(shortOfRoom(row, cause));
             state.incomplete(FailurePhase.OUT_OF_ROOM);
             return;

@@ -8,6 +8,7 @@ import souther.compiler.check.BoundaryInput;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.execute.BoundaryValues;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.partition.FixtureTemplate;
 import souther.compiler.types.FixtureReferenceOrigin;
@@ -153,6 +154,10 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
 
                 behavior read : (x: Int) -> Ok
                 behavior charge : (a: Amount) -> Ok
+                behavior price : () -> Amount
+
+                data Pair = { a: Int, b: Int }
+                behavior add : (p: Pair) -> Ok
                 """, "Main");
         ACompiledModel.checks(compilation);
         FixturesAtTheBoundary building = Adequacy.constructing(compilation.db(), "g");
@@ -175,6 +180,19 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         assertSame(named, building.build(amount,
                 FixtureTemplate.named(standard, new FixtureReferenceOrigin(1))),
                 "and another occurrence of the name is the same value to ask about");
+        assertInstanceOf(BoundaryValues.Built.Refused.class,
+                building.build(compilation.signatures("g").get("add").ins().get(0),
+                        FixtureTemplate.named(standard, new FixtureReferenceOrigin(0))),
+                "a number where an object is read is a value refused, and not the decoder failing");
+
+        // A name no class holds a value for is not a value refused: it is this compiler
+        // disagreeing with itself, and is no answer about the value to be kept.
+        FixtureTemplate unmade = FixtureTemplate.named(
+                new ReachName.Own(new ValueName.Helper("g", "unmade")), new FixtureReferenceOrigin(0));
+        assertThrows(GeneratedClassDefect.class, () -> building.build(amount, unmade));
+        assertThrows(GeneratedClassDefect.class, () -> building.buildAnswer(
+                compilation.signatures("g").get("price").out(), unmade));
+        assertThrows(GeneratedClassDefect.class, () -> building.buildAlone(amount.type(), unmade));
     }
 
     /**
@@ -199,10 +217,11 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
 
     /**
      * A module's classes say which values a declared type refuses on its own, and say nothing of a
-     * type nothing decodes on its own.
+     * type nothing decodes on its own, nor of a value whose building ran out.
      *
      * <p>The second is what keeps an optional field's {@code None} on offer: an optional is decoded
-     * by the record holding it, and asked about alone it has no decoder to refuse anything.
+     * by the record holding it, and asked about alone it has no decoder to refuse anything. The
+     * third is kept apart because a value refused alone is dropped from every value it could be in.
      */
     @Test
     void theClassesOfAModuleSayWhatADeclaredTypeRefusesOnItsOwn() {
@@ -212,8 +231,11 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
                 data Ok
                 data Code = String
                     invariant String.matches("[A-Z]{3}", value)
+                data Places = Int
+                    invariant Decimal.round(value, HALF_UP, 1.5m) > 0.0m
 
                 behavior read : (c: Code) -> Ok
+                behavior round : (p: Places) -> Ok
                 """, "Main");
         ACompiledModel.checks(compilation);
         FixturesAtTheBoundary building = Adequacy.constructing(compilation.db(), "g");
@@ -237,6 +259,15 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
                 () -> building.buildAlone(Type.var("a"), FixtureTemplate.string("x")),
                 "a type variable reaching a fixture is this compiler disagreeing with itself,"
                         + " and is not read as a type nothing decodes");
+
+        Type.Ref places = assertInstanceOf(Type.Ref.class,
+                compilation.signatures("g").get("round").ins().get(0).type());
+        assertEquals(new BoundaryValues.OnItsOwn.RanOut(), building.buildAlone(places,
+                FixtureTemplate.newtype(assertInstanceOf(TypeReachName.Written.class,
+                                RuleReadings.of(compilation, "g").symbols().scope()
+                                        .reach(places.name())),
+                        FixtureTemplate.integer(5_000_000_000L))),
+                "a rule that ran out of room refused nothing");
     }
 
     private static FixtureTemplate seven() {

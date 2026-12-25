@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.partition.AnswersDemanded;
+import souther.compiler.partition.AnswersStoodIn;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.StoodInAnswer;
 import souther.compiler.types.LeafScalar;
@@ -12,6 +13,7 @@ import souther.compiler.types.LeafScalar;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -62,43 +64,20 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
     }
 
     /**
-     * Where no value the search writes is admitted, nothing stands in for the dependency, and that
+     * Where every value the search writes is refused, nothing stands in for the dependency, and that
      * is what is said.
      *
      * <p>Not that a table is wanted: the way asks nothing of the dependency, so no two calls have
      * to be answered apart, and a table would want the very value that was not found.
+     *
+     * <p>Refused by a check that refuses everything and not by a rule of some type: which values a
+     * search comes to under a rule is the search's to better.
+     *
+     * <p>And looked for once, however many points of the input a row is looked for at: the looking
+     * went to its end, and what it comes to is the same at each.
      */
     @Test
     void anAnswerNoValueWasFoundForIsNotSaidToWantATable() {
-        Db db = checked("""
-                module m
-
-                data Month = { from: Date, to: Date }
-                    invariant Date.daysBetween(from, to) == 30
-
-                behavior load : () -> Month
-
-                behavior find : () -> Month
-                    depends on load
-                let find (load) = load()
-                """);
-
-        assertEquals(List.of(Generator.UnresolvedCombination.Reason
-                .NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
-                db.ask(new Adequacy.DecisionSearch("m", "find")).value().values().stream()
-                        .map(each -> (RuleSearch.CameToNothing)
-                                each.answer().settlement().search())
-                        .flatMap(each -> each.ways().stream())
-                        .map(each -> each.why().reason()).toList());
-    }
-
-    /**
-     * A dependency nothing is asked of is looked for a value once, however many points of the input
-     * a row is looked for at. Where every value is refused the looking goes to its end, and what it
-     * comes to is the same at each.
-     */
-    @Test
-    void aValueNothingIsAskedOfIsLookedForOnce() {
         Db db = checked("""
                 module m
 
@@ -112,12 +91,15 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         AnswersForARule answers = new AnswersForARule(RequiredDependencies.of(db, "m", "find"),
                 Map.of(), db.ask(new Names.FakeTables("m")).value(), Map.of(), answered -> {
                     looked.add(answered);
-                    return Generator.CandidateCheck.ANY;
+                    return Generator.CandidateCheck.refusing((_, _) -> Optional.of("refused"));
                 });
 
-        answers.of(AnswersDemanded.NOTHING);
-        answers.of(AnswersDemanded.NOTHING);
-
+        for (int point = 0; point < 2; point++) {
+            List<AnswersStoodIn> came = new ArrayList<>();
+            answers.of(AnswersDemanded.NOTHING).forEach(each -> came.add(each.outcome()));
+            assertEquals(List.of(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
+                    .Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY)), came);
+        }
         assertEquals(List.of(new BoundaryOutput.Scalar(LeafScalar.INT)), looked);
     }
 

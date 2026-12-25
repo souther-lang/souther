@@ -1,5 +1,6 @@
 package souther.compiler.examples;
 
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.codegen.Backend;
 import souther.compiler.jvm.GeneratedClass;
@@ -59,17 +60,23 @@ final class OperandRunner {
         }
     };
 
-    /** Runs the method emitted under {@code emittedAs}, answering with the value it computed. */
+    /**
+     * Runs the method emitted under {@code emittedAs}, answering with the value it computed.
+     *
+     * @throws GeneratedClassDefect where the method is not there or cannot be called. The operand
+     *                              was compiled, so that is this compiler's output not being what
+     *                              it was made as, and nothing about the value
+     */
     Object run(String emittedAs) {
         Method method;
         try {
             Class<?> fns = GeneratedClasses.load(loader, new GeneratedClass.Helpers(module));
             method = OPERANDS.get(fns).get(Backend.helperMethod(emittedAs));
-        } catch (ClassNotFoundException _) {
-            throw FixtureException.nothingWasEmittedFor();
+        } catch (ClassNotFoundException e) {
+            throw new GeneratedClassDefect("the values `" + module + "` computes are in no class", e);
         }
         if (method == null) {
-            throw FixtureException.nothingWasEmittedFor();
+            throw new GeneratedClassDefect("no method was emitted as `" + emittedAs + "`", null);
         }
         try {
             return method.invoke(null);
@@ -81,9 +88,7 @@ final class OperandRunner {
             // not link is not something the evaluation ended with, and is said before it is carried.
             throw InvocationFailure.ofGeneratedCode(ite.getCause());
         } catch (ReflectiveOperationException e) {
-            // Not the generated program failing: this compiler could not reach its own output.
-            throw new FixtureException(
-                    "the value the row writes could not be called: " + e.getMessage());
+            throw new GeneratedClassDefect("`" + emittedAs + "` could not be called", e);
         }
     }
 }

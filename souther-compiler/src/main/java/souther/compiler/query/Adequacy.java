@@ -8107,7 +8107,7 @@ public final class Adequacy {
         return switch (what) {
             case BoundaryValues.OnItsOwn.Built _ -> Generator.CandidateCheck.Admissibility.ADMITTED;
             case BoundaryValues.OnItsOwn.Refused _ -> Generator.CandidateCheck.Admissibility.REFUSED;
-            case BoundaryValues.OnItsOwn.NoDecoderOfItsOwn _ ->
+            case BoundaryValues.OnItsOwn.NoDecoderOfItsOwn _, BoundaryValues.OnItsOwn.RanOut _ ->
                     Generator.CandidateCheck.Admissibility.UNKNOWN;
         };
     }
