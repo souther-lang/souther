@@ -61,6 +61,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Reads a written fixture as the value it states, against the type of the position it is written in.
@@ -150,6 +151,12 @@ public final class FixtureReader {
             public BoundaryValues.Built build(BoundaryInput at, Hir.Expr fixture) {
                 return new FixtureReader(module, symbols, sums, kinds, fields, values, loader)
                         .building(at, fixture);
+            }
+
+            @Override
+            public BoundaryValues.Built buildAnswer(BoundaryOutput answered, Hir.Expr fixture) {
+                return new FixtureReader(module, symbols, sums, kinds, fields, values, loader)
+                        .buildingAnswer(answered, fixture);
             }
 
             @Override
@@ -1891,11 +1898,25 @@ public final class FixtureReader {
     }
 
     BoundaryValues.Built building(BoundaryInput at, Hir.Expr fixture) {
+        return cameTo(() -> built(fixture, at));
+    }
+
+    /**
+     * {@link #building}, of a value a row stands a dependency in with.
+     *
+     * <p>Through {@link #buildFixture}, which is what a run builds a stand-in with: read any other
+     * way, a value could be admitted here and refused where the row carrying it is run.
+     */
+    BoundaryValues.Built buildingAnswer(BoundaryOutput answered, Hir.Expr fixture) {
+        return cameTo(() -> buildFixture(fixture, answered).value());
+    }
+
+    private BoundaryValues.Built cameTo(Supplier<Object> building) {
         try {
             // What it came to, and not only that it came to something. Read through the same walk
             // a row's own inputs are read through, so where a candidate lands is answered the way
             // where a written row lands is.
-            return new BoundaryValues.Built.Value(observed(built(fixture, at)));
+            return new BoundaryValues.Built.Value(observed(building.get()));
         } catch (FixtureException e) {
             return new BoundaryValues.Built.Refused(e.getMessage());
         } catch (RuntimeException e) {

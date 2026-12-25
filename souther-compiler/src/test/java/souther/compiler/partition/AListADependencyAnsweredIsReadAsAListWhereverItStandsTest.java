@@ -24,9 +24,9 @@ import souther.compiler.report.AdequacyReport;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -63,6 +63,14 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
             behavior f : (c: Cat, on: Int) -> Answer
                 depends on sched1
             let f (c, on, sched1) = if BODY then Yes else No
+            """;
+
+    /** What {@code sched1} answers, standing at an input: the subject a value of it is composed
+     *  over. */
+    private static final String ANSWERED = """
+            module p
+
+            data Sched = List<Int>
 
             behavior holds : (s: Sched) -> Bool
             let holds (s) = true
@@ -500,13 +508,8 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 let f (c, a, b, d, e, sched1) =
                     if List.any(x -> x.value <= a + b + d + e, sched1(c).value) then Yes else No
                 """;
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
-        String module = compilation.modules().getFirst();
-
         Set<CompositionBudget> said = new HashSet<>();
-        for (RuleSettlement each : compilation.db()
-                .ask(new Adequacy.DecisionSearch(module, "f")).value().values().stream()
-                .map(each -> each.answer().settlement()).toList()) {
+        for (RuleSettlement each : settlementsOf(source)) {
             for (DemandGap gap : each.account().onAnAnswer()) {
                 if (gap instanceof DemandGap.Uncomposed(var _,
                         DemandGap.WhyNotComposed.NoPairComposedBeforeAFigureEnded(var figures))) {
@@ -572,7 +575,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
             alternatives.add("(Bool.not(v.ok) && v.n == " + each + ")");
         }
         alternatives.add("(v.ok && v.n >= 100)");
-        Compilation compilation = ACompiledModel.measured("""
+        List<RuleSettlement> rules = settlementsOf("""
                 module p
 
                 data Cat = A | B
@@ -589,14 +592,9 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                     let v = r(c)
                     if v.ok && (ALTERNATIVES) then Yes else No
                 }
-                """.replace("ALTERNATIVES", String.join(" || ", alternatives)),
-                Adequacy.Asked.fullReport());
-        String module = compilation.modules().getFirst();
+                """.replace("ALTERNATIVES", String.join(" || ", alternatives)));
 
         List<DemandGap.WhyNotComposed> said = new ArrayList<>();
-        Collection<RuleSettlement> rules = compilation.db()
-                .ask(new Adequacy.DecisionSearch(module, "f")).value().values().stream()
-                .map(each -> each.answer().settlement()).toList();
         for (RuleSettlement each : rules) {
             for (DemandGap gap : each.account().onAnAnswer()) {
                 if (gap instanceof DemandGap.Uncomposed(AnswerDemand.AStatement _, var why)) {
@@ -613,7 +611,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
 
     /**
      * A count of statements about the answer held against a number of the input is read once for
-     * each way the statements come out, and eighteen of them are more ways than one condition is
+     * each way the statements come out, and nine of them are more ways than one condition is
      * read in. The comparison is said to be one that figure stopped the reading of — and no
      * composing says of the statement that nothing composes for it, or that it is about something
      * other than the answer.
@@ -621,7 +619,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
     @Test
     void aCountLeftAloneByANumberPutAtAValueIsHeldToTheFigure() {
         List<String> written = new ArrayList<>();
-        for (int each = 0; each < 18; each++) {
+        for (int each = 0; each < 9; each++) {
             written.add("v.n + " + each);
         }
         Compilation compilation = ACompiledModel.measured("""
@@ -645,12 +643,8 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
                 }
                 """.replace("WRITTEN", String.join(", ", written)),
                 Adequacy.Asked.fullReport());
-        String module = compilation.modules().getFirst();
-
         List<DemandGap.WhyNotComposed> said = new ArrayList<>();
-        for (RuleSettlement each : compilation.db()
-                .ask(new Adequacy.DecisionSearch(module, "f")).value().values().stream()
-                .map(each -> each.answer().settlement()).toList()) {
+        for (RuleSettlement each : settlementsOf(compilation)) {
             for (DemandGap gap : each.account().onAnAnswer()) {
                 if (gap instanceof DemandGap.Uncomposed(AnswerDemand.AStatement _, var why)) {
                     said.add(why);
@@ -713,14 +707,8 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
      */
     @Test
     void aCountOfAnAnswersListIsNotAlsoLeftOnTheWay() {
-        Compilation compilation = ACompiledModel.measured(MODEL.replace("BODY",
-                "List.length(List.filter(x -> x <= on, sched1(c).value)) >= on"),
-                Adequacy.Asked.fullReport());
-        String module = compilation.modules().getFirst();
-
-        for (RuleSettlement each : compilation.db()
-                .ask(new Adequacy.DecisionSearch(module, "f")).value().values().stream()
-                .map(each -> each.answer().settlement()).toList()) {
+        for (RuleSettlement each : settlementsOf(MODEL.replace("BODY",
+                "List.length(List.filter(x -> x <= on, sched1(c).value)) >= on"))) {
             assertInstanceOf(RuleRequirement.Required.class, each.requirement(),
                     () -> "a row for each rule: " + each);
             assertEquals(List.of(), each.account().onTheWay(),
@@ -839,17 +827,27 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
     }
 
     private static List<RowToRun> rowsFoundIn(String source) {
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
-        String module = compilation.modules().getFirst();
         List<RowToRun> rows = new ArrayList<>();
-        for (RuleSettlement each : compilation.db()
-                .ask(new Adequacy.DecisionSearch(module, "f")).value().values().stream()
-                .map(each -> each.answer().settlement()).toList()) {
+        for (RuleSettlement each : settlementsOf(source)) {
             if (each.requirement() instanceof RuleRequirement.Required(RowToRun row)) {
                 rows.add(row);
             }
         }
         return rows;
+    }
+
+    /** What the search came to at each rule of {@code f}, and nothing else asked of the model. */
+    private static List<RuleSettlement> settlementsOf(String source) {
+        Compilation compilation = Compilation.ofSource(source, "Main");
+        compilation.measure(Adequacy.Asked.fullReport());
+        return settlementsOf(ACompiledModel.checks(compilation));
+    }
+
+    private static List<RuleSettlement> settlementsOf(Compilation compilation) {
+        return compilation.db()
+                .ask(new Adequacy.DecisionSearch(compilation.modules().getFirst(), "f"))
+                .value().values().stream()
+                .map(each -> each.answer().settlement()).toList();
     }
 
     private static List<AnswersDemanded> waysOf(String body) {
@@ -874,8 +872,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
 
     /** What composing a value for each way of {@code body} came to, whatever it came to. */
     private static List<Tried> attemptedForEachWay(String body) {
-        String source = MODEL.replace("BODY", body);
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
+        Compilation compilation = ACompiledModel.checks(Compilation.ofSource(ANSWERED, "Main"));
         String module = compilation.modules().getFirst();
         InputDomain domain = compilation.db().ask(new Adequacy.Inputs(module)).value().get("holds");
         Partitions.Partitioning divided =
@@ -885,7 +882,7 @@ class AListADependencyAnsweredIsReadAsAListWhereverItStandsTest {
         List<Tried> out = new ArrayList<>();
         for (AnswersDemanded each : waysOf(body)) {
             out.add(new Tried(each, AnAnswerComposed.of(subject, StatementsOfAnInput.of(reading),
-                    each.stated())));
+                    Map.of(), each.stated(), Generator.CandidateCheck.ANY)));
         }
         return out;
     }

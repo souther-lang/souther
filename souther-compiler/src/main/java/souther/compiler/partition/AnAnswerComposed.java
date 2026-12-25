@@ -36,10 +36,12 @@ import java.util.function.Function;
  * every reading of a behavior's input is made, so that nothing here is a second maker of one. What
  * leaves is the value, which belongs to whoever asked.
  *
- * <p>Nothing put through a decoder. What certifies a composed answer is the run: a row is stood up
- * with it, applied, and asked which rule it took, and a value the model refuses is a stand-in that
- * will not build and a rule left where it was. So a value from here is a candidate and never a
- * witness — which is the same standing a value composed at a position has before its row is run.
+ * <p>Each value put through the decoder of what the dependency answers, by the check the caller
+ * hands in, for the reason an input's is: a rule relating two fields refuses a pair each field
+ * admits, and a value refused is one the search goes on from. What the check says is that the value
+ * can be built and no more. Which rule a row stood up with it takes is the run's to say, so a value
+ * from here is a candidate and never a witness — which is the same standing a value composed at a
+ * position has before its row is run.
  */
 public final class AnAnswerComposed {
 
@@ -98,32 +100,20 @@ public final class AnAnswerComposed {
      * @param subject one position, standing for what the dependency answers. Made where every
      *                reading of an input is made, and holding one parameter because what is
      *                composed here is one value
-     * @param demands what the way asks of it, every one of them about this answer
-     */
-    public static Attempt of(MeasuredInput subject, List<AnswerDemand> demands) {
-        return of(subject, StatementsOfAnInput.NONE, demands);
-    }
-
-    /**
-     * The same, where a statement about what the answer holds is asked too.
-     *
      * @param statements what a statement made over the subject asks of a row, which is the reading
      *                   of the type the subject stands for
+     * @param pinned the value each number of the behavior's own input that a statement names is put
+     *               at, which is the row the value is composed to stand in: what the answer has to
+     *               be turns on them, and a number left out is a statement this does not compose
+     *               against
+     * @param demands what the way asks of it, every one of them about this answer
+     * @param check whether a value can be built as what the dependency answers. The caller's to
+     *              say, and never assumed: a caller with nothing to build against says so
+     *              ({@link Generator.CandidateCheck#ANY})
      */
     public static Attempt of(MeasuredInput subject, StatementsOfAnInput statements,
-                             List<AnswerDemand> demands) {
-        return of(subject, statements, Map.of(), demands);
-    }
-
-    /**
-     * The same, where a statement also names numbers of the behavior's own input.
-     *
-     * @param pinned the value each such number is put at, which is the row the value is composed
-     *               to stand in: what the answer has to be turns on them, and a number left out
-     *               is a statement this does not compose against
-     */
-    public static Attempt of(MeasuredInput subject, StatementsOfAnInput statements,
-                             Map<NumericTerm, ExactRatio> pinned, List<AnswerDemand> demands) {
+                             Map<NumericTerm, ExactRatio> pinned, List<AnswerDemand> demands,
+                             Generator.CandidateCheck check) {
         if (subject.parameters().size() != 1) {
             throw new IllegalArgumentException(
                     "an answer is one value, and this stands for " + subject.parameters().size());
@@ -134,8 +124,9 @@ public final class AnAnswerComposed {
             // A truth asked of the answer itself, which is two values and holds no position — so
             // there is nothing to narrow and nothing to place, and the value is the answer. A truth
             // asked of a place inside one is not this, and is written where the value is composed.
-            return demands.size() == 1
-                    ? Attempt.of(new Outcome.Composed(FixtureTemplate.bool(truth)))
+            FixtureTemplate value = FixtureTemplate.bool(truth);
+            return demands.size() == 1 && check.refuse(0, value).isEmpty()
+                    ? Attempt.of(new Outcome.Composed(value))
                     : Attempt.of(new Outcome.NothingComposed(
                             Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE));
         }
@@ -213,7 +204,7 @@ public final class AnAnswerComposed {
         return composedAlongTheWays(OneOfEach.walk(entries, new WrittenTogether(asked),
                         CompositionBudget.CHOICES_ON_A_WAY_LOOKED_AT,
                         CompositionBudget.WAYS_A_WAY_IS_LOOKED_ALONG),
-                way -> composedAlong(subject, at, cases, asked, unaccounted, way, demands),
+                way -> composedAlong(subject, at, cases, asked, unaccounted, way, demands, check),
                 unaccounted, pending);
     }
 
@@ -504,7 +495,8 @@ public final class AnAnswerComposed {
     private static Attempt composedAlong(MeasuredInput subject, String at, Requirements required,
                                          List<RowDemand.ATruth> truthsAsked,
                                          List<DemandGap> unaccountedBefore, List<Asked> way,
-                                         List<AnswerDemand> demands) {
+                                         List<AnswerDemand> demands,
+                                         Generator.CandidateCheck check) {
         List<RowDemand.ATruth> asked = new ArrayList<>(truthsAsked);
         List<DemandGap> unaccounted = new ArrayList<>(unaccountedBefore);
         List<Taken> ofStatements = new ArrayList<>();
@@ -584,7 +576,7 @@ public final class AnAnswerComposed {
         }
         return composed(subject, cuts, new Reachability.Reaching(region, required, truths,
                 cuts.stream().map(Taken::cut).toList(), Reachability.Ways.ONE, List.of(),
-                Optional.empty()));
+                Optional.empty()), check);
     }
 
     /**
@@ -631,13 +623,10 @@ public final class AnAnswerComposed {
      * be an answer about whichever position came first.
      */
     private static Attempt composed(MeasuredInput subject, List<Taken> cuts,
-                                    Reachability.Reaching reaching) {
+                                    Reachability.Reaching reaching,
+                                    Generator.CandidateCheck check) {
         Generator.BoundaryAttempt attempt = Generator.probeFixing(subject,
-                "an answer of a dependency", Map.of(), NumbersAskedFor.ANYTHING, reaching,
-                // Nothing refuses a candidate here. What a decoder answers about a value is asked
-                // where the row that carries it is run, and a check written here would be this
-                // reading building the dependency's own boundary a second way.
-                Generator.CandidateCheck.ANY);
+                "an answer of a dependency", Map.of(), NumbersAskedFor.ANYTHING, reaching, check);
         List<DemandGap> unaccounted =
                 notComposedAgainst(cuts, attempt.unrepresented().onTheWay());
         if (attempt instanceof Generator.BoundaryAttempt.Built(var row, var _, var _)

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.BoundaryInput;
+import souther.compiler.check.BoundaryOutput;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.observe.ObservedValue;
@@ -116,6 +117,25 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
     }
 
     /**
+     * What a dependency answers with is kept the same way, by the type answered with and the text,
+     * and apart from the same type at an input.
+     */
+    @Test
+    void whatADependencyAnswersWithIsBuiltOnceForEachTypeAndValue() {
+        Counting source = new Counting(new BoundaryValues.Built.Refused("not this one"));
+        FixturesAtTheBoundary remembered = FixturesAtTheBoundary.remembering(source);
+        BoundaryOutput number = new BoundaryOutput.Scalar(LeafScalar.INT);
+
+        BoundaryValues.Built first = remembered.buildAnswer(number, seven());
+        assertSame(first, remembered.buildAnswer(number, seven()));
+        remembered.buildAnswer(number, FixtureTemplate.integer(8));
+        remembered.buildAnswer(new BoundaryOutput.Scalar(LeafScalar.STRING), seven());
+        remembered.build(INT, seven());
+
+        assertEquals(4, source.asked.size(), "one answer per type and value");
+    }
+
+    /**
      * And the classes a module's values are built against are asked this way.
      *
      * <p>Built again on every asking, the same fixture would come back as a new value each time — an
@@ -134,7 +154,7 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
                 behavior read : (x: Int) -> Ok
                 behavior charge : (a: Amount) -> Ok
                 """, "Main");
-        ACompiledModel.compiles(compilation);
+        ACompiledModel.checks(compilation);
         FixturesAtTheBoundary building = Adequacy.constructing(compilation.db(), "g");
         assertNotNull(building, "the module has classes to build against");
 
@@ -195,7 +215,7 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
 
                 behavior read : (c: Code) -> Ok
                 """, "Main");
-        ACompiledModel.compiles(compilation);
+        ACompiledModel.checks(compilation);
         FixturesAtTheBoundary building = Adequacy.constructing(compilation.db(), "g");
         assertNotNull(building, "the module has classes to build against");
         Type.Ref code = assertInstanceOf(Type.Ref.class,
@@ -236,7 +256,16 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
 
         @Override
         public Built build(BoundaryInput at, Hir.Expr fixture) {
-            asked.add(at + " " + fixture);
+            return said(at + " " + fixture);
+        }
+
+        @Override
+        public Built buildAnswer(BoundaryOutput answered, Hir.Expr fixture) {
+            return said("answered " + answered + " " + fixture);
+        }
+
+        private Built said(String of) {
+            asked.add(of);
             if (answer == null) {
                 throw new LinkageError("no runtime");
             }

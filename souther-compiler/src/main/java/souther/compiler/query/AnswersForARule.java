@@ -1,5 +1,6 @@
 package souther.compiler.query;
 
+import souther.compiler.check.BoundaryOutput;
 import souther.compiler.check.FakeTables;
 import souther.compiler.examples.ExampleProvisioning;
 import souther.compiler.examples.ExampleStatements;
@@ -27,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * What a row takes to stand a behavior's dependencies in for one way through its body.
@@ -68,11 +70,14 @@ import java.util.Map;
  * @param mostValues for each dependency, how many values each of its parameters takes at most,
  *                   -1 where nothing bounds them. What lets a table with no {@code _} row be
  *                   known to answer every call
+ * @param checking what says whether a value can be built as what a dependency answers, which every
+ *                 value composed here is put through
  */
 record AnswersForARule(RequiredDependencies requires,
                        Map<ValueName.Behavior, AnswerSubjects> standing,
                        FakeTables blocks,
-                       Map<ValueName.Behavior, List<Long>> mostValues) {
+                       Map<ValueName.Behavior, List<Long>> mostValues,
+                       Function<BoundaryOutput, Generator.CandidateCheck> checking) {
 
     /**
      * The subject a value for the whole of what {@code dependency} answers is composed over, or
@@ -322,8 +327,8 @@ record AnswersForARule(RequiredDependencies requires,
         // asking wants is asked of that one value together. Which askings are which is
         // InjectedAnswer's and stays in the account; it is no reason to compose a value apiece and
         // look for one they share, since two askings with a value each may have none in common
-        // and still have a value that meets both.
-        if (asked.size() > 1) {
+        // and still have a value that meets both. A way that asks nothing wants any one value.
+        if (asked.size() != 1) {
             List<AnswerDemand> every = new ArrayList<>();
             asked.values().forEach(every::addAll);
             Composing together = composed(required, every, pinned);
@@ -338,6 +343,11 @@ record AnswersForARule(RequiredDependencies requires,
                 }
                 return new StandingIn.Any(alternatives,
                         new Evidence(met, together.written()));
+            }
+            if (asked.isEmpty()) {
+                // No two calls are asked to answer apart, so a table is not what is missing: this
+                // composed no value of the answer.
+                return nothingStandsIn(Evidence.metNothing(together.written()));
             }
         }
         Map<InjectedAnswer, List<Candidate>> values = new LinkedHashMap<>();
@@ -360,7 +370,7 @@ record AnswersForARule(RequiredDependencies requires,
             }
             values.put(each.getKey(), composed.values());
         }
-        List<Candidate> serving = servingEveryAsking(required, values);
+        List<Candidate> serving = servingEveryAsking(values);
         if (!serving.isEmpty()) {
             List<Alternative> alternatives = new ArrayList<>();
             for (Candidate each : serving) {
@@ -449,12 +459,11 @@ record AnswersForARule(RequiredDependencies requires,
      * <p>What tells two candidates apart is {@link Candidate#writes}, which is what a row writes
      * for the value. Each asking composes its own value, so two answers to one asking are alike in
      * what a row would write and need not be alike in how they were made.
+     *
+     * @param values the values composed for each asking, of which there is at least one
      */
-    private List<Candidate> servingEveryAsking(RequiredDependencies.Required required,
-                                               Map<InjectedAnswer, List<Candidate>> values) {
-        if (values.isEmpty()) {
-            return composed(required, List.of(), Map.of()).values();
-        }
+    private static List<Candidate> servingEveryAsking(
+            Map<InjectedAnswer, List<Candidate>> values) {
         Map<WhatARowWrites, Candidate> serving = null;
         for (List<Candidate> each : values.values()) {
             Map<WhatARowWrites, Candidate> here = new LinkedHashMap<>();
@@ -488,10 +497,11 @@ record AnswersForARule(RequiredDependencies requires,
                 : subjects.against(demands);
         List<Candidate> out = new ArrayList<>();
         List<DemandGap> written = new ArrayList<>();
+        Generator.CandidateCheck check = checking.apply(required.signature().out());
         for (AnswerSubjects.Feasible each : over) {
             AnAnswerComposed.Attempt attempt =
                     AnAnswerComposed.of(each.standing().subject(),
-                            each.standing().statements(), pinned, each.demands());
+                            each.standing().statements(), pinned, each.demands(), check);
             written.addAll(attempt.unaccounted());
             if (attempt.outcome() instanceof AnAnswerComposed.Outcome.Composed(var value)) {
                 // This value's own evidence, and never the asking's: what another case could not

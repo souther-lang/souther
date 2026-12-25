@@ -1,6 +1,7 @@
 package souther.compiler.query;
 
 import souther.compiler.check.BoundaryInput;
+import souther.compiler.check.BoundaryOutput;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.BoundaryValues.Built;
 import souther.compiler.execute.ProgramExecution;
@@ -44,11 +45,15 @@ public final class FixturesAtTheBoundary {
 
     private record Asked(BoundaryInput at, String written) {}
 
+    private record AskedAsAnAnswer(BoundaryOutput answer, String written) {}
+
     private record AskedAlone(Type type, String written) {}
 
     private final BoundaryValues source;
 
     private final Map<Asked, Built> answered = new ConcurrentHashMap<>();
+
+    private final Map<AskedAsAnAnswer, Built> answeredAsAnAnswer = new ConcurrentHashMap<>();
 
     private final Map<AskedAlone, BoundaryValues.OnItsOwn> answeredAlone =
             new ConcurrentHashMap<>();
@@ -77,6 +82,26 @@ public final class FixturesAtTheBoundary {
         // threads that race build the same answer, and the first one kept is the one both return.
         Built made = source.build(at, fixture.value());
         Built kept = answered.putIfAbsent(asked, made);
+        return kept == null ? made : kept;
+    }
+
+    /**
+     * What building {@code fixture} as what a dependency answers came to, built the first time it
+     * is asked.
+     *
+     * <p>Kept by what is answered with and the text, and not by which dependency answers: two that
+     * answer with one type are asked one question.
+     *
+     * <p>Throws what {@code source} throws, and keeps none of it.
+     */
+    public Built buildAnswer(BoundaryOutput answer, FixtureTemplate fixture) {
+        AskedAsAnAnswer asked = new AskedAsAnAnswer(answer, fixture.text());
+        Built had = answeredAsAnAnswer.get(asked);
+        if (had != null) {
+            return had;
+        }
+        Built made = source.buildAnswer(answer, fixture.value());
+        Built kept = answeredAsAnAnswer.putIfAbsent(asked, made);
         return kept == null ? made : kept;
     }
 

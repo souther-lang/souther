@@ -14,6 +14,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -44,7 +45,7 @@ class ATruthInsideAnAnswerIsWrittenWhereItIsComposedTest {
     void theValueIsComposedHoldingTheTruthAsked() {
         for (boolean held : List.of(true, false)) {
             AnAnswerComposed.Attempt attempt =
-                    AnAnswerComposed.of(subject(), List.of(truth(held)));
+                    composedFor(List.of(truth(held)));
             AnAnswerComposed.Outcome.Composed composed =
                     assertInstanceOf(AnAnswerComposed.Outcome.Composed.class, attempt.outcome(),
                             () -> "a value is composed: " + attempt);
@@ -57,9 +58,15 @@ class ATruthInsideAnAnswerIsWrittenWhereItIsComposedTest {
     @Test
     void bothValuesOfThePlaceAreNoValue() {
         AnAnswerComposed.Attempt attempt =
-                AnAnswerComposed.of(subject(), List.of(truth(true), truth(false)));
+                composedFor(List.of(truth(true), truth(false)));
         assertInstanceOf(AnAnswerComposed.Outcome.NothingComposed.class, attempt.outcome(),
                 () -> "no value holds both: " + attempt);
+    }
+
+    /** What composing a value for {@code demands} came to, with nothing to build it against. */
+    private static AnAnswerComposed.Attempt composedFor(List<AnswerDemand> demands) {
+        return AnAnswerComposed.of(subject(), StatementsOfAnInput.NONE, Map.of(), demands,
+                Generator.CandidateCheck.ANY);
     }
 
     private static AnswerDemand truth(boolean held) {
@@ -83,7 +90,7 @@ class ATruthInsideAnAnswerIsWrittenWhereItIsComposedTest {
     }
 
     private static final Compilation COMPILATION =
-            ACompiledModel.measured(MODEL, Adequacy.Asked.fullReport());
+            ACompiledModel.checks(Compilation.ofSource(MODEL, "Main"));
 
     /** One position standing for a {@code Reading}, the shape an answer's subject has. */
     private static MeasuredInput subject() {

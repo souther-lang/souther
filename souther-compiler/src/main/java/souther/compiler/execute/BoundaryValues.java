@@ -2,6 +2,7 @@ package souther.compiler.execute;
 
 import souther.compiler.ast.Hir;
 import souther.compiler.check.BoundaryInput;
+import souther.compiler.check.BoundaryOutput;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 
@@ -37,6 +38,21 @@ public interface BoundaryValues {
      * value.
      */
     Built build(BoundaryInput at, Hir.Expr fixture);
+
+    /**
+     * What building the value as what a dependency answers came to: what was built, or why nothing
+     * was.
+     *
+     * <p>Built the way a run builds what a row stands the dependency in with, so a value admitted
+     * here is one a run can be handed. Apart from {@link #build} because what a behavior answers
+     * with may be one of several types nobody named together, which no input is.
+     *
+     * <p>Says nothing of what the dependency's {@code ensures} asks. That is about a call, and is
+     * asked where the stand-in is called.
+     *
+     * <p>Throws {@link LinkageError} where the runtime is absent, as {@link #build} does.
+     */
+    Built buildAnswer(BoundaryOutput answered, Hir.Expr fixture);
 
     /**
      * What the decoder of {@code type} says of the value on its own, not put inside anything.

@@ -231,6 +231,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -3372,11 +3373,12 @@ public final class Adequacy {
                 subject = divided != null && divided.present()
                         ? MeasuredInput.of(behavior, read, divided.value().geometry()) : null;
             }
+            FixturesAtTheBoundary building = subject == null ? null : constructing(db, name);
             Coverages.Probe probe = subject == null ? null
-                    : probing(sig, subject, StatementsOfAnInput.of(read), constructing(db, name),
+                    : probing(sig, subject, StatementsOfAnInput.of(read), building,
                             runningRowsOf(db, name, trialling(db, name), behavior, sig,
                                     RequiredDependencies.of(db, name, behavior)),
-                            answering(db, name, behavior, subject),
+                            answering(db, name, behavior, subject, building),
                             rowsRanWith(db, name, behavior));
             if (probe == null) {
                 // Nothing builds the values, or nothing says what the behavior has to be stood in
@@ -4347,11 +4349,12 @@ public final class Adequacy {
                     unmet.add(each.point());
                 }
             }
+            FixturesAtTheBoundary building = constructing(db, name);
             return Answer.of(Coverages.merged(Coverages.searched(measured, subject,
-                    probing(sig, subject, StatementsOfAnInput.of(read), constructing(db, name),
+                    probing(sig, subject, StatementsOfAnInput.of(read), building,
                             runningRowsOf(db, name, trialling(db, name), behavior, sig,
                                     RequiredDependencies.of(db, name, behavior)),
-                            answering(db, name, behavior, subject),
+                            answering(db, name, behavior, subject, building),
                             rowsRanWith(db, name, behavior)),
                     divided.reaching(), Set.copyOf(unmet))));
         }
@@ -5046,9 +5049,12 @@ public final class Adequacy {
      * once for the behavior and each search hands it its own demand. Made per demand instead, every
      * asker would read the declarations again for the part of the answer that does not vary: which
      * dependencies there are, and where a value for each is read.
+     *
+     * @param building what each value composed is built against, or null where nothing is
      */
     private static AnswersForARule answering(Db db, String module, String behavior,
-                                             souther.compiler.partition.MeasuredInput subject) {
+                                             souther.compiler.partition.MeasuredInput subject,
+                                             FixturesAtTheBoundary building) {
         RequiredDependencies requires = RequiredDependencies.of(db, module, behavior);
         // What the module states for its dependencies, which is the environment a row is composed
         // inside. Absent where resolution did not reach the blocks, and a row composed as though
@@ -5056,7 +5062,8 @@ public final class Adequacy {
         FakeTables blocks = db.ask(new Names.FakeTables(module)).value();
         return requires == null || blocks == null ? null
                 : new AnswersForARule(requires, standingForEach(db, module, subject, requires),
-                        blocks, mostValuesOfParameters(db, module, requires));
+                        blocks, mostValuesOfParameters(db, module, requires),
+                        answered -> checkOfAnAnswer(building, answered));
     }
 
     /**
@@ -6959,17 +6966,18 @@ public final class Adequacy {
             FillResult searchedFor(
                     GenerationPlan asked) {
                 try {
+                    FixturesAtTheBoundary building = constructing(db, name);
                     return rowsFor(spec, sig, meetings, asked,
                             baselines(spec, sig, prepared),
                             numbering,
                             observed,
-                            constructing(db, name),
+                            building,
                             runningRowsOf(db, name, trialling(db, name), behavior, sig,
                                     RequiredDependencies.of(db, name, behavior)),
                             // What every row this composes stands the dependencies in with, settled
                             // before the search so that a candidate is run in the environment the
                             // row it becomes goes out with.
-                            supplying(db, name, behavior, subject),
+                            supplying(db, name, behavior, subject, building),
                             // And what gets a row past each comparison of the body, read off the
                             // borders the search above already walked.
                             heldBy(subject, edges, divided.reaching()),
@@ -7170,8 +7178,9 @@ public final class Adequacy {
          */
         private static Iterable<souther.compiler.partition.StandInAttempt> supplying(
                 Db db, String module, String behavior,
-                souther.compiler.partition.MeasuredInput subject) {
-            AnswersForARule answers = answering(db, module, behavior, subject);
+                souther.compiler.partition.MeasuredInput subject,
+                FixturesAtTheBoundary building) {
+            AnswersForARule answers = answering(db, module, behavior, subject, building);
             return answers == null
                     ? List.of(new souther.compiler.partition.StandInAttempt(
                             new AnswersStoodIn.NothingComposed(Generator
@@ -8108,11 +8117,32 @@ public final class Adequacy {
      * built for, and each value at the type it is offered as.
      */
     private static Generator.CandidateCheck checkAgainst(FixturesAtTheBoundary building, Sig sig) {
+        return checkAgainst(building,
+                (at, candidate) -> building.build(sig.ins().get(at), candidate));
+    }
+
+    /**
+     * The check of a search for a value of what a dependency answers: the one value it composes is
+     * built as {@code answered}, which is what a run builds a stand-in as.
+     *
+     * <p>Nothing is refused where there is nothing to build against, as in the search for the row
+     * the value would stand in: no row is run there either.
+     */
+    private static Generator.CandidateCheck checkOfAnAnswer(FixturesAtTheBoundary building,
+                                                            BoundaryOutput answered) {
+        return building == null ? Generator.CandidateCheck.ANY
+                : checkAgainst(building, (_, candidate) -> building.buildAnswer(answered, candidate));
+    }
+
+    /** What {@code whole} says of a candidate, and what {@code building} says of each value at the
+     *  type it is offered as. */
+    private static Generator.CandidateCheck checkAgainst(FixturesAtTheBoundary building,
+            BiFunction<Integer, FixtureTemplate, BoundaryValues.Built> whole) {
         return new Generator.CandidateCheck() {
 
             @Override
             public Generator.CandidateCheck.Built build(int at, FixtureTemplate candidate) {
-                return built(building.build(sig.ins().get(at), candidate));
+                return built(whole.apply(at, candidate));
             }
 
             @Override
