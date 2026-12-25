@@ -84,6 +84,9 @@ final class AnswersForARule {
     private final Map<ValueName.Behavior, Composing> askedNothing = new ConcurrentHashMap<>();
 
     /**
+     * One for the searches of one behavior, which between them compose an answer nothing is asked
+     * of once.
+     *
      * @param requires what the behavior has to stand in for, in the order it requires them
      * @param standing one subject per dependency a value can be composed for, and no entry for one
      *                 whose answer no position stands at. Handed in rather than made: where a
