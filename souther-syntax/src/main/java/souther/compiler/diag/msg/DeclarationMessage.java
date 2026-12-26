@@ -1,6 +1,7 @@
 package souther.compiler.diag.msg;
 
 import souther.compiler.diag.DiagnosticCode;
+import souther.compiler.diag.Localizable;
 
 /** What a declaration, a composition and the JVM's own limits say. */
 public sealed interface DeclarationMessage extends Message {
@@ -22,7 +23,7 @@ public sealed interface DeclarationMessage extends Message {
             implements DeclarationMessage, Supporting {}
 
     @Code(DiagnosticCode.E1024)
-    record ItCannotBeHeldAsAValueHere(String name, souther.compiler.diag.Localizable what)
+    record ItCannotBeHeldAsAValueHere(String name, Localizable what)
             implements DeclarationMessage, Reported {}
 
     record TakeItThroughDependsOn(String behavior) implements DeclarationMessage, Supporting {}

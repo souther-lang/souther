@@ -6,6 +6,7 @@ import souther.compiler.WhereItSits;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Primary;
+import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
 
@@ -63,6 +64,8 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             let appliesText (f: (Int) -> String, n: Int): String = f(n)
             let ignoresText (f: (Int) -> String, n: Int): Int = n
             let ignoresTwo (f: (Int, Int) -> Int, n: Int): Int = n
+            let appliesBoth (f: (Int) -> Int, g: (Int) -> String, n: Int): Int =
+                f(n) + String.length(g(n))
             let run (f: () -> Int, n: Int): Int = f() + n
             let handsOn (f: (Int) -> String, n: Int): Int = ignoresText(f, n)
             let runs (f: () -> Int, n: Int): Int = run(f, n)
@@ -91,6 +94,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("{ let g = " + f + "; List.length([ appliesText(g, n) ]) }",
                     List.of("E1805"));
             rows.put("ignoresTwo(" + f + ", n)", List.of("E1802"));
+            rows.put("{ let g = " + f + "; appliesBoth(g, g, n) }", List.of("E1317"));
             rows.put("{ let g = " + f + "; let h = g; ignoresText(h, n) }", List.of("E1317"));
         }
         rows.put("(if n > 0 then ofCall else ofCall)(n)", List.of());
@@ -155,6 +159,24 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
 
         assertArrayEquals(behaviorOf(model.formatted("")),
                 behaviorOf(model.formatted("let g: (Int) -> Int = x -> x")));
+    }
+
+    /** A function taking another number of arguments than the parameter it is handed to is refused
+     *  for the call that handed it over, under a local name too, though the callee applies it. */
+    @Test
+    void anotherNumberOfArgumentsIsSaidOfTheCallThatHandedTheFunctionOver() {
+        List<Diagnostic> said = ACompiledModel.diagnosticsOf(Compilation.ofSource("""
+                module m exposing ( t )
+                let appliesTwo (f: (Int, Int) -> Int, n: Int): Int = f(n, n)
+                behavior t : (n: Int) -> Int
+                let t (n) = {
+                    let g = x -> x
+                    appliesTwo(g, n)
+                }
+                """, "m"));
+
+        assertEquals(List.of(new HelperMessage.TheBlockTakesAnotherNumberOfArguments("f",
+                "appliesTwo", "2", "1")), said.stream().map(Diagnostic::said).toList());
     }
 
     /** A function taking another number of arguments than the type written on it is refused, though

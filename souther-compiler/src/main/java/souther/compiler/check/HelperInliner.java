@@ -1499,40 +1499,10 @@ public final class HelperInliner {
         if (known == null) {
             // Put before it is asked as "none", so a value that reaches itself answers.
             heldArities.put(reaches, OptionalInt.empty());
-            // The shape first: nearly every value is told to hold none by its last expression, and
-            // is then not expanded to be asked.
-            known = mayComeToAFunction(value.writtenBody())
-                    ? Elaborator.functionArity(asking().callsExpanded(value))
-                    : OptionalInt.empty();
+            known = Elaborator.functionArity(asking().callsExpanded(value));
             heldArities.put(reaches, known);
         }
         return known;
-    }
-
-    /** Whether {@code e} may come to a function, read off what it answers with as it is written:
-     *  false only where that says it does not. */
-    private boolean mayComeToAFunction(Hir.Expr e) {
-        return switch (e) {
-            case Hir.Block _ -> true;
-            case Hir.LetIn li -> mayComeToAFunction(li.body());
-            case Hir.If iff -> mayComeToAFunction(iff.then()) || mayComeToAFunction(iff.els());
-            case Hir.Expansion ex -> mayComeToAFunction(ex.body());
-            case Hir.Var.Denoting v ->
-                    v.denotes() instanceof ValueName.Local || declarationArity(v).isPresent();
-            case Hir.Apply call -> {
-                Hir.Var.Denoting callee = call.answered();
-                Hir.FnDef applied = callee == null ? null : expands(callee);
-                if (applied == null || applied.body() == null) {
-                    yield true;
-                }
-                // A call of a recursion is never expanded, so it answers as a call does.
-                yield !graph.recurses(callee.reachesADeclaration())
-                        && (applied.declaredReturn() == null
-                                ? mayComeToAFunction(applied.writtenBody())
-                                : applied.declaredReturn().asFn() != null);
-            }
-            default -> false;
-        };
     }
 
     private HelperInliner asking() {
