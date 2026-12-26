@@ -578,7 +578,7 @@ class TheConstructionsOnTheWayToARuleAreToldWhatTheyAskTest {
                         constructs Plan, Count
                     let b (q, xs) = {
                         let m = Count(q)
-                        let f = x -> x <= 3
+                        let f: (Int) -> Bool = x -> x <= 3
                         Plan { a = m, within = APPLIED }
                     }
                     """.replace("APPLIED", applied));
@@ -748,7 +748,7 @@ class TheConstructionsOnTheWayToARuleAreToldWhatTheyAskTest {
                     constructs Plan, Count
                 let f (q) = {
                     let m = Count(q)
-                    let g = x -> x <= 3
+                    let g: (Int) -> Bool = x -> x <= 3
                     Plan { a = m, within = q <= 3 }
                 }
                 """);

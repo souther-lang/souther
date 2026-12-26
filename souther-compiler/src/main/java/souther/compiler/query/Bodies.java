@@ -2943,8 +2943,13 @@ public final class Bodies {
                     Answer<Expansion<LoweredDefinition>> body =
                             db.ask(new LoweredBody(name, fn.address()));
                     if (!body.present()) {
-                        // Why is the body's to say, and it said it. A module with a body that does
-                        // not expand has none to emit.
+                        // Why is the body's to say, and it said it. A behavior's leaves the others
+                        // to be checked, as one that expands and does not check does, and what may
+                        // be emitted without it is asked where its check is ({@link
+                        // CheckedBehavior}). Any other definition is one the rest are checked with.
+                        if (behaviors.contains(fn.name())) {
+                            continue;
+                        }
                         return Answer.absent();
                     }
                     fns.add(body.value().value().definition());
@@ -3117,7 +3122,11 @@ public final class Bodies {
                 Answer<Expansion<LoweredDefinition>> body =
                         db.ask(new LoweredBody(name, new DefinitionName(root)));
                 if (!body.present()) {
-                    // Why is the body's to say, and it said it where it went wrong.
+                    // Why is the body's to say, and it said it where it went wrong. A behavior's
+                    // is emitted nowhere, so it requires nothing.
+                    if (behaviors.contains(root)) {
+                        continue;
+                    }
                     return Answer.absent();
                 }
                 for (ReachName.Declaration standing :body.value().standing()) {

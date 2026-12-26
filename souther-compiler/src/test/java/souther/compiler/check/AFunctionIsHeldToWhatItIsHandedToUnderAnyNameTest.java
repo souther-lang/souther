@@ -123,7 +123,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("{ let g: (Int) -> String = " + f + "; n }", List.of("E1317"));
             rows.put("{ let g: (Int) -> String = " + f + "; List.length([ g(n) ]) }",
                     List.of("E1317"));
-            rows.put("{ let g: (Int) -> String = " + f + "; let k = x -> g(x); n }",
+            rows.put("{ let g: (Int) -> String = " + f + "; let k: (Int) -> String = x -> g(x); n }",
                     List.of("E1317"));
             rows.put("{ let g: (Int) -> Int = " + f + "; let h: (Int) -> String = g; "
                     + "List.length([ h(n) ]) }", List.of("E1317"));
@@ -153,7 +153,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
                 }
                 """;
 
-        assertArrayEquals(behaviorOf(model.formatted("let g = x -> x")),
+        assertArrayEquals(behaviorOf(model.formatted("")),
                 behaviorOf(model.formatted("let g: (Int) -> Int = x -> x")));
     }
 
@@ -173,6 +173,38 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put("{ let g: (Int) -> Int = Int.max; g(n, n) }", List.of("E1802"));
 
         assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A lambda bound under no type takes its type from an application, under whatever name, or from
+     *  where it is handed over. One nothing gives a type is refused, unless what would is a name
+     *  that denotes nothing. */
+    @Test
+    void aBoundLambdaHasATypeWhetherOrNotAnythingReadsIt() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        rows.put("{ let g = x -> x; n }", List.of("E1808"));
+        rows.put("{ let g = x -> x; let h = g; n }", List.of("E1808"));
+        rows.put("{ let g = x -> x; let h = y -> g(y); n }", List.of("E1808"));
+        rows.put("{ let g = x -> x; g(n) }", List.of());
+        rows.put("{ let g = x -> x; let h = g; h(n) }", List.of());
+        rows.put("{ let g = x -> x; ignores(g, n) }", List.of());
+        rows.put("{ let g = x -> String.length(x); ignores(g, n) }", List.of("E1317"));
+        rows.put("{ let g = x -> x; applies(nope, g(n)) }", List.of("E1023"));
+        rows.put("{ let g = x -> nope(x); n }", List.of("E1023"));
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A call that gives another number of arguments leaves the bodies beside it to be checked. */
+    @Test
+    void aBodyThatDoesNotExpandHidesNoOther() {
+        ACompiledModel.refusedWith(List.of("E1802", "E1317"), Compilation.ofSource("""
+                module m exposing ( t, u )
+                let inc (x: Int) = x + 1
+                behavior t : (n: Int) -> Int
+                let t (n) = inc(n, n)
+                behavior u : (n: Int) -> Int
+                let u (n) = "a"
+                """, "m"));
     }
 
     /** A message names what the source names, and an argument of anything else by its place. */

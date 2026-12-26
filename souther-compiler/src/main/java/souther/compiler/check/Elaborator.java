@@ -835,7 +835,7 @@ public final class Elaborator {
             }
             List<Type> paramTypes = declaredTakes(value, env, ctx);
             if (paramTypes == null) {
-                paramTypes = inferFnParamTypes(li.binder(), li.body(), env, ctx);
+                paramTypes = inferFnParamTypes(li, env, ctx);
             }
             elaborated = elaborateFunctionValueOfUnknownAnswer(value, paramTypes, env, ctx);
             type = elaborated.type();
@@ -1352,30 +1352,6 @@ public final class Elaborator {
                 .build());
     }
 
-    /**
-     * Checks an annotation on a lambda binding, read on the surface body: lowering expands such a
-     * binding away at its applications, so by the time the body is checked the annotation is gone.
-     * What it states is still held against the lambda here — a function type, of the arity the lambda
-     * binds. An ordinary type does not describe a lambda at all.
-     */
-    static void checkAnnotatedLambdaBindings(Hir.Expr e, Symbols symbols) {
-        if (e instanceof Hir.LetIn li && li.annotation() != null
-                && li.value() instanceof Hir.Block lambda) {
-            Hir.FnType declared = li.annotation().asFn();
-            if (declared == null) {
-                throw functionAnnotation(li);
-            }
-            if (declared.params().size() != lambda.params().size()) {
-                throw CompileException.of(Diagnostic.at(lambda.pos())
-                        .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
-                                String.valueOf(lambda.params().size()),
-                                String.valueOf(declared.params().size())))
-                        .build());
-            }
-        }
-        TypeChecker.forEachChild(e, sub -> checkAnnotatedLambdaBindings(sub, symbols));
-    }
-
     /** A value that is a function, whatever it was written as. One applied where it is bound is
      * expanded there and never reaches this; what does is one that escaped, and it becomes a
      * first-class {@code Fn} at the parameter types the context or its applications give. */
@@ -1387,10 +1363,18 @@ public final class Elaborator {
     /** Infers a let-bound function's parameter types from how the body applies it: every
      * {@code f(args)} in the body must agree on the argument types (spec §blocks). A function that
      * is never applied cannot have its type inferred. */
-    static List<Type> inferFnParamTypes(Hir.Binder binder, Hir.Expr body, Scope env,
-                                                CheckContext ctx) {
+    static List<Type> inferFnParamTypes(Hir.LetIn li, Scope env, CheckContext ctx) {
+        Hir.Binder binder = li.binder();
+        Hir.Expr body = li.body();
         List<List<Type>> uses = new ArrayList<>();
         collectApplications(binder, body, env, ctx, uses, new HashSet<>());
+        if (uses.isEmpty()) {
+            // What rests on a name that denotes nothing is not known to apply nothing.
+            Hir.Var.Unanswered nothing = HelperInliner.theFirstUnansweredIn(li);
+            if (nothing != null) {
+                throw new Unanswerable(nothing.pos());
+            }
+        }
         if (uses.isEmpty() && HelperInliner.isComposed(binder.name())) {
             throw CompileException.of(Diagnostic.at(binder.pos())
                     .say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build());

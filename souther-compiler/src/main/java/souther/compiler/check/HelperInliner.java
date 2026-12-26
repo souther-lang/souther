@@ -214,6 +214,8 @@ public final class HelperInliner {
      *                      {@link #table} because they are apart — a declaration is reached by a name
      *                      — and inside the writing because a lambda is in scope for as long as the
      *                      body holding it is being written and not one call longer
+     * @param applied the bindings whose lambda an application of was expanded, under that name or
+     *                another given to it
      * @param suppliedFrom which callables in scope came from outside the code being written, and
      *                     where they crossed out of it: the copy whoever wrote the callable handed
      *                     it to, and the parameter it filled. Set where a callable this writing did
@@ -250,6 +252,7 @@ public final class HelperInliner {
                            ExpansionLineage lineage, Hir.Binders binders,
                            Map<BindingId, Integer> dependencies,
                            Map<BindingId, ScopedLambda> scopedLambdas,
+                           Set<BindingId> applied,
                            Map<BindingId, ExpansionSite.Supplied.Handover> suppliedFrom,
                            Map<BindingId, BindingId> pointwise,
                            Map<BindingId, ElementProvenance.AssembledFrom> assembling,
@@ -301,7 +304,7 @@ public final class HelperInliner {
             // applications here are the steps of. Only read once made, so shared where this call
             // adds nothing.
             return new Writing(destination, root, copy, deeper, binders, dependencies,
-                    scopedLambdas, here, joined(pointwise, walksEach), joined(assembling, assembles),
+                    scopedLambdas, applied, here, joined(pointwise, walksEach), joined(assembling, assembles),
                     joined(handing, handsEach), joined(declaredHere, declares));
         }
 
@@ -1671,8 +1674,8 @@ public final class HelperInliner {
         // the body instead, two writings into one body would place one call's copy in one spot
         // twice — the body cannot tell them apart, and which writing this is is exactly what does.
         writing = new Writing(into, root, mine, ExpansionLineage.ORIGINAL, new Hir.Binders(mine),
-                dependencies, new HashMap<>(), new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(),
-                Map.of());
+                dependencies, new HashMap<>(), new HashSet<>(), new LinkedHashMap<>(), Map.of(),
+                Map.of(), Map.of(), Map.of());
         try {
             return expansion.get();
         } finally {
@@ -1834,6 +1837,9 @@ public final class HelperInliner {
                     Hir.Expr aliasBody = inline(li.body());
                     writing.scopedLambdas().remove(alias);
                     writing.suppliedFrom().remove(alias);
+                    if (first != null && writing.applied().contains(alias)) {
+                        writing.applied().add(first);
+                    }
                     yield (li.annotated() || references(aliasBody, alias))
                             ? new Hir.LetIn(li.binder(), value, li.declaredType(), li.annotated(),
                                     li.opens(), aliasBody, li.pos(), li.region())
@@ -1851,9 +1857,14 @@ public final class HelperInliner {
                 // It cannot reach itself: a `let` does not bind its own name in its value (spec
                 // 16.1), so a name inside spelled like it is whatever it was outside, and expansion
                 // follows what a name denotes rather than how it is spelled.
+                //
+                // One written with a type that does not describe it is not expanded: the two are
+                // read against each other at the binding.
                 BindingId bound = li.binder().id();
-                writing.scopedLambdas().put(bound, new ScopedLambda(declaredAs(declares, li.name(),
-                        lambda.params(), lambda.body(), li.pos())));
+                if (!li.annotated() || describes(declares, lambda.params().size())) {
+                    writing.scopedLambdas().put(bound, new ScopedLambda(declaredAs(declares,
+                            li.name(), lambda.params(), lambda.body(), li.pos())));
+                }
                 // Read off what the author bound, not off what it became: a name reaching a place
                 // that wants a function is wrapped in a block written at that place, and two names
                 // for one declaration would come out as two rules written in two places.
@@ -1862,14 +1873,12 @@ public final class HelperInliner {
                 holds(bound, li.value());
                 Hir.Expr body = inline(li.body());
                 writing.scopedLambdas().remove(bound);
-                // if the binding is still read, the function was used as a value, not just applied —
-                // it escapes, which needs a runtime closure. Keep the binding so the check that
-                // reports an escaping block sees it. One a type is written on is kept too, unless
-                // an application stands that holds it to the whole of that type.
-                yield ((li.annotated()
-                                && !(describes(declares, lambda.params().size())
-                                        && expandedIn(body, bound)))
-                        || references(body, bound))
+                // One still read is used as a value and needs a runtime closure. One nothing reads
+                // goes where an application of it stands expanded, which reads the function at the
+                // types it takes and at the type written on it, and where it is a name's under no
+                // type, which its declaration says the whole of. Any other is read by nothing else.
+                boolean typedHere = li.annotated() || li.value() instanceof Hir.Block;
+                yield references(body, bound) || (typedHere && !writing.applied().contains(bound))
                         ? new Hir.LetIn(li.binder(), lambda, li.declaredType(), li.annotated(),
                                 li.opens(), body, li.pos(), li.region())
                         : body;
@@ -2072,6 +2081,9 @@ public final class HelperInliner {
         });
         arguments.unreduced().keySet().forEach(writing.scopedLambdas()::remove);
         LambdaOrigin handedOver = handedOver(callee);
+        if (callee.denotes() instanceof ValueName.Local local) {
+            writing.applied().add(local.id());
+        }
         return new Hir.Expansion(callee.denotes(),
                 handedOver == null ? null : handedOver.handover(), mine, site, bound,
                 arguments.given().stream().map(g -> heldTo(g, body)).toList(),
@@ -2259,7 +2271,7 @@ public final class HelperInliner {
 
     /** The first name in {@code e} that denotes nothing, or null where every one of them denotes
      *  something. */
-    private static Hir.Var.Unanswered theFirstUnansweredIn(Hir.Expr e) {
+    static Hir.Var.Unanswered theFirstUnansweredIn(Hir.Expr e) {
         if (e instanceof Hir.Var.Unanswered nothing) {
             return nothing;
         }
