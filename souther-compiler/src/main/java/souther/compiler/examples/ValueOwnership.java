@@ -50,8 +50,8 @@ final class ValueOwnership {
             if (own != null && live.getClass().getClassLoader() == own) {
                 GeneratedCodeEnding.rejectDefect(failure);
             }
-            throw new NotRead(failure instanceof InvocationTargetException call
-                    && call.getCause() != null ? call.getCause() : failure);
+            throw new NotRead((failure instanceof InvocationTargetException call
+                    && call.getCause() != null) ? call.getCause() : failure);
         }
     }
 
