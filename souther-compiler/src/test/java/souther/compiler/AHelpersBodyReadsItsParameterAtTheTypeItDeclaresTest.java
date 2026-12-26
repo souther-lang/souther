@@ -1,6 +1,10 @@
 package souther.compiler;
 
+import souther.compiler.query.Compilation;
+
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
@@ -32,5 +36,27 @@ class AHelpersBodyReadsItsParameterAtTheTypeItDeclaresTest {
                 behavior read : (n: Int) -> Int
                 let read (n) = first([ Empty ]) + first([])
                 """));
+    }
+
+    /** So what the helper answers of it is of the declared type, and is not the caller's narrower one
+     *  again. */
+    @Test
+    void andAnswersItAtThatType() {
+        ACompiledModel.refusedWith(List.of("E1317", "E1317"), Compilation.ofSource("""
+                module demo
+
+                data A
+                data B
+                data S = A | B
+
+                let same (xs: List<S>) = xs
+                let numbers (xs: List<Int>) = xs
+
+                behavior ofACase : (n: Int) -> List<A>
+                let ofACase (n) = same([ A ])
+
+                behavior ofNothing : (n: Int) -> List<String>
+                let ofNothing (n) = numbers([])
+                """, "demo"));
     }
 }

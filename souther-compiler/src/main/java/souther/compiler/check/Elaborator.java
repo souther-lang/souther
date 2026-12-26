@@ -1714,41 +1714,6 @@ public final class Elaborator {
      * included — is ordinary and may be bound, the local taking precedence ([#unit-data]). */
     static final Set<String> BUILTIN_VALUES = Set.of("Some", "None");
 
-    static void rejectBuiltinShadow(String name, SourcePos pos) {
-        if (BUILTIN_VALUES.contains(name)) {
-            throw CompileException.of(Diagnostic
-                            .at(pos, name.length()).say(new NameMessage.ABindingMayNotShadowABuiltIn(name)).build());
-        }
-    }
-
-    /** Rejects any binder in {@code e} — a {@code let}, {@code match} binding, or lambda parameter —
-     * that takes a built-in value's name. */
-    static void rejectBuiltinShadowing(Hir.Expr e) {
-        switch (e) {
-            case Hir.LetIn li -> {
-                rejectBuiltinShadow(li.name(), li.pos());
-                rejectBuiltinShadowing(li.value());
-                rejectBuiltinShadowing(li.body());
-            }
-            case Hir.Block b -> {
-                for (String p : b.paramNames()) {
-                    rejectBuiltinShadow(p, b.pos());
-                }
-                rejectBuiltinShadowing(b.body());
-            }
-            case Hir.Match m -> {
-                rejectBuiltinShadowing(m.scrutinee());
-                for (Hir.Case c : m.cases()) {
-                    if (c.binding() != null) {
-                        rejectBuiltinShadow(c.bindingName(), c.pos());
-                    }
-                    rejectBuiltinShadowing(c.body());
-                }
-            }
-            default -> TypeChecker.forEachChild(e, Elaborator::rejectBuiltinShadowing);
-        }
-    }
-
     static void requireType(Hir.Expr e, Type expected, Scope env, CheckContext ctx, String what) {
         requireType(e, typeOf(e, env, ctx), expected, ctx.kinds(), ctx.sums(), what);
     }

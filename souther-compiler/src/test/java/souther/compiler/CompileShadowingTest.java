@@ -1,14 +1,14 @@
 package souther.compiler;
 
-import souther.compiler.diag.CompileException;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
+import java.util.Collections;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * A binding may not take the name of a built-in value ({@code Some}, {@code None}). That name resolves to the
@@ -18,18 +18,37 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class CompileShadowingTest {
 
-    /** Every form that binds a name: one of them left out is a {@code Some(e)} that applies the
-     *  binding. */
+    /** Every form that binds a name, one definition each. A form left out is one where a
+     *  {@code Some(e)} written under it applies the binding. */
     @Test
     void nothingThatBindsANameTakesABuiltIn() {
-        for (String binds : List.of(
-                "let bound (n: Int) : Int = { let None = 99 n }",
-                "let taken (Some: Int) : Int = 1",
-                "let inALambda (n: Int) : Int = List.length(List.map(Some -> 1, [ n ]))",
-                "let inAnArm (n: Int) : Int = match Some(n) with | Some Some -> 1 | None -> 0")) {
-            assertEquals("E1019", assertThrows(CompileException.class,
-                    () -> Compiler.compile("module demo\n" + binds + "\n"), binds).code(), binds);
-        }
+        ACompiledModel.refusedWith(Collections.nCopies(9, "E1019"), Compilation.ofSource("""
+                module demo
+                data Id = Int
+                    invariant value > 0
+                data Read = { None: Int }
+                    invariant None > 0
+                data Held = { xs: List<Int> }
+                    invariant List.all(Some -> Some > 0, xs)
+                behavior signed : (Some: Int) -> Int
+                behavior run : (n: Int) -> Int
+                let run (Some) = 1
+                let bound (n: Int) : Int = { let None = 99 n }
+                let inALambda (n: Int) : Int = List.length(List.map(Some -> 1, [ n ]))
+                let inAnArm (n: Int) : Int = match Some(n) with | Some Some -> 1 | None -> 0
+                let attempted (n: Int) : Int = if Id(n) as Some then 1 else 0
+                let guarded (n: Int) : Int = { guard Id(n) as None else 0 1 }
+                """, "demo"));
+    }
+
+    /** A field is a name a binding is made for where a clause reads it, and is what a value holds
+     *  everywhere else. */
+    @Test
+    void aFieldNoClauseReadsBindsNothing() {
+        assertDoesNotThrow(() -> Compiler.compile("""
+                module demo
+                data Tally = { None: Int, Some: Int }
+                """));
     }
 
     /** A rounding-mode case is a unit data, so a binding may take its name and is what the name

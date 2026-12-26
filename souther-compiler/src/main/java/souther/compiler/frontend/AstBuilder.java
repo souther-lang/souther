@@ -1135,14 +1135,12 @@ public final class AstBuilder {
         // One construct, so one origin whichever of the three shapes it is written as.
         SourceConstructOrigin origin = construct(SourceConstruct.IF);
         if (arms != null) {
-            return new Ast.IfConstructed(expr(exprs.get(0)),
-                    binderOf(as), expr(exprs.get(1)), arms, origin, pos(n), region(n));
+            return attempt(exprs.get(0), as, expr(exprs.get(1)), arms, origin, pos(n), region(n));
         }
         return binder == null
                 ? new Ast.If(expr(exprs.get(0)), expr(exprs.get(1)), expr(exprs.get(2)), origin,
                         pos(n), region(n))
-                : new Ast.IfConstructed(expr(exprs.get(0)),
-                        binderOf(as), expr(exprs.get(1)),
+                : attempt(exprs.get(0), as, expr(exprs.get(1)),
                         List.of(Ast.ElseArm.any(expr(exprs.get(2)))), origin, pos(n), region(n));
     }
 
@@ -1242,19 +1240,42 @@ public final class AstBuilder {
         return Ast.Block.desugared(List.of(param), body, rule(), pos, region(n));
     }
 
-    private Ast.Expr newData(SyntaxNode n) {
+    /**
+     * A construction as it is written, in the two parts it is read as: what is worked out before it,
+     * in the order that is, and the construction itself.
+     *
+     * <p>A construction spreads names. A spread of anything else is bound to one first, so what the
+     * source wrote is a {@code let} around it: {@code let $s0 = c.address in Address { ...$s0, ... }}.
+     * The binding is what makes the expression be worked out once however many fields come of it, and
+     * be worked out at all where every one of them is written over.
+     *
+     * <p>Kept apart until the form the construction stands in is known. An attempt takes the
+     * construction itself, so there the bindings stand around the attempt.
+     */
+    private record Construction(List<Before> before, Ast.NewData built) {
+
+        /** One expression worked out before the construction, and the name it is spread under. */
+        private record Before(String name, Ast.Expr value) {}
+
+        /** {@code form}, which holds the construction, with the bindings standing around it. The first
+         *  written is outermost, so they are worked out in the order they are written. */
+        Ast.Expr around(Ast.Expr form) {
+            Ast.Expr held = form;
+            for (Before each : before.reversed()) {
+                held = new Ast.LetIn(each.name(), each.value(), held, form.pos(), form.region());
+            }
+            return held;
+        }
+    }
+
+    private Construction construction(SyntaxNode n) {
         // The whole of the head, which is one name however many dots it is written with. The
         // field names are inside their own nodes, so what stands directly under this node is the
         // type and nothing else.
         Ast.Name typeName = Ast.Name.written(joined(identTokens(n)));
         List<Ast.FieldInit> inits = new ArrayList<>();
         List<Ast.Var> spreads = new ArrayList<>();
-        // A construction spreads names. A spread of anything else is bound to one first, so what the
-        // source wrote is a `let` around it: `let $s0 = c.address in Address { ...$s0, ... }`. The
-        // binding is what makes the expression be worked out once however many fields come of it,
-        // and be worked out at all where every one of them is written over.
-        List<String> boundNames = new ArrayList<>();
-        List<Ast.Expr> boundValues = new ArrayList<>();
+        List<Construction.Before> before = new ArrayList<>();
         for (SyntaxNode c : n.childNodes()) {
             if (c.kind() == SyntaxKind.SPREAD_MEMBER) {
                 SyntaxNode written = c.firstExpressionChild();
@@ -1263,8 +1284,7 @@ public final class AstBuilder {
                     spreads.add(name);
                 } else {
                     String bound = "$s" + (spreadCounter++);
-                    boundNames.add(bound);
-                    boundValues.add(spread);
+                    before.add(new Construction.Before(bound, spread));
                     // Bound just outside the construction, so this name is answered against that
                     // binding like any other the source wrote.
                     spreads.add(Ast.Var.desugared(bound, pos(written), reference()));
@@ -1277,14 +1297,38 @@ public final class AstBuilder {
                 inits.add(new Ast.FieldInit(field, v));
             }
         }
-        Ast.Expr built = new Ast.NewData(typeName, inits, spreads, pos(n), region(n));
-        // The bindings the spreads become are the construction as it was written: they stand where
-        // it stands and there is nothing else at those characters. The first written is outermost,
-        // so they are worked out in the order they are written.
-        for (int i = boundNames.size() - 1; i >= 0; i--) {
-            built = new Ast.LetIn(boundNames.get(i), boundValues.get(i), built, pos(n), region(n));
+        return new Construction(List.copyOf(before),
+                new Ast.NewData(typeName, inits, spreads, pos(n), region(n)));
+    }
+
+    private Ast.Expr newData(SyntaxNode n) {
+        Construction written = construction(n);
+        return written.around(written.built());
+    }
+
+    /**
+     * An attempt at what {@code attempted} writes, the one way an {@code if} and a {@code guard} each
+     * come to one. What the construction spreads is worked out before the attempt, as it is where a
+     * {@code let} above the form names it: a value it departs from is no part of building one.
+     *
+     * <p>Only what a construction itself binds stands around it. A block the author wrote there is an
+     * expression that is no construction, and is handed on as that.
+     */
+    private Ast.Expr attempt(SyntaxNode attempted, SyntaxToken as, Ast.Expr then,
+                             List<Ast.ElseArm> els, SourceConstructOrigin origin, SourcePos pos,
+                             Region region) {
+        SyntaxNode bare = attempted;
+        while (bare.kind() == SyntaxKind.PAREN_EXPR) {
+            bare = bare.firstExpressionChild();
         }
-        return built;
+        if (bare.kind() != SyntaxKind.NEW_DATA_EXPR) {
+            return new Ast.IfConstructed(expr(attempted), binderOf(as), then, els, origin, pos,
+                    region);
+        }
+        Construction written = construction(bare);
+        return written.around(new Ast.IfConstructed(
+                Ast.withRegion(written.built(), region(attempted)), binderOf(as), then, els, origin,
+                pos, region));
     }
 
     private Ast.Expr matchExpr(SyntaxNode n) {
@@ -1584,15 +1628,12 @@ public final class AstBuilder {
                 // One construct, so one origin whichever of the three shapes it is written as.
                 SourceConstructOrigin origin = construct(SourceConstruct.GUARD);
                 if (arms != null) {
-                    yield new Ast.IfConstructed(expr(exprs.get(0)), binderOf(as), rest, arms, origin,
-                            pos, held);
+                    yield attempt(exprs.get(0), as, rest, arms, origin, pos, held);
                 }
-                Ast.Expr settles = expr(exprs.get(0));
-                Ast.Expr otherwise = expr(exprs.get(1));
                 yield binder == null
-                        ? new Ast.If(settles, rest, otherwise, origin, pos, held)
-                        : new Ast.IfConstructed(settles, binderOf(as), rest,
-                                List.of(Ast.ElseArm.any(otherwise)), origin, pos, held);
+                        ? new Ast.If(expr(exprs.get(0)), rest, expr(exprs.get(1)), origin, pos, held)
+                        : attempt(exprs.get(0), as, rest,
+                                List.of(Ast.ElseArm.any(expr(exprs.get(1)))), origin, pos, held);
             }
             case LET_DESTRUCTURE -> {
                 SyntaxNode pat = patternChild(s);

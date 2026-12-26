@@ -129,18 +129,27 @@ class AnAttachedFileAddsNothingToTheModelTest {
                 """).diagnostic().code());
     }
 
-    /** The one place the model's `let`s name something, and the message says which file it is in. */
+    /**
+     * Called from a behavior, from a helper a behavior calls, or named as a value: what is said is
+     * that the model may not write the name, once where each is written, and nothing after it.
+     */
     @Test
-    void theModelMayNotCallOne() {
-        CompileException e = refused(MODEL + """
+    void theModelMayNotNameOne() {
+        ACompiledModel.refusedWith(List.of("E1626", "E1626", "E1626"), reported(MODEL + """
 
-                let bumped (n: Int): Int = up(n)
+                let through (n: Int): Int = up(n)
+
+                behavior calling : (n: Int) -> Int
+                let calling (n) = up(n) + through(n)
+
+                behavior naming : (n: Int) -> Int
+                let naming (n) = n + four
                 """, """
                 examples for beside.rows
 
                 let up (n: Int): Int = n + 1
-                """);
-        assertEquals("E1626", e.diagnostic().code());
+                let four = 4
+                """));
     }
 
     /** Written in the attached file, it is that file's to quote. */

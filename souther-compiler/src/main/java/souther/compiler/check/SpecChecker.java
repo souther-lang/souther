@@ -313,10 +313,6 @@ public final class SpecChecker {
         }
 
         Scope env = Scope.NONE;
-        for (Hir.FnParam p : fn.params()) {
-            Elaborator.rejectBuiltinShadow(p.name(), p.pos());
-        }
-        Elaborator.rejectBuiltinShadowing(fn.writtenBody());
         for (SpecImplementation.ParameterBinding.AnInput input : implemented.declaredInputs()) {
             env = env.with(input.written().binder(),
                     TypeOps.successType(input.declared().type()));

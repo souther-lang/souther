@@ -135,7 +135,26 @@ public final class Resolve {
         }
         return new Answered(
                 new Hir.Binder(binder.written(), id, binder.pos()),
-                bound.and(binder.name(), new ValueName.Local(binder.name(), id)));
+                inForce(bound, binder.name(), id, binder.written()));
+    }
+
+    /**
+     * {@code bound} with {@code name} in force as {@code id}: the one place a name comes to be read
+     * as a binding, whichever form wrote it.
+     *
+     * <p>So it is where a binding is kept from taking a name the language gives. Asked of the forms
+     * that bind instead, the rule would hold of the ones somebody listed. The binding is in force
+     * all the same: what is written under it was written about it, and is not reported again.
+     *
+     * @param at the name the report stands at
+     */
+    private InForce inForce(InForce bound, String name, BindingId id, WrittenName at) {
+        if (Elaborator.BUILTIN_VALUES.contains(name)) {
+            unresolved.add(CompileException.of(Diagnostic.at(at.reportedAt())
+                    .say(new NameMessage.ABindingMayNotShadowABuiltIn(name)).build()));
+            failed++;
+        }
+        return bound.and(name, new ValueName.Local(name, id));
     }
 
     /** Several binders answered, and the bindings that hold under all of them. */
@@ -1086,14 +1105,23 @@ public final class Resolve {
      * The fields of a declaration, as the names its own invariant reads — the ones written here and
      * the ones a spread brings in, which are as much this declaration's fields as the written ones
      * (and are what a spread-in invariant was written against).
+     *
+     * <p>A declaration with no clause of its own reads none of them, so its fields come into force
+     * nowhere and are names of what it holds and nothing more.
      */
     private InForce boundFields(Ast.Data d, TypeSymbol.AtModule declared) {
         InForce bound = InForce.of(Reading.THE_MODELS_OWN);
+        if (d.invariants().isEmpty()) {
+            return bound;
+        }
+        Map<String, WrittenName> writtenHere = new HashMap<>();
+        d.fields().forEach(field -> writtenHere.put(field.name(), field.written()));
         // which binding each field is is answered in one place, so the pass that emits this
         // invariant reaches the same ones without working them out again
         for (Map.Entry<String, BindingId> f
                 : TypeOps.fieldBindingsAsWritten(declared, d, symbols).entrySet()) {
-            bound = bound.and(f.getKey(), new ValueName.Local(f.getKey(), f.getValue()));
+            bound = inForce(bound, f.getKey(), f.getValue(),
+                    writtenHere.getOrDefault(f.getKey(), d.written()));
         }
         return bound;
     }
@@ -1438,8 +1466,7 @@ public final class Resolve {
         // definitions and what the import lines were left with.
         Reach reached = reachable.reachIn(reaches, written);
         if (!(reached instanceof Reach.NotInScope)) {
-            refuseAnAttachedDefinitionOutsideTheRows(name, reached, bound);
-            return reached;
+            return refusedOutsideTheRows(name, reached, bound) ? Reach.STANDS_FOR_NOTHING : reached;
         }
         // A type written as a value, which is the construction of what it denotes. Read after the
         // value namespace and not before it, because it is what to do when nothing there answers
@@ -1455,7 +1482,8 @@ public final class Resolve {
     }
 
     /**
-     * Refuses what an attached file declares where what is being read is the model.
+     * Whether {@code reached} is what an attached file declares and what is being read is the model,
+     * which is reported here.
      *
      * <p>An attached file holds the rows, the fakes they run against, and the {@code let}s those rows
      * use (spec §example-placement). Those join the module its rows join, so from resolution
@@ -1471,23 +1499,23 @@ public final class Resolve {
      * the one thing this does not cover, because it is a list of names and not an expression, and
      * it is held to the same rule where it is read.
      *
-     * <p>Reported and answered with all the same. What the name means is what it means, and a
-     * reader told a second time that it reaches nothing would be sent after a spelling that is
-     * right; the module is one whose names did not all come out, which is what stops it being
-     * emitted.
+     * <p>The name then stands for nothing, as one an import line failed to bring in does. What is
+     * wrong has been said, and what the model is read against holds no such definition: answered
+     * with it, the tree would name a declaration no reader of the model can reach. An editor is
+     * still told which declaration the spelling is of, since that is a question about the source.
      */
-    private void refuseAnAttachedDefinitionOutsideTheRows(WrittenName written, Reach reached,
-                                                          InForce bound) {
+    private boolean refusedOutsideTheRows(WrittenName written, Reach reached, InForce bound) {
         if (bound.readingAFixture() || readingAnAttachedDefinition
                 || !(reached instanceof Reach.Reaches(ValueName.Helper helper))
                 || !reachable.attachedDefinitions().contains(helper.name())) {
-            return;
+            return false;
         }
         unresolved.add(CompileException.of(Diagnostic.at(written.reportedAt())
                 .say(new ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares(helper.name()))
                 .hint(new ExampleMessage.MoveTheValueIntoTheModuleItself(helper.name()))
                 .build()));
-        failed++;
+        answered(written, helper);
+        return true;
     }
 
     /**
@@ -1541,8 +1569,8 @@ public final class Resolve {
                         ReachName.of(resolved, written.canonical(), reachable.module()),
                         root.origin(), written.region());
             }
-            // A qualified spelling an import line was to bring in and could not. Said on that line
-            // already, so the chain is answered here rather than taken apart and reported again.
+            // What is wrong with it has been said, so the chain is answered here rather than taken
+            // apart and reported again.
             case Reach.StandsForNothing _ -> {
                 unanswered();
                 yield new Hir.Var.Unanswered(written, root.origin(), written.region());
@@ -1605,9 +1633,9 @@ public final class Resolve {
     private ValueName valueName(WrittenName written, InForce bound) {
         return switch (lookup(written, bound)) {
             case Reach.Reaches(ValueName named) -> named;
-            // Already accounted for on the import line that could not bring it in. Counted, so the
-            // module is not emitted, and said nothing about, so the author is not sent to a body
-            // where nothing is wrong.
+            // Already accounted for, on the import line that could not bring it in or where the
+            // model may not write it. Counted, so the module is not emitted, and said nothing more
+            // about.
             case Reach.StandsForNothing _ -> unanswered();
             case Reach.NotInScope _ -> nothing(unknownIdentifier(written, bound));
         };
@@ -1668,10 +1696,9 @@ public final class Resolve {
     /**
      * Records that a name in a body reached nothing, where what is wrong has already been said.
      *
-     * <p>Counted and not reported. A name an import line was to bring in is in scope reaching
-     * nothing, and the line it came from is where the author was told — so the module is one whose
-     * names did not all come out, which is what {@code failed} is, and nothing further is said
-     * about a body that is not what is wrong.
+     * <p>Counted and not reported. {@link Reach.StandsForNothing} is the answer that is already
+     * accounted for, so the module is one whose names did not all come out, which is what
+     * {@code failed} is, and nothing further is said.
      */
     private ValueName unanswered() {
         failed++;

@@ -120,7 +120,6 @@ public final class HelperTyping {
             List<Integer> inferred = new ArrayList<>();
             for (int i = 0; i < h.params().size(); i++) {
                 Hir.FnParam p = h.params().get(i);
-                Elaborator.rejectBuiltinShadow(p.name(), p.pos());
                 if (p.type() == null) {
                     if (recursive) {
                         // a recursive helper is lowered to a method, not inlined, so no call site
@@ -164,7 +163,6 @@ public final class HelperTyping {
                     }
                 }
             }
-            Elaborator.rejectBuiltinShadowing(h.writtenBody());
             // A definition the lowered module carries is one the backend emits — a recursive helper,
             // and a row's operand — so it is typed on the tree the backend emits from, and the Core
             // this check produces is what is emitted (issue #81). A helper that is only

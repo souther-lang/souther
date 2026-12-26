@@ -645,6 +645,9 @@ public final class FixtureReader {
     /** The arm an expected names, as it was written — what a row that names no case of the target is
      * told it wrote. Which case it stands for is {@link #constructedCase}. */
     String expectedArm(Hir.Expr expected) {
+        if (expected instanceof Hir.LetIn let) {
+            return expectedArm(let.body());   // what a spread of an expression is written as
+        }
         if (expected instanceof Hir.Var v) {
             return v.name();
         }

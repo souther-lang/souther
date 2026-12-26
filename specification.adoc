@@ -200,7 +200,7 @@ Two hold of the names inside it:
 * [[a-declaration-is-made-once]]a name is written once where one is expected — a `+let+`, a data, a field of one data, a field of one construction, an entry of one clause list, and each name one form binds at once: a behavior signature's parameters, a `+let+`'s parameters — a helper's and a behavior implementation's alike — or a lambda's, together with every name their patterns bind, the names of one destructuring `+let+`, the names of one `+match+` arm. Those names are bound together, so none is inside another's scope, and a name written under them would have two bindings and nothing to choose between them. A binding written inside another's scope is a scope of its own and MAY take a name in force outside it (<<blocks>>). `+_+` is not a name (<<a-discard-stands-inside-a-pattern-for-what-is-not-read>>), and one form MAY write it more than once;
 * [[a-spelling-answers-one-thing-where-a-value-is-written]]a spelling has one answer where a value is written. A data is written as a value — a unit data is one, a newtype is applied to what it wraps — so a `+let+` and a data of one name would be one spelling with two answers, and so would a behavior and a data of one name.
 
-[[a-binding-does-not-shadow-a-builtin]]A binding MUST NOT take the name of a built-in value. A binding is in force over a region and everything outside it is unaffected (<<blocks>>), which is what makes shadowing a model's own names harmless; a built-in has no declaration to read instead, so a binding over one takes it away with nothing to point at.
+[[a-binding-does-not-shadow-a-builtin]]A binding MUST NOT take the name of a built-in value. A binding is in force over a region and everything outside it is unaffected (<<blocks>>), which is what makes shadowing a model's own names harmless; a built-in has no declaration to read instead, so a binding over one takes it away with nothing to point at. It holds of every form that binds: a parameter of a `+let+`, of a behavior's signature or of a lambda, a `+let+` in a block, a name a pattern binds, the `+as+` of an attempted construction, and a field where an `+invariant+` of its declaration reads it.
 
 [[a-name-is-in-scope]]A name written in an expression, a type position or a pipeline MUST be in scope there. The nearest name that is gets suggested, since a name out of scope and a name misspelled read the same.
 
@@ -1270,7 +1270,7 @@ This is a guard comprehension (<<stdlib-list>>): it yields one `+ClientBorne+` i
 
 A bare identifier in an expression resolves as: a variable if a bound local exists; otherwise a built-in value (such as `+None+`; <<algebraic-types>>); otherwise the construction of a unit data of the same name; otherwise undefined. Souther does not distinguish identifiers syntactically by case (so that Japanese business vocabulary can be used as identifiers), so this resolution is done in the symbol table.
 
-Because a local shadowing a built-in value is always an error, using a *built-in value name* (`+None+`; <<algebraic-types>>) as a binding name — `+let+`, a `+match+` binding, or a lambda argument — is a compile error. This prevents a shadowed built-in from silently becoming unreachable. A unit data name is domain vocabulary and may be used as a binding, in which case the local takes precedence and constructing a unit data of that name is not writable in the same scope. The rounding-mode cases (<<stdlib-decimal>>) are ordinary unit data and follow this rule; a shadowed case has no qualified escape syntax.
+Because a local shadowing a built-in value is always an error, using a *built-in value name* (`+Some+`, `+None+`; <<algebraic-types>>) as a binding name is a compile error, whichever form binds it (<<a-binding-does-not-shadow-a-builtin>>). This prevents a shadowed built-in from silently becoming unreachable. A unit data name is domain vocabulary and may be used as a binding, in which case the local takes precedence and constructing a unit data of that name is not writable in the same scope. The rounding-mode cases (<<stdlib-decimal>>) are ordinary unit data and follow this rule; a shadowed case has no qualified escape syntax.
 
 [#field-visibility]
 === Field visibility
@@ -2634,7 +2634,7 @@ PreApproved { ...request, preApprovedAt = now(), preApprover = approverId }
 
 To replace only some fields while keeping the same type, also write the type name and use a spread.
 
-[[a-spread-is-of-any-expression]]What is spread MAY be any expression. It is worked out as though it had been bound to a name just outside the literal and the name spread: once for each place it is written, however many fields it supplies; in the order the spreads are written, before any field the literal writes; and where the literal writes every field it would have supplied. The two constructions below are one.
+[[a-spread-is-of-any-expression]]What is spread MAY be any expression. It is worked out as though it had been bound to a name just outside the literal and the name spread: once for each place it is written, however many fields it supplies; in the order the spreads are written, before any field the literal writes; and where the literal writes every field it would have supplied. Where the literal is what an attempted construction tries (<<attempted-construction>>), the name is bound just outside the attempt. The two constructions below are one.
 
 [,text]
 ----
@@ -3070,6 +3070,7 @@ A value is not module state. Its expression is elaborated in the module that dec
 
 
 * [[a-helper-parameter-states-its-type]]a helper's parameter MUST have a type that is stated or determined. A parameter only read through a field, or used as a function, names no type by being used, so it is annotated;
+* [[a-helper-reads-its-parameter-at-the-type-stated]]where a parameter's type is stated and leaves nothing open, the body reads the parameter at that type and not at a narrower one a call hands it. With `+let same (xs: List<S>) = xs+`, `+same([ A ])+` is a `+List<S>+` for a case `+A+` of `+S+`, and `+same([])+` is a `+List<S>+` too. So what a helper answers of its parameter is the same type at every call, except of a parameter whose type is left open (<<fn-rules>>);
 * [[a-helper-answers-what-it-declares]]a helper that declares a return type MUST answer with it;
 * [[a-recursive-helper-declares-its-return-type]]a recursive helper MUST declare its return type, its result not being readable from a body that names itself;
 * [[a-recursive-helper-does-not-reach-an-injected-behavior]]a recursive helper's own body MUST NOT call an injected behavior. It is emitted as a pure static method, and the effect belongs to the behavior that calls it. Applying a function argument that reaches one is unaffected — the effect is then the caller's, declared in the caller's `+depends on+` (<<fn-rules>>).
