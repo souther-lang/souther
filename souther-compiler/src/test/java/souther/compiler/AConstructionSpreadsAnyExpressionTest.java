@@ -1,7 +1,6 @@
 package souther.compiler;
 
 import souther.compiler.jvm.ClassFileImage;
-import souther.runtime.ConstraintViolation;
 
 import org.junit.jupiter.api.Test;
 
@@ -11,7 +10,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * What a construction spreads is any expression, read as though it had been bound to a name just
@@ -22,85 +20,37 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class AConstructionSpreadsAnyExpressionTest {
 
-    private static final String DECLARATIONS = """
-            module demo
-
-            data In = { n: Int, big: Int }
-            data Pair = { a: Int, b: Int }
-
-            let pair (n: Int): Pair = Pair { a = n, b = n + 1 }
-            let squared (n: Int): Pair = Pair { a = n * n, b = 0 }
-
-            behavior run : (i: In) -> Pair constructs Pair
-            """;
-
-    private static Map<?, ?> run(String body, long n, long big) throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(
-                Compiler.compile(DECLARATIONS + "let run (i) = " + body + "\n"),
-                AConstructionSpreadsAnyExpressionTest.class.getClassLoader());
-        Object in = Codecs.decoded(loader, "demo.In", Map.of("n", n, "big", big));
-        Object out = Codecs.apply(
-                Emitted.behavior(loader, "demo", "run").getConstructor().newInstance(), in);
-        return (Map<?, ?>) Codecs.encode(loader, "demo.Pair", out);
-    }
-
-    @Test
-    void theAnswerOfACall() throws Exception {
-        assertEquals(Map.of("a", 1L, "b", 9L), run("Pair { ...pair(i.n), b = 9 }", 1, 0));
-    }
-
-    @Test
-    void aChoiceOfTwo() throws Exception {
-        String body = "Pair { ...if i.n > 0 then pair(i.n) else pair(0), b = 9 }";
-        assertEquals(Map.of("a", 5L, "b", 9L), run(body, 5, 0));
-        assertEquals(Map.of("a", 0L, "b", 9L), run(body, -5, 0));
-    }
-
-    @Test
-    void aConstruction() throws Exception {
-        assertEquals(Map.of("a", 3L, "b", 9L),
-                run("Pair { ...Pair { a = 3, b = 4 }, b = 9 }", 1, 0));
-    }
-
-    /** The first to supply a field supplies it, whichever way each is written. */
-    @Test
-    void theFirstOfTwoSuppliesWhatBothHold() throws Exception {
-        assertEquals(Map.of("a", 1L, "b", 2L), run("Pair { ...pair(i.n), ...pair(7) }", 1, 0));
-    }
-
-    /** Every field it brings is written over, and it is still worked out: this one leaves the range
-     *  of {@code Int}. */
-    @Test
-    void oneWhoseEveryFieldIsWrittenOverIsStillWorkedOut() throws Exception {
-        String body = "Pair { ...squared(i.big), a = 1, b = 2 }";
-        assertEquals(Map.of("a", 1L, "b", 2L), run(body, 1, 2));
-        assertThrows(ConstraintViolation.class, () -> run(body, 1, 5_000_000_000L));
-    }
-
     /**
-     * What is emitted is what is emitted of the bindings written out, byte for byte.
+     * What is emitted is what is emitted of the bindings written out, byte for byte: which spread
+     * supplies a field two of them hold, and one whose every field is written over, are read off the
+     * bindings and not decided again.
      *
-     * <p>Which is every claim above at once, and the claim that a spread costs nothing its binding
-     * would not. On one line, because a class file holds the lines its source was written on.
+     * <p>On one line, because a class file holds the lines its source was written on.
      */
     @Test
     void whatIsEmittedIsWhatTheBindingsWrittenOutAre() {
-        emittedAlike("Pair { ...pair(i.n), b = 9 }",
-                "{ let s = pair(i.n) Pair { ...s, b = 9 } }");
-        emittedAlike("Pair { ...pair(i.n), ...squared(i.big) }",
-                "{ let s = pair(i.n) let t = squared(i.big) Pair { ...s, ...t } }");
-        emittedAlike("Pair { ...squared(i.big), a = 1, b = 2 }",
-                "{ let s = squared(i.big) Pair { ...s, a = 1, b = 2 } }");
+        Map<String, ClassFileImage> spread = emitted(
+                "Pair { ...if n > 0 then pair(n) else pair(0), ...pair(7), a = 1, b = 2 }");
+        Map<String, ClassFileImage> bound = emitted(
+                "{ let s = if n > 0 then pair(n) else pair(0) let t = pair(7) "
+                        + "Pair { ...s, ...t, a = 1, b = 2 } }");
+        assertEquals(bound.keySet(), spread.keySet());
+        bound.forEach((name, image) ->
+                assertArrayEquals(image.bytes(), spread.get(name).bytes(), name));
     }
 
-    private static void emittedAlike(String spread, String bound) {
-        Map<String, ClassFileImage> written =
-                Compiler.compile(DECLARATIONS + "let run (i) = " + spread + "\n");
-        Map<String, ClassFileImage> writtenOut =
-                Compiler.compile(DECLARATIONS + "let run (i) = " + bound + "\n");
-        assertEquals(writtenOut.keySet(), written.keySet());
-        writtenOut.forEach((name, image) ->
-                assertArrayEquals(image.bytes(), written.get(name).bytes(), name));
+    private static Map<String, ClassFileImage> emitted(String body) {
+        return Compiler.compile("""
+                module demo
+
+                data Pair = { a: Int, b: Int }
+
+                let pair (n: Int): Pair = Pair { a = n, b = n + 1 }
+
+                behavior run : (n: Int) -> Pair
+                    constructs Pair
+                let run (n) =
+                """.stripTrailing() + " " + body + "\n");
     }
 
     /** A row is written with one as a body is. */

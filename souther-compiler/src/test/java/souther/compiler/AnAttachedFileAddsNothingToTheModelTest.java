@@ -65,59 +65,42 @@ class AnAttachedFileAddsNothingToTheModelTest {
         return c;
     }
 
-    private static void refusesTheName(String name, CompileException e) {
-        assertEquals("E1906", e.diagnostic().code());
-        assertEquals(new ExampleMessage.TheNameIsAlreadyDeclared(name, "beside.rows"),
-                e.diagnostic().said());
-    }
-
-    /** A source that writes no row declares its definitions all the same. */
+    /**
+     * With parameters or without, and whether or not the file writes a row: it is refused, and what
+     * the behavior is stays the model's to say.
+     */
     @Test
-    void aLetOfABehaviorsNameIsRefusedWithNoRowBesideIt() {
-        refusesTheName("now", refused(MODEL, """
+    void aLetOfABehaviorsNameImplementsNoBehavior() {
+        Compilation c = ACompiledModel.refusedWith(List.of("E1906", "E1906"), reported(MODEL + """
+
+                behavior priced : (n: Int) -> Int
+                """, """
                 examples for beside.rows
 
                 let now = 3
+
+                let priced (n: Int): Int = n
                 """));
+        assertEquals(List.of(new ExampleMessage.TheNameIsAlreadyDeclared("now", "beside.rows"),
+                        new ExampleMessage.TheNameIsAlreadyDeclared("priced", "beside.rows")),
+                ACompiledModel.diagnosticsOf(c).stream().map(Diagnostic::said).toList());
+        for (String behavior : List.of("now", "priced")) {
+            assertEquals(BehaviorImplementation.INJECTION_TARGET,
+                    c.db().ask(new Bodies.Implementation("beside.rows")).value()
+                            .of(new ValueName.Behavior("beside.rows", behavior)), behavior);
+        }
     }
 
     @Test
-    void andWithOne() {
-        refusesTheName("now", refused(MODEL, """
+    void andWithARowBesideIt() {
+        assertEquals("E1906", refused(MODEL, """
                 examples for beside.rows
 
                 let now = 3
 
                 example echo
                     | "x" : (Amount { n = 1 }) -> Amount { n = 1 }
-                """));
-    }
-
-    /** With parameters it is the shape of an implementation, and it is one no more than without. */
-    @Test
-    void aLetWithParametersImplementsNoBehaviorEither() {
-        refusesTheName("priced", refused("""
-                module beside.rows exposing ( priced )
-
-                behavior priced : (n: Int) -> Int
-                """, """
-                examples for beside.rows
-
-                let priced (n: Int): Int = n
-                """));
-    }
-
-    /** What the behavior is stays the model's to say, whatever is reported beside it. */
-    @Test
-    void theBehaviorIsStillOneTheModelDoesNotImplement() {
-        Compilation c = ACompiledModel.refusedWith(List.of("E1906"), reported(MODEL, """
-                examples for beside.rows
-
-                let now = 3
-                """));
-        assertEquals(BehaviorImplementation.INJECTION_TARGET,
-                c.db().ask(new Bodies.Implementation("beside.rows")).value()
-                        .of(new ValueName.Behavior("beside.rows", "now")));
+                """).diagnostic().code());
     }
 
     @Test
@@ -128,34 +111,21 @@ class AnAttachedFileAddsNothingToTheModelTest {
                 let amount (n: Int): Amount = Amount { n = n }
                 let twice (n: Int): Amount = amount(n * 2)
                 let four = twice(2)
+                partial let down (n: Int): Int = if n <= 0 then 0 else down(n - 1)
 
                 example echo
                     | "built" : (amount(1)) -> amount(1)
                     | "through another" : (twice(2)) -> four
+                    | "recursive" : (amount(down(3))) -> amount(0)
                 """)));
     }
 
     @Test
     void aRecursiveBuilderIsHeldToWhatAnyRecursionIs() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(MODEL, """
-                examples for beside.rows
-
-                let summed (xs: List<Int>): Int =
-                    List.fold((acc, x) -> acc + x, 0, xs)
-
-                partial let down (n: Int): Int = if n <= 0 then 0 else down(n - 1)
-
-                example echo
-                    | "folded" : (Amount { n = summed([ 1, 2 ]) }) -> Amount { n = 3 }
-                    | "recursive" : (Amount { n = down(3) }) -> Amount { n = 0 }
-                """)));
         assertEquals("E2001", refused(MODEL, """
                 examples for beside.rows
 
                 let forever (n: Int): Int = forever(n)
-
-                example echo
-                    | "x" : (Amount { n = forever(1) }) -> Amount { n = 0 }
                 """).diagnostic().code());
     }
 

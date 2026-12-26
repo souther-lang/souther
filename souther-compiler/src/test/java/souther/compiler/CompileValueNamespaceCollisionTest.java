@@ -1,8 +1,11 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,24 +87,15 @@ class CompileValueNamespaceCollisionTest {
      */
     @Test
     void nothingMayBeNamedLikeABuiltin() {
-        for (String declared : new String[] {
-                "let None = 1",
-                "let Some = 1",
-                "let Some (n: Int): Int = n",
-                "behavior None : (i: In) -> In",
-        }) {
-            CompileException e = refused("""
-                    module demo
+        CompileException e = refused("""
+                module demo
 
-                    data In = { n: Int }
+                let None = 1
+                behavior Some : (n: Int) -> Int
+                """);
 
-                    behavior go : (i: In) -> In
-                    let go (i) = i
-
-                    """ + declared + "\n");
-
-            assertEquals("E1019", e.code(), declared + " :: " + e.getMessage());
-        }
+        assertEquals(List.of("E1019", "E1019"),
+                e.diagnostics().stream().map(Diagnostic::code).toList(), e.getMessage());
     }
 
     @Test

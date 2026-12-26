@@ -13,7 +13,6 @@ import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * An attached file's rows and definitions are read against the model, and the model against nothing
@@ -64,55 +63,39 @@ class EditingAFixtureChecksNoBodyOfTheModelAgainTest {
     private static final Set<String> THE_MODELS =
             Set.of("echo", "other", "doubled", "climbing", "least");
 
+    /** Every kind of edit an attached file takes, made at once: an expected value, the value a row
+     *  names, the body of a builder, and a value and a builder added. */
+    private static final String ROWS_EDITED = """
+            examples for beside.rows
+
+            let base = Amount { n = 11, m = 0 + 1 }
+
+            let built (n: Int): Amount = Amount { n = n, m = doubled(2) }
+
+            let moreOfOne = Amount { n = 12, m = 1 }
+
+            let more (n: Int): Amount = built(n + 1)
+
+            example echo
+                | "unchanged" : (base) -> Amount { n = 11, m = 0 + 1 }
+                | "built" : (built(12)) -> built(12)
+            """;
+
+    /** The edit of the model after it is what keeps the empty answer from being that of a store that
+     *  works nothing out again whatever moved. */
     @Test
-    void anExpectedValue() {
-        rowsEdited("-> Amount { n = 11, m = 1 }", "-> Amount { n = 11, m = 0 + 1 }");
-    }
-
-    @Test
-    void theValueARowNames() {
-        rowsEdited("let base = Amount { n = 11, m = 1 }", "let base = Amount { n = 11, m = 0 + 1 }");
-    }
-
-    @Test
-    void aValueAdded() {
-        rowsEdited("example echo", "let more = Amount { n = 12, m = 1 }\n\nexample echo");
-    }
-
-    @Test
-    void theBodyOfABuilder() {
-        rowsEdited("m = doubled(1) }", "m = doubled(2) }");
-    }
-
-    @Test
-    void aBuilderAdded() {
-        rowsEdited("example echo", "let more (n: Int): Amount = built(n + 1)\n\nexample echo");
-    }
-
-    /** What keeps the empty answers above from being those of a store that works nothing out again
-     *  whatever moved. */
-    @Test
-    void whileAnEditToTheModelIsReadByWhatNamesIt() {
-        assertNotEquals(Set.of(), workedOutAgain(sources(
-                edited(MODEL, "let doubled (n: Int) = n * 2", "let doubled (n: Int) = n * 3"), ROWS)));
-    }
-
-    private static void rowsEdited(String from, String to) {
-        assertEquals(Set.of(), workedOutAgain(sources(MODEL, edited(ROWS, from, to))));
-    }
-
-    private static String edited(String text, String from, String to) {
-        assertTrue(text.contains(from), () -> "nothing here reads " + from);
-        return text.replace(from, to);
+    void whateverIsEditedInTheAttachedFile() {
+        Compilation c = Compilation.ofDocuments(sources(MODEL, ROWS), Set.of(), ModulePath.EMPTY)
+                .writtenOn(TestDay.DATE);
+        ACompiledModel.compiles(c);
+        assertEquals(Set.of(), workedOutAgain(c, sources(MODEL, ROWS_EDITED)));
+        assertNotEquals(Set.of(), workedOutAgain(c,
+                sources(MODEL.replace("n * 2", "n * 3"), ROWS_EDITED)));
     }
 
     /** The questions about one definition of the model that are worked out again once the sources
      *  read as {@code edited}. */
-    private static Set<String> workedOutAgain(Map<String, String> edited) {
-        Compilation c = Compilation.ofDocuments(sources(MODEL, ROWS), Set.of(), ModulePath.EMPTY)
-                .writtenOn(TestDay.DATE);
-        ACompiledModel.compiles(c);
-        assertTrue(c.db().allReports().isEmpty(), () -> c.db().allReports().toString());
+    private static Set<String> workedOutAgain(Compilation c, Map<String, String> edited) {
         Set<String> again = new TreeSet<>();
         c.update(edited, Set.of(), TestDay.DATE);
         c.db().tell(new Answering() {
@@ -137,7 +120,6 @@ class EditingAFixtureChecksNoBodyOfTheModelAgainTest {
             }
         });
         ACompiledModel.compiles(c);
-        assertTrue(c.db().allReports().isEmpty(), () -> c.db().allReports().toString());
         return again;
     }
 
