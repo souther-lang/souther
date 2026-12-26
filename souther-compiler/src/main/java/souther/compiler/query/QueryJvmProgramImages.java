@@ -3,8 +3,10 @@ package souther.compiler.query;
 import souther.compiler.execute.jvm.JvmProgramImage;
 import souther.compiler.execute.jvm.JvmProgramImages;
 import souther.compiler.generated.EvaluationArtifact;
+import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.ClassFileImage;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -22,6 +24,14 @@ import java.util.Map;
 final class QueryJvmProgramImages implements JvmProgramImages {
 
     private final Db db;
+    /**
+     * The loader each module's classes stand in, one for every reading of it.
+     *
+     * <p>Every source that writes a row about a module reads its program, and a loader for each
+     * would define the module's classes once for every one of them.
+     */
+    private final Map<String, LoaderOverClasses<ClassLoader>> compileTime = new HashMap<>();
+    private final Map<String, LoaderOverClasses<MemoryClassLoader>> evaluated = new HashMap<>();
 
     QueryJvmProgramImages(Db db) {
         this.db = db;
@@ -30,7 +40,9 @@ final class QueryJvmProgramImages implements JvmProgramImages {
     @Override
     public ClassLoader compileTimeLoader(String module) {
         Map<String, ClassFileImage> classes = db.ask(new Output.Linked(module)).value();
-        return classes == null ? null : Output.loader(db, classes);
+        return classes == null ? null
+                : compileTime.computeIfAbsent(module, _ -> new LoaderOverClasses<>())
+                        .of(classes, () -> Output.loader(db, classes));
     }
 
     /**
@@ -47,10 +59,12 @@ final class QueryJvmProgramImages implements JvmProgramImages {
         if (program == null) {
             return null;
         }
+        MemoryClassLoader loader = evaluated.computeIfAbsent(module, _ -> new LoaderOverClasses<>())
+                .of(program.classes(), () -> new MemoryClassLoader(program.classes(),
+                        Output.evaluationLoader(db)));
         // Read when something has to be held to a declaration rather than now: a compile's own
         // answers are of the module being evaluated by being of this compile of it, and every
         // answer a run has today is one of those.
-        return new JvmProgramImage(program, Output.evaluationLoader(db),
-                () -> Output.declarationsRead(db));
+        return new JvmProgramImage(program, loader, () -> Output.declarationsRead(db));
     }
 }

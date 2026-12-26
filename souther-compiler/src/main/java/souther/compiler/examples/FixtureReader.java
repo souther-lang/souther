@@ -38,7 +38,6 @@ import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.types.LeafScalar;
 import souther.compiler.types.Type;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
@@ -137,7 +136,7 @@ public final class FixtureReader {
     public static BoundaryValues constructing(souther.compiler.check.Prepared.ForExamples module,
                                               Symbols symbols, SumCases sums,
                                             DeclarationKinds kinds, FieldTypes fields,
-                                            Map<String, ClassFileImage> classes, ClassLoader parent,
+                                            MemoryClassLoader loader,
                                             Map<String, Hir.FnDef> values) {
         // A reader is the whole of it. There are no rows, so nothing runs on a worker and no budget is
         // read; what a behavior takes and what stands in for what it depends on are not questions about
@@ -148,7 +147,6 @@ public final class FixtureReader {
         // measuring, and a reader bound into it once would be a session spanning all of them. It is
         // the loader that is shared, and has to be — it caches the classes it has defined and loaded,
         // and a stand-in's class is defined once.
-        MemoryClassLoader loader = new MemoryClassLoader(classes, parent);
         return new BoundaryValues() {
 
             @Override

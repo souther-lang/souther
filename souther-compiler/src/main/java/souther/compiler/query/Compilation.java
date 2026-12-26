@@ -83,7 +83,7 @@ public final class Compilation {
     private final Set<SourceId> held = new LinkedHashSet<>();
     /** The loader over the classes as they were when it was made, which says for itself whether the
      *  one it has is still a loader over what there is. */
-    private final LoaderOverClasses loader = new LoaderOverClasses();
+    private final LoaderOverClasses<ClassLoader> loader = new LoaderOverClasses<>();
 
     private Compilation(CompileTerms terms) {
         // What the one asking for this compile said it is held to and what day it is, set before
