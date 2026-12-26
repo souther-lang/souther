@@ -5,6 +5,7 @@ import souther.compiler.numeric.Count;
 import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.PlacesApart;
 import souther.compiler.numeric.Towards;
@@ -51,6 +52,11 @@ public sealed interface HeldClass {
 
     HeldClass NONE = new None();
     HeldClass NO_VALUE = new NoValue();
+
+    /** Every whole number, which keeps no value of a carrier spaced so out and still has members to
+     *  walk where {@link #NONE} has none. */
+    HeldClass EVERY_WHOLE_NUMBER =
+            new OfResidues(new Congruences(BigInteger.ZERO, BigInteger.ONE));
 
     /** Where a walk over a run of days with no end starts. */
     long A_CYCLE_STARTS = LocalDate.of(2000, 1, 1).toEpochDay();
@@ -117,7 +123,7 @@ public sealed interface HeldClass {
      * item is named for ({@link ClassMembers#within}).
      *
      * <p>Every member is inside the run and of the class. A run that holds none answers none and
-     * says it left none, which is the proof {@link #within(NumericDomain.Bounds, PlacesApart)} rests on.
+     * says it left none, which is the proof {@link #within(OrderedRuns, PlacesApart)} rests on.
      *
      * @param away which side of its line the run lies on, or null where no end is the near one
      */
@@ -181,22 +187,45 @@ public sealed interface HeldClass {
     }
 
     /**
-     * This class with only what {@code range} leaves of it: the class itself where the range holds a
-     * member that is none of {@code apart}, and {@link NoValue} where it holds none.
+     * This class with only what {@code runs} leave of it: the class itself where one of them holds a
+     * member that is none of {@code apart}, and {@link NoValue} where none does.
      *
      * <p>Said only where it is shown. A run holding no member is one walked to its end, or cut by the
-     * arithmetic of a remainder, and either is a proof. One member more is looked at than can be
-     * held apart, so the ones looked at are all held apart only where they are all there are.
+     * arithmetic of a remainder, and either is a proof; a walk that stopped short in any of the runs
+     * shows nothing of them all. One member more is looked at than can be held apart, so the ones
+     * looked at are all held apart only where they are all there are.
      */
-    default HeldClass within(NumericDomain.Bounds range, PlacesApart apart) {
+    default HeldClass within(OrderedRuns runs, PlacesApart apart) {
         if (this instanceof None || this instanceof NoValue) {
             return this;
         }
-        if (!range.holdsAValue()) {
-            return NO_VALUE;
+        for (NumericDomain.Bounds run : runs.partsOf(null)) {
+            ClassMembers first = within(run, Towards.ABOVE, apart.count() + 1);
+            if (first.stoppedShort() || !first.notApart(apart).isEmpty()) {
+                return this;
+            }
         }
-        ClassMembers first = within(range, Towards.ABOVE, apart.count() + 1);
-        return (first.notApart(apart).isEmpty() && !first.stoppedShort()) ? NO_VALUE : this;
+        return NO_VALUE;
+    }
+
+    /**
+     * The ends of {@code runs}, each moved inward to the nearest member of the class as {@link
+     * #hull(NumericDomain.Bounds)} moves the ends of one: past every run that holds no member, and
+     * crossed where none of them does.
+     */
+    default NumericDomain.Bounds hull(OrderedRuns runs) {
+        Endpoint low = null;
+        Endpoint high = null;
+        boolean found = false;
+        for (NumericDomain.Bounds run : runs.partsOf(null)) {
+            NumericDomain.Bounds held = hull(run);
+            if (held.holdsAValue()) {
+                low = found ? low : held.min();
+                high = held.max();
+                found = true;
+            }
+        }
+        return found ? new NumericDomain.Bounds(low, high) : crossed(runs.ends());
     }
 
     /**

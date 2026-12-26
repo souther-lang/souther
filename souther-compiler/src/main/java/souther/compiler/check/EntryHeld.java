@@ -5,7 +5,6 @@ import souther.compiler.numeric.Count;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.NumericDomain;
-import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.semantics.MapPart;
 import souther.compiler.types.BindingId;
@@ -640,10 +639,10 @@ public final class EntryHeld {
      * <p>Chosen among the numbers a range is entered by: its ends, a step inside each end, the
      * middle, and the first the type offers there. Each is held to the type's own rules
      * ({@link #admission}), so a number the type refuses is never the answer, and to the carrier's
-     * grain, so a whole-number type is offered whole numbers only. A type whose rules leave a gap in the range that none of those numbers
-     * is outside of is answered {@link Among.NotFound}, which says nothing is known and not that
-     * no number will do. Where what is asked is one number, there is no other to find, and the
-     * type's refusing it is the answer that none exists.
+     * grain, so a whole-number type is offered whole numbers only. A type whose rules leave a gap
+     * in the range that none of those numbers is outside of is answered {@link Among.NotFound},
+     * which says nothing is known and not that no number will do. Where what is asked is one number,
+     * there is no other to find, and the type's refusing it is the answer that none exists.
      *
      * @param within the record being read, where one is given ({@link #admission})
      */
@@ -670,10 +669,8 @@ public final class EntryHeld {
                                      DeclaredBounds.Values own, boolean whole,
                                      TypeSymbol.AtModule within, RuleReadingContext reading) {
         boolean noneInAnyRun = true;
-        for (OrderedInterval run : asked.meet(OrderedRuns.of(
-                new OrderedInterval(held.min(), held.max()))).runs()) {
-            switch (numberAmong(type, new NumericDomain.Bounds(run.low(), run.high()), own, whole,
-                    within, reading)) {
+        for (NumericDomain.Bounds run : asked.partsOf(held)) {
+            switch (numberAmong(type, run, own, whole, within, reading)) {
                 case Among.Found found -> {
                     return found;
                 }
@@ -693,8 +690,8 @@ public final class EntryHeld {
         List<Count> tried = new ArrayList<>(entering(room, whole));
         // And past those the first the type offers there, which the ends and the middle miss where
         // it is held to a class or away from them.
-        if (own != null && own.and(ChosenIn.ofTheRules(room), HeldClass.NONE)
-                .places(reading.today()).apply(0) instanceof Count offered) {
+        if (own != null && own.and(ChosenIn.ofTheRules(room)).places(reading.today()).apply(0)
+                instanceof Count offered) {
             tried.add(offered);
         }
         for (Count each : tried) {

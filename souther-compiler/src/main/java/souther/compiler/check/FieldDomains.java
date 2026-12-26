@@ -13,6 +13,7 @@ import souther.compiler.inputs.RuleSite;
 import souther.compiler.numeric.AffineConstraint;
 import souther.compiler.numeric.CanonicalOrder;
 import souther.compiler.numeric.Endpoint;
+import souther.compiler.numeric.Granularity;
 import souther.compiler.numeric.NumberSpace;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumericDomain;
@@ -1402,42 +1403,50 @@ public final class FieldDomains {
             // field is: a whole newtype nobody reads is chosen by them. How much it holds and which
             // values may stand there are what a caller builds it of.
             if (path.isTheValueItself()) {
-                return ConstructionLimits.of(
-                        constraints.numbers().isBottom() ? ChosenIn.ANYWHERE
-                                : chosenIn(atomAt.get(path)),
-                        orderedAt.apply(path), null, ConstructionLimits.NONE.admits(),
-                        classAt.apply(path));
+                return new ConstructionLimits(constraints.numbers().isBottom()
+                        ? chosenAt(path, NumericDomain.Bounds.OPEN, NumericDomain.Bounds.OPEN,
+                                PlacesApart.NONE)
+                        : chosenAt(path), null, ConstructionLimits.NONE.admits());
             }
             Counted counted = countAt.get(path);
             NumericDomain.Bounds held = counted == null ? null
-                    : saidOf(chosenIn(counted.atom()).run());
+                    : saidOf(constraints.numbers().boundsOf(counted.atom()));
             List<List<String>> apart = keptApartAt.apply(path);
             Held holds = held == null && apart.isEmpty() ? null
                     : new Held(held == null ? NumericDomain.Bounds.OPEN : held, apart);
             // Numbers that admit no assignment leave the value nowhere, which is an answer and not
             // a pair of open ends: read as those, a settling the rules refuse would offer every
             // value there is.
-            if (atomAt.get(path) != null && constraints.numbers().isBottom()) {
-                return ConstructionLimits.leavingNothing(holds, admits.apply(path),
-                        classAt.apply(path));
-            }
-            return ConstructionLimits.of(chosenIn(atomAt.get(path)), orderedAt.apply(path),
-                    holds, admits.apply(path), classAt.apply(path));
+            boolean nowhere = atomAt.get(path) != null && constraints.numbers().isBottom();
+            return new ConstructionLimits(nowhere ? ChosenIn.NOWHERE : chosenAt(path), holds,
+                    admits.apply(path));
         }
 
-        /** Where a value of one subject is chosen: between the ends the program works the clauses
-         *  out at, told apart from the ends the clauses place. */
-        private ChosenIn chosenIn(FactSubject atom) {
+        /** Where the value at {@code path} is chosen: between the ends the program works the
+         *  clauses out at, told apart from the ends the clauses place. */
+        private ChosenIn chosenAt(RuleKey path) {
+            FactSubject atom = atomAt.get(path);
             if (atom == null) {
-                return ChosenIn.ANYWHERE;
+                return chosenAt(path, NumericDomain.Bounds.OPEN, NumericDomain.Bounds.OPEN,
+                        PlacesApart.NONE);
             }
             NumericDomain.Bounds stated = asStated.numbers().boundsOf(atom);
             NumericDomain.Bounds held = asStated == constraints ? stated
                     : constraints.numbers().boundsOf(atom);
-            return new ChosenIn(held, new NumericDomain.Bounds(
+            return chosenAt(path, held, new NumericDomain.Bounds(
                     stated.min() == null ? held.min() : null,
                     stated.max() == null ? held.max() : null),
                     constraints.numbers().apartAt(atom));
+        }
+
+        /** The values of {@code held} without {@code apart} that are in a run the order leaves the
+         *  value at {@code path} and of the class it is held to there. */
+        private ChosenIn chosenAt(RuleKey path, NumericDomain.Bounds held,
+                                  NumericDomain.Bounds workedOut, PlacesApart apart) {
+            OrderedRuns between = OrderedRuns.of(held);
+            OrderedRuns ordered = orderedAt.apply(path);
+            return new ChosenIn(ordered == null ? between : ordered.meet(between), workedOut, apart,
+                    classAt.apply(path));
         }
 
         /** {@code bounds}, or null where they say nothing. */
@@ -1455,69 +1464,23 @@ public final class FieldDomains {
      * settled into it — which is the whole reason a search choosing one position at a time does not
      * have to read the declaration once per position it chooses.
      *
-     * @param chosen  where the value standing at the position is chosen — the ends around
-     *                {@code ordered} wherever that holds a value
-     * @param ordered what the order leaves the value, met with every rule this was worked out of:
-     *                one run, runs apart, or none, which is a position no value can stand at.
-     *                Null where no rule of the order stops it short of {@code chosen}
-     * @param held    how many a collection there holds, or null where no rule counts it
-     * @param admits  which values may stand at the position, read in full and naming none where
-     *                the rules say nothing about which
-     * @param heldTo  the class the value there is held to besides where it stops: a value chosen
-     *                between the ends is one of the class, or the rules refuse it
+     * @param chosen the values one standing at the position is chosen out of
+     * @param held   how many a collection there holds, or null where no rule counts it
+     * @param admits which values may stand at the position, read in full and naming none where
+     *               the rules say nothing about which
      */
-    public record ConstructionLimits(ChosenIn chosen, OrderedRuns ordered,
-                                     Held held, AdmissibleSet admits, HeldClass heldTo) {
+    public record ConstructionLimits(ChosenIn chosen, Held held, AdmissibleSet admits) {
 
         public ConstructionLimits {
-            if (chosen == null || admits == null || heldTo == null) {
+            if (chosen == null || admits == null) {
                 throw new IllegalArgumentException(
-                        "a position says which values may stand there, every one of them included,"
-                                + " and which class they are of, which is none where it is none");
-            }
-            if (ordered != null && !ordered.holdsNothing()
-                    && !ordered.hull().equals(new OrderedInterval(
-                            chosen.run().min(), chosen.run().max()))) {
-                throw new IllegalArgumentException("where the value stops is the ends around what"
-                        + " the order leaves it: " + chosen + " beside " + ordered);
+                        "a position says which values may stand there, every one of them included");
             }
         }
 
-        /** Where the value standing at the position stops, or null where nothing stops it. */
-        public NumericDomain.Bounds values() {
-            return chosen.run().saysNothing() ? null : chosen.run();
-        }
-
-        /** Whether a value can stand at {@code at}: where one is chosen, in a run the order leaves
-         *  and of the class it is held to. */
+        /** Whether a value can stand at {@code at}. */
         public boolean holds(Place at) {
-            return chosen.holds(at) && (ordered == null || ordered.admits(at)) && heldTo.holds(at);
-        }
-
-        /**
-         * The limits of a value the order leaves {@code ordered}, met with where {@code chosen}
-         * stops it, and with the ends around what is left as where it stops.
-         *
-         * <p>Every shape the meet comes to is kept. One run is where the value stops, and is no
-         * reason to drop what the order said; none is a position nothing can stand at, and is not
-         * the range it was met with.
-         *
-         * @param ordered what the order leaves the position, or null where no rule of it stops it
-         */
-        public static ConstructionLimits of(ChosenIn chosen, OrderedRuns ordered,
-                                            Held held, AdmissibleSet admits, HeldClass heldTo) {
-            if (ordered == null) {
-                return new ConstructionLimits(chosen, null, held, admits, heldTo);
-            }
-            OrderedRuns left = ordered.meet(OrderedRuns.of(
-                    new OrderedInterval(chosen.run().min(), chosen.run().max())));
-            if (left.holdsNothing()) {
-                return new ConstructionLimits(chosen, left, held, admits, heldTo);
-            }
-            OrderedInterval around = left.hull();
-            return new ConstructionLimits(
-                    chosen.inside(new NumericDomain.Bounds(around.low(), around.high())),
-                    left, held, admits, heldTo);
+            return chosen.holds(at);
         }
 
         /**
@@ -1526,13 +1489,10 @@ public final class FieldDomains {
          *
          * <p>Each answer is an over-approximation of the values a row may write there, so the
          * meet is too: it narrows by each value's rules and never takes out a value both admit.
-         * Every part is met, and the order's region in whatever shape it comes to.
          */
         public ConstructionLimits meet(ConstructionLimits other) {
-            OrderedRuns both = ordered == null ? other.ordered
-                    : other.ordered == null ? ordered : ordered.meet(other.ordered);
-            return of(chosen.meet(other.chosen), both, meet(held, other.held),
-                    admits.narrower(other.admits), heldTo.and(other.heldTo));
+            return new ConstructionLimits(chosen.meet(other.chosen), meet(held, other.held),
+                    admits.narrower(other.admits));
         }
 
         /** Both answers about how many a collection holds: how many the two leave together, and
@@ -1546,71 +1506,15 @@ public final class FieldDomains {
             return new Held(one.bounds().meet(other.bounds()), List.copyOf(apart));
         }
 
-        /** The same limits, where the rules leave the value nothing at all. */
-        static ConstructionLimits leavingNothing(Held held, AdmissibleSet admits,
-                                                 HeldClass heldTo) {
-            return new ConstructionLimits(ChosenIn.ANYWHERE, OrderedRuns.nothing(), held, admits,
-                    heldTo);
-        }
-
-        /**
-         * Where a value is chosen in, lowest first: each run the order leaves, or where the value
-         * stops where the order says nothing more — and none where no value can stand.
-         */
-        public List<ChosenIn> runs() {
-            return ordered == null ? List.of(chosen) : ordered.partsOf(null).stream()
-                    .map(run -> chosen.inside(run == null ? NumericDomain.Bounds.OPEN : run))
-                    .toList();
-        }
-
         /** Whether the rules leave the position no value at all, so nothing is to be offered. */
         public boolean leavesNothing() {
-            return ordered != null && ordered.holdsNothing();
-        }
-
-        /**
-         * The values {@link #admits} names, which is what a value chosen out of a class is put to:
-         * the values it is, or the values it keeps out — and every value where it names neither, as
-         * a set read off a pattern does not.
-         */
-        public ValuesNamed valuesNamed() {
-            return switch (admits.approximation()) {
-                case ValueSet.Finite it -> new ValuesNamed(it.values(), true);
-                case ValueSet.Cofinite it -> new ValuesNamed(it.excluded(), false);
-                default -> ValuesNamed.EVERY;
-            };
-        }
-
-        /**
-         * Values a set names, and whether they are its values or the ones it keeps out.
-         *
-         * <p>Values and nothing that is not one, so two of these are equal exactly where they name
-         * the same values — which a set holding a machine it was read through is not, and is why
-         * this is its own type and not the set it was read off.
-         *
-         * @param values       the values named
-         * @param areTheValues whether they are the set's values, rather than the ones it keeps out
-         */
-        public record ValuesNamed(Set<Value> values, boolean areTheValues) {
-
-            public ValuesNamed {
-                values = Set.copyOf(values);
-            }
-
-            /** Every value, which keeps none out. */
-            public static final ValuesNamed EVERY = new ValuesNamed(Set.of(), false);
-
-            /** The same values as a set a carrier can be asked of. */
-            public ValueSet asASet() {
-                return areTheValues ? new ValueSet.Finite(values)
-                        : values.isEmpty() ? ValueSet.ANY : new ValueSet.Cofinite(values);
-            }
+            return chosen.holdsNothing();
         }
 
         /** A position the rules reach in no way. */
         public static final ConstructionLimits NONE =
-                new ConstructionLimits(ChosenIn.ANYWHERE, null, null,
-                        AdmissibleSet.complete(ValueSet.ANY), HeldClass.NONE);
+                new ConstructionLimits(ChosenIn.ANYWHERE, null,
+                        AdmissibleSet.complete(ValueSet.ANY));
     }
 
     /**
@@ -2676,8 +2580,8 @@ public final class FieldDomains {
             RuleKey found = null;
             for (Map.Entry<RuleKey, FactSubject> each : atomAt.entrySet()) {
                 // Only a place some number is taken of can be held to a class, and only one held
-                // away from some of its values can be left none of the ones its rules name. Most
-                // are neither.
+                // away from some of its values can be left none of the ones the rest leave. Most
+                // are neither, and where one runs is what the numeric state and the order say.
                 if (readBackOf(each.getValue()).isEmpty()
                         && apartAt(each.getKey()).isEmpty()) {
                     continue;
@@ -2703,15 +2607,27 @@ public final class FieldDomains {
 
     /**
      * The class {@link #classAt} says, worked out: the class the numbers taken of the place hold it
-     * to, met with where the place runs and with the values admitted there.
+     * to, met with the runs the place is in and with the values admitted there.
+     *
+     * <p>A place held to no class and spaced a whole number apart is met as every whole number is,
+     * since a run whose every number is held apart leaves it nothing as one with no member of a
+     * class does.
      */
     private HeldClass classOf(RuleKey path) {
         FactSubject place = atomAt.get(path);
         if (place == null) {
             return HeldClass.NONE;
         }
-        HeldClass held = classTakenOf(place).within(constraints.numbers().boundsOf(place),
-                apartAt(path));
+        OrderedRuns ordered = orderedRegionAt(path);
+        OrderedRuns between = OrderedRuns.of(constraints.numbers().boundsOf(place));
+        OrderedRuns runs = ordered == null ? between : ordered.meet(between);
+        HeldClass taken = classTakenOf(place);
+        boolean everyWhole = taken instanceof HeldClass.None && spaces.get(place)
+                instanceof NumberSpace(Granularity spacing, var _)
+                && spacing == Granularity.DISCRETE;
+        HeldClass held = (everyWhole ? HeldClass.EVERY_WHOLE_NUMBER : taken)
+                .within(runs, apartAt(path)) instanceof HeldClass.NoValue ? HeldClass.NO_VALUE
+                : taken;
         // And the values the rules name there, where they name finitely many: none of them of the
         // class, or none left standing, leaves the place nothing, which no range of them shows —
         // the numbers one and three run over two, which is even, and neither of them is. A value

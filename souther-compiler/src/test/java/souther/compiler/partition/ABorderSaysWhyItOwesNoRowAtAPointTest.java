@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -164,20 +165,28 @@ class ABorderSaysWhyItOwesNoRowAtAPointTest {
      * the strings, and the run between those two holds no value of a position holding one of the
      * two. Of a position holding {@code "a05"} besides, it holds that one.
      *
-     * <p>And of every place the position stands: an element of a list holds what the element's
-     * rules name, and a rule nothing reads beside the ones that name the values may refuse some of
-     * them and admits no other — so what it leaves is still none of the run.
+     * <p>Where the value itself is compared, only {@code "b"} is left past the first line, so the
+     * second parts nothing that arrives at it: it is no line, and the first runs on to
+     * {@code "b"}. A rule nothing reads beside the ones that name the values may refuse some of them
+     * and admits no other, so it leaves the same. What the first line leaves of an element of a list
+     * is not read into the second, so there both are lines and the run between them is refused.
      */
     @Test
     void theRulesNamingTheValuesRefuseARunHoldingNoneOfThem() {
-        for (String type : List.of("Code", "List<Code>", "Loose")) {
-            Map<String, BorderAssessment> borders = bordersOf(twoLines(type,
-                    "value == \"a\" || value == \"b\""));
-            assertEquals(NOT_OWED, borders.get(on(type) + " = a0").at(PointRole.OUT), type);
-            assertEquals(NOT_OWED, borders.get(on(type) + " = a1").at(PointRole.IN), type);
+        String either = "value == \"a\" || value == \"b\"";
+        for (String type : List.of("Code", "Loose")) {
+            Map<String, BorderAssessment> borders = bordersOf(twoLines(type, either));
+            assertFalse(borders.containsKey(on(type) + " = a1"), type);
+            assertInstanceOf(ItemAssessment.Owed.class,
+                    borders.get(on(type) + " = a0").at(PointRole.OUT), type);
             assertEquals(NOT_OWED, borders.get(on(type) + " = a0").at(PointRole.OFF), type);
-            assertEquals(NOT_OWED, borders.get(on(type) + " = a1").at(PointRole.OFF), type);
         }
+        String list = "List<Code>";
+        Map<String, BorderAssessment> elements = bordersOf(twoLines(list, either));
+        assertEquals(NOT_OWED, elements.get(on(list) + " = a0").at(PointRole.OUT));
+        assertEquals(NOT_OWED, elements.get(on(list) + " = a1").at(PointRole.IN));
+        assertEquals(NOT_OWED, elements.get(on(list) + " = a0").at(PointRole.OFF));
+        assertEquals(NOT_OWED, elements.get(on(list) + " = a1").at(PointRole.OFF));
         Map<String, BorderAssessment> held = bordersOf(twoLines("Code",
                 "value == \"a\" || value == \"a05\" || value == \"b\""));
         assertTrue(held.get("c = a0").at(PointRole.OUT) instanceof ItemAssessment.Owed,

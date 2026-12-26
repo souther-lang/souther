@@ -3,8 +3,12 @@ package souther.compiler.check;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.numeric.Congruences;
+import souther.compiler.numeric.Count;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.OrderedInterval;
+import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.PlacesApart;
+import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
@@ -104,7 +108,8 @@ class WhatTheDayCountedLeavesIsAClassOfDatesTest {
                 BigInteger.TWO.pow(70), BigInteger.TWO.pow(80)));
         assertFalse(none.leaveADate());
         assertSame(HeldClass.NO_VALUE,
-                new HeldClass.OfDays(none).within(NumericDomain.Bounds.OPEN, PlacesApart.NONE));
+                new HeldClass.OfDays(none).within(OrderedRuns.of(NumericDomain.Bounds.OPEN),
+                        PlacesApart.NONE));
     }
 
     /** Only days of the class are looked at, past a year these do not leave as past any other: one
@@ -135,6 +140,12 @@ class WhatTheDayCountedLeavesIsAClassOfDatesTest {
             assertTrue(walked.days().isEmpty());
             assertTrue(walked.leftSome());
         }
+        HeldClass held = new HeldClass.OfDays(rare);
+        OrderedInterval aRunWithNone = OrderedInterval.leftBy(Rel.EQ, Count.of(-10));
+        assertSame(HeldClass.NO_VALUE, held.within(OrderedRuns.of(aRunWithNone), PlacesApart.NONE));
+        assertSame(held, held.within(OrderedRuns.of(List.of(aRunWithNone,
+                OrderedInterval.leftBy(Rel.GE, Count.of(0)))), PlacesApart.NONE),
+                "and a run holding none beside it is no proof of the one the walk stopped in");
     }
 
     /** Held by the year's remainders alone, a walk that stopped short asks what is left once they

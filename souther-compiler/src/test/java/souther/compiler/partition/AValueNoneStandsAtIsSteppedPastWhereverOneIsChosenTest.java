@@ -87,6 +87,15 @@ class AValueNoneStandsAtIsSteppedPastWhereverOneIsChosenTest {
         }
     }
 
+    /** The first run holds one member the rules leave and the second value is one of the next. */
+    @Test
+    void theSecondValueIsOfTheNextRunWhereTheFirstHoldsNoOther() {
+        List<String> offered = offeredFor("Int.floorMod(a, 7) == 3"
+                + " && ((a >= 9 && a <= 11) || a >= 30)");
+        assertEquals(List.of("10", "31"), offered.stream()
+                .filter(each -> Math.floorMod(Long.parseLong(each), 7) == 3).toList());
+    }
+
     /** Outward from nought, since no rule stops the value on either side. */
     @Test
     void aRunIsSteppedPastEveryHoleItIsEnteredAt() {

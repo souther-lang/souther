@@ -22,6 +22,9 @@ import souther.compiler.numeric.Dates;
 import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.OrderedInterval;
+import souther.compiler.numeric.OrderedRuns;
+import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.Text;
 import souther.compiler.numeric.Towards;
 import souther.compiler.numeric.WholeNumberRuns;
@@ -60,13 +63,22 @@ class WhatTheDeclarationsHoldAValueToIsOneAnswerTest {
     private static final Carrier WHOLE = new Carrier.Whole();
 
     /** A position held to {@code "a"} or {@code "b"}. */
-    private static final HeldValues TWO_STRINGS = new HeldValues.OfAPosition(TEXT, HeldClass.NONE,
+    private static final HeldValues TWO_STRINGS = held(TEXT, HeldClass.NONE,
             new ValueSet.Finite(Set.of(new Value.Text("a"), new Value.Text("b"))));
 
     /** A position held to the multiples of a thousand. */
-    private static final HeldValues THOUSANDS = new HeldValues.OfAPosition(WHOLE,
-            new HeldClass.OfResidues(
-                    new Congruences(BigInteger.ZERO, BigInteger.valueOf(1000))), ValueSet.ANY);
+    private static final HeldClass THOUSAND = new HeldClass.OfResidues(
+            new Congruences(BigInteger.ZERO, BigInteger.valueOf(1000)));
+
+    private static final HeldValues THOUSANDS = held(WHOLE, THOUSAND, ValueSet.ANY);
+
+    /** A position held to ten and down, or to a hundred and up. */
+    private static final OrderedRuns APART = OrderedRuns.of(List.of(
+            OrderedInterval.leftBy(Rel.LE, Count.of(10)),
+            OrderedInterval.leftBy(Rel.GE, Count.of(100))));
+
+    private static final HeldValues NOT_BETWEEN =
+            new HeldValues.OfAPosition(WHOLE, APART, HeldClass.NONE, ValueSet.ANY);
 
     private static final Carrier DAYS = new Carrier.Days();
 
@@ -74,12 +86,16 @@ class WhatTheDeclarationsHoldAValueToIsOneAnswerTest {
     private static final HeldClass FIRST_OF_A_MONTH = new HeldClass.OfDays(
             DatePartsLeft.leaving(TakenAs.DatePart.DAY, onlyAt(1)));
 
-    private static final HeldValues FIRSTS =
-            new HeldValues.OfAPosition(DAYS, FIRST_OF_A_MONTH, ValueSet.ANY);
+    private static final HeldValues FIRSTS = held(DAYS, FIRST_OF_A_MONTH, ValueSet.ANY);
 
     /** A position held away from two. */
-    private static final HeldValues NOT_TWO = new HeldValues.OfAPosition(WHOLE, HeldClass.NONE,
+    private static final HeldValues NOT_TWO = held(WHOLE, HeldClass.NONE,
             new ValueSet.Cofinite(Set.of(new Value.Number(BigDecimal.valueOf(2)))));
+
+    /** A position whose order leaves it one run with no end. */
+    private static HeldValues held(Carrier on, HeldClass class_, ValueSet named) {
+        return new HeldValues.OfAPosition(on, HeldValues.OfAPosition.EVERY_VALUE, class_, named);
+    }
 
     @Test
     void aValueTheDeclarationsLeaveOutIsRefusedAndOneTheyNameIsNot() {
@@ -157,6 +173,21 @@ class WhatTheDeclarationsHoldAValueToIsOneAnswerTest {
         assertTrue(NOT_TWO.leaveNothingIn(between(whole(1), whole(3)), null));
     }
 
+    /** A value between two runs is refused as any other is, and so is a run lying between them — or
+     *  one reaching into either where the class has no member in what it reaches. */
+    @Test
+    void whatLiesBetweenTwoRunsIsWhatTheyLeaveOut() {
+        assertTrue(NOT_BETWEEN.refuses(whole(50)));
+        assertFalse(NOT_BETWEEN.refuses(whole(10)));
+        assertTrue(NOT_BETWEEN.leaveNothingIn(between(whole(10), whole(100)), null));
+        assertFalse(NOT_BETWEEN.leaveNothingIn(between(whole(9), whole(100)), null));
+
+        LevelInterval reaching = between(whole(5), whole(1000));
+        assertFalse(NOT_BETWEEN.leaveNothingIn(reaching, null));
+        assertTrue(new HeldValues.OfAPosition(WHOLE, APART, THOUSAND, ValueSet.ANY)
+                .leaveNothingIn(reaching, null));
+    }
+
     /**
      * And of the run inside where the value runs. A set named by the values it keeps away from
      * leaves a run nothing only where the run has ends to count between, which the range gives it.
@@ -194,7 +225,7 @@ class WhatTheDeclarationsHoldAValueToIsOneAnswerTest {
      */
     @Test
     void aValueSingledOutThatTheDeclarationsRefuseOwesNoRowAtIt() {
-        HeldValues odd = new HeldValues.OfAPosition(WHOLE, HeldClass.NONE, new ValueSet.Finite(Set.of(
+        HeldValues odd = held(WHOLE, HeldClass.NONE, new ValueSet.Finite(Set.of(
                 new Value.Number(BigDecimal.ONE), new Value.Number(BigDecimal.valueOf(3)))));
         assertEquals(new PointAnswer.NotOwed(NotOwedReason.NO_VALUE_CAN_STAND_THERE, List.of()),
                 singledAt(2, odd).answers().get(new DomainPoint.AtTheLine()));

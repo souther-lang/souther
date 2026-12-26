@@ -8,7 +8,6 @@ import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.Granularity;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedInterval;
-import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.PlacesApart;
 import souther.compiler.numeric.Today;
@@ -27,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
@@ -241,34 +241,27 @@ public final class DeclaredBounds {
      * Where a value of the position is chosen, on the order {@code carrier} counts.
      *
      * <p>Not {@link Range}, which is what the rules say and is where their lines are drawn. A value
-     * is one the program works the rules out at as well, so this is that range less the values it
-     * stops at, the runs the order leaves of it, and the class the rules hold the value to.
-     *
-     * @param ordered the runs the order leaves the value, or null where it leaves no gap between
-     *                the ends of {@code chosen} that a rule was read to say
+     * is one the program works the rules out at as well, so this is the values of that range one can
+     * be chosen out of ({@link ChosenIn}).
      */
-    public record Values(ChosenIn chosen, OrderedRuns ordered, HeldClass heldTo,
-                         Carrier carrier) {
+    public record Values(ChosenIn chosen, Carrier carrier) {
 
-        /** The same, of a value something else holds to {@code within} and {@code held}. */
-        public Values and(ChosenIn within, HeldClass held) {
-            return new Values(chosen.meet(within), ordered, heldTo.and(held), carrier);
-        }
-
-        /** Whether the value is held to a class of the numbers {@code carrier} counts. */
-        public boolean isOfAClass() {
-            return !(heldTo instanceof HeldClass.None) && heldTo.countsOn(carrier);
-        }
-
-        /** Whether nothing here says that a value stands in one place rather than another. */
-        public boolean saysNothing() {
-            return chosen.saysNothing() && ordered == null && !isOfAClass();
+        /** The same, of a value something else holds to {@code within}. */
+        public Values and(ChosenIn within) {
+            return new Values(chosen.meet(within), carrier);
         }
 
         /** Whether {@code at} is a value that can stand here. */
         public boolean holds(Place at) {
-            return chosen.holds(at) && (ordered == null || ordered.admits(at))
-                    && (!isOfAClass() || heldTo.holds(at));
+            return chosen.holds(at);
+        }
+
+        /** The place standing for each run, lowest first, of the runs that hold one: the first of
+         *  {@link #places} is the first of these. */
+        public List<Place> onePlaceOfEachRun(Today today) {
+            return chosen.eachRun().stream()
+                    .map(run -> new Values(run, carrier).placesOfOneRun(today).apply(0))
+                    .filter(Objects::nonNull).toList();
         }
 
         /**
@@ -287,12 +280,11 @@ public final class DeclaredBounds {
          * to what this answers.
          */
         public IntFunction<Place> places(Today today) {
-            if (ordered == null) {
-                return placesOfOneRun(today);
+            List<IntFunction<Place>> runs = chosen.eachRun().stream()
+                    .map(run -> new Values(run, carrier).placesOfOneRun(today)).toList();
+            if (runs.size() == 1) {
+                return runs.getFirst();
             }
-            List<IntFunction<Place>> runs = ordered.partsOf(chosen.run()).stream()
-                    .map(run -> new Values(chosen.inside(run), null, heldTo, carrier)
-                            .placesOfOneRun(today)).toList();
             List<Place> found = new ArrayList<>();
             int[] at = {0, 0};
             return index -> {
@@ -312,7 +304,7 @@ public final class DeclaredBounds {
         /** {@link #places}, of a value in one run. */
         private IntFunction<Place> placesOfOneRun(Today today) {
             List<Place> found = new ArrayList<>();
-            if (isOfAClass()) {
+            if (!(chosen.heldTo() instanceof HeldClass.None)) {
                 // Asked for twice as many each time they run out, since a caller asks index by index,
                 // and not again once fewer came back than were asked for.
                 int[] asked = {0};
@@ -350,7 +342,8 @@ public final class DeclaredBounds {
         /** The members of the class that stand for the run, the first of them first: {@code most}
          *  of them, or as many as there are. */
         private List<Place> members(Today today, int most) {
-            return heldTo.standingIn(chosen.run(), carrier, chosen.enteredNear(carrier, today),
+            return chosen.heldTo().standingIn(chosen.run(), carrier,
+                    chosen.enteredNear(carrier, today),
                     most + chosen.apart().count()).notApart(chosen.apart());
         }
 
@@ -438,13 +431,9 @@ public final class DeclaredBounds {
             return null;
         }
         ChosenIn within = ChosenIn.ofTheRules(new NumericDomain.Bounds(stated.min(), stated.max()));
-        if (!(view.outermostName() instanceof TypeSymbol.AtModule outermost)) {
-            return new Values(within, null, HeldClass.NONE, stated.carrier());
-        }
-        FieldDomains.ConstructionLimits itself =
-                FieldDomains.of(outermost, reading).limitsOfTheValue();
-        return new Values(within.meet(itself.chosen()), itself.ordered(), itself.heldTo(),
-                stated.carrier());
+        return new Values(view.outermostName() instanceof TypeSymbol.AtModule outermost
+                ? within.meet(FieldDomains.of(outermost, reading).limitsOfTheValue().chosen())
+                : within, stated.carrier());
     }
 
     /**

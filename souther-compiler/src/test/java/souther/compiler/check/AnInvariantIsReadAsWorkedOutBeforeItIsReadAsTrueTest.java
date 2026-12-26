@@ -156,6 +156,18 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
                 + " && Int.floorMod(0, value - 5) == 0");
     }
 
+    /** Two runs apart hold no value where the numbers in them are each kept out: as no member of
+     *  the class, as a member a rule names, or as one the rules are not worked out at. Between the
+     *  runs lies the member that the ends around both would find. */
+    @Test
+    void whatIsKeptOutOfEachOfTwoRunsLeavesNothing() {
+        String runs = "((value >= 1 && value <= 2) || (value >= 4 && value <= %d))";
+        holdsNothing(runs.formatted(5) + " && Int.floorMod(value, 3) == 0");
+        holdsNothing(runs.formatted(7) + " && Int.floorMod(value, 3) == 0 && value /= 6");
+        holdsNothing(runs.formatted(4) + " && value /= 1 && Int.floorMod(0, value - 2) == 0"
+                + " && Int.floorMod(0, value - 4) == 0");
+    }
+
     /** One remainder is one number however it is written, so what one spelling is held away from is
      *  met with what another leaves: nothing where that is the one number left, and the class of the
      *  one that remains where the spellings leave one between them. */
@@ -163,7 +175,7 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
     void theSpellingsOfOneRemainderAreMetWithTheNumbersTheyAreHeldAwayFrom() {
         holdsNothing("Int.floorMod(value, 7) == 3 && Int.floorMod(value + 7, 7) /= 3");
         HeldClass held = domainsOf("Int.floorMod(value, 7) >= 5 && Int.floorMod(value + 7, 7) /= 5")
-                .composing(Map.of()).at(RuleKey.THE_VALUE).heldTo();
+                .composing(Map.of()).at(RuleKey.THE_VALUE).chosen().heldTo();
         assertTrue(held.holds(BigInteger.valueOf(6)));
         assertFalse(held.holds(BigInteger.valueOf(5)));
     }
@@ -184,7 +196,7 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
     void aSumThatLeavesARemainderOneValueHoldsTheValueToItsClass() {
         String sum = "(Int.floorMod(value, 2) + " + MAX + ")";
         HeldClass held = domainsOf(sum + " - " + sum + " == 0").composing(Map.of())
-                .at(RuleKey.THE_VALUE).heldTo();
+                .at(RuleKey.THE_VALUE).chosen().heldTo();
         assertTrue(held.holds(BigInteger.TWO));
         assertFalse(held.holds(BigInteger.ONE));
     }
