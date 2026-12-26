@@ -10,7 +10,9 @@ import souther.compiler.types.FixtureReferenceOrigin;
 import souther.compiler.types.Type;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * A module's boundary asked about values as a row writes them, each answered once.
@@ -20,10 +22,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * value stands at the point is the other half of that question and is asked of what comes back
  * here, every time; it is not this one's to keep.
  *
- * <p>What is kept is what came back: a value, or a refusal, both of which are what the decoder says
- * about the fixture. What was thrown is not kept. A runtime that would not link and an evaluation
- * that ran out of what it may spend are about this compile and this run, and the next asking is
- * entitled to find out again.
+ * <p>What is kept is what the decoder says about the fixture: a value, a refusal, or that nothing
+ * decodes the type on its own. What was thrown is not kept, and neither is a building that ran out.
+ * A runtime that would not link and a stack that was not deep enough are about this compile and this
+ * run, and the next asking is entitled to find out again.
  *
  * <p>Kept by the text a row writes, and not by the tree. The tree is not what the question is about:
  * two composed occurrences of one named value carry different reference origins in their trees
@@ -43,20 +45,13 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class FixturesAtTheBoundary {
 
-    private record Asked(BoundaryInput at, String written) {}
-
-    private record AskedAsAnAnswer(BoundaryOutput answer, String written) {}
-
-    private record AskedAlone(Type type, String written) {}
+    /** One question: a text, and what it is built as — an input, an answer, or a type on its own,
+     *  which are three types and so never equal to one another. */
+    private record Asked(Object as, String written) {}
 
     private final BoundaryValues source;
 
-    private final Map<Asked, Built> answered = new ConcurrentHashMap<>();
-
-    private final Map<AskedAsAnAnswer, Built> answeredAsAnAnswer = new ConcurrentHashMap<>();
-
-    private final Map<AskedAlone, BoundaryValues.OnItsOwn> answeredAlone =
-            new ConcurrentHashMap<>();
+    private final Map<Asked, Optional<Built>> answered = new ConcurrentHashMap<>();
 
     private FixturesAtTheBoundary(BoundaryValues source) {
         this.source = source;
@@ -72,17 +67,8 @@ public final class FixturesAtTheBoundary {
      * <p>Throws what {@code source} throws, and keeps none of it.
      */
     public Built build(BoundaryInput at, FixtureTemplate fixture) {
-        Asked asked = new Asked(at, fixture.text());
-        Built had = answered.get(asked);
-        if (had != null) {
-            return had;
-        }
-        // Built outside the map rather than inside computeIfAbsent: a decoder can run for a while,
-        // and the map would hold everything hashed beside this fixture until it finished. Two
-        // threads that race build the same answer, and the first one kept is the one both return.
-        Built made = source.build(at, fixture.value());
-        Built kept = answered.putIfAbsent(asked, made);
-        return kept == null ? made : kept;
+        return remembered(at, fixture,
+                () -> Optional.of(source.build(at, fixture.value()))).orElseThrow();
     }
 
     /**
@@ -95,19 +81,13 @@ public final class FixturesAtTheBoundary {
      * <p>Throws what {@code source} throws, and keeps none of it.
      */
     public Built buildAnswer(BoundaryOutput answer, FixtureTemplate fixture) {
-        AskedAsAnAnswer asked = new AskedAsAnAnswer(answer, fixture.text());
-        Built had = answeredAsAnAnswer.get(asked);
-        if (had != null) {
-            return had;
-        }
-        Built made = source.buildAnswer(answer, fixture.value());
-        Built kept = answeredAsAnAnswer.putIfAbsent(asked, made);
-        return kept == null ? made : kept;
+        return remembered(answer, fixture,
+                () -> Optional.of(source.buildAnswer(answer, fixture.value()))).orElseThrow();
     }
 
     /**
      * What building {@code fixture} as {@code type} on its own came to, built the first time it is
-     * asked.
+     * asked, or empty where no value of the type is decoded on its own.
      *
      * <p>Kept by the type and the text for the reason {@link #build} keeps by the position and the
      * text. A search asks it of every value in an assignment before composing that assignment, the
@@ -116,14 +96,25 @@ public final class FixturesAtTheBoundary {
      *
      * <p>Throws what {@code source} throws, and keeps none of it.
      */
-    public BoundaryValues.OnItsOwn buildAlone(Type type, FixtureTemplate fixture) {
-        AskedAlone asked = new AskedAlone(type, fixture.text());
-        BoundaryValues.OnItsOwn had = answeredAlone.get(asked);
+    public Optional<Built> buildAlone(Type type, FixtureTemplate fixture) {
+        return remembered(type, fixture, () -> source.buildAlone(type, fixture.value()));
+    }
+
+    private Optional<Built> remembered(Object as, FixtureTemplate fixture,
+                                       Supplier<Optional<Built>> building) {
+        Asked asked = new Asked(as, fixture.text());
+        Optional<Built> had = answered.get(asked);
         if (had != null) {
             return had;
         }
-        BoundaryValues.OnItsOwn made = source.buildAlone(type, fixture.value());
-        BoundaryValues.OnItsOwn kept = answeredAlone.putIfAbsent(asked, made);
+        // Built outside the map rather than inside computeIfAbsent: a decoder can run for a while,
+        // and the map would hold everything hashed beside this fixture until it finished. Two
+        // threads that race build the same answer, and the first one kept is the one both return.
+        Optional<Built> made = building.get();
+        if (made.orElse(null) instanceof Built.RanOut) {
+            return made;
+        }
+        Optional<Built> kept = answered.putIfAbsent(asked, made);
         return kept == null ? made : kept;
     }
 }

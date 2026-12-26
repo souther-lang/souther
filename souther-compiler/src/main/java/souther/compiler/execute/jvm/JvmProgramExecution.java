@@ -14,6 +14,7 @@ import souther.compiler.examples.Deadline;
 import souther.compiler.examples.ExampleStatements;
 import souther.compiler.examples.FixtureReader;
 import souther.compiler.examples.ExampleVerifier;
+import souther.compiler.examples.InvocationFailure;
 import souther.compiler.examples.RowTrial;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.ExampleExecution;
@@ -229,38 +230,43 @@ public final class JvmProgramExecution implements ProgramExecution {
      *
      * <p>Only a broken invariant is a violation. The carrier the abort leaves by is one class for
      * every constraint of the language's, so what a value that ended is told apart by is the failure
-     * it carries and not its class.
+     * it carries and not its class. Any other end, and one that came short, leave the value to the
+     * program that builds it.
      */
     private static ConstantOutcome building(String module, ValueBuild.Step value, Object[] handed,
                                             ClassLoader loader, Deadline deadline,
                                             EvaluationPolicy policy, Map<String, Object> built) {
-        Deadline.Outcome<Object> ran = deadline.given(
-                new Deadline.Work.Value(value.name(), value.pos()), () -> {
-                    EvaluationContext.begin(policy.stepLimit(), policy.recursionDepthLimit());
-                    try {
-                        return invoked(module, value.name(), handed, loader);
-                    } finally {
-                        EvaluationContext.end();
-                    }
-                });
-        return switch (ran) {
-            case Deadline.Outcome.Finished<Object>(Object made) -> {
-                built.put(value.name(), made);
-                yield new ConstantOutcome.Holds();
-            }
-            case Deadline.Outcome.Overran<Object>(Runnable abandon) -> {
-                abandon.run();
-                yield new ConstantOutcome.NotEvaluatedHere();
-            }
-            case Deadline.Outcome.Threw<Object>(Throwable cause) -> {
-                Throwable ended = cause instanceof InvocationTargetException call
-                        && call.getCause() != null ? call.getCause() : cause;
-                yield ended instanceof ConstraintViolation violation
-                        && violation.failure() instanceof InvariantFailure broken
-                        ? new ConstantOutcome.Violates(Optional.ofNullable(broken.clause()))
-                        : new ConstantOutcome.NotEvaluatedHere();
-            }
-        };
+        try {
+            Deadline.Outcome<Object> ran = deadline.given(
+                    new Deadline.Work.Value(value.name(), value.pos()), () -> {
+                        EvaluationContext.begin(policy.stepLimit(), policy.recursionDepthLimit());
+                        try {
+                            return InvocationFailure.calling(value.name(),
+                                    () -> invoked(module, value.name(), handed, loader));
+                        } finally {
+                            EvaluationContext.end();
+                        }
+                    });
+            return switch (ran) {
+                case Deadline.Outcome.Finished<Object>(Object made) -> {
+                    built.put(value.name(), made);
+                    yield new ConstantOutcome.Holds();
+                }
+                case Deadline.Outcome.Overran<Object>(Runnable abandon) -> {
+                    abandon.run();
+                    yield new ConstantOutcome.NotEvaluatedHere();
+                }
+                case Deadline.Outcome.CameShort<Object> _ -> new ConstantOutcome.NotEvaluatedHere();
+            };
+        } catch (InvocationFailure ended) {
+            return ended.getCause() instanceof ConstraintViolation violation
+                    && violation.failure() instanceof InvariantFailure broken
+                    ? new ConstantOutcome.Violates(Optional.ofNullable(broken.clause()))
+                    : new ConstantOutcome.NotEvaluatedHere();
+        } catch (LinkageError e) {
+            EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(e);
+            return new ConstantOutcome.NotEvaluatedHere();
+        }
     }
 
     /** The value as the method the module emits for it answers it, given what it is handed. */

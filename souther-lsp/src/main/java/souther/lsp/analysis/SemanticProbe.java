@@ -343,11 +343,9 @@ final class SemanticProbe {
     /** The tree of {@code text} where it parses with nothing to report, and null where it does
      *  not. */
     private static SyntaxNode parses(String text) {
-        try {
+        return Faults.answering(() -> {
             CstParser.Result parsed = CstParser.parse(text);
             return parsed.errors().isEmpty() ? parsed.root() : null;
-        } catch (RuntimeException | StackOverflowError _) {
-            return null;
-        }
+        }, _ -> null);
     }
 }

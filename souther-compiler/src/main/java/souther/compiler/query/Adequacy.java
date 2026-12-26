@@ -1383,7 +1383,7 @@ public final class Adequacy {
                             ? Optional.of(value) : Optional.<ObservedValue>empty(),
                     inputs -> applying.prepare(inputs.stream().map(FixtureTemplate::value)
                                     .toList(), List.of())
-                            .flatMap(RowTrials.Prepared::run)
+                            .map(RowTrials.Prepared::run)
                             .map(ran -> ran.answer() instanceof AnswerObservation.Answered
                                     ? RowSearch.Run.stoppedNowhere(
                                             ran.recorded() instanceof RunRecord.Recorded(var seen)
@@ -8098,17 +8098,17 @@ public final class Adequacy {
                     new Generator.CandidateCheck.Built.Value(observed);
             case BoundaryValues.Built.Refused(var why) ->
                     Generator.CandidateCheck.Built.Refused.inItsOwnWords(why);
+            case BoundaryValues.Built.RanOut _ -> new Generator.CandidateCheck.Built.RanOut();
         };
     }
 
     /** The same mapping, of what a value's own type said of it. */
     private static Generator.CandidateCheck.Admissibility admissibility(
-            BoundaryValues.OnItsOwn what) {
+            BoundaryValues.Built what) {
         return switch (what) {
-            case BoundaryValues.OnItsOwn.Built _ -> Generator.CandidateCheck.Admissibility.ADMITTED;
-            case BoundaryValues.OnItsOwn.Refused _ -> Generator.CandidateCheck.Admissibility.REFUSED;
-            case BoundaryValues.OnItsOwn.NoDecoderOfItsOwn _, BoundaryValues.OnItsOwn.RanOut _ ->
-                    Generator.CandidateCheck.Admissibility.UNKNOWN;
+            case BoundaryValues.Built.Value _ -> Generator.CandidateCheck.Admissibility.ADMITTED;
+            case BoundaryValues.Built.Refused _ -> Generator.CandidateCheck.Admissibility.REFUSED;
+            case BoundaryValues.Built.RanOut _ -> Generator.CandidateCheck.Admissibility.UNKNOWN;
         };
     }
 
@@ -8148,13 +8148,14 @@ public final class Adequacy {
             @Override
             public Generator.CandidateCheck.Admissibility admissibility(Type type,
                                                                         FixtureTemplate candidate) {
-                return Adequacy.admissibility(building.buildAlone(type, candidate));
+                return building.buildAlone(type, candidate).map(Adequacy::admissibility)
+                        .orElse(Generator.CandidateCheck.Admissibility.UNKNOWN);
             }
 
             @Override
             public Optional<ObservedValue> builtAlone(Type type, FixtureTemplate candidate) {
-                return building.buildAlone(type, candidate)
-                        instanceof BoundaryValues.OnItsOwn.Built(var observed)
+                return building.buildAlone(type, candidate).orElse(null)
+                        instanceof BoundaryValues.Built.Value(var observed)
                         ? Optional.of(observed) : Optional.empty();
             }
         };
@@ -8363,7 +8364,7 @@ public final class Adequacy {
                 // A row short of a stand-in the behavior requires is a row nothing applies, which is
                 // said as a row nothing was seen doing rather than by a construction failing.
                 return builtFor(row)
-                        .flatMap(RowTrials.Prepared::run)
+                        .map(RowTrials.Prepared::run)
                         .map(ran -> new Generator.ObservedRun(switch (ran.recorded()) {
                             // Read under the numbering the caller is asking about. What a run left
                             // behind says which numbering it was made under, so a recording of
@@ -8378,7 +8379,7 @@ public final class Adequacy {
 
             @Override
             public Optional<AnswerObservation> runReplacing(RowToRun row, Rewriting asked) {
-                return builtFor(row).flatMap(built -> built.runReplacing(asked));
+                return builtFor(row).map(built -> built.runReplacing(asked));
             }
 
             private Optional<RowTrials.Prepared> builtFor(RowToRun row) {

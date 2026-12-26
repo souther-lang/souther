@@ -6,6 +6,8 @@ import souther.compiler.check.BoundaryOutput;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
 
+import java.util.Optional;
+
 /**
  * Whether a value composed elsewhere can be built at a module's boundary.
  *
@@ -63,45 +65,31 @@ public interface BoundaryValues {
      * returned with the answer, read the way a built row's input is, so a caller that needs the value
      * a fixture stands for does not read the fixture itself.
      *
+     * <p>Empty where the type is not one a value is decoded as on its own — an optional, a tuple, a
+     * function — so nothing was asked. Not a refusal: such a type is decoded by the value that holds
+     * it.
+     *
      * <p>Throws {@link LinkageError} where the runtime is absent, as {@link #build} does.
      */
-    OnItsOwn buildAlone(Type type, Hir.Expr fixture);
+    Optional<Built> buildAlone(Type type, Hir.Expr fixture);
 
-    /** What came of building one value as its own type. */
-    sealed interface OnItsOwn {
-
-        /** It built, and this is what it came to: the value a row holding it would carry. */
-        record Built(ObservedValue observed) implements OnItsOwn {}
-
-        record Refused() implements OnItsOwn {}
-
-        /**
-         * The type is not one a value is decoded as on its own — an optional, a tuple, a function —
-         * so nothing was asked. Not a refusal: such a type is decoded by the value that holds it.
-         */
-        record NoDecoderOfItsOwn() implements OnItsOwn {}
-
-        /**
-         * The building ran out before the decoder answered — of the stack, or of the platform's
-         * room. Not a refusal: a refusal here is a proof about every value holding this one, and a
-         * platform with more to give might build it.
-         */
-        record RanOut() implements OnItsOwn {}
-    }
-
-    /** What came of building one value. */
+    /**
+     * What came of building one value. Never this compiler failing: what it generated not being as
+     * it made it says nothing about the value, and is thrown.
+     */
     sealed interface Built {
 
         /** It built, and this is what it came to. */
         record Value(ObservedValue observed) implements Built {}
 
-        /**
-         * It did not, and why: the value is refused, or the building ran out of the stack or of the
-         * platform's room. Never a claim that no value of the shape can be built.
-         *
-         * <p>And never this compiler failing. What it generated not being as it made it says nothing
-         * about the value, and is thrown.
-         */
+        /** The value is refused, and why. Never a claim that no value of the shape can be built. */
         record Refused(String why) implements Built {}
+
+        /**
+         * The building ran out before the decoder answered — of the stack, or of the platform's
+         * room. Not a refusal: a refusal is a proof about the value and every one holding it, and a
+         * platform with more to give might build it.
+         */
+        record RanOut() implements Built {}
     }
 }

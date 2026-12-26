@@ -3,7 +3,6 @@ package souther.compiler.evaluate;
 import souther.compiler.codegen.JvmAbortMapping;
 import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
-import souther.runtime.OutOfRoom;
 
 /**
  * Whether what code this compile generated ended with is something a program can end with.
@@ -34,20 +33,10 @@ public final class GeneratedCodeEnding {
     public static void rejectDefect(Throwable ended) {
         GeneratedLinkage.rejectDefect(ended);
         if (ended == null || ended instanceof Error || ended instanceof GeneratedLinkage.Attributed
-                || JvmAbortMapping.isAnAbort(ended) || shortOfRoom(ended)
-                || EvaluationContext.overspending(ended)) {
+                || JvmAbortMapping.isAnAbort(ended)
+                || EvaluationContext.stopped(ended) != null) {
             return;
         }
         throw new GeneratedClassDefect("generated code ended with " + ended, ended);
-    }
-
-    /**
-     * Whether {@code ended} is a run short of the platform's room.
-     *
-     * <p>By name, as an abort is told: the code may have run under a loader with a runtime of its
-     * own.
-     */
-    public static boolean shortOfRoom(Throwable ended) {
-        return ended != null && OutOfRoom.class.getName().equals(ended.getClass().getName());
     }
 }

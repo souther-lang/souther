@@ -3,6 +3,7 @@ package souther.compiler.execute.jvm;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.SourcePos;
+import souther.compiler.examples.CallerApplication;
 import souther.compiler.examples.Deadline;
 import souther.compiler.examples.InvocationFailure;
 import souther.compiler.observe.RowIdentity;
@@ -16,7 +17,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A row runs where this compile says and what it hands outside runs where the caller called from.
@@ -88,14 +88,19 @@ class TheRowStaysOnItsWorkerAndTheApplicationDoesNotTest {
     /** What the handed-over work threw comes back as it was thrown, for the row to read. */
     @Test
     void whatTheApplicationThrewComesBackToTheRow() {
-        Deadline.Outcome<String> came = arrangement(1L << 20)
-                .given(WORK, () -> (String) Handoff.onTheThreadThatAsked().call(() -> {
-                    throw new InvocationFailure(new IllegalStateException("the SQL failed"));
-                }));
+        InvocationFailure threw = new InvocationFailure(new IllegalStateException("the SQL failed"));
 
-        Throwable threw = assertInstanceOf(Deadline.Outcome.Threw.class, came).cause();
-        assertInstanceOf(InvocationFailure.class, threw);
-        assertTrue(threw.getCause() instanceof IllegalStateException);
+        assertSame(threw, crossing(() -> {
+            throw threw;
+        }));
+    }
+
+    /** What the row's worker is given where the work it hands over throws. */
+    private static Object crossing(CallerApplication.Application throwing) {
+        Deadline.Outcome<Exception> came = arrangement(1L << 20).given(WORK, () ->
+                assertThrows(Exception.class,
+                        () -> Handoff.onTheThreadThatAsked().call(throwing)));
+        return assertInstanceOf(Deadline.Outcome.Finished.class, came).value();
     }
 
     /**
@@ -111,12 +116,9 @@ class TheRowStaysOnItsWorkerAndTheApplicationDoesNotTest {
         InvocationTargetException stopped =
                 new InvocationTargetException(new IllegalStateException("the SQL failed"));
 
-        Deadline.Outcome<String> came = arrangement(1L << 20)
-                .given(WORK, () -> (String) Handoff.onTheThreadThatAsked().call(() -> {
-                    throw stopped;
-                }));
-
-        assertSame(stopped, assertInstanceOf(Deadline.Outcome.Threw.class, came).cause());
+        assertSame(stopped, crossing(() -> {
+            throw stopped;
+        }));
     }
 
     /**

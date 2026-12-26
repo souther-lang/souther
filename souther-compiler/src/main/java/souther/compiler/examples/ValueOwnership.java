@@ -43,8 +43,7 @@ final class ValueOwnership {
      * class returns, which is a member that cannot be read.
      */
     void readFailed(Object live, Throwable failure) {
-        EvaluationContext.rethrowIfOverspent(failure);
-        GeneratedLinkage.rethrowClassified(failure);
+        EvaluationContext.passOn(failure);
         if (own != null && live.getClass().getClassLoader() == own) {
             GeneratedLinkage.rejectDefect(failure);
             if (failure instanceof InvocationTargetException ended) {

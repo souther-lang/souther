@@ -1204,10 +1204,13 @@ public final class Generator {
          */
         Built build(int parameter, FixtureTemplate candidate);
 
-        /** Whether the candidate was refused, for a caller that has nothing to do with what it is. */
-        default Optional<SearchMessage> refuse(int parameter, FixtureTemplate candidate) {
-            return build(parameter, candidate) instanceof Built.Refused refused
-                    ? Optional.of(refused.told()) : Optional.empty();
+        /** Whether the candidate can be offered, for a caller that has nothing to do with what it
+         *  is: it built, or nothing here builds. */
+        default boolean admits(int parameter, FixtureTemplate candidate) {
+            return switch (build(parameter, candidate)) {
+                case Built.Value _, Built.NothingBuiltIt _ -> true;
+                case Built.Refused _, Built.RanOut _ -> false;
+            };
         }
 
         /**
@@ -1293,6 +1296,10 @@ public final class Generator {
                     return new Refused(new SearchMessage.RefusedInItsOwnWords(why));
                 }
             }
+
+            /** Building it ran out before the decoder answered, so whether the model takes it was
+             *  not found out. No row is composed of it either: a run would come to the same. */
+            record RanOut() implements Built {}
 
             /**
              * Nothing built it, so nothing here can say what it is.
@@ -3345,7 +3352,7 @@ public final class Generator {
                             subject.ruleReading())
                             instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
                                     FixtureTemplate value)) {
-                        if (check.refuse(moved, value).isEmpty()) {
+                        if (check.admits(moved, value)) {
                             List<FixtureTemplate> inputs = new ArrayList<>(kept);
                             inputs.set(moved, value);
                             next = new GeneratedRow(purposes, inputs, answers);

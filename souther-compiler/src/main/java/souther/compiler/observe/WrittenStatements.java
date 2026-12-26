@@ -69,63 +69,28 @@ public final class WrittenStatements {
     /**
      * Why a written statement was not read.
      *
-     * <p>Two things a report must not say in one voice. Spending the budget is an answer about the
-     * statements, reached the same way on every host; not answering is an answer about the host, and
-     * a model it is said of may be perfectly good. A single "it timed out" made a reader guess which,
-     * and the guess was usually the wrong one for the model.
+     * <p>Two things a report must not say in one voice. Coming short is an answer about what the
+     * statements ask of a run; not answering is an answer about the host, and a model it is said of
+     * may be perfectly good. A single "it timed out" made a reader guess which, and the guess was
+     * usually the wrong one for the model.
      */
     public sealed interface Unread {
 
-        /** The reading spent the counted budget the policy allows. */
-        record Overspent(FailurePhase which, long limit) implements Unread {}
-
-        /** The stack ran out before the counted depth limit was reached. */
-        record StackRanOut(int depthLimit) implements Unread {}
+        /**
+         * The reading came short, and {@code shown} is what a report writes beside of what: the
+         * limit it was held to, or what there was no room to write.
+         *
+         * <p>Written out where the reading is, rather than as a number a locale groups:
+         * {@code 2,000} is not a budget anyone set, and the settings that name these take the
+         * ungrouped form.
+         */
+        record CameShort(Shortage of, String shown) implements Unread {}
 
         /** The reading did not answer within the wait it was given. Not a budget in the sense
-         *  {@link Overspent} names one: those are spent by the code that ran, and this is time the
+         *  {@link CameShort} names one: those are spent by the code that ran, and this is time the
          *  compiler spent without answering. A length, so that what unit a reader sees is decided
          *  where a report is written and not on the way here. */
         record DidNotAnswer(Duration within) implements Unread {}
-
-        /** {@link Overspent} for whichever budget {@code which} names. */
-        static Unread overspending(FailurePhase which, long limit) {
-            return new Overspent(which, limit);
-        }
-
-        /**
-         * Which of the three this is, as the middle of a message key.
-         *
-         * <p>Three messages rather than one with a reason substituted in, because the sentence is
-         * mostly about what to do and that differs: a loop is bounded, a recursion is made
-         * structural, and an evaluation that stopped answering is not the model's fault at all.
-         *
-         * <p>Callers spell out the whole key rather than build it from this, so that every key the
-         * compiler names can be found by looking for it. What this saves them is the choosing.
-         */
-        default boolean isDepth() {
-            return this instanceof Overspent(FailurePhase which, long _)
-                    && which == FailurePhase.DEPTH_LIMIT;
-        }
-
-        default boolean isSteps() {
-            return this instanceof Overspent(FailurePhase which, long _)
-                    && which == FailurePhase.STEP_LIMIT;
-        }
-
-        default boolean isStack() {
-            return this instanceof StackRanOut;
-        }
-
-        /** The limit, as written rather than as a number a locale groups: {@code 2,000} is not a
-         * budget anyone set, and the settings that name these take the ungrouped form. */
-        default String limitShown() {
-            return switch (this) {
-                case Overspent(FailurePhase _, long limit) -> Long.toString(limit);
-                case StackRanOut(int depthLimit) -> Integer.toString(depthLimit);
-                case DidNotAnswer(Duration within) -> WaitShown.of(within);
-            };
-        }
     }
 
     /**

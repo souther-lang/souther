@@ -9,7 +9,6 @@ import souther.compiler.observe.WrittenStatements.Unread;
 import souther.compiler.observe.WrittenStatements.UnreadFake;
 import souther.compiler.source.SourceId;
 
-import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.ast.Hir;
@@ -22,13 +21,13 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.msg.ExampleMessage;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
-import souther.compiler.evaluate.DepthLimitExceeded;
 import souther.compiler.evaluate.EvaluationContext;
-import souther.compiler.evaluate.StepLimitExceeded;
+import souther.compiler.evaluate.RanShort;
 import souther.runtime.Values;
-import souther.compiler.observe.FailurePhase;
 import souther.compiler.observe.FieldTypes;
 import souther.compiler.observe.RowStatements;
+import souther.compiler.observe.Shortage;
+import souther.compiler.observe.WaitShown;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
@@ -485,12 +484,7 @@ public final class ExampleStatements {
             }, new Deadline.Work.Table(wrote(fk), fk.pos()));
             switch (read) {
                 case Read.Got(List<Diagnostic> wrong) -> said.addAll(wrong);
-                case Read.Overspent(FailurePhase which, long limit) ->
-                        said.add(unreadableFake(fk, Unread.overspending(which, limit)));
-                case Read.StackRanOut(int depthLimit) ->
-                        said.add(unreadableFake(fk, new Unread.StackRanOut(depthLimit)));
-                case Read.Unanswered(Duration within) ->
-                        said.add(unreadableFake(fk, new Unread.DidNotAnswer(within)));
+                case Read.NotRead(Unread why) -> said.add(unreadableFake(fk, why));
                 // Not about this fake: the runtime is `provided`, so a host without it builds no value
                 // at all and every fake in every module would say the same thing. Where the rows are
                 // evaluated that is recorded once, as an incompleteness.
@@ -516,24 +510,10 @@ public final class ExampleStatements {
          * nothing — an input that will not build, an expectation that cannot be read. */
         record Got<T>(T value) implements Read<T> {}
 
-        /** The reading spent what the policy allows, and which budget it spent: the statements say
-         * something this compiler will not read all of, and it says so the same way on every host. */
-        record Overspent<T>(FailurePhase which, long limit) implements Read<T> {}
-
-        /** The stack ran out before the counted depth limit was reached, and the limit it did not
-         * reach. Not a statement about the table either: how many frames a stack holds is decided by
-         * how large they are. */
-        record StackRanOut<T>(int depthLimit) implements Read<T> {}
-
-        /** The reading stopped answering, and the wait it was held to: what a report has to name is
-         * what the wait actually was, not what a second reader of the setting makes of it later. Not
-         * a budget in the sense the counted limits are — those are spent by the code, and this is
-         * time the compiler spent without answering.
-         *
-         * <p>Not a statement about the model. Whatever did not come back was not counted — the
-         * compiler's own work around the points it places, or a call into classes that have none —
-         * so nothing here can say the statements are at fault. */
-        record Unanswered<T>(Duration within) implements Read<T> {}
+        /** The reading did not finish, and why, at what it was held to: what a report has to name is
+         * what the limit or the wait actually was, not what a second reader of the setting makes of
+         * it later. */
+        record NotRead<T>(Unread why) implements Read<T> {}
 
         /** This host has no runtime to build a value against. */
         record RuntimeAbsent<T>() implements Read<T> {}
@@ -574,57 +554,30 @@ public final class ExampleStatements {
         // it may still be inside `expandedValue`, holding a binding or a half-walked expansion. What a
         // late worker can still write to is that reader, and the statement after it gets another.
         FixtureReader reader = readers.get();
-        return switch (deadline.given(what, () -> counted(() -> read.apply(reader)))) {
-            case Deadline.Outcome.Finished(T value) -> new Read.Got<>(value);
-            case Deadline.Outcome.Overran(Runnable abandon) -> {
-                // Nothing here was going to read how far it got, so it is given up on at once.
-                abandon.run();
-                yield new Read.Unanswered<>(deadline.timeout());
-            }
-            case Deadline.Outcome.Threw(Throwable cause) -> {
-                // The reading spent what the policy allows. That is an answer about the statements —
-                // the same one on every host — and is told apart from a reading that stopped answering,
-                // which is an answer about the host.
-                // Read through the causes, as a stop reaching here through a reflective call is
-                // wrapped (EvaluationContext.overspent).
-                RuntimeException stop = EvaluationContext.overspent(cause);
-                if (stop instanceof StepLimitExceeded) {
-                    yield new Read.Overspent<>(FailurePhase.STEP_LIMIT, policy.stepLimit());
+        // What a reading ends with that is none of these is this code being wrong, and is thrown. An
+        // empty reading says the statements agree, so answering with one would leave a broken
+        // compiler reporting every model consistent.
+        try {
+            return switch (deadline.given(what, () -> counted(() -> read.apply(reader)))) {
+                case Deadline.Outcome.Finished(T value) -> new Read.Got<>(value);
+                case Deadline.Outcome.Overran(Runnable abandon) -> {
+                    // Nothing here was going to read how far it got, so it is given up on at once.
+                    abandon.run();
+                    yield new Read.NotRead<>(new Unread.DidNotAnswer(deadline.timeout()));
                 }
-                if (stop instanceof DepthLimitExceeded) {
-                    yield new Read.Overspent<>(FailurePhase.DEPTH_LIMIT,
-                            policy.recursionDepthLimit());
-                }
-                // The stack ran out. Said here for the reason the two above are: everything the
-                // worker threw arrives at this one place, so classifying anywhere else leaves the
-                // paths that do not go through that place unclassified — and an Error rethrown from
-                // here is a compiler failure rather than a report about the statement.
-                if (cause instanceof StackOverflowError || cause instanceof StackExhaustedException) {
-                    // Both forms of the same thing. A stack that runs out inside a helper crosses a
-                    // reflection boundary on the way here and arrives named; one that runs out
-                    // anywhere else arrives raw. Recognising only the raw one left the named one to
-                    // the rethrow below, where a `RuntimeException` leaves the compilation as a
-                    // failure of the compiler rather than as a report about the table.
-                    yield new Read.StackRanOut<>(policy.recursionDepthLimit());
-                }
-                // One thing ends a reading without the model or this code being at fault: a host with
-                // no runtime to build a value against, since the runtime is `provided` (as it is for
-                // CTFE).
-                if (GeneratedLinkage.runtimeAbsent(cause)) {
-                    yield new Read.RuntimeAbsent<>();
-                }
-                // Anything else is this code being wrong. An empty reading says the statements agree,
-                // so answering with one would leave a broken compiler reporting every model
-                // consistent, and only a test that reached the broken shape would ever say otherwise.
-                if (cause instanceof RuntimeException runtime) {
-                    throw runtime;
-                }
-                if (cause instanceof Error error) {
-                    throw error;
-                }
-                throw new IllegalStateException(cause);
-            }
-        };
+                case Deadline.Outcome.CameShort(RanShort how) ->
+                        new Read.NotRead<>(new Unread.CameShort(how.of(), switch (how.of()) {
+                            case STEPS -> Long.toString(policy.stepLimit());
+                            case DEPTH, STACK -> Integer.toString(policy.recursionDepthLimit());
+                            case ROOM -> how.getMessage();
+                        }));
+            };
+        } catch (LinkageError e) {
+            // One thing ends a reading without the model or this code being at fault: a host with no
+            // runtime to build a value against, since the runtime is `provided` (as it is for CTFE).
+            EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(e);
+            return new Read.RuntimeAbsent<>();
+        }
     }
 
     /**
@@ -726,17 +679,17 @@ public final class ExampleStatements {
             return Readings.NONE;
         }
         List<Disagreement> found = new ArrayList<>();
-        List<UnreadFake> timedOut = new ArrayList<>();
+        List<UnreadFake> notRead = new ArrayList<>();
         // The blocks that answer, which is one block per behavior. A behavior more than one names
         // has no table standing in for it, so there is nothing there to be held against a recorded
         // row: the two statements this compares are a stand-in and a row, and what those blocks
         // left is not a stand-in.
         module.fakes().unique().forEach((_, table) ->
-                againstFake(table, recorded, found, timedOut));
+                againstFake(table, recorded, found, notRead));
         for (int i = 0; i < module.examples().size(); i++) {
             againstWiths(module.examples().get(i).read(), recorded, found);
         }
-        return new Readings(found, timedOut);
+        return new Readings(found, notRead);
     }
 
     /**
@@ -794,7 +747,7 @@ public final class ExampleStatements {
     /** One fake against the rows recorded for the behavior it stands in for. */
     private void againstFake(souther.compiler.check.FakeTables.Occurrence.Resolved standingIn,
                              Map<ValueName.Behavior, List<RecordedRow>> recorded,
-                             List<Disagreement> found, List<UnreadFake> timedOut) {
+                             List<Disagreement> found, List<UnreadFake> notRead) {
         Hir.Fake fk = standingIn.read();
         List<RecordedRow> rows = recorded.get(standingIn.behavior());
         Sig sig = sigs.get(standingIn.behavior());
@@ -819,19 +772,8 @@ public final class ExampleStatements {
             // evaluated — and a fake nothing depends on has no such row, so an overrun that went
             // unsaid here would leave "the two agree" as the answer to a comparison never made.
             // The marker goes over the target, as the name itself was written.
-            case Read.Overspent(FailurePhase which, long limit) -> {
-                timedOut.add(new UnreadFake(wrote(fk), marked(fk),
-                        Unread.overspending(which, limit)));
-                return;
-            }
-            case Read.StackRanOut(int depthLimit) -> {
-                timedOut.add(new UnreadFake(wrote(fk), marked(fk),
-                        new Unread.StackRanOut(depthLimit)));
-                return;
-            }
-            case Read.Unanswered(Duration within) -> {
-                timedOut.add(new UnreadFake(wrote(fk), marked(fk),
-                        new Unread.DidNotAnswer(within)));
+            case Read.NotRead(Unread why) -> {
+                notRead.add(new UnreadFake(wrote(fk), marked(fk), why));
                 return;
             }
             // Not about this fake. The runtime is `provided`, so a host without it builds no value at
@@ -969,7 +911,7 @@ public final class ExampleStatements {
         for (int i = 0; i < types.size(); i++) {
             try {
                 values[i] = fixtures.built(written.get(i), types.get(i));
-            } catch (FixtureException | StackExhaustedException _) {
+            } catch (FixtureException _) {
                 return null;
             }
         }
@@ -1258,9 +1200,6 @@ public final class ExampleStatements {
         } catch (FixtureException fe) {
             out.add(unbuildableFake(fk.pos(), wrote(fk), fe.getMessage()));
             return null;
-        } catch (StackExhaustedException nt) {
-            out.add(unbuildableFake(fk.pos(), wrote(fk), nt.getMessage()));
-            return null;
         }
         return new BuiltTable(new Standins(explicit, fallback), shadowed);
     }
@@ -1303,27 +1242,23 @@ public final class ExampleStatements {
      * written out rather than passed as a number, which a locale would group into a budget nobody set.
      */
     private static Diagnostic unreadableFake(Hir.Fake fk, Unread why) {
-        Diagnostic.Builder said = Diagnostic.at(marked(fk))
-                .say(why.isDepth()
-                        ? new ExampleMessage.TheTableReachedItsDepthLimit(wrote(fk),
-                                why.limitShown())
-                        : why.isSteps()
-                                ? new ExampleMessage.TheTableSpentItsSteps(wrote(fk),
-                                        why.limitShown())
-                                : why.isStack()
-                                        ? new ExampleMessage.TheTableRanOutOfStack(wrote(fk),
-                                                why.limitShown())
-                                        : new ExampleMessage.TheTableDidNotAnswer(wrote(fk),
-                                                why.limitShown()));
-        return (why.isDepth() ? said.hint(new ExampleMessage.TheTableRecursesTooDeeply(wrote(fk)))
-                : why.isSteps()
-                        ? said.hint(new ExampleMessage.TheTableGoesRoundTooManyTimes(wrote(fk)))
-                        : why.isStack()
-                                ? said.hint(new ExampleMessage.TheStackGotThereFirst(wrote(fk)))
-                                : said.hint(
-                                        new ExampleMessage
-                                                .TheTableNotAnsweringIsNotTheTableBeingWrong(
-                                                        wrote(fk)))).build();
+        Diagnostic.Builder said = Diagnostic.at(marked(fk));
+        String fake = wrote(fk);
+        return (switch (why) {
+            case Unread.DidNotAnswer(Duration within) -> said
+                    .say(new ExampleMessage.TheTableDidNotAnswer(fake, WaitShown.of(within)))
+                    .hint(new ExampleMessage.TheTableNotAnsweringIsNotTheTableBeingWrong(fake));
+            case Unread.CameShort(Shortage of, String shown) -> switch (of) {
+                case STEPS -> said.say(new ExampleMessage.TheTableSpentItsSteps(fake, shown))
+                        .hint(new ExampleMessage.TheTableGoesRoundTooManyTimes(fake));
+                case DEPTH -> said.say(new ExampleMessage.TheTableReachedItsDepthLimit(fake, shown))
+                        .hint(new ExampleMessage.TheTableRecursesTooDeeply(fake));
+                case STACK -> said.say(new ExampleMessage.TheTableRanOutOfStack(fake, shown))
+                        .hint(new ExampleMessage.TheStackGotThereFirst(fake));
+                case ROOM -> said.say(new ExampleMessage.TheTableHadNoRoomForANumber(fake, shown))
+                        .hint(new ExampleMessage.TheTableNeedsANumberThatFits());
+            };
+        }).build();
     }
 
     // --- comparison ---------------------------------------------------------------------------
@@ -1365,7 +1300,7 @@ public final class ExampleStatements {
         }
         try {
             return new Answered.Whole(fixtures.buildFixture(written, outType));
-        } catch (FixtureException | StackExhaustedException _) {
+        } catch (FixtureException _) {
             return new Answered.Unreadable();
         }
     }
@@ -1383,14 +1318,9 @@ public final class ExampleStatements {
         if (written == null || refusedCase(fixtures, written, outType)) {
             return new Answered.Unreadable();
         }
-        if (fixtures.caseOnly(written) != null) {
-            return new Answered.CaseOnly(fixtures.constructedCase(written));
-        }
-        try {
-            return new Answered.Whole(fixtures.buildFixture(written, outType));
-        } catch (FixtureException | StackExhaustedException _) {
-            return new Answered.Unreadable();
-        }
+        return fixtures.caseOnly(written) != null
+                ? new Answered.CaseOnly(fixtures.constructedCase(written))
+                : readStandIn(fixtures, written, outType);
     }
 
     /** Whether {@code written} names a case the position cannot hold — <em>E1904</em> where the row

@@ -125,7 +125,7 @@ public final class AnAnswerComposed {
             // there is nothing to narrow and nothing to place, and the value is the answer. A truth
             // asked of a place inside one is not this, and is written where the value is composed.
             FixtureTemplate value = FixtureTemplate.bool(truth);
-            return demands.size() == 1 && check.refuse(0, value).isEmpty()
+            return demands.size() == 1 && check.admits(0, value)
                     ? Attempt.of(new Outcome.Composed(value))
                     : Attempt.of(new Outcome.NothingComposed(
                             Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE));

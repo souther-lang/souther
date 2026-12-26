@@ -53,9 +53,27 @@ class ARowThatStoppedWithoutAnAnswerIsStillRunWithTheArmReplacedTest {
                     -> Amount(0)
             """;
 
+    /**
+     * One that came short in the arm failed nothing, so there is nothing for the arm's sibling to be
+     * told from: the arm is one the row went through and could not tell, and not one left unasked.
+     */
+    @Test
+    void aRowThatCameShortInTheArmCannotTellItFromItsSibling() {
+        RowOutcome row = rowOf("E1941", "far out", """
+                module example.room
+                behavior run : (n: Int) -> Decimal
+                let run (n) = if n > 1 then Decimal.round(n, HALF_UP, 1m) else 0m
+                example run
+                    | "far out" : (2147483647) -> 1m
+                """);
+
+        assertEquals(List.of(ReplacedRun.Noticed.COULD_NOT_TELL),
+                row.replaced().stream().map(ReplacedRun::noticed).toList());
+    }
+
     @Test
     void aRowThatStoppedInTheArmNoticesItAnsweringAsItsSibling() {
-        RowOutcome row = rowNamed("nothing out of pocket");
+        RowOutcome row = rowOf("E1905", "nothing out of pocket", MODEL);
 
         assertEquals(Disposition.FAILED, row.disposition(), "the arm refuses what it builds: " + row);
         assertInstanceOf(AnswerObservation.NotAnswered.class, row.answer(),
@@ -66,10 +84,11 @@ class ARowThatStoppedWithoutAnAnswerIsStillRunWithTheArmReplacedTest {
                 "and holds under it: " + row.replaced());
     }
 
-    private static RowOutcome rowNamed(String name) {
-        Compilation compilation = Compilation.ofSources(List.of(MODEL), ModulePath.EMPTY);
+    /** The row {@code name} of {@code model}, which is refused with {@code code}. */
+    private static RowOutcome rowOf(String code, String name, String model) {
+        Compilation compilation = Compilation.ofSources(List.of(model), ModulePath.EMPTY);
         compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.refusedWith(List.of("E1905"), compilation);
+        ACompiledModel.refusedWith(List.of(code), compilation);
         List<RowOutcome> rows = new ArrayList<>();
         for (String module : compilation.modules()) {
             for (SourceId id : compilation.exampleSourcesOf(module)) {

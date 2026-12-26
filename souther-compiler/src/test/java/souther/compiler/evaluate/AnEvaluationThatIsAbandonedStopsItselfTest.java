@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * An interrupt is a request that pure code never reads, so an evaluation whose caller gave up would
@@ -59,7 +58,8 @@ class AnEvaluationThatIsAbandonedStopsItselfTest {
         String text = "a".repeat(100_000);
         EvaluationContext.begin(1_000L, 100);
         try {
-            assertThrows(StepLimitExceeded.class, () -> Strings.length(text, EvaluationContext.checkpoint()));
+            assertSame(RanShort.OF_STEPS, assertThrows(RanShort.class,
+                    () -> Strings.length(text, EvaluationContext.checkpoint())));
             assertEquals(1_000L, EvaluationContext.spent(1_000L));
         } finally {
             EvaluationContext.end();
@@ -75,7 +75,8 @@ class AnEvaluationThatIsAbandonedStopsItselfTest {
             WorkCheckpoint checkpoint = EvaluationContext.checkpoint();
             checkpoint.spend(600L);
             assertEquals(600L, EvaluationContext.spent(1_000L));
-            assertThrows(StepLimitExceeded.class, () -> checkpoint.spend(401L));
+            assertSame(RanShort.OF_STEPS,
+                    assertThrows(RanShort.class, () -> checkpoint.spend(401L)));
             assertEquals(1_000L, EvaluationContext.spent(1_000L));
         } finally {
             EvaluationContext.end();
@@ -90,7 +91,8 @@ class AnEvaluationThatIsAbandonedStopsItselfTest {
     }
 
     @Test
-    void anAbandonedEvaluationIsOneThatRanOutAndNotAValueThatCannotBeBuilt() {
-        assertTrue(EvaluationContext.overspending(EvaluationAbandoned.INSTANCE));
+    void anAbandonedEvaluationIsOneThatWasStoppedAndNotOneThatRanShort() {
+        assertSame(EvaluationAbandoned.INSTANCE,
+                EvaluationContext.stopped(EvaluationAbandoned.INSTANCE));
     }
 }

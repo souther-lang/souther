@@ -79,6 +79,10 @@ public record RowAsRead(List<ObservedValue> values, Settlement.Reason whyNotRead
                     return new RowAsRead(null, Settlement.Reason.THE_VALUES_WERE_REFUSED, watched,
                             ran.answer(), row);
                 }
+                case BoundaryValues.Built.RanOut _ -> {
+                    return new RowAsRead(null, Settlement.Reason.NOTHING_BUILT_THE_VALUES, watched,
+                            ran.answer(), row);
+                }
             }
         }
         return new RowAsRead(values, null, watched, ran.answer(), row);

@@ -20,6 +20,7 @@ import souther.compiler.coverage.Rewriting;
 import souther.compiler.coverage.RunRecord;
 import souther.compiler.coverage.WalkRewrites;
 import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.evaluate.RanShort;
 import souther.compiler.generated.GeneratedImplementations;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.generated.ProbeImage;
@@ -48,11 +49,9 @@ import java.util.Optional;
  * emitted, and a dependency the module states a table for is answered by that table exactly as it is
  * for a row somebody wrote. What differs is that there is no row: no expectation to hold the answer
  * to. What a candidate stands them in with travels
- * with the candidate, because which answer a rule takes is part of what the candidate is; a
- * behavior whose implementation is out of reach still cannot be applied, which is said outright by
- * the layer that would have applied it and comes back as nothing having run — asked of that layer
- * rather than worked out here from what a behavior declares, there being one question and no reason
- * for two answers to it.
+ * with the candidate, because which answer a rule takes is part of what the candidate is. Whether
+ * anything applies the behavior is asked of the layer that would apply it rather than worked out
+ * here from what a behavior declares, there being one question and no reason for two answers to it.
  *
  * <p>A run that aborts still went where it went. An invariant refusing the answer, a budget running
  * out, an {@code unreachable} being reached — each of them happens after the row has passed whatever
@@ -111,16 +110,15 @@ public final class RowTrial {
                 return ready(inputs, answers).map(ready -> new RowTrials.Prepared() {
 
                     @Override
-                    public Optional<RowTrials.Ran> run() {
+                    public RowTrials.Ran run() {
                         return went(ready, probes, steps);
                     }
 
                     @Override
-                    public Optional<AnswerObservation> runReplacing(Rewriting asked) {
+                    public AnswerObservation runReplacing(Rewriting asked) {
                         Intervention.begin(asked);
                         try {
-                            return applied(ready.applying(), ready.over(), steps, ready.reading())
-                                    .map(Applied::answer);
+                            return applied(ready, steps).answer();
                         } finally {
                             Intervention.end();
                         }
@@ -138,8 +136,10 @@ public final class RowTrial {
                 if (!(answerer.of(behavior) instanceof Answerer.Answer.Something applies)) {
                     return Optional.empty();   // nothing applies this behavior, so nothing ran
                 }
-                return RowTrial.ready(reader(), module, ensures, members, applies, behavior, sig,
-                        inputs, answers);
+                // Building the row coming short is a row that was not made, as a value that could not
+                // be made is.
+                return RanShort.answering(() -> RowTrial.ready(reader(), module, ensures, members,
+                        applies, behavior, sig, inputs, answers), _ -> Optional.empty());
             }
 
             /**
@@ -187,25 +187,23 @@ public final class RowTrial {
      * write a run down leave no account, which is not the same as an account of a run that reached
      * nothing.
      */
-    private static Optional<RowTrials.Ran> went(Ready ready, ProbeImage probes,
-                                                EvaluationPolicy steps) {
+    private static RowTrials.Ran went(Ready ready, ProbeImage probes, EvaluationPolicy steps) {
         // Under the numbering the classes about to be run were emitted with, or not at all where
         // they record nothing. Asked once and answered by the shape: the recording is begun, read
         // and let go inside one arm, so there is no way to end one that was never begun — and what
         // comes back where nothing was watching is no account of a run rather than an account of
         // one that went nowhere.
         return switch (probes) {
-            case ProbeImage.Uninstrumented _ ->
-                    applied(ready.applying(), ready.over(), steps, ready.reading())
-                            .map(came -> new RowTrials.Ran(new RunRecord.NoAccount(),
-                                    came.answer(), came.stopped()));
+            case ProbeImage.Uninstrumented _ -> {
+                Applied came = applied(ready, steps);
+                yield new RowTrials.Ran(new RunRecord.NoAccount(), came.answer(), came.stopped());
+            }
             case ProbeImage.Instrumented(NumberingIdentity numbering, var _, var _) -> {
                 Probe.begin(numbering);
                 try {
-                    yield applied(ready.applying(), ready.over(), steps, ready.reading())
-                            .map(came -> new RowTrials.Ran(
-                                    new RunRecord.Recorded(Probe.snapshot()), came.answer(),
-                                    came.stopped()));
+                    Applied came = applied(ready, steps);
+                    yield new RowTrials.Ran(new RunRecord.Recorded(Probe.snapshot()),
+                            came.answer(), came.stopped());
                 } finally {
                     // On every way out, including one nothing here catches. A recording left
                     // installed is where the next reader on this thread would start.
@@ -355,15 +353,18 @@ public final class RowTrial {
     }
 
     /**
-     * Applies the behavior, and says what it answered — or that it was not applied at all, which is
-     * the empty answer.
+     * Applies the behavior, and says what it answered.
      *
      * <p>A run that aborts still went where it went, and nothing here is judging the row: a generator
      * has no expectation for it to have failed against. It answered nothing, and that is what it is
      * said to have answered. Where what stopped it was a construction its type's invariant refused,
      * that construction is said beside the answer, for a reader that has to tell an author which
-     * input the model has not decided about. What is not a run at all is the implementation being
-     * out of reach.
+     * input the model has not decided about.
+     *
+     * <p>A run that came short did not stop of its own accord: given more it might answer, so it is
+     * said to have run out rather than to have answered nothing. Anything else out of here is this
+     * compiler failing to reach or drive its own output, and is thrown: said as a candidate that ran
+     * and missed, it would be a statement about the model.
      *
      * <p>The answer is read once the budget is let go, as a written row's is: reading it walks what
      * the run built, every node walked would be a counted step, and a run charged for being read
@@ -372,42 +373,20 @@ public final class RowTrial {
      * <p>The budget is let go on every way out, a worker being something the next row would
      * otherwise start inside of.
      */
-    private static Optional<Applied> applied(Answerer.Applying applying, List<Handed> over,
-                                             EvaluationPolicy steps, AnswerReading reading) {
-        Object answered;
-        EvaluationContext.begin(steps.stepLimit(), steps.recursionDepthLimit());
-        try {
+    private static Applied applied(Ready ready, EvaluationPolicy steps) {
+        return RanShort.answering(() -> {
+            Object answered;
+            EvaluationContext.begin(steps.stepLimit(), steps.recursionDepthLimit());
             try {
-                answered = applying.to(over);
-            } catch (ImplementationNotReached e) {
-                // Not a run at all: the implementation could not be reached to apply. Saying the
-                // row did nothing would be saying it went nowhere, and those are different facts.
-                return Optional.empty();
+                answered = ready.applying().to(ready.over());
             } catch (InvocationFailure e) {
-                // It ran and stopped. Where it had got to is what is being asked for, and what
-                // stopped it is not.
-                //
-                // This one and no wider. What the applied code ends with arrives as this, so a
-                // throwable that is not one is this compiler failing to reach or drive its own
-                // output — and swallowed here it would come back as a candidate that ran and
-                // missed, which is a statement about the model. The seam says which failures it
-                // has ({@link Answerer.Applying#to}) and those are the ones read.
-                //
-                // Except that a run that went past what a run may spend did not stop of its own
-                // accord: given more it might answer, so it is said to have run out rather than to
-                // have answered nothing.
-                if (RunLimits.reached(e)) {
-                    return Optional.of(new Applied(
-                            new AnswerObservation.RanOut(RunLimits.figureOf(e, steps)),
-                            Optional.empty()));
-                }
-                return Optional.of(new Applied(new AnswerObservation.NotAnswered(),
-                        RunStop.ofTheEndOf(e)));
+                return new Applied(new AnswerObservation.NotAnswered(), RunStop.ofTheEndOf(e));
+            } finally {
+                EvaluationContext.end();
             }
-        } finally {
-            EvaluationContext.end();
-        }
-        return Optional.of(new Applied(reading.read(answered), Optional.empty()));
+            return new Applied(ready.reading().read(answered), Optional.empty());
+        }, how -> new Applied(new AnswerObservation.RanOut(steps.figureOf(how.of())),
+                Optional.empty()));
     }
 
     /** What a run answered, and where it stopped where it stopped without answering. */

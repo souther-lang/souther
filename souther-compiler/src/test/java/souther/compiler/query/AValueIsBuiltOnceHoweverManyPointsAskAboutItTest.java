@@ -20,6 +20,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -206,13 +207,27 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         Counting source = new Counting(new BoundaryValues.Built.Refused("not this one"));
         FixturesAtTheBoundary remembered = FixturesAtTheBoundary.remembering(source);
 
-        BoundaryValues.OnItsOwn first = remembered.buildAlone(Type.INT, seven());
-        assertEquals(first, remembered.buildAlone(Type.INT, seven()));
+        Optional<BoundaryValues.Built> first = remembered.buildAlone(Type.INT, seven());
+        assertSame(first, remembered.buildAlone(Type.INT, seven()));
         remembered.buildAlone(Type.INT, FixtureTemplate.integer(8));
         remembered.buildAlone(Type.STRING, seven());
 
-        assertEquals(new BoundaryValues.OnItsOwn.Refused(), first);
         assertEquals(3, source.asked.size(), "one answer per type and value");
+    }
+
+    /** A building that ran out found nothing out about the value, whichever way it was asked. */
+    @Test
+    void aBuildingThatRanOutIsAskedAgain() {
+        Counting source = new Counting(new BoundaryValues.Built.RanOut());
+        FixturesAtTheBoundary remembered = FixturesAtTheBoundary.remembering(source);
+
+        for (int again = 0; again < 2; again++) {
+            remembered.build(INT, seven());
+            remembered.buildAnswer(new BoundaryOutput.Scalar(LeafScalar.INT), seven());
+            remembered.buildAlone(Type.INT, seven());
+        }
+
+        assertEquals(6, source.asked.size());
     }
 
     /**
@@ -245,14 +260,14 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         TypeReachName.Written written = assertInstanceOf(TypeReachName.Written.class,
                 RuleReadings.of(compilation, "g").symbols().scope().reach(code.name()));
 
-        BoundaryValues.OnItsOwn.Built admitted = assertInstanceOf(BoundaryValues.OnItsOwn.Built.class,
-                building.buildAlone(code,
-                        FixtureTemplate.newtype(written, FixtureTemplate.string("ABC"))));
+        BoundaryValues.Built.Value admitted = assertInstanceOf(BoundaryValues.Built.Value.class,
+                building.buildAlone(code, FixtureTemplate.newtype(written,
+                        FixtureTemplate.string("ABC"))).orElseThrow());
         assertEquals(new ObservedValue.Text("ABC"), assertInstanceOf(ObservedValue.Constructed.class,
                 admitted.observed()).field("value"), "the value it built is the one a row would carry");
-        assertEquals(new BoundaryValues.OnItsOwn.Refused(), building.buildAlone(code,
-                FixtureTemplate.newtype(written, FixtureTemplate.string("x"))));
-        assertEquals(new BoundaryValues.OnItsOwn.NoDecoderOfItsOwn(),
+        assertInstanceOf(BoundaryValues.Built.Refused.class, building.buildAlone(code,
+                FixtureTemplate.newtype(written, FixtureTemplate.string("x"))).orElseThrow());
+        assertEquals(Optional.empty(),
                 building.buildAlone(Type.option(code),
                         FixtureTemplate.newtype(written, FixtureTemplate.string("x"))));
         assertThrows(IllegalStateException.class,
@@ -262,7 +277,7 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
 
         Type.Ref places = assertInstanceOf(Type.Ref.class,
                 compilation.signatures("g").get("round").ins().get(0).type());
-        assertEquals(new BoundaryValues.OnItsOwn.RanOut(), building.buildAlone(places,
+        assertEquals(Optional.of(new BoundaryValues.Built.RanOut()), building.buildAlone(places,
                 FixtureTemplate.newtype(assertInstanceOf(TypeReachName.Written.class,
                                 RuleReadings.of(compilation, "g").symbols().scope()
                                         .reach(places.name())),
@@ -304,13 +319,8 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         }
 
         @Override
-        public OnItsOwn buildAlone(Type type, Hir.Expr fixture) {
-            asked.add(Type.show(type) + " " + fixture);
-            return switch (answer) {
-                case null -> throw new LinkageError("no runtime");
-                case Built.Value(var observed) -> new OnItsOwn.Built(observed);
-                case Built.Refused _ -> new OnItsOwn.Refused();
-            };
+        public Optional<Built> buildAlone(Type type, Hir.Expr fixture) {
+            return Optional.of(said(Type.show(type) + " " + fixture));
         }
     }
 }

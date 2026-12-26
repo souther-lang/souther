@@ -11,7 +11,6 @@ import souther.compiler.types.ValueName;
 
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
@@ -52,8 +51,8 @@ final class GeneratedImplementation implements Answerer {
      *
      * <p>A behavior it did generate is answered with {@link Answer.Something} whether or not the class
      * can be loaded. Loading is applying, and an implementation that was generated and cannot be
-     * reached is {@link ImplementationNotReached} — a failure, and not this run having nothing to
-     * apply.
+     * reached is this compiler failing ({@link GeneratedClassDefect}), and not this run having
+     * nothing to apply.
      *
      * <p>What it crosses into is this compile's own declarations. The classes it applies are the ones
      * this compile emitted from the module the rows are written for, so there is no second build here
@@ -94,16 +93,11 @@ final class GeneratedImplementation implements Answerer {
      * with, before any stand-in is made. The constructor's parameter is the fact; an instance is made
      * to be it, and is never what the parameter is worked out from.
      *
-     * <p>An implementation that cannot be reached is still said where it is applied. No stand-in was
-     * wrong, and a row said not to have been given one would name what did not happen.
+     * <p>An implementation that cannot be reached is this compiler failing: the emission recorded
+     * having made it.
      */
     private Applying applying(String behavior, List<DependencyStandin> standins) {
-        Constructor<?> constructor;
-        try {
-            constructor = constructorOf(behavior);
-        } catch (ReflectiveOperationException e) {
-            return unreached(e);
-        }
+        Constructor<?> constructor = constructorOf(behavior);
         Class<?>[] takes = constructor.getParameterTypes();
         if (takes.length != standins.size()) {
             throw new GeneratedClassDefect("`" + behavior + "` is constructed with " + takes.length
@@ -127,35 +121,25 @@ final class GeneratedImplementation implements Answerer {
         };
     }
 
-    /** The behavior whose implementation could not be reached, said so when it is applied. */
-    private static Applying unreached(ReflectiveOperationException e) {
-        return new Applying() {
-
-            @Override
-            public Applied applied() {
-                return new Applied.GeneratedHere();
-            }
-
-            @Override
-            public Object to(List<Handed> arguments) {
-                throw new ImplementationNotReached(String.valueOf(e.getMessage()), e);
-            }
-        };
-    }
-
     /**
      * The constructor the behavior's {@code $Impl} was emitted with, opened.
      *
      * <p>An implementation is emitted with one: the injecting constructor where it depends on
      * anything, and the one taking nothing where it does not.
      */
-    private Constructor<?> constructorOf(String behavior) throws ReflectiveOperationException {
-        Class<?> c = GeneratedClasses.load(loader,
-                new GeneratedClass.BehaviorImpl(generated.module(), behavior));
+    private Constructor<?> constructorOf(String behavior) {
+        Class<?> c;
+        try {
+            c = GeneratedClasses.load(loader,
+                    new GeneratedClass.BehaviorImpl(generated.module(), behavior));
+        } catch (ClassNotFoundException e) {
+            throw new GeneratedClassDefect("the implementation of `" + behavior + "` is in no class",
+                    e);
+        }
         Constructor<?>[] declared = c.getDeclaredConstructors();
         if (declared.length != 1) {
-            throw new NoSuchMethodException(c.getName() + " declares " + declared.length
-                    + " constructors, and an implementation is emitted with one");
+            throw new GeneratedClassDefect(c.getName() + " declares " + declared.length
+                    + " constructors, and an implementation is emitted with one", null);
         }
         declared[0].setAccessible(true);
         return declared[0];
@@ -236,33 +220,14 @@ final class GeneratedImplementation implements Answerer {
             // crosses and nothing is read back into a neutral form on the way in.
             args[i] = arguments.get(i).built();
         }
-        Object instance;
-        Method apply;
-        try {
-            instance = constructor.newInstance(fakes);
+        return InvocationFailure.calling(constructor.getName(), () -> {
+            Object instance = constructor.newInstance(fakes);
             Class<?>[] paramTypes = new Class<?>[args.length];
             Arrays.fill(paramTypes, Object.class);
-            apply = constructor.getDeclaringClass().getDeclaredMethod("apply", paramTypes);
+            Method apply = constructor.getDeclaringClass().getDeclaredMethod("apply", paramTypes);
             apply.setAccessible(true);
-        } catch (InvocationTargetException ite) {
-            // The constructor ran and threw. That is the model's code, so it goes out the way the
-            // behavior's own failure does — unless it is a class of this compile failing to link,
-            // which is not the model's.
-            throw InvocationFailure.ofGeneratedCode(ite.getCause());
-        } catch (ReflectiveOperationException e) {
-            throw new ImplementationNotReached(String.valueOf(e.getMessage()), e);
-        }
-        try {
             return apply.invoke(instance, args);
-        } catch (InvocationTargetException ite) {
-            // What the applied code came back with, carried out as it stands. Whose failure it is and
-            // what it means for the row are read where the row is. The classes are this compile's
-            // own, so one that will not link is its output failing and is said so before it is
-            // carried as something the applied code ended with.
-            throw InvocationFailure.ofGeneratedCode(ite.getCause());
-        } catch (ReflectiveOperationException e) {
-            throw new ImplementationNotReached(String.valueOf(e.getMessage()), e);
-        }
+        });
     }
 
     /**

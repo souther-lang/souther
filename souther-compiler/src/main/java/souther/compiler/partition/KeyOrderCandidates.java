@@ -207,7 +207,7 @@ public final class KeyOrderCandidates {
                 .filter(ObservedFixtures.Writing.Written.class::isInstance)
                 .map(written -> ((ObservedFixtures.Writing.Written<FixtureTemplate>) written)
                         .value())
-                .filter(value -> writing.check().refuse(plan.parameter(), value).isEmpty())
+                .filter(value -> writing.check().admits(plan.parameter(), value))
                 .limit(MOST_CANDIDATES)
                 .map(value -> {
                     List<FixtureTemplate> values = new ArrayList<>(base.inputs());

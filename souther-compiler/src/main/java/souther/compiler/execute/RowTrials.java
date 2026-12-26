@@ -79,14 +79,14 @@ public interface RowTrials {
     interface Prepared {
 
         /** What running the row was seen doing. */
-        Optional<Ran> run();
+        Ran run();
 
         /**
-         * What running the row answered under {@code asked}, or empty where nothing could run it.
+         * What running the row answered under {@code asked}.
          *
          * <p>Nothing is recorded: the program run is not the one the module's places are of.
          */
-        Optional<AnswerObservation> runReplacing(Rewriting asked);
+        AnswerObservation runReplacing(Rewriting asked);
     }
 
     /**

@@ -469,11 +469,11 @@ final class CallExampleSeeds {
         return root;
     }
 
-    /** Whether the decoder refuses one of the values a lift puts at a parameter. */
+    /** Whether one of the values a lift puts at a parameter is not one to offer there. */
     private static boolean refused(Map<Integer, FixtureTemplate> lifted,
                                    Generator.CandidateCheck check) {
         return lifted.entrySet().stream()
-                .anyMatch(each -> check.refuse(each.getKey(), each.getValue()).isPresent());
+                .anyMatch(each -> !check.admits(each.getKey(), each.getValue()));
     }
 
     static void collect(Core e, Predicate<ValueName.Behavior> worthReading,
