@@ -94,6 +94,8 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
 
         private Failing() {}
 
+        // Ending is what it is called for, by bytecode that no annotation is read for.
+        @SuppressWarnings("DoNotCallSuggester")
         public static void noRuntime() {
             throw new NoClassDefFoundError("souther/runtime/Sets");
         }
