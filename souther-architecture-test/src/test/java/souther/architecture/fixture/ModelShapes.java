@@ -727,7 +727,7 @@ public final class ModelShapes {
 
         public static AdequacyReport read(String source) {
             Compilation model = TheDoor.answered(source);
-            model.db().forget(new SourceId("main.sou"), "main");
+            model.db().forget(Set.of(new SourceId("main.sou")), Set.of("main"));
             return AdequacyReport.of(model);
         }
     }
@@ -881,7 +881,7 @@ public final class ModelShapes {
         public static AdequacyReport read(String source) {
             Compilation model = TheDoor.answered(source);
             Db store = model.db();
-            Consumer<Db> changer = db -> db.forget(new SourceId("main.sou"), "main");
+            Consumer<Db> changer = db -> db.forget(Set.of(new SourceId("main.sou")), Set.of("main"));
             changer.accept(store);
             return AdequacyReport.of(model);
         }
@@ -1033,7 +1033,7 @@ public final class ModelShapes {
         public static AdequacyReport read(String source) {
             Compilation model = TheDoor.answered(source);
             Db store = choose(model.db(), true);
-            store.forget(new SourceId("main.sou"), "main");
+            store.forget(Set.of(new SourceId("main.sou")), Set.of("main"));
             return AdequacyReport.of(model);
         }
     }
@@ -1050,7 +1050,7 @@ public final class ModelShapes {
         public static AdequacyReport read(String source) {
             Compilation model = TheDoor.answered(source);
             Db own = made();
-            own.forget(new SourceId("main.sou"), "main");
+            own.forget(Set.of(new SourceId("main.sou")), Set.of("main"));
             return AdequacyReport.of(model);
         }
     }
@@ -1398,7 +1398,7 @@ public final class ModelShapes {
         private Db store;
 
         private void reset() {
-            store.forget(new SourceId("main.sou"), "main");
+            store.forget(Set.of(new SourceId("main.sou")), Set.of("main"));
         }
 
         public AdequacyReport read(String source) {
@@ -1548,7 +1548,7 @@ public final class ModelShapes {
         private DbHandedToAMethod() { }
 
         private static void replaceText(Db store) {
-            store.forget(new SourceId("main.sou"), "main");
+            store.forget(Set.of(new SourceId("main.sou")), Set.of("main"));
         }
 
         public static AdequacyReport read(String source) {
@@ -1566,7 +1566,7 @@ public final class ModelShapes {
         public static AdequacyReport read(String source) {
             Compilation model = TheDoor.answered(source);
             Db store = model.db();
-            store.forget(new SourceId("main.sou"), "main");
+            store.forget(Set.of(new SourceId("main.sou")), Set.of("main"));
             return AdequacyReport.of(model);
         }
     }
@@ -1659,7 +1659,7 @@ public final class ModelShapes {
 
         public static AdequacyReport read(String source) {
             Compilation model = Compilation.ofSource(source, "Main");
-            model.db().forget(new SourceId("main.sou"), "main");
+            model.db().forget(Set.of(new SourceId("main.sou")), Set.of("main"));
             TheDoor.compiles(model);
             return AdequacyReport.of(model);
         }

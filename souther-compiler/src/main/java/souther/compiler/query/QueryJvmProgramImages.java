@@ -28,13 +28,24 @@ final class QueryJvmProgramImages implements JvmProgramImages {
      * The loader each module's classes stand in, one for every reading of it.
      *
      * <p>Every source that writes a row about a module reads its program, and a loader for each
-     * would define the module's classes once for every one of them.
+     * would define the module's classes once for every one of them. One is held for as long as the
+     * store keeps the answer it is over ({@link #dropWhatTheStoreDropped}).
      */
     private final Map<String, LoaderOverClasses<ClassLoader>> compileTime = new HashMap<>();
     private final Map<String, LoaderOverClasses<MemoryClassLoader>> evaluated = new HashMap<>();
 
     QueryJvmProgramImages(Db db) {
         this.db = db;
+    }
+
+    /** Lets go of every loader over an answer the store no longer keeps. */
+    void dropWhatTheStoreDropped() {
+        compileTime.keySet().removeIf(module -> !db.isComputed(new Output.Linked(module)));
+        evaluated.keySet().removeIf(module -> !db.isComputed(evaluationOf(module)));
+    }
+
+    private Output.EvaluationLinked evaluationOf(String module) {
+        return new Output.EvaluationLinked(module, Adequacy.armsAsked(db));
     }
 
     @Override
@@ -54,8 +65,7 @@ final class QueryJvmProgramImages implements JvmProgramImages {
      */
     @Override
     public JvmProgramImage evaluating(String module) {
-        EvaluationArtifact program =
-                db.ask(new Output.EvaluationLinked(module, Adequacy.armsAsked(db))).value();
+        EvaluationArtifact program = db.ask(evaluationOf(module)).value();
         if (program == null) {
             return null;
         }
