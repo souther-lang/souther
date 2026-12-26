@@ -149,6 +149,15 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
             example onStoppedAtEachThird
                 | "below" : (StoppedAtEachThird(1)) -> false
                 | "above" : (StoppedAtEachThird(3)) -> false
+
+            data CapOfThousands = { cap: Int, held: List<Thousands> }
+                invariant List.sum(List.map(.value, held)) == cap
+
+            behavior onTheCap : (v: CapOfThousands) -> Bool
+            let onTheCap (v) = v.cap > 50
+            example onTheCap
+                | "below" : (CapOfThousands { cap = 0, held = [] }) -> false
+                | "above" : (CapOfThousands { cap = 1000, held = [Thousands(1000)] }) -> true
             """);
 
     /** The two points at a line itself, one on each side of it. */
@@ -236,10 +245,13 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
     }
 
     /** Where a rule is worked out at two remainders of three, no range and no class says which
-     *  values it leaves, and a row at one of the third is not owed on the strength of the range. */
+     *  values it leaves, and a row at one of the third is not owed on the strength of the range.
+     *  Nor is one at a field held to the total of a container, whose elements come to thousands. */
     @Test
-    void noRowIsOwedAtAValueNothingShowsTheRuleIsWorkedOutAt() {
-        assertEquals(List.of(), behavior("onStoppedAtEachThird").of(Adequacy.Kind.BOUNDARY_UNMET));
+    void noRowIsOwedAtAValueNothingShowsIsLeft() {
+        for (String behavior : List.of("onStoppedAtEachThird", "onTheCap")) {
+            assertEquals(List.of(), behavior(behavior).of(Adequacy.Kind.BOUNDARY_UNMET), behavior);
+        }
     }
 
     /**
