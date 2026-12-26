@@ -131,6 +131,28 @@ class ARuleIsRefusedOnlyWhereEveryWayOfStandingItInProvesItTest {
                 "the ways the looking had no search for were never looked at");
     }
 
+    /**
+     * Nor are ways proving it beside a value that was not built: the ways it would have stood in
+     * are not among them. Said once, where an attempt says already that something was left untried.
+     */
+    @Test
+    void waysProvingItBesideAValueThatWasNotBuiltAreNotTheRulesAnswer() {
+        List<Generator.BoundaryAttempt> looked = List.of(proved(), proved());
+        LookingForARow looking = new LookingForARow();
+        LookingForARow.Mark from = looking.from();
+        looking.aBuildRanOut();
+
+        List<Generator.BoundaryAttempt> withWhatWasLeft =
+                Adequacy.besideWhatTheLookingLeft(looked, "a rule of the decision", from);
+
+        assertEquals(looked.size() + 1, withWhatWasLeft.size(), "one attempt for what was left");
+        assertNull(Adequacy.DecisionSearch.provedByEveryWay(withWhatWasLeft));
+        assertEquals(withWhatWasLeft, Adequacy.besideWhatTheLookingLeft(withWhatWasLeft,
+                "a rule of the decision", from));
+        assertEquals(looked, Adequacy.besideWhatTheLookingLeft(looked, "a rule of the decision",
+                looking.from()), "and nothing was left since");
+    }
+
     /** A word about what this compiler managed is not a proof, under any standing. */
     @Test
     void aWordAboutThisCompilerIsNotAProof() {

@@ -9,6 +9,7 @@ import souther.compiler.check.Prepared;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.core.Core;
+import souther.compiler.coverage.Rewriting;
 import souther.compiler.inputs.InputDomain;
 import souther.compiler.observe.AnswerChange;
 import souther.compiler.observe.AnswerObservation;
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,6 +76,27 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
                     | Left -> 2
                     | Right -> 0
             """;
+
+    private static final String FORKED = """
+            module example.forked
+
+            behavior doubled : (at: Int) -> Int
+
+            let doubled (at) = if at > 0 then 2 else 0
+            """;
+
+    private static final Function<CoverageRead.Read, ReplacementOwed> THE_FIRST_ARM_REPLACED =
+            read -> new ReplacementOwed.OfAnArm(SourceConstructOrigin.unwritten(), 0, 1,
+                    List.of(read.arms().keySet().iterator().next()),
+                    new TreeMap<>(Map.of(0, 1)),
+                    List.of(List.of(new ObservedValue.Integer(0))),
+                    InputsRowsRanWith.NONE);
+
+    private static final Function<CoverageRead.Read, ReplacementOwed> ALWAYS_ZERO =
+            _ -> new ReplacementOwed.ByOneAnswer(new Replacement.ByOneAnswer(
+                    new ObservedValue.Integer(0),
+                    new RowRef("doubled", new SourceId("m.sou"), new RowIdentity.Unnamed(1))),
+                    List.of(List.of(new ObservedValue.Integer(0))));
 
     @Test
     void aWayToRunRowsThatRunsNothingSaysNothingRan() {
@@ -151,15 +174,68 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
         ReplacementDisposition.NoneFound found = assertInstanceOf(
                 ReplacementDisposition.NoneFound.class,
                 searchedWith(ARMED, running, Generator.CandidateCheck.ANY, 1,
-                        read -> new ReplacementOwed.OfAnArm(SourceConstructOrigin.unwritten(), 0, 1,
-                                List.of(read.arms().keySet().iterator().next()),
-                                new TreeMap<>(Map.of(0, 1)),
-                                List.of(List.of(new ObservedValue.Integer(0))),
-                                InputsRowsRanWith.NONE)));
+                        THE_FIRST_ARM_REPLACED));
 
         assertEquals(ReplacementDisposition.Met.at(List.of(steps)),
                 found.ended().get(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK),
                 found::toString);
+    }
+
+    /**
+     * No answer is told from that of a body that gave none, so no run is spent on the rewrite, and
+     * the figure the body went past is said whether or not there was a run left to spend.
+     */
+    @Test
+    void noRewriteIsRunBesideABodyThatDidNotAnswer() {
+        Figure steps = WorkFigure.EVALUATION_STEPS.at(1);
+        for (int runs : List.of(1, 4)) {
+            AtomicBoolean rewritten = new AtomicBoolean();
+            Generator.Trial running = new Generator.Trial() {
+                @Override
+                public Generator.ObservedRun run(RowToRun row) {
+                    return new Generator.ObservedRun(new Generator.Watched.NoAccount(),
+                            new AnswerObservation.RanOut(Optional.of(steps)), Optional.empty());
+                }
+
+                @Override
+                public Optional<AnswerObservation> runReplacing(RowToRun row, Rewriting asked) {
+                    rewritten.set(true);
+                    return Optional.of(new AnswerObservation.RanOut(Optional.of(steps)));
+                }
+            };
+
+            ReplacementDisposition.NoneFound found = assertInstanceOf(
+                    ReplacementDisposition.NoneFound.class,
+                    searchedWith(FORKED, running, Generator.CandidateCheck.ANY, runs,
+                            THE_FIRST_ARM_REPLACED));
+
+            assertFalse(rewritten.get(), "a run of the rewrite, with " + runs + " to spend");
+            assertEquals(ReplacementDisposition.Met.at(List.of(steps)),
+                    found.ended().get(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK),
+                    found::toString);
+        }
+    }
+
+    /**
+     * Where building ran out for every value a dependency could answer with, no row was composed
+     * for want of room and not for want of a value.
+     */
+    @Test
+    void anAnswerNeverBuiltForWantOfRoomIsNotSaidToLeaveNothingToCompose() {
+        assertEquals(new ReplacementDisposition.NoneFound(
+                        ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK),
+                standingInWithNothing(Generator.UnresolvedCombination.Reason
+                        .THE_SEARCH_LEFT_SOMETHING_UNTRIED));
+        assertEquals(new ReplacementDisposition.NoneFound(
+                        ReplacementDisposition.Ended.NOTHING_WAS_COMPOSED),
+                standingInWithNothing(Generator.UnresolvedCombination.Reason
+                        .NOTHING_STANDS_IN_FOR_A_DEPENDENCY));
+    }
+
+    private static ReplacementDisposition standingInWithNothing(
+            Generator.UnresolvedCombination.Reason why) {
+        return searchedWith(DOUBLED, Generator.Trial.NOTHING_RUNS, Generator.CandidateCheck.ANY,
+                1, ALWAYS_ZERO, new AnswersStoodIn.NothingComposed(why));
     }
 
     /** What looking for a row the body answering zero always is told apart on came to. */
@@ -174,17 +250,21 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
 
     private static ReplacementDisposition searchedWith(String source, Generator.Trial trial,
                                                        Generator.CandidateCheck check) {
-        return searchedWith(source, trial, check, 8,
-                _ -> new ReplacementOwed.ByOneAnswer(new Replacement.ByOneAnswer(
-                        new ObservedValue.Integer(0),
-                        new RowRef("doubled", new SourceId("m.sou"), new RowIdentity.Unnamed(1))),
-                        List.of(List.of(new ObservedValue.Integer(0)))));
+        return searchedWith(source, trial, check, 8, ALWAYS_ZERO);
     }
 
     private static ReplacementDisposition searchedWith(String source, Generator.Trial trial,
                                                        Generator.CandidateCheck check, int runs,
                                                        Function<CoverageRead.Read,
                                                                ReplacementOwed> asking) {
+        return searchedWith(source, trial, check, runs, asking, AnswersStoodIn.REQUIRING_NOTHING);
+    }
+
+    private static ReplacementDisposition searchedWith(String source, Generator.Trial trial,
+                                                       Generator.CandidateCheck check, int runs,
+                                                       Function<CoverageRead.Read,
+                                                               ReplacementOwed> asking,
+                                                       AnswersStoodIn stood) {
         Compilation compilation = ACompiledModel.answered(source);
         String module = compilation.modules().getFirst();
         Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
@@ -214,7 +294,7 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
                         List.of(), List.of(), List.of(owed),
                         new RewriteSearch(RewriteSearch.For.THE_MEASURE, runs)),
                 List.of(), check, read, trial, stated,
-                AnswersStoodIn.REQUIRING_NOTHING, HeldOutcome.Of.NOTHING,
+                stood, HeldOutcome.Of.NOTHING,
                 WhereNothingIsAnswered.of(subject.behavior(), read, subject.axes()),
                 Budgets.generation());
         return filled.discharge().at(owed);

@@ -4468,7 +4468,7 @@ public final class Generator {
                     // be past it. Every figure that did, since each is a number to raise — what
                     // the looking left undone holding the choices together included, the choices
                     // passed over above among them.
-                    cutShort.addAll(sinceThisWay.leftAt());
+                    cutShort.addAll(sinceThisWay.leftAt().figures());
                     List<CameToNothing> joined = CameToNothing.joined(each);
                     came[at] = cutShort.isEmpty() ? new RepairShortfall.WayPast.Searched(joined)
                             : new RepairShortfall.WayPast.CutShort(joined, cutShort);
@@ -11577,7 +11577,7 @@ public final class Generator {
                 }
                 // What the looking left undone over every choice, the ones passed over above
                 // included, is said with the rest of what cut the search short.
-                cutShort.addAll(from.leftAt());
+                cutShort.addAll(from.leftAt().figures());
             }
         }
         if (!cutShort.isEmpty()) {
@@ -11676,6 +11676,12 @@ public final class Generator {
             if (body == null) {
                 return stop(ReplacementDisposition.Ended.RUNS_A_REWRITE_MAY_TAKE, runsReached());
             }
+            // Nothing is told against a body that did not answer, whatever the rewrite would, so
+            // no run is spent on finding out what that is.
+            if (!(body.answer() instanceof AnswerObservation.Answered)) {
+                didNotAnswer(body);
+                return Acceptance.PASSED;
+            }
             if (rewriteLeavesAnswerAsItWas(body)) {
                 alike = true;
                 return Acceptance.PASSED;
@@ -11719,15 +11725,13 @@ public final class Generator {
         }
 
         /**
-         * Whether the rewrite is shown to answer as the body did without running it: the body came
-         * back with an answer and was recorded not going where the rewrite changes anything. A
+         * Whether the rewrite is shown to answer as {@code body}, a run that answered, did without
+         * running it: the body was recorded not going where the rewrite changes anything. A
          * rewrite of a walk changes a run only from a second element of the walk on, and one of an
-         * arm only in a run through the arm. A run that did not answer, or that nothing recorded,
-         * shows neither, since it may have gone further than it was seen to.
+         * arm only in a run through the arm. A run nothing recorded shows neither.
          */
         private boolean rewriteLeavesAnswerAsItWas(ObservedRun body) {
-            if (!(body.answer() instanceof AnswerObservation.Answered)
-                    || !(body.watched() instanceof Watched.Ran(AlignedObservation seen))) {
+            if (!(body.watched() instanceof Watched.Ran(AlignedObservation seen))) {
                 return false;
             }
             return switch (asked) {

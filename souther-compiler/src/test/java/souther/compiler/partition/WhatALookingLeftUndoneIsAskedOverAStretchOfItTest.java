@@ -22,7 +22,7 @@ class WhatALookingLeftUndoneIsAskedOverAStretchOfItTest {
         LookingForARow.Mark from = looking.from();
         looking.attempt();
         looking.attempt();
-        assertEquals(Set.of(), from.leftAt(), "both searches spent, and nothing asked past them");
+        assertEquals(Set.of(), from.leftAt().figures(), "both searches spent, and nothing asked past them");
     }
 
     @Test
@@ -31,7 +31,7 @@ class WhatALookingLeftUndoneIsAskedOverAStretchOfItTest {
         LookingForARow.Mark from = looking.from();
         looking.attempt();
         looking.left();
-        assertEquals(Set.of(SEARCHES), from.leftAt(), "an attempt was in front and none was left");
+        assertEquals(Set.of(SEARCHES), from.leftAt().figures(), "an attempt was in front and none was left");
     }
 
     /** A stretch that starts after the looking ran out says only what ran out inside it. */
@@ -41,9 +41,9 @@ class WhatALookingLeftUndoneIsAskedOverAStretchOfItTest {
         looking.attempt();
         looking.left();
         LookingForARow.Mark after = looking.from();
-        assertEquals(Set.of(), after.leftAt(), "nothing asked for since");
+        assertEquals(Set.of(), after.leftAt().figures(), "nothing asked for since");
         looking.left();
-        assertEquals(Set.of(SEARCHES), after.leftAt(), "and one more asked for is its own");
+        assertEquals(Set.of(SEARCHES), after.leftAt().figures(), "and one more asked for is its own");
     }
 
     /** Each figure the looking holds is told by its own name, and only the ones that ran out. */
@@ -56,7 +56,7 @@ class WhatALookingLeftUndoneIsAskedOverAStretchOfItTest {
             composed++;
         }
         assertEquals(CompositionBudget.ASSIGNMENTS_ON_THE_WAY_COMPOSED_FOR.maximum(), composed);
-        assertEquals(Set.of(CompositionBudget.ASSIGNMENTS_ON_THE_WAY_COMPOSED_FOR), from.leftAt(),
+        assertEquals(Set.of(CompositionBudget.ASSIGNMENTS_ON_THE_WAY_COMPOSED_FOR), from.leftAt().figures(),
                 "the searches, untouched, left nothing");
     }
 }

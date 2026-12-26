@@ -202,6 +202,7 @@ import souther.compiler.partition.StatementsOfAnInput;
 import souther.compiler.partition.TakenConstraint;
 import souther.compiler.partition.WhereARunStopped;
 import souther.compiler.partition.WayToTheBorder;
+import souther.compiler.partition.LeftUndone;
 import souther.compiler.partition.LookingForARow;
 import souther.compiler.partition.WhatStopsMeasuring;
 import souther.compiler.reading.CoverageRead;
@@ -4475,7 +4476,8 @@ public final class Adequacy {
                 souther.compiler.partition.Reachability.Reaching reaching,
                 souther.compiler.partition.AnswersDemanded demands,
                 Optional<Generator.RowJudge> judge, LookingForARow looking) {
-            Generator.CandidateCheck check = checkAgainst(building, sig);
+            Generator.CandidateCheck check =
+                    checkAgainst(building, sig).noting(looking::aBuildRanOut);
             try {
                 // One per way of standing the dependencies in. Which of them answers what was asked
                 // is not something this can tell — where a row goes is read by whoever asked — so
@@ -4500,7 +4502,7 @@ public final class Adequacy {
                     // Asked before a way is made, so no way is made that nothing could be spent
                     // on, and none after the first it could not.
                     Iterator<souther.compiler.partition.StandInAttempt> ways =
-                            answers.of(demands, pinned.values()).iterator();
+                            answers.of(demands, pinned.values(), looking).iterator();
                     while (ways.hasNext() && looking.left()) {
                         out.add(Generator.probeFixing(subject, label, fixing, asking,
                                 pinned.reaching(), check, ways.next(), trial, judge, looking));
@@ -4592,20 +4594,30 @@ public final class Adequacy {
     static List<Generator.BoundaryAttempt> besideWhatTheLookingLeft(
             List<Generator.BoundaryAttempt> chosen, String label, LookingForARow.Mark from) {
         // A figure an attempt chosen already says it stopped at is not said a second time.
-        Set<CompositionBudget> left = new HashSet<>(from.leftAt());
+        LeftUndone all = from.leftAt();
+        Set<CompositionBudget> left = new HashSet<>(all.figures());
         for (Generator.BoundaryAttempt each : chosen) {
             if (each instanceof Generator.BoundaryAttempt.Stopped stopped) {
                 left.removeAll(stopped.met().figures());
             }
         }
-        if (left.isEmpty()) {
-            return List.copyOf(chosen);
-        }
         List<Generator.BoundaryAttempt> out = new ArrayList<>(chosen);
-        out.add(new Generator.BoundaryAttempt.Stopped(
-                new Generator.UnresolvedCombination(List.of(label),
-                        Generator.UnresolvedCombination.Reason.wordFor(left)),
-                CompositionShortfall.of(left), CompositionAccount.NOTHING));
+        if (!left.isEmpty()) {
+            out.add(new Generator.BoundaryAttempt.Stopped(
+                    new Generator.UnresolvedCombination(List.of(label),
+                            Generator.UnresolvedCombination.Reason.wordFor(left)),
+                    CompositionShortfall.of(left), CompositionAccount.NOTHING));
+        }
+        // And neither is a build that ran out, where an attempt says something was left untried.
+        Generator.UnresolvedCombination.Reason untried =
+                Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED;
+        if (all.aBuildRanOut() && out.stream().noneMatch(each ->
+                each instanceof Generator.BoundaryAttempt.NoRow none
+                        && none.why().reason() == untried)) {
+            out.add(new Generator.BoundaryAttempt.Unresolved(
+                    new Generator.UnresolvedCombination(List.of(label), untried),
+                    CompositionAccount.NOTHING));
+        }
         return List.copyOf(out);
     }
 
@@ -6991,7 +7003,7 @@ public final class Adequacy {
                             // What every row this composes stands the dependencies in with, settled
                             // before the search so that a candidate is run in the environment the
                             // row it becomes goes out with.
-                            supplying(db, name, behavior, subject, building),
+                            looking -> supplying(db, name, behavior, subject, building, looking),
                             // And what gets a row past each comparison of the body, read off the
                             // borders the search above already walked.
                             heldBy(subject, edges, divided.reaching()),
@@ -7193,7 +7205,7 @@ public final class Adequacy {
         private static Iterable<souther.compiler.partition.StandInAttempt> supplying(
                 Db db, String module, String behavior,
                 souther.compiler.partition.MeasuredInput subject,
-                FixturesAtTheBoundary building) {
+                FixturesAtTheBoundary building, LookingForARow looking) {
             AnswersForARule answers = answering(db, module, behavior, subject, building);
             return answers == null
                     ? List.of(new souther.compiler.partition.StandInAttempt(
@@ -7201,7 +7213,7 @@ public final class Adequacy {
                                     .UnresolvedCombination.Reason
                                     .NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
                             souther.compiler.partition.CompositionAccount.NOTHING))
-                    : answers.of(souther.compiler.partition.AnswersDemanded.NOTHING);
+                    : answers.of(souther.compiler.partition.AnswersDemanded.NOTHING, looking);
         }
 
         /**
@@ -8028,7 +8040,9 @@ public final class Adequacy {
                 List<Generator.Baseline> baselines,
                 Optional<SiteNumbering> numbering, RowReading observed,
                 FixturesAtTheBoundary building,
-                Generator.Trial trial, Iterable<souther.compiler.partition.StandInAttempt> stood,
+                Generator.Trial trial,
+                Function<LookingForARow,
+                        Iterable<souther.compiler.partition.StandInAttempt>> stood,
                 HeldOutcome.Of holding, WhereNothingIsAnswered unanswered,
                 souther.compiler.partition.AdequacyPolicy.OfTheGeneration budget) {
             if (observed.someRowsUnseen()) {
@@ -8086,7 +8100,8 @@ public final class Adequacy {
             LookingForARow looking = new LookingForARow();
             LookingForARow.Mark from = looking.from();
             List<souther.compiler.partition.FillResult> searched = new ArrayList<>();
-            Iterator<souther.compiler.partition.StandInAttempt> ways = stood.iterator();
+            Iterator<souther.compiler.partition.StandInAttempt> ways =
+                    stood.apply(looking).iterator();
             while (ways.hasNext() && looking.attempt()) {
                 // The outcome alone, because these are the answers of a way that asks nothing of
                 // them: there is no demand here for anything to have fallen short of.

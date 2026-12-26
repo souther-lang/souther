@@ -22,6 +22,7 @@ import souther.compiler.inputs.RulesWithNoLine;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.inputs.StandingQuestion;
 import souther.compiler.partition.LinesWhereTheyFall;
+import souther.compiler.partition.LeftUndone;
 import souther.compiler.partition.LookingForARow;
 import souther.compiler.partition.ReachWitnesses;
 import souther.compiler.partition.RuleReachNumbering;
@@ -2713,7 +2714,9 @@ final class Coverages {
             private SearchOutcomes andWhatTheLookingLeft(SearchOutcomes outcomes, String label,
                                                          LookingForARow.Mark from) {
                 Set<CompositionBudget> left = EnumSet.noneOf(CompositionBudget.class);
-                left.addAll(from.leftAt());
+                LeftUndone all = from.leftAt();
+                left.addAll(all.figures());
+                boolean saidUntried = false;
                 for (ItemAssessment.Attempt each : outcomes.each()) {
                     switch (each) {
                         case ItemAssessment.Attempt.Stopped it ->
@@ -2724,14 +2727,22 @@ final class Coverages {
                              ItemAssessment.Attempt.Unverified _,
                              ItemAssessment.Attempt.Unexhausted _,
                              ItemAssessment.Attempt.Unplanned _,
-                             ItemAssessment.Attempt.Unresolved _,
                              ItemAssessment.Attempt.Unavailable _ -> { }
+                        case ItemAssessment.Attempt.Unresolved it -> saidUntried |=
+                                it.why().reason() == Generator.UnresolvedCombination.Reason
+                                        .THE_SEARCH_LEFT_SOMETHING_UNTRIED;
                     }
                 }
+                SearchOutcomes said = all.aBuildRanOut() && !saidUntried
+                        ? outcomes.plus(SearchOutcomes.of(new ItemAssessment.Attempt.Unresolved(
+                                new Generator.UnresolvedCombination(List.of(label),
+                                        Generator.UnresolvedCombination.Reason
+                                                .THE_SEARCH_LEFT_SOMETHING_UNTRIED), within)))
+                        : outcomes;
                 if (left.isEmpty()) {
-                    return outcomes;
+                    return said;
                 }
-                return outcomes.plus(SearchOutcomes.of(ItemAssessment.Attempt.ofAStageShortOf(
+                return said.plus(SearchOutcomes.of(ItemAssessment.Attempt.ofAStageShortOf(
                         new Generator.UnresolvedCombination(List.of(label),
                                 Generator.UnresolvedCombination.Reason.wordFor(left)),
                         within, CompositionShortfall.of(left))));

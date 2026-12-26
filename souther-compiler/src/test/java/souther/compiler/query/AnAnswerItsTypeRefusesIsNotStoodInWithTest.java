@@ -7,6 +7,7 @@ import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.AnswersStoodIn;
 import souther.compiler.partition.DecisionReading;
 import souther.compiler.partition.Generator;
+import souther.compiler.partition.LookingForARow;
 import souther.compiler.partition.StoodInAnswer;
 
 import java.util.ArrayList;
@@ -160,7 +161,7 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
                         : new Generator.CandidateCheck.Built.NothingBuiltIt());
 
         List<AnswersStoodIn> came = new ArrayList<>();
-        answers.of(both).forEach(each -> came.add(each.outcome()));
+        answers.of(both, new LookingForARow()).forEach(each -> came.add(each.outcome()));
         assertEquals(List.of(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
                 .Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED)), came);
     }
@@ -204,7 +205,8 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
     /** What a row at one point is stood in with, where nothing is asked of the dependencies. */
     private static List<AnswersStoodIn> came(AnswersForARule answers) {
         List<AnswersStoodIn> came = new ArrayList<>();
-        answers.of(AnswersDemanded.NOTHING).forEach(each -> came.add(each.outcome()));
+        answers.of(AnswersDemanded.NOTHING, new LookingForARow())
+                .forEach(each -> came.add(each.outcome()));
         return came;
     }
 

@@ -223,10 +223,25 @@ class TwoRunsOfOnePlanThatDisagreeAboutWhatTheyReadAreRefusedTest {
         FillResult made = nothingCameOfIt(asked, NO_CANDIDATE);
 
         CameToNothing came = assertInstanceOf(ClassDisposition.Unresolved.class,
-                made.alsoMet(LEFT).discharge().at(A_CLASS)).came();
+                made.alsoMet(new LeftUndone(LEFT, false)).discharge().at(A_CLASS)).came();
         assertEquals(Generator.UnresolvedCombination.Reason.wordFor(LEFT), came.why().reason());
         assertEquals(LEFT, came.met().figures(), "and the figure, as met");
-        assertEquals(made, made.alsoMet(Set.of()), "nothing left is nothing met");
+        assertEquals(made, made.alsoMet(new LeftUndone(Set.of(), false)), "nothing left is nothing met");
+    }
+
+    /**
+     * And a value never built for want of room is something left untried, whatever the runs made
+     * came to, and no figure anyone can raise.
+     */
+    @Test
+    void aValueNeverBuiltIsSomethingTheAnswerLeftUntried() {
+        CameToNothing came = assertInstanceOf(ClassDisposition.Unresolved.class,
+                nothingCameOfIt(planOver(List.of(A_CLASS), 1))
+                        .alsoMet(new LeftUndone(Set.of(), true)).discharge().at(A_CLASS)).came();
+
+        assertEquals(Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED,
+                came.why().reason());
+        assertEquals(Set.of(), came.met().figures());
     }
 
     /**
@@ -238,7 +253,7 @@ class TwoRunsOfOnePlanThatDisagreeAboutWhatTheyReadAreRefusedTest {
         GenerationPlan asked = planOver(List.of(A_CLASS), 1);
         FillResult made = nothingCameOfIt(asked, PROVED);
 
-        assertEquals(made, made.alsoMet(LEFT));
+        assertEquals(made, made.alsoMet(new LeftUndone(LEFT, true)));
     }
 
     /** At a replacement, the figure is said in the words a search for a rewrite says one in. */
