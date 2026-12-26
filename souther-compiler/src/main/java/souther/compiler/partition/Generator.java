@@ -92,6 +92,7 @@ import java.util.OptionalInt;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -1204,47 +1205,63 @@ public final class Generator {
          */
         Built build(int parameter, FixtureTemplate candidate);
 
-        /** Whether the candidate was refused, for a caller that has nothing to do with what it is. */
-        default Optional<SearchMessage> refuse(int parameter, FixtureTemplate candidate) {
-            return build(parameter, candidate) instanceof Built.Refused refused
-                    ? Optional.of(refused.told()) : Optional.empty();
+        /** Whether the candidate can be offered, for a caller that has nothing to do with what it
+         *  is: it built, or nothing here builds. */
+        default boolean admits(int parameter, FixtureTemplate candidate) {
+            return switch (build(parameter, candidate)) {
+                case Built.Value _, Built.NothingBuiltIt _ -> true;
+                case Built.Refused _, Built.RanOut _ -> false;
+            };
         }
 
         /**
-         * What the decoder of {@code type} says of {@code candidate} on its own, before it is put
-         * beside anything.
+         * What building {@code candidate} as a value of {@code type} on its own came to, before it
+         * is put beside anything. {@link Built.NothingBuiltIt} where the type has no decoder of its
+         * own, or nothing here can build.
          *
-         * <p>A proof a search can use, and only in one direction. A value put inside a parameter is
-         * read there by its own type's decoder, so a value that decoder refuses on its own is refused
-         * in every value it could be put in, and no assignment holding it needs composing. The
-         * converse does not follow: a value admitted on its own can still be refused beside the
-         * others, by a rule relating two fields, and that stays {@link #build}'s to say.
+         * <p>{@link Built.Refused} is a proof a search can use, and only in one direction. A value
+         * put inside a parameter is read there by its own type's decoder, so a value that decoder
+         * refuses on its own is refused in every value it could be put in, and no assignment holding
+         * it needs composing. The converse does not follow: a value admitted on its own can still be
+         * refused beside the others, by a rule relating two fields, and that stays {@link #build}'s
+         * to say. Nor is anything but a refusal one: a search that took a building that ran out for
+         * it would drop values nothing refused.
          *
-         * <p>{@link Admissibility#UNKNOWN} unless a runtime answers, and never read as either of the
-         * other two. A search that took it for a refusal would drop values nothing refused; one that
-         * took it for an admission would have nothing to drop, which is all it is.
+         * <p>{@link Built.Value} is the one way a value written as a fixture becomes a value a
+         * search walks. A reader of the fixture's text or tree would be a second reading of what the
+         * decoder already says.
          */
-        default Admissibility admissibility(Type type, FixtureTemplate candidate) {
-            return Admissibility.UNKNOWN;
+        default Built buildAlone(Type type, FixtureTemplate candidate) {
+            return new Built.NothingBuiltIt();
         }
 
         /**
-         * The value the decoder of {@code type} makes of {@code candidate} on its own, read the way
-         * a built row's input is: empty where it refuses it, where the type has no decoder of its
-         * own, or where nothing here can build.
+         * This check, running {@code ranOut} wherever building a candidate ran out.
          *
-         * <p>The one way a value written as a fixture becomes a value a search walks. A reader of
-         * the fixture's text or tree would be a second reading of what the decoder already says.
+         * <p>For a caller that keeps what a search came to. A search whose building ran out has
+         * passed over values the model may admit, and asked again it may come to one of them.
          */
-        default Optional<ObservedValue> builtAlone(Type type, FixtureTemplate candidate) {
-            return Optional.empty();
-        }
+        default CandidateCheck noting(Runnable ranOut) {
+            CandidateCheck asked = this;
+            return new CandidateCheck() {
 
-        /** What a type's own decoder said of a value, or that nothing asked it. */
-        enum Admissibility {
-            ADMITTED,
-            REFUSED,
-            UNKNOWN
+                @Override
+                public Built build(int parameter, FixtureTemplate candidate) {
+                    return noted(asked.build(parameter, candidate));
+                }
+
+                @Override
+                public Built buildAlone(Type type, FixtureTemplate candidate) {
+                    return noted(asked.buildAlone(type, candidate));
+                }
+
+                private Built noted(Built built) {
+                    if (built instanceof Built.RanOut) {
+                        ranOut.run();
+                    }
+                    return built;
+                }
+            };
         }
 
         /**
@@ -1293,6 +1310,10 @@ public final class Generator {
                     return new Refused(new SearchMessage.RefusedInItsOwnWords(why));
                 }
             }
+
+            /** Building it ran out before the decoder answered, so whether the model takes it was
+             *  not found out. No row is composed of it either: a run would come to the same. */
+            record RanOut() implements Built {}
 
             /**
              * Nothing built it, so nothing here can say what it is.
@@ -1417,6 +1438,9 @@ public final class Generator {
      * and {@link #runReplacing(RowToRun, Rewriting, Spend)}, which ask it to spend only for a run not
      * made before: the figure stays the search's, and what is free is decided here, once, for the
      * row and for the row under a rewrite alike.
+     *
+     * <p>A run answers for the next asking only where it was {@link #settled}. One the host cut short
+     * is kept for what a search says its runs came to, and is made again when it is asked for again.
      */
     static final class RunOnce implements Trial {
 
@@ -1452,11 +1476,26 @@ public final class Generator {
         }
 
         /**
+         * Whether another run comes to {@code answer} again. One that ran out does at a figure, which
+         * is the same figure each time, and not at the host's stack or room: how much of those is
+         * left turns on where the run is made from.
+         */
+        private static boolean settled(AnswerObservation answer) {
+            return !(answer instanceof AnswerObservation.RanOut(var limit)) || limit.isPresent();
+        }
+
+        /** What {@code row} was run to already, or null where it is to be run. */
+        private ObservedRun already(RowToRun row) {
+            ObservedRun kept = ran.get(identity(row));
+            return (kept != null && settled(kept.answer())) ? kept : null;
+        }
+
+        /**
          * What running {@code row} came to, where it was run already or {@code spend} allows a
          * run; null where it needed a run and {@code spend} had none.
          */
         ObservedRun run(RowToRun row, Spend spend) {
-            ObservedRun already = ran.get(identity(row));
+            ObservedRun already = already(row);
             if (already != null) {
                 return already;
             }
@@ -1487,15 +1526,14 @@ public final class Generator {
 
         @Override
         public ObservedRun run(RowToRun row) {
-            List<String> written = identity(row);
-            ObservedRun already = ran.get(written);
+            ObservedRun already = already(row);
             if (already != null) {
                 return already;
             }
             ObservedRun run = trial.run(row);
             ObservedRun now = new ObservedRun(heldOnce(sawAlike, run.watched()),
                     heldOnce(answeredAlike, run.answer()), run.stopped());
-            ran.put(written, now);
+            ran.put(identity(row), now);
             return now;
         }
 
@@ -1508,7 +1546,9 @@ public final class Generator {
             }
             Optional<AnswerObservation> now = trial.runReplacing(row, asked)
                     .map(answer -> heldOnce(answeredAlike, answer));
-            replaced.put(key, now);
+            if (now.isEmpty() || settled(now.get())) {
+                replaced.put(key, now);
+            }
             return now;
         }
 
@@ -1616,9 +1656,9 @@ public final class Generator {
         /**
          * Something ran the row and nothing here can say what it did: nothing was recording, or the
          * recording was never read. What it answered is the run's, and a run that aborted is as
-         * much one that did not answer here as it is in {@link Ran}. What this is not is a run that
-         * reached nothing — that is {@link Ran} of an empty account — or a row nothing ran
-         * ({@link NotRun}).
+         * much one that did not answer here as it is in {@link Ran}. So is one that ran out while
+         * the row was made ready for the behavior. What this is not is a run that reached nothing —
+         * that is {@link Ran} of an empty account — or a row nothing ran ({@link NotRun}).
          */
         record NoAccount() implements Watched {}
 
@@ -1773,7 +1813,7 @@ public final class Generator {
 
     /** The search itself, once the environment its rows go out in is in hand. */
     private static FillResult filling(GenerationPlan plan, List<ObservedRow> existing,
-                                      CandidateCheck check,
+                                      CandidateCheck handed,
                                       souther.compiler.reading.CoverageRead.Read read,
                                       RunOnce trial, List<Baseline> baselines,
                                       List<StoodInAnswer> answers,
@@ -1781,6 +1821,9 @@ public final class Generator {
                                       HeldOutcome.Of holding,
                                       WhereNothingIsAnswered unanswered,
                                       AdequacyPolicy.OfTheGeneration budget) {
+        // Counted where a build answers, so that no search below has to hand on that one ran out.
+        AtomicInteger buildsRanOut = new AtomicInteger();
+        CandidateCheck check = handed.noting(buildsRanOut::incrementAndGet);
         MeasuredInput subject = plan.subject();
         List<ClassOfAPosition> classesOwed = plan.classesOwed();
         // Every place a run through an owed arm is recorded at, which is where a row may be
@@ -1859,6 +1902,8 @@ public final class Generator {
                 subject.behavior(), new WrittenOut(subject, check));
 
         List<ResolvedOrigin> origins = resolve(axes, baselines, check, references);
+        // A baseline whose build ran out is one every search below goes without.
+        boolean anOriginRanOut = buildsRanOut.get() > 0;
 
         // Every search here runs its rows through {@code trial}, so a row two searches both
         // composed the same values for is applied once — a class's row run to see how far it got
@@ -2358,6 +2403,7 @@ public final class Generator {
                         ReplacementDisposition.Ended.NOTHING_RAN));
                 continue;
             }
+            int ranOutBefore = buildsRanOut.get();
             ReplacementWitness looking =
                     new ReplacementWitness(trial, asked, plan.rewrites().runs());
             GeneratedRow found = switch (asked) {
@@ -2372,7 +2418,7 @@ public final class Generator {
                         for (WhereToLook place : whereToLookFor(probe, read, here, namedWays,
                                 axes)) {
                             seen = looking.tookFrom(() -> witnessFor(axes, place.at, check, trial,
-                                    purposes, looking::of, origins, references, answers));
+                                    purposes, looking, origins, references, answers));
                             if (seen != null) {
                                 break;
                             }
@@ -2623,6 +2669,9 @@ public final class Generator {
                                     purposes, check, answers, growing, lists))));
                 }
             };
+            if (anOriginRanOut || buildsRanOut.get() != ranOutBefore) {
+                looking.aBuildRanOut();
+            }
             replacementAnswers.put(asked, found != null
                     ? new ReplacementDisposition.Witnessed(compose(composed, found, null))
                     : new ReplacementDisposition.NoneFound(looking.ended()));
@@ -2855,8 +2904,8 @@ public final class Generator {
                     arranged -> !(ObservedFixtures.of(arranged, element, reading)
                             instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
                                     FixtureTemplate template))
-                            || check.admissibility(element, template)
-                                    != CandidateCheck.Admissibility.REFUSED);
+                            || !(check.buildAlone(element, template)
+                                    instanceof CandidateCheck.Built.Refused));
         };
     }
 
@@ -3345,12 +3394,17 @@ public final class Generator {
                             subject.ruleReading())
                             instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
                                     FixtureTemplate value)) {
-                        if (check.refuse(moved, value).isEmpty()) {
-                            List<FixtureTemplate> inputs = new ArrayList<>(kept);
-                            inputs.set(moved, value);
-                            next = new GeneratedRow(purposes, inputs, answers);
-                        } else {
-                            examining.refused();
+                        switch (check.build(moved, value)) {
+                            case CandidateCheck.Built.Value _,
+                                 CandidateCheck.Built.NothingBuiltIt _ -> {
+                                List<FixtureTemplate> inputs = new ArrayList<>(kept);
+                                inputs.set(moved, value);
+                                next = new GeneratedRow(purposes, inputs, answers);
+                            }
+                            case CandidateCheck.Built.Refused _ -> examining.refused();
+                            // No rule refused it. That a build ran out is noted where the search
+                            // was handed its check ({@link CandidateCheck#noting}).
+                            case CandidateCheck.Built.RanOut _ -> { }
                         }
                     }
                 }
@@ -3455,8 +3509,8 @@ public final class Generator {
                                         FixtureTemplate value)) {
                             // An answer the type refuses is no answer to stand in with: a row
                             // carrying it cannot be run, as an input the type refuses is no row.
-                            if (check.admissibility(type, value)
-                                    == CandidateCheck.Admissibility.REFUSED) {
+                            if (check.buildAlone(type, value)
+                                    instanceof CandidateCheck.Built.Refused) {
                                 examining.refused();
                                 continue;
                             }
@@ -4414,7 +4468,7 @@ public final class Generator {
                     // be past it. Every figure that did, since each is a number to raise — what
                     // the looking left undone holding the choices together included, the choices
                     // passed over above among them.
-                    cutShort.addAll(sinceThisWay.leftAt());
+                    cutShort.addAll(sinceThisWay.leftAt().figures());
                     List<CameToNothing> joined = CameToNothing.joined(each);
                     came[at] = cutShort.isEmpty() ? new RepairShortfall.WayPast.Searched(joined)
                             : new RepairShortfall.WayPast.CutShort(joined, cutShort);
@@ -5099,8 +5153,7 @@ public final class Generator {
             // reading that produced the candidate; where it landed is what the classifier answers,
             // and a row certified on the first of two pins is a row that fills half a requirement.
             if (!pins.holds(axes, made.row().inputs(), check)) {
-                last = new Attempt(null, UnresolvedCombination.Reason.NO_CERTIFIED_WITNESS, label,
-                        Optional.empty());
+                last = passedOver();
                 return Taken.AND_MORE;
             }
             // And nowhere the body answers nothing, whatever the pins are: a row there reaches an
@@ -5121,10 +5174,20 @@ public final class Generator {
                     foundAgainst = Set.copyOf(given.keySet());
                     yield Taken.AND_DONE;
                 }
-                case PASSED -> Taken.AND_MORE;
+                case PASSED -> {
+                    last = passedOver();
+                    yield Taken.AND_MORE;
+                }
                 // What deciding cost ran out in front of this row, which is the work nobody did.
                 case STOPPED -> Taken.NOT_TAKEN;
             };
+        }
+
+        /** Rows were composed, and none was what they were looked for as: neither that nothing was
+         *  put forward nor what an earlier candidate failed at. */
+        private Attempt passedOver() {
+            return new Attempt(null, UnresolvedCombination.Reason.NO_CERTIFIED_WITNESS, label,
+                    Optional.empty());
         }
 
         /** How many candidates this walk may build, as it stood where the walk ran out of them. */
@@ -5175,6 +5238,7 @@ public final class Generator {
                 // short of, is a row the search may yet have.
                 case RowComposed.PassedOver(SearchShortfall its) -> {
                     foundOut = foundOut.and(its);
+                    last = passedOver();
                     yield Taken.AND_MORE;
                 }
                 case RowComposed.Halted _ -> Taken.NOT_TAKEN;
@@ -10125,8 +10189,8 @@ public final class Generator {
                 return false;
             }
             for (FixtureTemplate each : edge.values()) {
-                if (check.admissibility(edge.writtenAt(), each)
-                        != CandidateCheck.Admissibility.REFUSED) {
+                if (!(check.buildAlone(edge.writtenAt(), each)
+                        instanceof CandidateCheck.Built.Refused)) {
                     return false;
                 }
             }
@@ -10237,8 +10301,8 @@ public final class Generator {
             // reads back is no part of it: passed through, so a search under a point prunes on
             // the same proofs as any other.
             @Override
-            public Admissibility admissibility(Type type, FixtureTemplate candidate) {
-                return check.admissibility(type, candidate);
+            public CandidateCheck.Built buildAlone(Type type, FixtureTemplate candidate) {
+                return check.buildAlone(type, candidate);
             }
         };
     }
@@ -11513,7 +11577,7 @@ public final class Generator {
                 }
                 // What the looking left undone over every choice, the ones passed over above
                 // included, is said with the rest of what cut the search short.
-                cutShort.addAll(from.leftAt());
+                cutShort.addAll(from.leftAt().figures());
             }
         }
         if (!cutShort.isEmpty()) {
@@ -11572,7 +11636,7 @@ public final class Generator {
      * candidates never see. Each way the search stops is kept as itself, since which figure a wider
      * run would have to raise is what a reader of an undecided rewrite acts on.
      */
-    private static final class ReplacementWitness {
+    private static final class ReplacementWitness implements Furthermore {
 
         private final RunOnce trial;
         private final ReplacementOwed asked;
@@ -11606,10 +11670,17 @@ public final class Generator {
          * Whether the rewrite answers {@code row} differently from the body, given what running
          * the body on it came to where a search already ran it, or null where it did not.
          */
-        Acceptance of(GeneratedRow row, ObservedRun written) {
+        @Override
+        public Acceptance of(GeneratedRow row, ObservedRun written) {
             ObservedRun body = written != null ? written : run(row);
             if (body == null) {
                 return stop(ReplacementDisposition.Ended.RUNS_A_REWRITE_MAY_TAKE, runsReached());
+            }
+            // Nothing is told against a body that did not answer, whatever the rewrite would, so
+            // no run is spent on finding out what that is.
+            if (!(body.answer() instanceof AnswerObservation.Answered)) {
+                didNotAnswer(body);
+                return Acceptance.PASSED;
             }
             if (rewriteLeavesAnswerAsItWas(body)) {
                 alike = true;
@@ -11634,25 +11705,33 @@ public final class Generator {
                 // not one the two were seen to answer alike on: it is one nothing was seen on. With
                 // the figure that kept it untold, where one did.
                 case COULD_NOT_TELL -> {
-                    AnswerChange.Untold untold = AnswerChange.untold(body.answer(), rewritten);
-                    stopped.merge(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK,
-                            ReplacementDisposition.Met.once(untold.figures(), untold.atNoFigure()),
-                            ReplacementDisposition.Met::and);
+                    couldNotTell(body.answer(), rewritten);
                     yield Acceptance.PASSED;
                 }
             };
         }
 
+        /** The body did not answer, which is all there is to tell an answer of the rewrite by. */
+        @Override
+        public void didNotAnswer(ObservedRun body) {
+            couldNotTell(body.answer(), body.answer());
+        }
+
+        private void couldNotTell(AnswerObservation body, AnswerObservation rewritten) {
+            AnswerChange.Untold untold = AnswerChange.untold(body, rewritten);
+            stopped.merge(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK,
+                    ReplacementDisposition.Met.once(untold.figures(), untold.atNoFigure()),
+                    ReplacementDisposition.Met::and);
+        }
+
         /**
-         * Whether the rewrite is shown to answer as the body did without running it: the body came
-         * back with an answer and was recorded not going where the rewrite changes anything. A
+         * Whether the rewrite is shown to answer as {@code body}, a run that answered, did without
+         * running it: the body was recorded not going where the rewrite changes anything. A
          * rewrite of a walk changes a run only from a second element of the walk on, and one of an
-         * arm only in a run through the arm. A run that did not answer, or that nothing recorded,
-         * shows neither, since it may have gone further than it was seen to.
+         * arm only in a run through the arm. A run nothing recorded shows neither.
          */
         private boolean rewriteLeavesAnswerAsItWas(ObservedRun body) {
-            if (!(body.answer() instanceof AnswerObservation.Answered)
-                    || !(body.watched() instanceof Watched.Ran(AlignedObservation seen))) {
+            if (!(body.watched() instanceof Watched.Ran(AlignedObservation seen))) {
                 return false;
             }
             return switch (asked) {
@@ -11797,6 +11876,11 @@ public final class Generator {
             if (!met.figures().isEmpty()) {
                 composingStopped(asFigures(met.figures()));
             }
+        }
+
+        /** Building a value ran out, so what the model says of it was not found out. */
+        void aBuildRanOut() {
+            ended(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK, List.of());
         }
 
         /**
@@ -12344,6 +12428,10 @@ public final class Generator {
     @FunctionalInterface
     private interface Furthermore {
         Acceptance of(GeneratedRow row, ObservedRun ran);
+
+        /** A row was run and did not answer, so it is not one this is asked of. For one that says
+         *  how its search ended to note. */
+        default void didNotAnswer(ObservedRun ran) {}
     }
 
     private static Witness witnessing(Reading reading) {
@@ -12705,14 +12793,17 @@ public final class Generator {
                             if (observed == null) {
                                 return Acceptance.STOPPED;
                             }
+                            // No witness, for the reason one built at once is none, whether or not
+                            // anything watched it.
+                            if (!(observed.watched() instanceof Watched.NotRun)
+                                    && !(observed.answer() instanceof AnswerObservation.Answered)) {
+                                missed = true;
+                                furthermore.didNotAnswer(observed);
+                                return Acceptance.PASSED;
+                            }
                             if (!(observed.watched() instanceof Watched.Ran ran)) {
                                 metARunNothingWatched = true;
                                 return Acceptance.STOPPED;
-                            }
-                            // No witness, for the reason one built at once is none.
-                            if (!(observed.answer() instanceof AnswerObservation.Answered)) {
-                                missed = true;
-                                return Acceptance.PASSED;
                             }
                             Optional<CellSelection.CertifiedWitness> seen =
                                     selection.certifying(candidate.where(), ran.seen());
@@ -14956,7 +15047,7 @@ public final class Generator {
      *
      * <p><b>An assignment whose answer is already known is not composed again.</b> Two kinds are
      * known without composing them. One holds a value its own type refuses
-     * ({@link CandidateCheck#admissibility}), which is refused in every value holding it. The other
+     * ({@link CandidateCheck#buildAlone}), which is refused in every value holding it. The other
      * is one this search already composed — the conditioned search can arrive at an assignment the
      * product walk tried. What is saved is the composing. The walk that arrived at it spends its
      * unit of {@link CompositionBudget#ASSIGNMENTS_A_SEARCH_COMPOSES} as at any other end, since
@@ -15039,8 +15130,8 @@ public final class Generator {
          */
         boolean refusedAlone(TermPath at, FixtureTemplate value) {
             Type type = typeAt.get(at);
-            return type != null && check.admissibility(type, value)
-                    == CandidateCheck.Admissibility.REFUSED;
+            return type != null
+                    && check.buildAlone(type, value) instanceof CandidateCheck.Built.Refused;
         }
 
         /** What of this compiler's composing the assignments so far met. */

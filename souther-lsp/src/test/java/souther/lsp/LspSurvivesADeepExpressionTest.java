@@ -16,10 +16,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A document the compiler cannot walk must not take the server with it. Analysis catches
- * {@code RuntimeException} so the session survives a compiler bug, but a {@code StackOverflowError}
- * is an {@code Error}: before this was handled, opening a deeply nested expression unwound the
- * dispatch loop and the editor's language server simply exited.
+ * A document the compiler cannot walk must not take the server with it. A walk that runs out of
+ * stack ends in an {@code Error}, and one let past would unwind the dispatch loop and end the
+ * editor's language server.
  *
  * <p>Both cases run on a thread with a small, fixed stack, so "too deep" means the same thing on
  * every machine — otherwise the document compiles cleanly on a roomier stack and the test passes

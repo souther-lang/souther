@@ -78,6 +78,23 @@ public final class Boundary {
     }
 
     /**
+     * Whether the decoder of {@code declared} is handed an object: a product, and a sum whose
+     * alternatives carry a tag in one.
+     *
+     * <p>Every other decoder is handed whatever value arrives and says itself what it does not
+     * read. A newtype is one of those, whatever it wraps: it hands the value on to the decoder of
+     * the type it wraps, which is where an object is asked for.
+     */
+    public static boolean readsAnObject(Hir.Def declared, DeclarationKinds kinds, SumCases sums) {
+        return switch (declared) {
+            case Hir.SumData sum -> !(of(Type.ref(sum.declares()), kinds, sums).representation()
+                    instanceof Representation.Enumeration);
+            case Hir.Data data -> !data.newtype();
+            case null, default -> false;
+        };
+    }
+
+    /**
      * Whether a set that is no named sum travels as a bare tag: it is a union, and every alternative
      * in it carries nothing but which one it is (spec §sum-discrimination).
      *

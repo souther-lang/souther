@@ -140,13 +140,13 @@ public final class JvmDeadlines {
                     return new Deadline.Outcome.Finished<>(task.get());
                 } catch (ExecutionException ee) {
                     task.cancel(true);
-                    return new Deadline.Outcome.Threw<>(ee.getCause());
+                    return Deadline.Outcome.endedBy(ee.getCause());
                 } catch (InterruptedException _) {
                     handoff.abandon();
                     task.cancel(true);
                     Thread.currentThread().interrupt();
-                    return new Deadline.Outcome.Threw<>(
-                            new CancellationException("interrupted while reading " + work.target()));
+                    throw new CancellationException(
+                            "interrupted while evaluating `" + work.target() + "`");
                 }
             }
         };

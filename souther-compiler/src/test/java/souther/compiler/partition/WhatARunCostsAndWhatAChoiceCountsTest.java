@@ -12,11 +12,14 @@ import souther.compiler.coverage.SiteNumbering;
 import souther.compiler.observe.AnswerChange;
 import souther.compiler.observe.AnswerObservation;
 import souther.compiler.observe.ObservedValue;
+import souther.compiler.observe.WorkFigure;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.types.SourceConstructOrigin;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -77,6 +80,40 @@ class WhatARunCostsAndWhatAChoiceCountsTest {
         assertNotNull(once.runReplacing(row, REWRITE, () -> false),
                 "and so was it under the rewrite");
         assertNull(once.run(row(8), () -> false), "a row nobody ran needs a run");
+    }
+
+    /**
+     * A run the host's stack or room cut short is made again, and is spent for again: made from
+     * elsewhere it may answer. One stopped at a figure is not, since it would stop there again.
+     */
+    @Test
+    void aRunTheHostCutShortIsMadeAgainAndOneStoppedAtAFigureIsNot() {
+        AnswerObservation cutShort = new AnswerObservation.RanOut(Optional.empty());
+        AnswerObservation atAFigure = new AnswerObservation.RanOut(
+                Optional.of(WorkFigure.EVALUATION_STEPS.at(1)));
+        for (AnswerObservation first : List.of(cutShort, atAFigure)) {
+            Deque<AnswerObservation> rows = new ArrayDeque<>(List.of(first, answer()));
+            Deque<AnswerObservation> rewritten = new ArrayDeque<>(List.of(first, answer()));
+            Generator.RunOnce once = Generator.runningOnce(new Generator.Trial() {
+
+                @Override
+                public Generator.ObservedRun run(RowToRun row) {
+                    return new Generator.ObservedRun(new Generator.Watched.NoAccount(),
+                            rows.remove(), Optional.empty());
+                }
+
+                @Override
+                public Optional<AnswerObservation> runReplacing(RowToRun row, Rewriting asked) {
+                    return Optional.of(rewritten.remove());
+                }
+            });
+            AnswerObservation then = first.equals(cutShort) ? answer() : first;
+
+            assertEquals(first, once.run(row(7)).answer());
+            assertEquals(then, once.run(row(7), () -> true).answer());
+            assertEquals(Optional.of(first), once.runReplacing(row(7), REWRITE));
+            assertEquals(Optional.of(then), once.runReplacing(row(7), REWRITE, () -> true));
+        }
     }
 
     /**

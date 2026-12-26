@@ -1,5 +1,6 @@
 package souther.compiler.query;
 
+import souther.compiler.check.BoundaryOutput;
 import souther.compiler.check.FakeTables;
 import souther.compiler.examples.ExampleProvisioning;
 import souther.compiler.examples.ExampleStatements;
@@ -14,6 +15,7 @@ import souther.compiler.partition.DemandGap;
 import souther.compiler.partition.EveryWayOfChoosing;
 import souther.compiler.partition.FixtureTemplate;
 import souther.compiler.partition.Generator;
+import souther.compiler.partition.LookingForARow;
 import souther.compiler.partition.MeasuredInput;
 import souther.compiler.meaning.InjectedAnswer;
 import souther.compiler.partition.StandInAttempt;
@@ -27,6 +29,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
  * What a row takes to stand a behavior's dependencies in for one way through its body.
@@ -58,21 +62,57 @@ import java.util.Map;
  * its target requires is a row nothing applies, and one that wants a table no module states is one
  * this compiler does not write — both are said in the words a search comes back with, so that no
  * reader downstream has to work out what an empty list meant.
- *
- * @param requires what the behavior has to stand in for, in the order it requires them
- * @param standing one subject per dependency a value can be composed for, and no entry for one
- *                 whose answer no position stands at. Handed in rather than made: where a reading
- *                 of a type is made is where every reading of a behavior's input is made
- * @param blocks   what the module's {@code fake} blocks declare, which is what says whether a
- *                 dependency is answered without the row writing anything
- * @param mostValues for each dependency, how many values each of its parameters takes at most,
- *                   -1 where nothing bounds them. What lets a table with no {@code _} row be
- *                   known to answer every call
  */
-record AnswersForARule(RequiredDependencies requires,
-                       Map<ValueName.Behavior, AnswerSubjects> standing,
-                       FakeTables blocks,
-                       Map<ValueName.Behavior, List<Long>> mostValues) {
+final class AnswersForARule {
+
+    private final RequiredDependencies requires;
+
+    private final Map<ValueName.Behavior, AnswerSubjects> standing;
+
+    private final FakeTables blocks;
+
+    private final Map<ValueName.Behavior, List<Long>> mostValues;
+
+    private final Function<BoundaryOutput, Generator.CandidateCheck> checking;
+
+    /**
+     * What composing an answer nothing is asked of came to, for each dependency that was.
+     *
+     * <p>Every search for a row at a point asks nothing of any dependency, and what is composed
+     * then turns on the dependency alone: the numbers a row is put at reach a value only through a
+     * statement about it. An answer that is asked something is composed each time it is asked for,
+     * and so is one whose composing ran out as it built a value: that says how far this run got and
+     * not what the dependency can answer.
+     */
+    private final Map<ValueName.Behavior, Composing> askedNothing = new ConcurrentHashMap<>();
+
+    /**
+     * One for the searches of one behavior, which between them compose an answer nothing is asked
+     * of once.
+     *
+     * @param requires what the behavior has to stand in for, in the order it requires them
+     * @param standing one subject per dependency a value can be composed for, and no entry for one
+     *                 whose answer no position stands at. Handed in rather than made: where a
+     *                 reading of a type is made is where every reading of a behavior's input is made
+     * @param blocks   what the module's {@code fake} blocks declare, which is what says whether a
+     *                 dependency is answered without the row writing anything
+     * @param mostValues for each dependency, how many values each of its parameters takes at most,
+     *                   -1 where nothing bounds them. What lets a table with no {@code _} row be
+     *                   known to answer every call
+     * @param checking what says whether a value can be built as what a dependency answers, which
+     *                 every value composed here is put through
+     */
+    AnswersForARule(RequiredDependencies requires,
+                    Map<ValueName.Behavior, AnswerSubjects> standing,
+                    FakeTables blocks,
+                    Map<ValueName.Behavior, List<Long>> mostValues,
+                    Function<BoundaryOutput, Generator.CandidateCheck> checking) {
+        this.requires = requires;
+        this.standing = standing;
+        this.blocks = blocks;
+        this.mostValues = mostValues;
+        this.checking = checking;
+    }
 
     /**
      * The subject a value for the whole of what {@code dependency} answers is composed over, or
@@ -103,16 +143,21 @@ record AnswersForARule(RequiredDependencies requires,
      *
      * <p>Each made as it is asked for, so a caller held to a figure asks whether it may spend on
      * one more before it asks for it.
+     *
+     * <p>These are the ways there are only where {@code looking} is not told that a build ran out.
+     * A value that was not built is in none of them, so a way that is short of one and a way there
+     * never was are alike to whoever is handed the rest.
      */
-    Iterable<StandInAttempt> of(AnswersDemanded demanded) {
-        return of(demanded, Map.of());
+    Iterable<StandInAttempt> of(AnswersDemanded demanded, LookingForARow looking) {
+        return of(demanded, Map.of(), looking);
     }
 
     /**
      * The same, for a row that writes {@code pinned} at the numbers of the input a way's statement
      * about an answer names: what the answer has to be turns on them.
      */
-    Iterable<StandInAttempt> of(AnswersDemanded demanded, Map<NumericTerm, ExactRatio> pinned) {
+    Iterable<StandInAttempt> of(AnswersDemanded demanded, Map<NumericTerm, ExactRatio> pinned,
+                                LookingForARow looking) {
         Map<ValueName.Behavior, Map<InjectedAnswer, List<AnswerDemand>>> asked = byDependency(
                 demanded.byAnswer());
         List<List<Alternative>> apiece = new ArrayList<>();
@@ -123,7 +168,7 @@ record AnswersForARule(RequiredDependencies requires,
         Evidence withoutARow = Evidence.NOTHING;
         for (RequiredDependencies.Required each : requires.inOrder()) {
             StandingIn here = standingIn(each, asked.getOrDefault(each.dependency(), Map.of()),
-                    pinned);
+                    pinned, looking);
             if (here instanceof StandingIn.None(var why, var evidence)) {
                 return List.of(new StandInAttempt(new AnswersStoodIn.NothingComposed(why),
                         account(demanded, withoutARow.and(evidence))));
@@ -314,7 +359,8 @@ record AnswersForARule(RequiredDependencies requires,
      */
     private StandingIn standingIn(RequiredDependencies.Required required,
                                   Map<InjectedAnswer, List<AnswerDemand>> asked,
-                                  Map<NumericTerm, ExactRatio> pinned) {
+                                  Map<NumericTerm, ExactRatio> pinned,
+                                  LookingForARow looking) {
         if (asked.isEmpty() && stated(required.dependency())) {
             return byTheModule(required, Evidence.NOTHING);
         }
@@ -322,11 +368,12 @@ record AnswersForARule(RequiredDependencies requires,
         // asking wants is asked of that one value together. Which askings are which is
         // InjectedAnswer's and stays in the account; it is no reason to compose a value apiece and
         // look for one they share, since two askings with a value each may have none in common
-        // and still have a value that meets both.
-        if (asked.size() > 1) {
+        // and still have a value that meets both. A way that asks nothing wants any one value.
+        LookingForARow.Mark from = looking.from();
+        if (asked.size() != 1) {
             List<AnswerDemand> every = new ArrayList<>();
             asked.values().forEach(every::addAll);
-            Composing together = composed(required, every, pinned);
+            Composing together = composed(required, every, pinned, looking);
             if (!together.values().isEmpty()) {
                 List<Alternative> alternatives = new ArrayList<>();
                 List<AnswerDemand> met = new ArrayList<>();
@@ -339,12 +386,18 @@ record AnswersForARule(RequiredDependencies requires,
                 return new StandingIn.Any(alternatives,
                         new Evidence(met, together.written()));
             }
+            if (asked.isEmpty()) {
+                // No two calls are asked to answer apart, so a table is not what is missing: this
+                // composed no value of the answer.
+                return none(from, Generator.UnresolvedCombination.Reason
+                        .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, Evidence.metNothing(together.written()));
+            }
         }
         Map<InjectedAnswer, List<Candidate>> values = new LinkedHashMap<>();
         List<DemandGap> said = new ArrayList<>();
         List<AnswerDemand> metBySomething = new ArrayList<>();
         for (Map.Entry<InjectedAnswer, List<AnswerDemand>> each : asked.entrySet()) {
-            Composing composed = composed(required, each.getValue(), pinned);
+            Composing composed = composed(required, each.getValue(), pinned, looking);
             said.addAll(composed.written());
             composed.values().forEach(candidate -> metBySomething.addAll(candidate.met()));
             if (composed.values().isEmpty()) {
@@ -356,11 +409,12 @@ record AnswersForARule(RequiredDependencies requires,
                 // what the way stated rather than of what this loop reached.
                 Evidence evidence = new Evidence(metBySomething, said);
                 return stated(required.dependency()) ? byTheModule(required, evidence)
-                        : nothingStandsIn(evidence);
+                        : none(from, Generator.UnresolvedCombination.Reason
+                                .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, evidence);
             }
             values.put(each.getKey(), composed.values());
         }
-        List<Candidate> serving = servingEveryAsking(required, values);
+        List<Candidate> serving = servingEveryAsking(values);
         if (!serving.isEmpty()) {
             List<Alternative> alternatives = new ArrayList<>();
             for (Candidate each : serving) {
@@ -386,8 +440,8 @@ record AnswersForARule(RequiredDependencies requires,
                         new DemandGap.WhyNotComposed.OneValueAnswersEveryCall()))));
         Evidence wanting = new Evidence(metBySomething, everyAsking);
         return stated(required.dependency()) ? byTheModule(required, wanting)
-                : new StandingIn.None(
-                        Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS, wanting);
+                : none(from, Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS,
+                        wanting);
     }
 
     /**
@@ -428,9 +482,13 @@ record AnswersForARule(RequiredDependencies requires,
                 Evidence.metNothing(evidence.said()))), evidence);
     }
 
-    private static StandingIn nothingStandsIn(Evidence evidence) {
-        return new StandingIn.None(
-                Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY,
+    /** Nothing stands in, which {@code why} says where every value looked for {@code from} there on
+     *  was built or refused. Where building one ran out, that one may be what stands in. */
+    private static StandingIn none(LookingForARow.Mark from,
+                                   Generator.UnresolvedCombination.Reason why,
+                                   Evidence evidence) {
+        return new StandingIn.None(from.leftAt().aBuildRanOut()
+                ? Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED : why,
                 evidence);
     }
 
@@ -449,12 +507,11 @@ record AnswersForARule(RequiredDependencies requires,
      * <p>What tells two candidates apart is {@link Candidate#writes}, which is what a row writes
      * for the value. Each asking composes its own value, so two answers to one asking are alike in
      * what a row would write and need not be alike in how they were made.
+     *
+     * @param values the values composed for each asking, of which there is at least one
      */
-    private List<Candidate> servingEveryAsking(RequiredDependencies.Required required,
-                                               Map<InjectedAnswer, List<Candidate>> values) {
-        if (values.isEmpty()) {
-            return composed(required, List.of(), Map.of()).values();
-        }
+    private static List<Candidate> servingEveryAsking(
+            Map<InjectedAnswer, List<Candidate>> values) {
         Map<WhatARowWrites, Candidate> serving = null;
         for (List<Candidate> each : values.values()) {
             Map<WhatARowWrites, Candidate> here = new LinkedHashMap<>();
@@ -482,7 +539,32 @@ record AnswersForARule(RequiredDependencies requires,
      */
     private Composing composed(RequiredDependencies.Required required,
                                List<AnswerDemand> demands,
-                               Map<NumericTerm, ExactRatio> pinned) {
+                               Map<NumericTerm, ExactRatio> pinned,
+                               LookingForARow looking) {
+        Generator.CandidateCheck check = checking.apply(required.signature().out());
+        if (!demands.isEmpty()) {
+            return composing(required, demands, pinned, check, looking);
+        }
+        Composing had = askedNothing.get(required.dependency());
+        if (had != null) {
+            return had;
+        }
+        LookingForARow.Mark from = looking.from();
+        Composing made = composing(required, demands, pinned, check, looking);
+        if (from.leftAt().aBuildRanOut()) {
+            return made;
+        }
+        Composing kept = askedNothing.putIfAbsent(required.dependency(), made);
+        return kept == null ? made : kept;
+    }
+
+    /** {@link #composed}, worked out. */
+    private Composing composing(RequiredDependencies.Required required,
+                                List<AnswerDemand> demands,
+                                Map<NumericTerm, ExactRatio> pinned,
+                                Generator.CandidateCheck check,
+                                LookingForARow looking) {
+        Generator.CandidateCheck noting = check.noting(looking::aBuildRanOut);
         AnswerSubjects subjects = standing.get(required.dependency());
         List<AnswerSubjects.Feasible> over = subjects == null ? List.of()
                 : subjects.against(demands);
@@ -491,7 +573,7 @@ record AnswersForARule(RequiredDependencies requires,
         for (AnswerSubjects.Feasible each : over) {
             AnAnswerComposed.Attempt attempt =
                     AnAnswerComposed.of(each.standing().subject(),
-                            each.standing().statements(), pinned, each.demands());
+                            each.standing().statements(), pinned, each.demands(), noting);
             written.addAll(attempt.unaccounted());
             if (attempt.outcome() instanceof AnAnswerComposed.Outcome.Composed(var value)) {
                 // This value's own evidence, and never the asking's: what another case could not

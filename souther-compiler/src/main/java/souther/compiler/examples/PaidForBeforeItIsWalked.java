@@ -67,11 +67,11 @@ final class PaidForBeforeItIsWalked {
      *  made public; one that cannot be read is a node holding nothing. */
     private static Object component(Record r, Method accessor, ValueOwnership ownership) {
         try {
-            accessor.setAccessible(true);
-            return accessor.invoke(r);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            // A node of a value that may be a supplied implementation's, as in ObservedValues.read.
-            ownership.readFailed(r, e);
+            return ownership.read(r, () -> {
+                accessor.setAccessible(true);
+                return accessor.invoke(r);
+            });
+        } catch (ValueOwnership.NotRead _) {
             return NOTHING;
         }
     }
@@ -80,9 +80,8 @@ final class PaidForBeforeItIsWalked {
      *  record whose components cannot be had is a node holding nothing. */
     private static RecordComponent[] components(Record r, ValueOwnership ownership) {
         try {
-            return r.getClass().getRecordComponents();
-        } catch (LinkageError e) {
-            ownership.readFailed(r, e);
+            return (RecordComponent[]) ownership.read(r, () -> r.getClass().getRecordComponents());
+        } catch (ValueOwnership.NotRead _) {
             return new RecordComponent[0];
         }
     }

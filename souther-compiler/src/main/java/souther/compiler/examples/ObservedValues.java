@@ -169,11 +169,9 @@ final class ObservedValues {
 
     private static Object read(Object live, String name, ValueOwnership ownership) {
         try {
-            return GeneratedClasses.accessor(live.getClass(), name).invoke(live);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            // The value may be one a supplied implementation answered, and resolving an accessor
-            // can raise a link failure unwrapped. Whose class it is decides what that means.
-            ownership.readFailed(live, e);
+            return ownership.read(live,
+                    () -> GeneratedClasses.accessor(live.getClass(), name).invoke(live));
+        } catch (ValueOwnership.NotRead _) {
             return FAILED;
         }
     }

@@ -2,8 +2,11 @@ package souther.compiler.execute;
 
 import souther.compiler.ast.Hir;
 import souther.compiler.check.BoundaryInput;
+import souther.compiler.check.BoundaryOutput;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.Type;
+
+import java.util.Optional;
 
 /**
  * Whether a value composed elsewhere can be built at a module's boundary.
@@ -39,6 +42,21 @@ public interface BoundaryValues {
     Built build(BoundaryInput at, Hir.Expr fixture);
 
     /**
+     * What building the value as what a dependency answers came to: what was built, or why nothing
+     * was.
+     *
+     * <p>Built the way a run builds what a row stands the dependency in with, so a value admitted
+     * here is one a run can be handed. Apart from {@link #build} because what a behavior answers
+     * with may be one of several types nobody named together, which no input is.
+     *
+     * <p>Says nothing of what the dependency's {@code ensures} asks. That is about a call, and is
+     * asked where the stand-in is called.
+     *
+     * <p>Throws {@link LinkageError} where the runtime is absent, as {@link #build} does.
+     */
+    Built buildAnswer(BoundaryOutput answered, Hir.Expr fixture);
+
+    /**
      * What the decoder of {@code type} says of the value on its own, not put inside anything.
      *
      * <p>The same decoder a value of that type goes through wherever it stands, so a value it refuses
@@ -47,32 +65,31 @@ public interface BoundaryValues {
      * returned with the answer, read the way a built row's input is, so a caller that needs the value
      * a fixture stands for does not read the fixture itself.
      *
+     * <p>Empty where the type is not one a value is decoded as on its own — an optional, a tuple, a
+     * function — so nothing was asked. Not a refusal: such a type is decoded by the value that holds
+     * it.
+     *
      * <p>Throws {@link LinkageError} where the runtime is absent, as {@link #build} does.
      */
-    OnItsOwn buildAlone(Type type, Hir.Expr fixture);
+    Optional<Built> buildAlone(Type type, Hir.Expr fixture);
 
-    /** What came of building one value as its own type. */
-    sealed interface OnItsOwn {
-
-        /** It built, and this is what it came to: the value a row holding it would carry. */
-        record Built(ObservedValue observed) implements OnItsOwn {}
-
-        record Refused() implements OnItsOwn {}
-
-        /**
-         * The type is not one a value is decoded as on its own — an optional, a tuple, a function —
-         * so nothing was asked. Not a refusal: such a type is decoded by the value that holds it.
-         */
-        record NoDecoderOfItsOwn() implements OnItsOwn {}
-    }
-
-    /** What came of building one value. */
+    /**
+     * What came of building one value. Never this compiler failing: what it generated not being as
+     * it made it says nothing about the value, and is thrown.
+     */
     sealed interface Built {
 
         /** It built, and this is what it came to. */
         record Value(ObservedValue observed) implements Built {}
 
-        /** It did not, and why. Never a claim that no value of the shape can be built. */
+        /** The value is refused, and why. Never a claim that no value of the shape can be built. */
         record Refused(String why) implements Built {}
+
+        /**
+         * The building ran out before the decoder answered — of the stack, or of the platform's
+         * room. Not a refusal: a refusal is a proof about the value and every one holding it, and a
+         * platform with more to give might build it.
+         */
+        record RanOut() implements Built {}
     }
 }

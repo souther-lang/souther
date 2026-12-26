@@ -121,10 +121,7 @@ public final class DoesNotComeBack {
                 try {
                     return new Outcome.Finished<>(body.call());
                 } catch (Throwable cause) {
-                    // Everything the worker could have thrown, as the build's deadline hands it over:
-                    // `ExampleStatements` reads a `NoClassDefFoundError` as this host having no
-                    // runtime, and would never see one that came past this instead of through it.
-                    return new Outcome.Threw<>(cause);
+                    return Outcome.endedBy(cause);   // as the build's deadline reads it
                 }
             }
         };
@@ -151,12 +148,12 @@ public final class DoesNotComeBack {
             @Override
             public <T> Outcome<T> given(Work work, java.util.concurrent.Callable<T> body) {
                 if (which.test(work)) {
-                    return new Outcome.Threw<>(thrown);
+                    return Outcome.endedBy(thrown);
                 }
                 try {
                     return new Outcome.Finished<>(body.call());
                 } catch (Throwable cause) {
-                    return new Outcome.Threw<>(cause);
+                    return Outcome.endedBy(cause);
                 }
             }
         };

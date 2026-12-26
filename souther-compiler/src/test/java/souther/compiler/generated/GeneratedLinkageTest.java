@@ -3,17 +3,22 @@ package souther.compiler.generated;
 import org.junit.jupiter.api.Test;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.evaluate.EvaluationContext;
-import souther.compiler.evaluate.StepLimitExceeded;
+import souther.compiler.evaluate.RanShort;
 import souther.compiler.examples.Deadline;
 import souther.compiler.examples.ImplementationNotReached;
 import souther.compiler.examples.InvocationFailure;
 import souther.compiler.execute.jvm.JvmDeadlines;
+import souther.compiler.observe.Shortage;
+import souther.runtime.ConstraintViolation;
+import souther.runtime.OutOfRoom;
 
 import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -70,11 +75,11 @@ class GeneratedLinkageTest {
                 new NoClassDefFoundError("souther/runtime/Sets"))));
     }
 
-    /** An initializer that threw is the evaluated code failing; what it failed with is its cause. */
+    /** An initializer that failed is not the class failing to link, unless its cause is. */
     @Test
     void anInitializerThatThrewIsReadByItsCause() {
         assertDoesNotThrow(() -> GeneratedLinkage.rejectDefect(
-                new ExceptionInInitializerError(new IllegalStateException("a value that does not hold"))));
+                new ExceptionInInitializerError(new IllegalStateException("what it threw"))));
         assertDoesNotThrow(() -> GeneratedLinkage.rejectDefect(new InvocationTargetException(
                 new ExceptionInInitializerError(new StackOverflowError()))));
         assertThrows(GeneratedLinkage.GeneratedClassDefect.class, () -> GeneratedLinkage.rejectDefect(
@@ -121,10 +126,26 @@ class GeneratedLinkageTest {
                 () -> InvocationFailure.ofGeneratedCode(wrong));
         assertSame(wrong, defect.getCause());
 
-        InvocationFailure ended = InvocationFailure.ofGeneratedCode(new StackOverflowError());
-        assertInstanceOf(StackOverflowError.class, ended.getCause());
-        assertDoesNotThrow(() -> InvocationFailure.ofGeneratedCode(
-                new NoClassDefFoundError("Could not initialize class repro.Values")));
+        ConstraintViolation abort = new ConstraintViolation("a rule");
+        assertSame(abort, InvocationFailure.ofGeneratedCode(abort).getCause());
+    }
+
+    /** What no reader of a carrier can make anything of is raised to whoever can, whichever way the
+     *  code was called. */
+    @Test
+    void theHostNotBeingAbleToRunTheCodeIsNotSomethingItEndedWith() {
+        for (Error each : List.of(new OutOfMemoryError(),
+                new NoClassDefFoundError("souther/runtime/Sets"))) {
+            assertSame(each, assertThrows(each.getClass(), () -> InvocationFailure.calling("x", () -> {
+                throw each;
+            })));
+            assertSame(each, assertThrows(each.getClass(), () -> InvocationFailure.calling("x", () -> {
+                throw new InvocationTargetException(each);
+            })));
+        }
+        OutOfMemoryError memory = new OutOfMemoryError();
+        assertSame(memory, assertThrows(OutOfMemoryError.class, () -> new InvocationFailure(memory)),
+                "nor is it something a supplied implementation ended with");
     }
 
     /** A carrier found above a defect is not what hides it: the walk goes outward in. */
@@ -135,8 +156,9 @@ class GeneratedLinkageTest {
         ours.initCause(carried);
         assertThrows(GeneratedLinkage.GeneratedClassDefect.class,
                 () -> GeneratedLinkage.rejectDefect(ours));
-        assertDoesNotThrow(() -> new Deadline.Outcome.Threw<>(carried),
-                "work that ended in a supplied implementation's failure has an outcome to read");
+        assertSame(carried, assertThrows(InvocationFailure.class,
+                () -> Deadline.Outcome.endedBy(carried)),
+                "a supplied implementation's failure is raised as it was carried");
     }
 
     @Test
@@ -148,10 +170,10 @@ class GeneratedLinkageTest {
         assertFalse(GeneratedLinkage.runtimeAbsent(null));
     }
 
-    /** The outcome of work that was given a deadline is received by six readers, each of which used
-     * to decide for itself what a link failure out of the worker was. */
+    /** Running short is the one way of ending by a throw that is an outcome of the work, and its
+     * readers classify nothing: a link failure and this code being wrong are raised to them. */
     @Test
-    void workThatEndedInALinkFailureHasNoOutcomeToRead() {
+    void onlyRunningShortIsAnOutcomeOfWorkThatThrew() {
         VerifyError wrong = new VerifyError("Bad type on operand stack");
         SourcePos at = new SourcePos(1, 1);
         Deadline deadline = JvmDeadlines.of(Duration.ofSeconds(30));
@@ -163,25 +185,29 @@ class GeneratedLinkageTest {
                 }));
         assertSame(wrong, defect.getCause());
 
+        IllegalStateException ours = new IllegalStateException("this compiler's own");
+        assertSame(ours, assertThrows(IllegalStateException.class,
+                () -> deadline.given(new Deadline.Work.Table("t", at), () -> {
+                    throw ours;
+                })));
+
         Deadline.Outcome<Object> stopped = deadline.given(new Deadline.Work.Table("t", at), () -> {
-            throw new IllegalStateException("a value that does not hold");
+            throw new InvocationTargetException(new OutOfRoom("a number"));
         });
-        assertInstanceOf(Deadline.Outcome.Threw.class, stopped);
+        assertEquals(Shortage.ROOM,
+                assertInstanceOf(Deadline.Outcome.CameShort.class, stopped).how().of());
     }
 
-    /** A catch that turns a failure into "this value cannot be built" asks this, and so reads
-     * neither a stop nor a class that does not link as the value. */
+    /** What is about to be carried as something the code ended with is asked this first, and so is
+     * neither a stop nor a defect already found. */
     @Test
-    void aFailureThatSaysNothingAboutTheValueIsRaisedAsItself() {
-        VerifyError wrong = new VerifyError("Bad type on operand stack");
-        assertThrows(GeneratedLinkage.GeneratedClassDefect.class,
-                () -> EvaluationContext.rethrowUnlessAboutTheValue(new InvocationTargetException(wrong)));
-        assertSame(StepLimitExceeded.INSTANCE, assertThrows(StepLimitExceeded.class,
-                () -> EvaluationContext.rethrowUnlessAboutTheValue(
-                        new InvocationTargetException(StepLimitExceeded.INSTANCE))));
-        assertDoesNotThrow(() -> EvaluationContext.rethrowUnlessAboutTheValue(
-                new IllegalStateException("a value that cannot be built")));
-        assertDoesNotThrow(() -> EvaluationContext.rethrowUnlessAboutTheValue(
+    void aStopIsNotSomethingAnApplicationEndedWith() {
+        assertEquals(Shortage.STACK, assertThrows(RanShort.class,
+                () -> new InvocationFailure(new InvocationTargetException(new StackOverflowError())))
+                .of());
+        assertDoesNotThrow(() -> EvaluationContext.passOn(
+                new IllegalStateException("what the applied code raised")));
+        assertDoesNotThrow(() -> EvaluationContext.passOn(
                 new NoClassDefFoundError("souther/runtime/Sets")));
     }
 
@@ -190,21 +216,17 @@ class GeneratedLinkageTest {
     @Test
     void onlyTheRuntimeBeingAbsentLetsACatchGoOn() {
         assertDoesNotThrow(() -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(
-                new InvocationTargetException(new NoClassDefFoundError("souther/runtime/Sets"))));
+                new NoClassDefFoundError("souther/runtime/Sets")));
 
         ExceptionInInitializerError initializer = new ExceptionInInitializerError(
                 new IllegalStateException("a static that did not hold"));
-        IllegalStateException raised = assertThrows(IllegalStateException.class,
-                () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(initializer));
-        assertSame(initializer, raised.getCause(), "what the initializer threw is kept");
-
-        assertThrows(IllegalStateException.class, () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(
-                new NoClassDefFoundError("Could not initialize class repro.Values")));
+        assertSame(initializer, assertThrows(GeneratedLinkage.GeneratedClassDefect.class,
+                () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(initializer)).getCause(),
+                "what the initializer threw is kept");
         assertThrows(GeneratedLinkage.GeneratedClassDefect.class,
                 () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(new VerifyError("x")));
-        assertSame(StepLimitExceeded.INSTANCE, assertThrows(StepLimitExceeded.class,
-                () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(
-                        new ExceptionInInitializerError(StepLimitExceeded.INSTANCE))));
+        assertThrows(RanShort.class, () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(
+                new ExceptionInInitializerError(new OutOfRoom("a number"))));
     }
 
     /** For the catch that cannot say whose a failure is: it finds a defect something below judged,

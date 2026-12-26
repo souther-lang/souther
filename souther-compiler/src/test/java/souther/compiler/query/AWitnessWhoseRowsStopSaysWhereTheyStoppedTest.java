@@ -7,12 +7,14 @@ import souther.compiler.DocumentShape;
 import souther.compiler.coverage.ConditionOutcomeSite;
 import souther.compiler.coverage.CoverageSites;
 import souther.compiler.diag.SourceRendering;
+import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.execute.RunStop;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.observe.WorkFigure;
 import souther.compiler.partition.CountWitnesses;
 import souther.compiler.partition.WhereARunStopped;
 import souther.compiler.report.AdequacyReport;
@@ -176,6 +178,22 @@ class AWitnessWhoseRowsStopSaysWhereTheyStoppedTest {
             }
         }
         assertEquals(List.of(JSON.readTree(ENSURES_STOP)), stopped);
+    }
+
+    /** Runs that spent their steps stopped nowhere in the model, and a run allowed more may be the
+     *  witness, so what they stopped at is a figure of the search. */
+    @Test
+    void theSearchNamesTheStepsTheRunsOfItsRowsSpent() {
+        Compilation compilation = Compilation.ofSources(List.of(model("")), ModulePath.EMPTY)
+                .withEvaluationPolicy(EvaluationPolicy.of(1));
+        compilation.measure(Adequacy.Asked.fullReport());
+        // The rows written spend their steps too, and are refused for it.
+        CountWitnesses.Sought sought = sought(ACompiledModel.refusedWith(
+                List.of("E1910", "E1910", "E1910"), compilation));
+
+        assertEquals(Optional.empty(), sought.found());
+        assertEquals(Set.of(WorkFigure.EVALUATION_STEPS.at(1)), sought.stoppedAt());
+        assertEquals(Set.of(), sought.runsStopped());
     }
 
     /** The control: without the ensures the same search finds its witness, and no run stopped. */

@@ -1,11 +1,11 @@
 package souther.compiler.examples;
 
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.codegen.Backend;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
@@ -59,31 +59,24 @@ final class OperandRunner {
         }
     };
 
-    /** Runs the method emitted under {@code emittedAs}, answering with the value it computed. */
+    /**
+     * Runs the method emitted under {@code emittedAs}, answering with the value it computed.
+     *
+     * @throws GeneratedClassDefect where the method is not there or cannot be called. The operand
+     *                              was compiled, so that is this compiler's output not being what
+     *                              it was made as, and nothing about the value
+     */
     Object run(String emittedAs) {
         Method method;
         try {
             Class<?> fns = GeneratedClasses.load(loader, new GeneratedClass.Helpers(module));
             method = OPERANDS.get(fns).get(Backend.helperMethod(emittedAs));
-        } catch (ClassNotFoundException _) {
-            throw FixtureException.nothingWasEmittedFor();
+        } catch (ClassNotFoundException e) {
+            throw new GeneratedClassDefect("the values `" + module + "` computes are in no class", e);
         }
         if (method == null) {
-            throw FixtureException.nothingWasEmittedFor();
+            throw new GeneratedClassDefect("no method was emitted as `" + emittedAs + "`", null);
         }
-        try {
-            return method.invoke(null);
-        } catch (InvocationTargetException ite) {
-            // What the generated code ended with, carried out as it came. What it means — whether
-            // the evaluation went over its budget, whether the stack ran out, whether the value the
-            // row wanted simply is not there — is read where the row is evaluated, which is what
-            // holds the phase and the position to say it against. A class of this compile that will
-            // not link is not something the evaluation ended with, and is said before it is carried.
-            throw InvocationFailure.ofGeneratedCode(ite.getCause());
-        } catch (ReflectiveOperationException e) {
-            // Not the generated program failing: this compiler could not reach its own output.
-            throw new FixtureException(
-                    "the value the row writes could not be called: " + e.getMessage());
-        }
+        return InvocationFailure.calling(emittedAs, () -> method.invoke(null));
     }
 }

@@ -109,8 +109,9 @@ class AValueOfAnotherBuildWhoseClassWillNotLinkIsNotThisCompilesDefectTest {
                 () -> GeneratedLinkage.rejectDefect(new VerifyError("Bad type on operand stack")));
 
         GeneratedClassDefect again = assertThrows(GeneratedClassDefect.class,
-                () -> ValueOwnership.none().readFailed(new Object(),
-                        new InvocationTargetException(found)));
+                () -> ValueOwnership.none().read(new Object(), () -> {
+                    throw new InvocationTargetException(found);
+                }));
         assertSame(found, again);
     }
 

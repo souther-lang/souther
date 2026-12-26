@@ -5,8 +5,10 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.BoundaryInput;
+import souther.compiler.check.BoundaryOutput;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.execute.BoundaryValues;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.partition.FixtureTemplate;
 import souther.compiler.types.FixtureReferenceOrigin;
@@ -18,6 +20,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -116,6 +119,25 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
     }
 
     /**
+     * What a dependency answers with is kept the same way, by the type answered with and the text,
+     * and apart from the same type at an input.
+     */
+    @Test
+    void whatADependencyAnswersWithIsBuiltOnceForEachTypeAndValue() {
+        Counting source = new Counting(new BoundaryValues.Built.Refused("not this one"));
+        FixturesAtTheBoundary remembered = FixturesAtTheBoundary.remembering(source);
+        BoundaryOutput number = new BoundaryOutput.Scalar(LeafScalar.INT);
+
+        BoundaryValues.Built first = remembered.buildAnswer(number, seven());
+        assertSame(first, remembered.buildAnswer(number, seven()));
+        remembered.buildAnswer(number, FixtureTemplate.integer(8));
+        remembered.buildAnswer(new BoundaryOutput.Scalar(LeafScalar.STRING), seven());
+        remembered.build(INT, seven());
+
+        assertEquals(4, source.asked.size(), "one answer per type and value");
+    }
+
+    /**
      * And the classes a module's values are built against are asked this way.
      *
      * <p>Built again on every asking, the same fixture would come back as a new value each time — an
@@ -133,8 +155,12 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
 
                 behavior read : (x: Int) -> Ok
                 behavior charge : (a: Amount) -> Ok
+                behavior price : () -> Amount
+
+                data Pair = { a: Int, b: Int }
+                behavior add : (p: Pair) -> Ok
                 """, "Main");
-        ACompiledModel.compiles(compilation);
+        ACompiledModel.checks(compilation);
         FixturesAtTheBoundary building = Adequacy.constructing(compilation.db(), "g");
         assertNotNull(building, "the module has classes to build against");
 
@@ -155,6 +181,19 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         assertSame(named, building.build(amount,
                 FixtureTemplate.named(standard, new FixtureReferenceOrigin(1))),
                 "and another occurrence of the name is the same value to ask about");
+        assertInstanceOf(BoundaryValues.Built.Refused.class,
+                building.build(compilation.signatures("g").get("add").ins().get(0),
+                        FixtureTemplate.named(standard, new FixtureReferenceOrigin(0))),
+                "a number where an object is read is a value refused, and not the decoder failing");
+
+        // A name no class holds a value for is not a value refused: it is this compiler
+        // disagreeing with itself, and is no answer about the value to be kept.
+        FixtureTemplate unmade = FixtureTemplate.named(
+                new ReachName.Own(new ValueName.Helper("g", "unmade")), new FixtureReferenceOrigin(0));
+        assertThrows(GeneratedClassDefect.class, () -> building.build(amount, unmade));
+        assertThrows(GeneratedClassDefect.class, () -> building.buildAnswer(
+                compilation.signatures("g").get("price").out(), unmade));
+        assertThrows(GeneratedClassDefect.class, () -> building.buildAlone(amount.type(), unmade));
     }
 
     /**
@@ -168,21 +207,36 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         Counting source = new Counting(new BoundaryValues.Built.Refused("not this one"));
         FixturesAtTheBoundary remembered = FixturesAtTheBoundary.remembering(source);
 
-        BoundaryValues.OnItsOwn first = remembered.buildAlone(Type.INT, seven());
-        assertEquals(first, remembered.buildAlone(Type.INT, seven()));
+        Optional<BoundaryValues.Built> first = remembered.buildAlone(Type.INT, seven());
+        assertSame(first, remembered.buildAlone(Type.INT, seven()));
         remembered.buildAlone(Type.INT, FixtureTemplate.integer(8));
         remembered.buildAlone(Type.STRING, seven());
 
-        assertEquals(new BoundaryValues.OnItsOwn.Refused(), first);
         assertEquals(3, source.asked.size(), "one answer per type and value");
+    }
+
+    /** A building that ran out found nothing out about the value, whichever way it was asked. */
+    @Test
+    void aBuildingThatRanOutIsAskedAgain() {
+        Counting source = new Counting(new BoundaryValues.Built.RanOut());
+        FixturesAtTheBoundary remembered = FixturesAtTheBoundary.remembering(source);
+
+        for (int again = 0; again < 2; again++) {
+            remembered.build(INT, seven());
+            remembered.buildAnswer(new BoundaryOutput.Scalar(LeafScalar.INT), seven());
+            remembered.buildAlone(Type.INT, seven());
+        }
+
+        assertEquals(6, source.asked.size());
     }
 
     /**
      * A module's classes say which values a declared type refuses on its own, and say nothing of a
-     * type nothing decodes on its own.
+     * type nothing decodes on its own, nor of a value whose building ran out.
      *
      * <p>The second is what keeps an optional field's {@code None} on offer: an optional is decoded
-     * by the record holding it, and asked about alone it has no decoder to refuse anything.
+     * by the record holding it, and asked about alone it has no decoder to refuse anything. The
+     * third is kept apart because a value refused alone is dropped from every value it could be in.
      */
     @Test
     void theClassesOfAModuleSayWhatADeclaredTypeRefusesOnItsOwn() {
@@ -192,10 +246,13 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
                 data Ok
                 data Code = String
                     invariant String.matches("[A-Z]{3}", value)
+                data Places = Int
+                    invariant Decimal.round(value, HALF_UP, 1.5m) > 0.0m
 
                 behavior read : (c: Code) -> Ok
+                behavior round : (p: Places) -> Ok
                 """, "Main");
-        ACompiledModel.compiles(compilation);
+        ACompiledModel.checks(compilation);
         FixturesAtTheBoundary building = Adequacy.constructing(compilation.db(), "g");
         assertNotNull(building, "the module has classes to build against");
         Type.Ref code = assertInstanceOf(Type.Ref.class,
@@ -203,20 +260,29 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         TypeReachName.Written written = assertInstanceOf(TypeReachName.Written.class,
                 RuleReadings.of(compilation, "g").symbols().scope().reach(code.name()));
 
-        BoundaryValues.OnItsOwn.Built admitted = assertInstanceOf(BoundaryValues.OnItsOwn.Built.class,
-                building.buildAlone(code,
-                        FixtureTemplate.newtype(written, FixtureTemplate.string("ABC"))));
+        BoundaryValues.Built.Value admitted = assertInstanceOf(BoundaryValues.Built.Value.class,
+                building.buildAlone(code, FixtureTemplate.newtype(written,
+                        FixtureTemplate.string("ABC"))).orElseThrow());
         assertEquals(new ObservedValue.Text("ABC"), assertInstanceOf(ObservedValue.Constructed.class,
                 admitted.observed()).field("value"), "the value it built is the one a row would carry");
-        assertEquals(new BoundaryValues.OnItsOwn.Refused(), building.buildAlone(code,
-                FixtureTemplate.newtype(written, FixtureTemplate.string("x"))));
-        assertEquals(new BoundaryValues.OnItsOwn.NoDecoderOfItsOwn(),
+        assertInstanceOf(BoundaryValues.Built.Refused.class, building.buildAlone(code,
+                FixtureTemplate.newtype(written, FixtureTemplate.string("x"))).orElseThrow());
+        assertEquals(Optional.empty(),
                 building.buildAlone(Type.option(code),
                         FixtureTemplate.newtype(written, FixtureTemplate.string("x"))));
         assertThrows(IllegalStateException.class,
                 () -> building.buildAlone(Type.var("a"), FixtureTemplate.string("x")),
                 "a type variable reaching a fixture is this compiler disagreeing with itself,"
                         + " and is not read as a type nothing decodes");
+
+        Type.Ref places = assertInstanceOf(Type.Ref.class,
+                compilation.signatures("g").get("round").ins().get(0).type());
+        assertEquals(Optional.of(new BoundaryValues.Built.RanOut()), building.buildAlone(places,
+                FixtureTemplate.newtype(assertInstanceOf(TypeReachName.Written.class,
+                                RuleReadings.of(compilation, "g").symbols().scope()
+                                        .reach(places.name())),
+                        FixtureTemplate.integer(5_000_000_000L))),
+                "a rule that ran out of room refused nothing");
     }
 
     private static FixtureTemplate seven() {
@@ -236,7 +302,16 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
 
         @Override
         public Built build(BoundaryInput at, Hir.Expr fixture) {
-            asked.add(at + " " + fixture);
+            return said(at + " " + fixture);
+        }
+
+        @Override
+        public Built buildAnswer(BoundaryOutput answered, Hir.Expr fixture) {
+            return said("answered " + answered + " " + fixture);
+        }
+
+        private Built said(String of) {
+            asked.add(of);
             if (answer == null) {
                 throw new LinkageError("no runtime");
             }
@@ -244,13 +319,8 @@ class AValueIsBuiltOnceHoweverManyPointsAskAboutItTest {
         }
 
         @Override
-        public OnItsOwn buildAlone(Type type, Hir.Expr fixture) {
-            asked.add(Type.show(type) + " " + fixture);
-            return switch (answer) {
-                case null -> throw new LinkageError("no runtime");
-                case Built.Value(var observed) -> new OnItsOwn.Built(observed);
-                case Built.Refused _ -> new OnItsOwn.Refused();
-            };
+        public Optional<Built> buildAlone(Type type, Hir.Expr fixture) {
+            return Optional.of(said(Type.show(type) + " " + fixture));
         }
     }
 }

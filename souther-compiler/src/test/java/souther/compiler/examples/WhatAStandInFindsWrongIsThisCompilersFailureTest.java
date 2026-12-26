@@ -10,6 +10,7 @@ import souther.compiler.types.ValueName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -39,6 +40,15 @@ class WhatAStandInFindsWrongIsThisCompilersFailureTest {
                 depends on convert
             let top (a, b, convert) = convert(a, b)
             """;
+
+    /** An operand was compiled, so its method not being there says nothing of the value it writes. */
+    @Test
+    void anOperandNoMethodWasEmittedForIsThisCompilersFailure() {
+        OperandRunner operands = new OperandRunner("probe.defect",
+                new MemoryClassLoader(Map.of(), getClass().getClassLoader()));
+
+        assertThrows(GeneratedClassDefect.class, () -> operands.run("unmade"));
+    }
 
     /** A stand-in answering a value of another type than the method it answers returns. */
     @Test

@@ -4,5 +4,5 @@
 example packBox
 // fills bars: 9 <= x <= 20 at bars
 // fills straws: 17 <= x <= 20 at straws
-// stops at the guard at packing.sou:34:5 looking for `straws: 17 <= x <= 20 at straws` with `bars: 9 <= x <= 20 at bars`, and no row was found that goes past it — way 1 past it: the walk over what could stand there put no value forward, so nothing was built and nothing was refused
+// stops at the guard at packing.sou:34:5 looking for `straws: 17 <= x <= 20 at straws` with `bars: 9 <= x <= 20 at bars`, and no row was found that goes past it — way 1 past it: no row composed for it was seen reaching it, which does not make it unreachable
     | (Straws(17), Bars(9)) -> <?>

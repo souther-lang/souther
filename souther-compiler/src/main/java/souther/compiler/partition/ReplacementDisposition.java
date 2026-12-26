@@ -137,7 +137,7 @@ public sealed interface ReplacementDisposition {
          *  it had not composed. */
         A_FIGURE_OF_THE_COMPOSING,
         /** A run the search asked for did not come back with an answer: it ran past what a run may
-         *  spend, or the rewrite could not be run. */
+         *  spend, the rewrite could not be run, or building a value of a row ran out. */
         A_RUN_DID_NOT_COME_BACK,
         /** A candidate was refused by the rule of the position it stands at, and the values the
          *  rule admits are not read to find others. */

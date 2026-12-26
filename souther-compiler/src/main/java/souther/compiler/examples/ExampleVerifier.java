@@ -37,9 +37,8 @@ import souther.compiler.diag.msg.ExampleMessage;
 import souther.compiler.diag.msg.Message;
 import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.Supporting;
-import souther.compiler.evaluate.DepthLimitExceeded;
 import souther.compiler.evaluate.EvaluationContext;
-import souther.compiler.evaluate.StepLimitExceeded;
+import souther.compiler.evaluate.RanShort;
 import souther.runtime.Values;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.observe.Asserted;
@@ -79,7 +78,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -429,22 +427,8 @@ public final class ExampleVerifier {
      * that already has one.
      */
     StandinObservation observe(String behavior, StandinEntry entry) {
-        // Through the run's deadline, as a row is — which is what decides where the work runs and
-        // what bounds it, and is the same answer for both. An observation reaching the applied code
-        // by a different route would be the binding meaning two things again.
-        return switch (deadline.given(new Deadline.Work.Table(behavior, entry.at()),
-                () -> observing(behavior, entry))) {
-            case Deadline.Outcome.Finished(StandinObservation observed) -> observed;
-            case Deadline.Outcome.Overran(Runnable abandon) -> {
-                abandon.run();
-                yield new StandinObservation.Unobserved(
-                        new StandinObservation.Reason.TheObservationRanOut(
-                                "the observation did not answer within "
-                                        + within(deadline) + "ms of this compile's own time"));
-            }
-            case Deadline.Outcome.Threw(Throwable cause) ->
-                    new StandinObservation.Unobserved(whatTheWorkerThrew(cause));
-        };
+        return observed(new Deadline.Work.Table(behavior, entry.at()),
+                () -> observing(behavior, entry), StandinObservation.Unobserved::new);
     }
 
     /**
@@ -460,26 +444,10 @@ public final class ExampleVerifier {
     /**
      * What the bound implementation answered for {@code row}'s inputs, held to what {@code behavior}
      * declares of what it answers and to nothing the row records.
-     *
-     * <p>Through the run's deadline, as a row and a stand-in's entry are, and for that reason: the
-     * binding decides where applied code runs and what bounds it, and a third route to it would be
-     * the binding meaning three things.
      */
     ContractObservation contractOnly(String behavior, Hir.ExampleRow row) {
-        return switch (deadline.given(
-                new Deadline.Work.WholeRow(behavior, row.pos(), row.identity()),
-                () -> checkingContract(behavior, row))) {
-            case Deadline.Outcome.Finished(ContractObservation observed) -> observed;
-            case Deadline.Outcome.Overran(Runnable abandon) -> {
-                abandon.run();
-                yield new ContractObservation.Unobserved(
-                        new StandinObservation.Reason.TheObservationRanOut(
-                                "the observation did not answer within "
-                                        + within(deadline) + "ms of this compile's own time"));
-            }
-            case Deadline.Outcome.Threw(Throwable cause) ->
-                    new ContractObservation.Unobserved(whatTheWorkerThrew(cause));
-        };
+        return observed(new Deadline.Work.WholeRow(behavior, row.pos(), row.identity()),
+                () -> checkingContract(behavior, row), ContractObservation.Unobserved::new);
     }
 
     private ContractObservation checkingContract(String behavior, Hir.ExampleRow row) {
@@ -534,8 +502,8 @@ public final class ExampleVerifier {
         // one.
         Object answered;
         try {
-            answered = applies.applying(List.of())
-                    .to(handed(fixtures, target, args, sig.ins()));
+            answered = projected(behavior, applies.applying(List.of())
+                    .to(handed(fixtures, target, args, sig.ins())), sig.outputType());
         } catch (InvocationFailure f) {
             return new ContractObservation.Unobserved(
                     new StandinObservation.Reason.TheInvocationAborted(
@@ -549,7 +517,6 @@ public final class ExampleVerifier {
                     new StandinObservation.Reason.AValueCouldNotCross(
                             String.valueOf(fe.getMessage())));
         }
-        answered = projected(behavior, answered, sig.outputType());
         // Into this compile's classes before the check, for the reason
         // `keepsWhatIsDeclaredOfWhatItAnswered` does it: the emitted check guards each rule with an
         // `instanceof` against the class this compile emitted, so an answer of another loader's
@@ -587,39 +554,25 @@ public final class ExampleVerifier {
     }
 
     /**
-     * What an observation makes of what its worker threw.
+     * What {@code observing} observed, or what {@code unobserved} makes of its having run out.
      *
-     * <p>The same cut a row makes, and for the reason a row makes it. {@code Threw} says the work
-     * ended with a throwable and nothing more, so taking all of them for "it ran out" would turn a
-     * defect in this machinery into an ordinary answer about a stand-in — a reader would be told the
-     * two could not be compared where in fact this code failed. What the implementation itself threw
-     * never arrives here: it is {@link InvocationFailure} and was already answered.
-     *
-     * <p>Answers the reason and not an observation, so both faces wrap it in their own. Answering one
-     * face's type and casting it in the other is a narrowing nothing checks, and it holds only while
-     * this has the one arm it has today.
+     * <p>Through the run's deadline, as a row is — which is what decides where the work runs and
+     * what bounds it, and is the same answer for both. An observation reaching the applied code by a
+     * different route would be the binding meaning two things.
      */
-    private static StandinObservation.Reason whatTheWorkerThrew(Throwable cause) {
-        FailurePhase overspent = overspending(cause);
-        if (overspent != null) {
-            return new StandinObservation.Reason.TheObservationRanOut(
-                    "the observation went through more than " + overspent + " allows");
-        }
-        if (cause instanceof StackExhaustedException || cause instanceof StackOverflowError) {
-            return new StandinObservation.Reason.TheObservationRanOut(
-                    "the observation ran out of stack");
-        }
-        if (cause instanceof CancellationException) {
-            // Said of an observation and not of a stand-in's entry: a contract check comes through
-            // here as well, and naming one of the two callers would report the other's cancellation
-            // as something it is not.
-            throw new CancellationException(
-                    "interrupted while making an observation");
-        }
-        if (cause instanceof RuntimeException re) {
-            throw re;
-        }
-        throw new IllegalStateException(cause);
+    private <T> T observed(Deadline.Work work, Callable<T> observing,
+                           Function<StandinObservation.Reason, T> unobserved) {
+        return switch (deadline.given(work, observing)) {
+            case Deadline.Outcome.Finished(T observed) -> observed;
+            case Deadline.Outcome.Overran(Runnable abandon) -> {
+                abandon.run();
+                yield unobserved.apply(new StandinObservation.Reason.TheObservationRanOut(
+                        "the observation did not answer within " + within(deadline)
+                                + "ms of this compile's own time"));
+            }
+            case Deadline.Outcome.CameShort(RanShort how) -> unobserved.apply(
+                    new StandinObservation.Reason.TheObservationRanOut(how.getMessage()));
+        };
     }
 
     private StandinObservation observing(String behavior, StandinEntry entry) {
@@ -671,8 +624,8 @@ public final class ExampleVerifier {
         }
         Object answered;
         try {
-            answered = applies.applying(List.of())
-                    .to(handed(fixtures, target, args, sig.ins()));
+            answered = projected(behavior, applies.applying(List.of())
+                    .to(handed(fixtures, target, args, sig.ins())), sig.outputType());
         } catch (InvocationFailure f) {
             return new StandinObservation.Unobserved(
                     new StandinObservation.Reason.TheInvocationAborted(
@@ -686,7 +639,6 @@ public final class ExampleVerifier {
                     new StandinObservation.Reason.AValueCouldNotCross(
                             String.valueOf(fe.getMessage())));
         }
-        answered = projected(behavior, answered, sig.outputType());
         return fixtures.holds(stated, answered, sig.outputType())
                 instanceof Verdict.NotHeld(Mismatch differs)
                 ? new StandinObservation.OtherThanStated(entry.stated(),
@@ -1341,16 +1293,19 @@ public final class ExampleVerifier {
             // and a worker reused for the next row would otherwise start where this one left off.
             EvaluationContext.begin(verifier.policy.stepLimit(),
                     verifier.policy.recursionDepthLimit());
+            boolean cameBack = false;
             try {
                 verifier.checkRowNow(fixtures, target, sig, row, mine, state);
-                if (verifier.probes instanceof ProbeImage.Instrumented) {
-                    state.recorded = new RunRecord.Recorded(Probe.snapshot());
-                }
+                cameBack = true;
             } finally {
                 // Read on every way out, not only the one where the row came back. A row stopped by
-                // its budget is the row whose cost is most worth knowing, and reading it after the
-                // call that throws recorded nothing for exactly that row — which then said it had
-                // spent nothing, the same thing a row that never ran says.
+                // its budget is the row whose cost is most worth knowing, and what it went through
+                // of the behavior before it stopped it did go through. One stopped before anything
+                // entered the behavior is no account of the behavior running, and says so.
+                if (verifier.probes instanceof ProbeImage.Instrumented
+                        && (cameBack || state.reached.applied() != null)) {
+                    state.recorded = new RunRecord.Recorded(Probe.snapshot());
+                }
                 state.stepsSpent = EvaluationContext.spent(verifier.policy.stepLimit());
                 EvaluationContext.end();
                 Probe.end();
@@ -1404,9 +1359,9 @@ public final class ExampleVerifier {
          */
         private volatile RowStatement statement = new RowStatement.StoppedBeforeItsValues();
         /** What this row was seen to do, where the classes it ran were generated to say so. Nothing
-         * recorded otherwise, and nothing recorded for a row that did not finish — a snapshot read
-         * from a row still running would be some of what it did rather than what it did, and a row
-         * nobody watched did not pass nowhere. */
+         * recorded otherwise, and nothing recorded for a row given up on — a snapshot read from a
+         * row still running would be some of what it did rather than what it did, and a row nobody
+         * watched did not pass nowhere. */
         private RunRecord recorded = new RunRecord.NoAccount();
         /** What the row cost, in the unit it is held to. Written by the worker when it finishes, so
          * read only for a row that did. */
@@ -1528,14 +1483,26 @@ public final class ExampleVerifier {
                 ran(reached, new Counting.Read(state.stepsSpent, state.recorded)), replaced);
     }
 
+    /** Every rewrite of what the row's recording says it went through: of each arm, and of each walk
+     *  it entered. None where nothing recorded it. */
+    private List<RunRewrite> rewritesOf(RowState state) {
+        if (!(probes instanceof ProbeImage.Instrumented(var _, ArmReplacements replacements,
+                WalkRewrites walks))
+                || !(state.recorded instanceof RunRecord.Recorded(Observation seen))) {
+            return List.of();
+        }
+        List<RunRewrite> rewrites = new ArrayList<>(replacements.through(seen.arms()));
+        rewrites.addAll(walks.through(seen.walks()));
+        return Collections.unmodifiableList(rewrites);
+    }
+
     /**
      * The row run again once per arm it went through and sibling the classes carry there, each with
      * that sibling answering in the arm's place, and once per walk it entered and way the classes
      * can run that walk.
      *
-     * <p>Of every row whose run was recorded, whether or not it answered: the arms it went through
-     * and the walks it entered are what the recording says, and a row that stopped without an
-     * answer may hold under the rewrite, which tells the two apart. Each run is its own piece of
+     * <p>Of every row that ended, whether or not it answered: a row that aborted without an answer
+     * may hold under the rewrite, which tells the two apart. Each run is its own piece of
      * work, after the row's, so that however these go the row's own outcome is what it was.
      *
      * <p>Each run has the row's budget of steps, which is what stops a rewrite that would go round
@@ -1548,16 +1515,9 @@ public final class ExampleVerifier {
      */
     private List<ReplacedRun> replacedRuns(ExampleTarget target, Sig sig, Hir.ExampleRow row,
                                            RowState state) {
-        if (!(probes instanceof ProbeImage.Instrumented(var _, ArmReplacements replacements,
-                WalkRewrites walks))
-                || !(state.recorded instanceof RunRecord.Recorded(Observation seen))) {
-            return List.of();
-        }
-        List<RunRewrite> rewrites = new ArrayList<>(replacements.through(seen.arms()));
-        rewrites.addAll(walks.through(seen.walks()));
         List<ReplacedRun> out = new ArrayList<>();
         boolean givenUp = false;
-        for (RunRewrite each : rewrites) {
+        for (RunRewrite each : rewritesOf(state)) {
             Replacement replaced = Replacement.of(each);
             Optional<ReplacedRun> ran = givenUp ? Optional.empty()
                     : replacedRun(target, sig, row, state.reached, state.disposition, replaced,
@@ -1604,21 +1564,10 @@ public final class ExampleVerifier {
                 abandon.run();
                 yield Optional.empty();
             }
-            case Deadline.Outcome.Threw(Throwable cause) -> {
-                if (cause instanceof CancellationException) {
-                    throw new CancellationException(
-                            "interrupted while evaluating an example of `" + target.name() + "`");
-                }
-                // A budget or the stack running out is the replaced program's to have done, and
-                // says nothing either way about whether the row would notice it.
-                if (RunLimits.reached(cause)) {
-                    yield Optional.of(ranOut(replaced, RunLimits.figureOf(cause, policy)));
-                }
-                if (cause instanceof RuntimeException re) {
-                    throw re;
-                }
-                throw new IllegalStateException(cause);
-            }
+            // Coming short is the replaced program's to have done, and says nothing either way about
+            // whether the row would notice it.
+            case Deadline.Outcome.CameShort(RanShort how) ->
+                    Optional.of(ranOut(replaced, policy.figureOf(how.of())));
         };
     }
 
@@ -1735,135 +1684,58 @@ public final class ExampleVerifier {
                         stated instanceof RowStatement.Stated values ? values.inputs() : List.of(),
                         stated, ran(reached, new Counting.Unread()), List.of()));
             }
-            case Deadline.Outcome.Threw(Throwable cause) -> {
-                // The evaluated code stopped itself, having gone through more than it was allowed.
-                // What it spent is a property of what the row does, so this is the same answer on
-                // every machine — which is the whole reason the code counts rather than the compiler
-                // timing it.
-                FailurePhase overspent = overspending(cause);
-                if (overspent != null) {
-                    out.add(overBudget(row, overspent));
-                    evaluation.state.incomplete(overspent);
-                    rows.add(outcomeOf(target, row, evaluation.state, List.of()));
-                    return;
+            case Deadline.Outcome.CameShort(RanShort how) -> {
+                // Whatever part of the row was being worked out: its values, the behavior, or what
+                // was read of the answer.
+                RowState state = evaluation.state;
+                out.add(cameShort(row, how));
+                state.incomplete(how.of().phase());
+                // None of its rewrites is run. A row that did not finish tells no rewrite from the
+                // program as written, and each run would be held to what this one came short of.
+                List<ReplacedRun> untold = new ArrayList<>();
+                for (RunRewrite each : rewritesOf(state)) {
+                    untold.add(ranOut(Replacement.of(each), policy.figureOf(how.of())));
                 }
-                // Every way the stack can run out arrives here, because everything the worker threw
-                // arrives here. A site that happens to cross a reflection boundary names the helper
-                // it was in; one that does not — a generated decoder, an encoder, the reader's own
-                // walk — says only that it ran out, and both are the same answer about the same
-                // thing. Classifying at the sites instead left the ones with no boundary to cross
-                // falling through as a compiler failure.
-                if (cause instanceof StackExhaustedException nt) {
-                    out.add(stackRanOut(row, nt.getMessage()));
-                    evaluation.state.incomplete(FailurePhase.STACK_EXHAUSTED);
-                    rows.add(outcomeOf(target, row, evaluation.state, List.of()));
-                    return;
-                }
-                if (cause instanceof StackOverflowError) {
-                    out.add(stackRanOut(row, "the evaluation overflowed the stack"));
-                    evaluation.state.incomplete(FailurePhase.STACK_EXHAUSTED);
-                    rows.add(outcomeOf(target, row, evaluation.state, List.of()));
-                    return;
-                }
-                // And so does a run short of the platform's room outside the behavior — a decoder
-                // or an encoder writing a number past what its representation keeps.
-                if (isShortOfRoom(cause)) {
-                    out.add(shortOfRoom(row, cause));
-                    evaluation.state.incomplete(FailurePhase.OUT_OF_ROOM);
-                    rows.add(outcomeOf(target, row, evaluation.state, List.of()));
-                    return;
-                }
-                // Whoever is compiling asked to stop. Nothing is known about this row — no result was
-                // produced and no comparison was made — so this is not a failing example, and
-                // reporting it as one would put a diagnostic on a model that may be correct.
-                if (cause instanceof CancellationException) {
-                    throw new CancellationException(
-                            "interrupted while evaluating an example of `" + target.name() + "`");
-                }
-                if (cause instanceof RuntimeException re) {
-                    throw re;
-                }
-                throw new IllegalStateException(cause);
+                rows.add(outcomeOf(target, row, state, untold));
             }
         }
     }
 
     /**
-     * Which budget {@code cause} says was spent, or null where it says nothing about a budget.
+     * The evaluation came short.
      *
-     * <p>Told apart here rather than at each place code runs, because what an author does about the
-     * two is not the same: a loop that will not stop is bounded or made structural, and a recursion
-     * that goes too deep is made to recurse on a part of its argument.
+     * <p>What this says is what was established and no more: the evaluation did not finish. Whether
+     * the model terminates is a different question and this cannot answer it — a `partial` recursion
+     * that never stops reaches a limit, and so does one that would have stopped a hundred steps
+     * later.
      *
-     * <p>Read off what {@link EvaluationContext#overspent} finds, wherever in the causes it is. An
-     * evaluation given up on spent no budget: it is the deadline's, and is said where the deadline is.
+     * <p>Each is said apart because what to do about them differs: a loop is bounded or given more,
+     * and a recursion is made structural or given more depth. The stack getting there before the
+     * depth limit is E1924 and not E1910: how many frames a stack holds is decided by how large they
+     * are, so the two are set wrong for this model. Short of room is E1941: the answer is a value,
+     * and a platform with more room writes it.
+     *
+     * <p>A limit is given as written, not as a number the locale groups: `50,000` is not a budget
+     * anyone set, and the setting that sets it takes the ungrouped form.
      */
-    private static FailurePhase overspending(Throwable cause) {
-        return switch (EvaluationContext.overspent(cause)) {
-            case StepLimitExceeded _ -> FailurePhase.STEP_LIMIT;
-            case DepthLimitExceeded _ -> FailurePhase.DEPTH_LIMIT;
-            case null, default -> null;
-        };
-    }
-
-    /**
-     * The evaluation went through more than the policy allows.
-     *
-     * <p>What this says is what the counting establishes and no more: the evaluation did not finish
-     * within the budget. Whether the model terminates is a different question and this cannot answer
-     * it — a `partial` recursion that never stops reaches this, and so does one that would have
-     * stopped a hundred steps later. Reported as "this example did not terminate", it told the author
-     * of a model that does terminate that their model does not, and pointed them at a recursion to
-     * make structural that already was.
-     *
-     * <p>The two budgets are said apart because what to do about them differs: a loop is bounded or
-     * given more, and a recursion is made structural or given more depth. Each names the limit it
-     * reached and the setting that sets it, so the reader can tell which of the two answers applies
-     * to them without being told which one their model is.
-     */
-    private Diagnostic overBudget(Hir.ExampleRow row, FailurePhase which) {
-        boolean depth = which == FailurePhase.DEPTH_LIMIT;
-        return Diagnostic.at(row.pos())
-                // As written, not as a number the locale groups: `50,000` is not a budget anyone
-                // set, and the setting that sets it takes the ungrouped form.
-                .say(depth
-                        ? new ExampleMessage.TheEvaluationReachedItsDepthLimit(
-                                Integer.toString(policy.recursionDepthLimit()))
-                        : new ExampleMessage.TheEvaluationSpentItsSteps(
-                                Long.toString(policy.stepLimit())))
-                .hint(depth ? new ExampleMessage.ReachingTheDepthLimitIsNotDiverging()
-                        : new ExampleMessage.SpendingTheBudgetIsNotDiverging())
-                .build();
-    }
-
-    /** Whether {@code cause} is a run short of the platform's room ({@code souther.runtime.OutOfRoom}),
-     *  matched by name: the applied code runs under its own loader. */
-    private static boolean isShortOfRoom(Throwable cause) {
-        return cause != null && "souther.runtime.OutOfRoom".equals(cause.getClass().getName());
-    }
-
-    /** A row short of the platform's room for an answer it worked out (E1941): undecided, since
-     *  the answer is a value and a platform with more room writes it. */
-    private static Diagnostic shortOfRoom(Hir.ExampleRow row, Throwable cause) {
-        return Diagnostic.at(row.pos())
-                .say(new ExampleMessage.TheEvaluationHadNoRoomForAnAnswer(
-                        String.valueOf(cause.getMessage())))
-                .hint(new ExampleMessage.RunningShortOfRoomIsNotAWrongAnswer()).build();
-    }
-
-    /**
-     * The JVM stack ran out before the counted depth limit was reached.
-     *
-     * <p>Not E1910 either, and for a reason of its own: how many frames a stack holds is decided by
-     * how large they are, which is the helper's business and the JIT's. The depth limit is what is
-     * meant to stop a recursion, and reaching this instead means the two are set wrong for this model
-     * — which the author can act on, and which says nothing about whether the recursion terminates.
-     */
-    private Diagnostic stackRanOut(Hir.ExampleRow row, String why) {
-        return Diagnostic.at(row.pos())
-                .say(new ExampleMessage.TheStackRanOutBeforeTheDepthLimit(why,
-                        Integer.toString(policy.recursionDepthLimit())))
-                .hint(new ExampleMessage.TheDepthLimitIsWhatShouldStopIt()).build();
+    private Diagnostic cameShort(Hir.ExampleRow row, RanShort how) {
+        Diagnostic.Builder said = Diagnostic.at(row.pos());
+        String depth = Integer.toString(policy.recursionDepthLimit());
+        return (switch (how.of()) {
+            case STEPS -> said
+                    .say(new ExampleMessage.TheEvaluationSpentItsSteps(
+                            Long.toString(policy.stepLimit())))
+                    .hint(new ExampleMessage.SpendingTheBudgetIsNotDiverging());
+            case DEPTH -> said
+                    .say(new ExampleMessage.TheEvaluationReachedItsDepthLimit(depth))
+                    .hint(new ExampleMessage.ReachingTheDepthLimitIsNotDiverging());
+            case STACK -> said
+                    .say(new ExampleMessage.TheStackRanOutBeforeTheDepthLimit(depth))
+                    .hint(new ExampleMessage.TheDepthLimitIsWhatShouldStopIt());
+            case ROOM -> said
+                    .say(new ExampleMessage.TheEvaluationHadNoRoomForAnAnswer(how.getMessage()))
+                    .hint(new ExampleMessage.RunningShortOfRoomIsNotAWrongAnswer());
+        }).build();
     }
 
     private void checkRowNow(FixtureReader fixtures, ExampleTarget target, Sig sig,
@@ -2069,7 +1941,8 @@ public final class ExampleVerifier {
         // another thread, and half of this pair is a row that never happened.
         state.entered(applying.applied());
         try {
-            result = applying.to(handed(fixtures, target, args, ins));
+            result = projected(target.name(), applying.to(handed(fixtures, target, args, ins)),
+                    sig.outputType());
         } catch (InvocationFailure f) {
             applicationFailed(fixtures, row, stated, sig.outputType(), f.getCause(), out, state);
             return;
@@ -2092,7 +1965,6 @@ public final class ExampleVerifier {
             state.incomplete(FailurePhase.VALUE_CROSSING);
             return;
         }
-        result = projected(target.name(), result, sig.outputType());
         // The case the run answered with is the one the value is. Its class names the module that
         // declares it, and what this module means by that class's spelling is a different question.
         // A primitive case declares no class, so a date or a number is matched against the cases the
@@ -2148,14 +2020,8 @@ public final class ExampleVerifier {
      * that name — the same projection, in the direction that reads rather than the one that derives.
      */
     private TypeSymbol caseWritten(FixtureReader fixtures, Hir.Expr fixture, Type position) {
-        try {
-            return fixtures.caseUnder(
-                    TypeView.asWritten(position, symbols, kinds, sums).wrappers(), fixture);
-        } catch (RuntimeException e) {
-            // the row's budget is gone, or the row was given up on; it is not a form that could not be read
-            EvaluationContext.rethrowUnlessAboutTheValue(e);
-            return null;
-        }
+        return fixtures.caseUnder(
+                TypeView.asWritten(position, symbols, kinds, sums).wrappers(), fixture);
     }
 
     /**
@@ -2670,13 +2536,12 @@ public final class ExampleVerifier {
      * implementation supplied from outside is read the same way — which is what stops a row's meaning
      * from depending on which answerer it had.
      *
-     * <p>A budget spent is raised on rather than read: it is about the row's cost, which is held to
-     * where the row is given its deadline, and read as anything else the reason is lost.
+     * <p>An application that came short is not among them. It ended nothing of its own accord, so it
+     * is never carried as a failure, and is said where the row is given its deadline.
      */
     private void applicationFailed(FixtureReader fixtures, Hir.ExampleRow row, Expectation stated,
                                    Type answers, Throwable cause, List<Diagnostic> out,
                                    RowState state) {
-        EvaluationContext.rethrowIfOverspent(cause);
         if (cause instanceof FakeMissException fm) {
             out.add(Diagnostic.at(row.pos())
                     .say(new ExampleMessage.AFakeHadNoOutputForAnInput(fm.getMessage()))
@@ -2693,21 +2558,6 @@ public final class ExampleVerifier {
                     .say(new ExampleMessage.TheRowReachedAnUnreachablePoint(cause.getMessage()))
                     .hint(new ExampleMessage.EitherTheRowOrTheReasonIsWrong()).build());
             state.failed(FailurePhase.INVOCATION);
-            return;
-        }
-        if (cause instanceof StackOverflowError) {
-            // Named where the behavior was applied, and told apart from a fixture's helper running
-            // out, which is named where that happened.
-            out.add(stackRanOut(row, "the behavior overflowed the stack"));
-            state.incomplete(FailurePhase.STACK_EXHAUSTED);
-            return;
-        }
-        // Short of the platform's room for an answer the language defines: the row is not wrong,
-        // and what it would have decided is what was not found out. Matched by name for the reason
-        // an unreachable point is.
-        if (isShortOfRoom(cause)) {
-            out.add(shortOfRoom(row, cause));
-            state.incomplete(FailurePhase.OUT_OF_ROOM);
             return;
         }
         aborted(fixtures, row, stated, answers,

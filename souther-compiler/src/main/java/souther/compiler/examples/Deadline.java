@@ -1,11 +1,14 @@
 package souther.compiler.examples;
 
 import souther.compiler.diag.SourcePos;
+import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.evaluate.RanShort;
 import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.observe.RowIdentity;
 
 import java.time.Duration;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 
 /**
  * How long a piece of work gets, and what the caller is handed when it does not finish.
@@ -78,7 +81,13 @@ public interface Deadline {
      */
     Duration timeout();
 
-    /** {@code work}, run within what this allows. */
+    /**
+     * {@code work}, run within what this allows.
+     *
+     * <p>Throws what the work ended with where that is no outcome of it ({@link Outcome#endedBy}),
+     * and a {@link CancellationException} where whoever is compiling asked to stop: no result was
+     * produced, so nothing is known about the work either way.
+     */
     <T> Outcome<T> given(Work work, Callable<T> work0);
 
     /** What became of work that was given a deadline. */
@@ -97,19 +106,30 @@ public interface Deadline {
          */
         record Overran<T>(Runnable abandon) implements Outcome<T> {}
 
-        /**
-         * It ended by throwing, and this is what came out.
-         *
-         * <p>Where that is a generated class failing to link there is no outcome of the work to
-         * hand over: it is this compiler's output failing, and it is raised as such here, where
-         * every reader of an outcome receives it, and not left for each to classify. What a
-         * supplied implementation ended with arrives as an {@code InvocationFailure}, which is
-         * attributed already and is not looked under ({@link GeneratedLinkage.Attributed}).
-         */
-        record Threw<T>(Throwable cause) implements Outcome<T> {
+        /** It ended for want of something, which says nothing about what it was working out. */
+        record CameShort<T>(RanShort how) implements Outcome<T> {}
 
-            public Threw {
-                GeneratedLinkage.rejectDefect(cause);
+        /**
+         * What work that ended by throwing {@code cause} came to, which is {@link CameShort} or
+         * nothing.
+         *
+         * <p>Anything else is raised, because it is no outcome of the work: what the work can end
+         * with it says in what it answers. A generated class failing to link is this compiler's
+         * output failing and is raised as that. The rest is raised as it came — this code being
+         * wrong, or the runtime not being there, which a caller that can go on without it reads
+         * ({@link EvaluationContext#rethrowUnlessTheRuntimeIsAbsent}). Handed over instead, each
+         * reader of an outcome would be classifying a throwable, and one that knew fewer of the ways
+         * than another would say something else about the same end.
+         */
+        static <T> Outcome<T> endedBy(Throwable cause) {
+            GeneratedLinkage.rejectDefect(cause);
+            if (EvaluationContext.stopped(cause) instanceof RanShort how) {
+                return new CameShort<>(how);
+            }
+            switch (cause) {
+                case RuntimeException unchecked -> throw unchecked;
+                case Error error -> throw error;
+                default -> throw new IllegalStateException(cause);
             }
         }
     }

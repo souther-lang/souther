@@ -34,7 +34,7 @@ import java.util.function.Supplier;
  * stops asking leaves the deeper ones unmade. A type whose lists are all filled has nothing left
  * to fill, so the values of a type that does not hold itself come to an end, and the search that
  * has been given all of them has been given all there are. Every value is built by the type's own
- * decoder ({@link Generator.CandidateCheck#builtAlone}), so a type the decoder does not build on
+ * decoder ({@link Generator.CandidateCheck#buildAlone}), so a type the decoder does not build on
  * its own (an optional, a tuple) or a check with no runtime offers nothing.
  *
  * <p>The values beyond the representatives are for the ones that are the identity of the body's
@@ -255,7 +255,9 @@ final class ElementsOfAType {
                 @Override
                 public boolean hasNext() {
                     while (upcomingBuilt == null && fixtures.hasNext()) {
-                        upcomingBuilt = check.builtAlone(element, fixtures.next()).orElse(null);
+                        upcomingBuilt = check.buildAlone(element, fixtures.next())
+                                instanceof Generator.CandidateCheck.Built.Value(var observed)
+                                ? observed : null;
                     }
                     return upcomingBuilt != null;
                 }

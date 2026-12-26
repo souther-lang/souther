@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.query.Scopes;
 import souther.compiler.generated.EvaluationArtifact;
 import souther.compiler.generated.GeneratedImplementations;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.observe.Applied;
 import souther.compiler.observe.Disposition;
@@ -167,7 +168,7 @@ class WhetherAnythingAppliesABehaviorIsTheRunsAnswerTest {
      *
      * <p>It says {@link Answerer.Answer.Something} — the manifest is what it reads, and the manifest
      * says this compile implemented the behavior. What the class not being there is comes out where
-     * the behavior is applied, as {@link ImplementationNotReached}.
+     * the behavior is applied, as this compiler's output not being what it was made as.
      *
      * <p>The one that holds the production answerer to it. Reading the loader here instead would be
      * the cheaper way to write {@link GeneratedImplementation#of} and would answer this case with
@@ -186,10 +187,10 @@ class WhetherAnythingAppliesABehaviorIsTheRunsAnswerTest {
         Answerer.Answer answer = answerer.of("double");
         Answerer.Answer.Something something = assertInstanceOf(Answerer.Answer.Something.class,
                 answer, "the manifest says this compile implemented it, so something applies it");
-        ImplementationNotReached notReached = assertThrows(ImplementationNotReached.class,
+        GeneratedClassDefect notReached = assertThrows(GeneratedClassDefect.class,
                 () -> something.applying(List.of()).to(List.of()),
                 "and the class not being there is said where the behavior is applied");
-        assertTrue(notReached.getMessage().contains("Double"),
+        assertTrue(notReached.getMessage().contains("`double`"),
                 "naming what could not be reached: " + notReached.getMessage());
         assertInstanceOf(Answerer.Answer.Nothing.class, answerer.of("doubleFromOutside"),
                 "and what it did not emit is what it has nothing for");
