@@ -112,6 +112,12 @@ class ARaisedQuestionCarriesNoReaderProducedValueTest {
      * dates the move is defined at, which are whole numbers the author's own calls wrote and
      * nothing a reading produced.
      *
+     * <p>{@code WholeNumberMade} and {@code Counted} belong to the remainder of a whole number made
+     * of a value: the remainder of the value less a thousand is another number of the place than
+     * the remainder of the value, and what tells them apart is what the author's arithmetic weighs
+     * the value by and adds to it, and whether the value is counted as the number or the date its
+     * type says.
+     *
      * <p>{@code OfTheCodePointAt} belongs to one code point of a string, which carries a whole
      * number and nothing else: which of the string's code points it is, counted as
      * {@code String.codePoints} lists them. A place in the string and no reading's account of how
@@ -166,6 +172,10 @@ class ARaisedQuestionCarriesNoReaderProducedValueTest {
             "souther/compiler/numeric/ValueTransformation",
             "souther/compiler/numeric/ValueTransformation$Identity",
             "souther/compiler/numeric/ValueTransformation$DateShift",
+            "souther/compiler/numeric/ValueTransformation$WholeNumberMade",
+            "souther/compiler/numeric/ValueTransformation$Counted",
+            "souther/compiler/numeric/ValueTransformation$Counted$WholeNumber",
+            "souther/compiler/numeric/ValueTransformation$Counted$Days",
             "souther/compiler/numeric/DateTranslation",
             "souther/compiler/types/ValueName");
 

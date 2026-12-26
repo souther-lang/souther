@@ -13,8 +13,9 @@ import java.util.Objects;
  * itself was handed beside the one it takes its number of.
  *
  * <p>Only what has a meaning that composes and an answer to which positions it can be written back
- * to: nothing, a shift of a date, and a whole number made by weighing and moving. A transformation of another kind is one more arm, and every
- * reader stops compiling until it says what it does with it.
+ * to: nothing, a shift of a date, and a whole number made by weighing and moving. A transformation
+ * of another kind is one more arm, and every reader stops compiling until it says what it does with
+ * it.
  */
 public sealed interface ValueTransformation {
 
@@ -43,12 +44,23 @@ public sealed interface ValueTransformation {
         }
     }
 
-    /** What the value at a position is counted in where a whole number is made of it. */
-    enum Counted {
+    /**
+     * What the value at a position is counted in where a whole number is made of it.
+     *
+     * <p>Two records and not an enumeration, because a question about a number carries this and what
+     * a question carries is made of records and sealed interfaces.
+     */
+    sealed interface Counted permits Counted.WholeNumber, Counted.Days {
+
         /** The value is a whole number, and is the count itself. */
-        WHOLE_NUMBER,
+        record WholeNumber() implements Counted {}
+
         /** The value is a date, counted in days from the first of January 1970. */
-        DAYS
+        record Days() implements Counted {}
+
+        Counted WHOLE_NUMBER = new WholeNumber();
+
+        Counted DAYS = new Days();
     }
 
     /**
@@ -67,7 +79,7 @@ public sealed interface ValueTransformation {
                 throw new IllegalArgumentException(
                         "a number that weighs the value by nought is not made of it");
             }
-            if (counted == Counted.WHOLE_NUMBER && weight.equals(BigInteger.ONE)
+            if (counted instanceof Counted.WholeNumber && weight.equals(BigInteger.ONE)
                     && constant.signum() == 0) {
                 throw new IllegalArgumentException(
                         "a whole number neither weighed nor moved is the identity, which is NONE");
@@ -76,7 +88,7 @@ public sealed interface ValueTransformation {
 
         private String around(String value) {
             boolean forwards = weight.equals(BigInteger.ONE);
-            if (counted == Counted.DAYS && weight.abs().equals(BigInteger.ONE)) {
+            if (counted instanceof Counted.Days && weight.abs().equals(BigInteger.ONE)) {
                 BigInteger against = forwards ? constant.negate() : constant;
                 if (against.compareTo(BigInteger.valueOf(LocalDate.MIN.toEpochDay())) >= 0
                         && against.compareTo(
@@ -97,8 +109,8 @@ public sealed interface ValueTransformation {
      *  says, which is none where it is the value itself. */
     static ValueTransformation ofWholeNumber(BigInteger weight, BigInteger constant,
                                              Counted counted) {
-        boolean theValueItself = counted == Counted.WHOLE_NUMBER && weight.equals(BigInteger.ONE)
-                && constant.signum() == 0;
+        boolean theValueItself = counted instanceof Counted.WholeNumber
+                && weight.equals(BigInteger.ONE) && constant.signum() == 0;
         return theValueItself ? NONE : new WholeNumberMade(weight, constant, counted);
     }
 

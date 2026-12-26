@@ -237,10 +237,11 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
                     yield HeldClass.NO_VALUE;
                 }
                 yield switch (counted) {
-                    case WHOLE_NUMBER -> new HeldClass.OfResidues(left);
+                    case ValueTransformation.Counted.WholeNumber _ ->new HeldClass.OfResidues(left);
                     // Every day is no class of days.
-                    case DAYS -> left.modulus().equals(BigInteger.ONE) ? HeldClass.NONE
-                            : new HeldClass.OfDays(DatePartsLeft.onDaysOf(left));
+                    case ValueTransformation.Counted.Days _ ->
+                            left.modulus().equals(BigInteger.ONE) ? HeldClass.NONE
+                                    : new HeldClass.OfDays(DatePartsLeft.onDaysOf(left));
                 };
             }
             case ValueTransformation.DateShift _ -> HeldClass.NONE;

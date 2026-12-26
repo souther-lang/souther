@@ -52,7 +52,8 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
      *  division never leaves among them. */
     @Test
     void theClassIsTheValuesWhoseRemainderItIs() {
-        for (ValueTransformation.Counted counted : ValueTransformation.Counted.values()) {
+        for (ValueTransformation.Counted counted : List.of(
+                ValueTransformation.Counted.WHOLE_NUMBER, ValueTransformation.Counted.DAYS)) {
             for (long weight : new long[] {-3, -2, -1, 1, 2, 3, 4}) {
                 for (long constant = -3; constant <= 3; constant++) {
                     for (long divisor : new long[] {-6, -4, -1, 1, 4, 6}) {
