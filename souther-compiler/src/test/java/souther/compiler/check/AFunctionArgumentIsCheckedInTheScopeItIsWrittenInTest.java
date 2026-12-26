@@ -588,6 +588,9 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                 "None", "E1803",
                 "Lost", "E1803",
                 "Map.empty", "E1803",
+                "seven", "E1803",
+                "statedSeven", "E1803",
+                "String.nowhere", "E1506",
                 "Amount", "E1023"));
     }
 
@@ -601,6 +604,8 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                 module m
                 data Amount = Int
                 data Lost
+                let seven = 7
+                let statedSeven: Int = 7
                 let applies (f: (Int) -> Int, n: Int): Int = f(n)
                 let ignores (f: (Int) -> Int, n: Int): Int = n
                 """);

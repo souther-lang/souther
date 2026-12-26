@@ -65,7 +65,7 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                         ReachedValueLocations reachedLocations, Hir.Data data,
                         Map<ValueName.Behavior, ReqSig> reqs) {
         this(symbols, declarations, reachedLocations, data, reqs, Map.of(), Preserved.NONE,
-                Map.of(),List.of(), OccurrenceLineage.ORIGINAL);
+                Map.of(), List.of(), OccurrenceLineage.ORIGINAL);
     }
 
     // Each question asked of the declarations, for a reader that asks one of them.

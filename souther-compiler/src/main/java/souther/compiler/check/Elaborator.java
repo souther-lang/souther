@@ -213,7 +213,13 @@ public final class Elaborator {
                                 : Type.option(Type.NOTHING), v.pos());
                 // a library name written with no parameter list where it was declared: a value,
                 // typed from the context as `[]` is
-                case ValueName.Stdlib _ -> {
+                case ValueName.Stdlib named -> {
+                    if (named instanceof ValueName.Stdlib.Operation member
+                            && ctx.symbols().library().entry(member) == null) {
+                        throw CompileException.of(Diagnostic.at(v.written().reportedAt())
+                                .say(new NameMessage.NotAStandardLibraryFunction(v.name()))
+                                .build());
+                    }
                     Core value = CallElaborator.libraryValue(v, ctx, expected);
                     if (value == null) {
                         throw notAValue(v, env);   // a library function, not a library value
@@ -1091,8 +1097,14 @@ public final class Elaborator {
                     && !(held instanceof Type.FnOf)) {
                 throw aValueWhereAFunctionIsTaken(g.handover(), v);
             }
-            if (g.value() instanceof Hir.Var.Denoting v && standsForAValue(v, ctx)) {
-                elaborate(v, env, ctx);   // refuses the name itself where it is not even a value
+            // A declaration taking arguments is written out as a block before a call is given it, so
+            // a name of one still standing here is read as the value it names, and a name that is
+            // no value is refused in the reading. A behavior is left to where it is applied, which
+            // says what naming it takes.
+            if (g.value() instanceof Hir.Var.Denoting v
+                    && !(v.denotes() instanceof ValueName.Local)
+                    && !(v.denotes() instanceof ValueName.Behavior)
+                    && !(elaborate(v, env, ctx).type() instanceof Type.FnOf)) {
                 throw aValueWhereAFunctionIsTaken(g.handover(), v);
             }
             Type arrives = arrivesAs(g, ex, env);
@@ -1123,23 +1135,6 @@ public final class Elaborator {
                     ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
         }
-    }
-
-    /**
-     * Whether {@code v} is a name no binding answers for and no application gives a meaning to: a
-     * type written as a value, one of the names the language gives, or a value of the library.
-     *
-     * <p>A declaration that takes arguments is written out as a block before a call is given it, so a
-     * name still standing for one of these is no function, and that is so whether or not the callee
-     * applies it. A behavior is left out. One this body may not name is refused where it is applied,
-     * in the words of what naming it takes.
-     */
-    private static boolean standsForAValue(Hir.Var.Denoting v, CheckContext ctx) {
-        return switch (v.denotes()) {
-            case ValueName.OfType _, ValueName.Builtin _ -> true;
-            case ValueName.Stdlib _ -> CallElaborator.libraryValue(v, ctx, null) != null;
-            case ValueName.Local _, ValueName.Helper _, ValueName.Behavior _ -> false;
-        };
     }
 
     /**

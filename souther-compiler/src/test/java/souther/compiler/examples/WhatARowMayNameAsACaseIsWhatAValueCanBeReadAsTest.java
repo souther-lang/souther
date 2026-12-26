@@ -51,7 +51,7 @@ class WhatARowMayNameAsACaseIsWhatAValueCanBeReadAsTest {
                     | "the whole case" : (6, 3) -> Int
                 """));
 
-        assertTrue(refused.getMessage().contains("E1023"),
+        assertTrue(refused.getMessage().contains("E1024"),
                 () -> "a row naming a primitive as a case is refused: " + refused.getMessage());
     }
 
