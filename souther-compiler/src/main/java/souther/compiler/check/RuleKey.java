@@ -77,6 +77,14 @@ public record RuleKey(List<String> steps) {
         return new RuleKey(longer);
     }
 
+    /**
+     * This name as the rules of the value at its first field call it, which is what
+     * {@link #readFrom} that field undoes: {@code limit} for {@code q.limit}.
+     */
+    RuleKey withinItsFirstField() {
+        return new RuleKey(steps.subList(1, steps.size()));
+    }
+
     /** Whether this is the value the rules are of, rather than anything in it. */
     public boolean isTheValueItself() {
         return steps.isEmpty();

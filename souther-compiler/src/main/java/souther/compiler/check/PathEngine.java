@@ -863,7 +863,7 @@ final class PathEngine {
                  InvariantChecker.Gathering gathering, InvariantChecker.Reach reach) {
         Seeding seeding = new Seeding(k, gathering, at);
         walk.from(root, path, at,
-                new GuaranteeWalk.Scope(extent, reach.stopAt(), reach.withoutClauses(),
+                new GuaranteeWalk.Scope(extent, reach.stopAt()::contains,reach.withoutClauses(),
                         reach.withoutParts()),
                 seeding);
         return seeding.known;

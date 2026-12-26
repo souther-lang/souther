@@ -543,7 +543,8 @@ public final class InvariantChecker {
                   BoundaryState derived, SettledOrderEnvelope settledOrder,
                   Map<RuleKey, OrderedRuns> orderedRegions,
                   Map<RuleKey, List<ElementGuarantee>> guarantees,
-                  Map<FactSubject, DerivedNumber> readBack) {
+                  Map<FactSubject, DerivedNumber> readBack,
+                  Map<String, FieldsReadTogether> together) {
 
         /** The atom each count is recorded against, for a reader that wants the subject and not
          *  which operation it is a count of. Projected rather than kept beside {@link #held()}: two
@@ -655,13 +656,15 @@ public final class InvariantChecker {
      * @param withoutClauses which rules are left out, what is under the declarations that wrote
      *                       them still being read
      * @param stopAt         which declarations are not read at all
+     * @param about          the fields of the declaration that are read, with the rules reading
+     *                       them, or null where every field is
      */
-    record Reach(RulesLeftOut withoutClauses, PartsLeftOut withoutParts,
-                 java.util.function.Predicate<TypeSymbol> stopAt) {
+    record Reach(RulesLeftOut withoutClauses, PartsLeftOut withoutParts, Set<TypeSymbol> stopAt,
+                 FieldsReadTogether about) {
 
         /** Every rule, wherever it is written. */
         static final Reach EVERYTHING =
-                new Reach(RulesLeftOut.NONE, PartsLeftOut.NONE, _ -> false);
+                new Reach(RulesLeftOut.NONE, PartsLeftOut.NONE, Set.of(), null);
 
         /**
          * Whether this reads the declaration whole: every rule it wrote, at every name it reaches.
@@ -670,19 +673,29 @@ public final class InvariantChecker {
          * is whether the reading it is about to ask for is the declaration's own — and a reader
          * that wrote the comparison out would be deciding what that means again wherever it wrote
          * it.
-         *
-         * <p>It answers by being that reach and not by reading itself, so what keeps it true is
-         * that every way of asking for one answers with {@link #EVERYTHING} where what it was given
-         * leaves nothing out. {@link #withoutClausesOf} is the one that cannot: what it is given is
-         * a test, and whether a test ever matches is not a question about the test.
          */
         boolean everything() {
-            return this == EVERYTHING;
+            return equals(EVERYTHING);
         }
 
-        /** Every rule but the ones {@code these} names wrote. */
-        static Reach withoutClausesOf(java.util.function.Predicate<TypeSymbol> these) {
-            return new Reach(RulesLeftOut.writtenOn(these), PartsLeftOut.NONE, _ -> false);
+        /** Every rule but the ones {@code these} wrote. */
+        static Reach withoutClausesOf(Set<? extends TypeSymbol> these) {
+            return new Reach(new RulesLeftOut(Set.copyOf(these)), PartsLeftOut.NONE, Set.of(), null);
+        }
+
+        /** This, of the fields {@code these} and the rules reading them and of no others. */
+        Reach about(FieldsReadTogether these) {
+            return new Reach(withoutClauses, withoutParts, stopAt, these);
+        }
+
+        /** {@code fields} without the ones this does not read. */
+        private <T> Map<String, T> read(Map<String, T> fields) {
+            if (about == null) {
+                return fields;
+            }
+            Map<String, T> out = new LinkedHashMap<>(fields);
+            out.keySet().retainAll(about.fields());
+            return Collections.unmodifiableMap(out);
         }
 
         /**
@@ -694,23 +707,17 @@ public final class InvariantChecker {
          * the clause away answers for all of them at once.
          */
         static Reach withoutParts(Set<PartId<RuleRef.Invariant>> parts) {
-            return parts.isEmpty() ? EVERYTHING
-                    : new Reach(RulesLeftOut.NONE, PartsLeftOut.without(parts), _ -> false);
+            return new Reach(RulesLeftOut.NONE, PartsLeftOut.without(parts), Set.of(), null);
         }
 
         /**
          * Every rule that is not reached through one of {@code these}, they being supposed to hold
          * values whatever is written under them.
          *
-         * <p>A set and not a test of one. Supposing nothing is reading the declaration whole, and
-         * said as a test that answers no it is a reading nobody can see is that one: a caller
-         * holding it would read the declaration again for want of a way to ask. So what is supposed
-         * is handed over as what it is, and an empty one is {@link #EVERYTHING}.
+         * <p>Supposing nothing is reading the declaration whole, and is {@link #EVERYTHING}.
          */
         static Reach stoppingAt(Set<TypeSymbol> these) {
-            Set<TypeSymbol> supposed = Set.copyOf(these);
-            return supposed.isEmpty() ? EVERYTHING
-                    : new Reach(RulesLeftOut.NONE, PartsLeftOut.NONE, supposed::contains);
+            return new Reach(RulesLeftOut.NONE, PartsLeftOut.NONE, Set.copyOf(these), null);
         }
     }
 
@@ -954,8 +961,10 @@ public final class InvariantChecker {
         List<ClauseToRead> toRead = new ArrayList<>();
         if (opened) {
             for (ClauseMeaning declared : rules.reached()) {
-                toRead.add(new ClauseToRead(new RuleRef.Invariant(declared.ref()),
-                        c.clauses.stated(declared)));
+                RuleRef.Invariant rule = new RuleRef.Invariant(declared.ref());
+                if (reach.about() == null || reach.about().rules().contains(rule)) {
+                    toRead.add(new ClauseToRead(rule, c.clauses.stated(declared)));
+                }
             }
         }
         // What a container states of every element, as clauses of the value standing here and read
@@ -1131,6 +1140,17 @@ public final class InvariantChecker {
         long expansion = policy.expansionOf(written.stream().map(Written::clause).toList());
         Alternatives alternatives = policy.holdsApart(expansion)
                 ? Alternatives.APART : Alternatives.MERGED;
+        // Which fields can be read again without the rest, for whoever asks what the rules leave
+        // one with some of them taken away. None where the choices are not held apart: that is
+        // settled by all of the rules together, and fewer of them would be read more exactly.
+        Map<String, FieldsReadTogether> together = Map.of();
+        if (!atTheValue && inherited == null && reach.everything()
+                && alternatives == Alternatives.APART) {
+            Map<RuleRef.Invariant, Core> clauses = new LinkedHashMap<>();
+            toRead.stream().filter(each -> each.states() != null)
+                    .forEach(each -> clauses.put(each.origin(), each.states().states()));
+            together = FieldsReadTogether.of(bindings, clauses);
+        }
         // What puts two sets of values together, and what it is allowed to build doing it. One
         // for the whole of this value and not one per clause: what a position finally admits is
         // met from every rule that reached it, so a pattern in one clause and a pattern in
@@ -1479,7 +1499,7 @@ public final class InvariantChecker {
                 // And what the order leaves each position, for whoever chooses a value there: the
                 // envelope's ends hold the gaps between runs.
                 Map.copyOf(answered.whole().confinement().orderedRegionsOver(aliases)),
-                guaranteesAt(stating, k, atoms, keys), numbers.readBack());
+                guaranteesAt(stating, k, atoms, keys), numbers.readBack(), together);
     }
 
     /**
@@ -1609,8 +1629,8 @@ public final class InvariantChecker {
          *  and its fields are the first step there is. */
         static ReadOf ofADeclaration(TypeSymbol.AtModule named, InvariantChecker c, Reach reach) {
             return new ReadOf(named.name(), DeclarationFacts.isNewtype(named, c.terms.newtypes()),
-                    c.clauses.fieldsOf(named), c.clauses.bindingsOf(named),
-                    !reach.stopAt().test(named), c.clauses.of(named));
+                    reach.read(c.clauses.fieldsOf(named)), reach.read(c.clauses.bindingsOf(named)),
+                    !reach.stopAt().contains(named), c.clauses.of(named));
         }
 
         static ReadOf ofAnElement(Inherited inherited) {

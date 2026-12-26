@@ -60,6 +60,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
@@ -115,7 +116,7 @@ public final class FieldDomains {
                     Map.of(), Map.of(), List.of(), Map.of(), List.of(), StringFacts.NONE,
                     RevisionKnowledge.NONE,
                     Map.of(), Map.of(), BoundaryState.nothing(),
-                    SettledOrderEnvelope.nothing(), Map.of(), null, Map.of(), Map.of());
+                    SettledOrderEnvelope.nothing(), Map.of(), null, Map.of(), Map.of(), Map.of());
 
     private final Map<RuleKey, NumericDomain.Bounds> byName;
     /** The ends the record's own clauses place, which is a different question from the range they
@@ -294,14 +295,21 @@ public final class FieldDomains {
     private final RevisionKnowledge revision;
 
     /**
-     * The counterfactual readings this one has been asked for, kept under what each leaves out
+     * The counterfactual readings this one has been asked for, kept under what each reads
      * ({@link #counterfactual}).
      *
      * <p>Beside the state rather than part of it. Each is the reading this already is, read out for
      * what one rule did, so nothing here answers anything the rules of this value do not already
      * say.
      */
-    private final Map<LeftOut, FieldDomains> counterfactuals = new HashMap<>();
+    private final Map<InvariantChecker.Reach, FieldDomains> counterfactuals = new HashMap<>();
+
+    /** Each field of the declaration with the ones its rules read it together with, or none where
+     *  the fields are not to be read apart. */
+    private final Map<String, FieldsReadTogether> together;
+
+    /** Whether the rules leave no value, once asked ({@link #leavesNoValue}). */
+    private volatile Boolean noValue;
 
     /**
      * The class each place is held to ({@link #classAt}), kept under the place.
@@ -316,13 +324,13 @@ public final class FieldDomains {
     private final Map<RuleKey, DateRules> dateRules = new ConcurrentHashMap<>();
 
     /**
-     * The readings of the declarations the elements of this value's containers are of, made when
-     * whether one of them holds a value is first asked ({@link #elementHoldsAValue}).
+     * The readings of the declarations this value's fields and the elements of its containers are
+     * of, each made when a question is first put to it ({@link #readingOf}).
      *
      * <p>Beside the state, as {@link #counterfactuals} are: each is that declaration read in the
      * world this one was, and nothing here answers anything its rules do not already say.
      */
-    private final Map<TypeSymbol.AtModule, FieldDomains> elements = new ConcurrentHashMap<>();
+    private final Map<TypeSymbol.AtModule, FieldDomains> beneath = new ConcurrentHashMap<>();
 
     /**
      * The value written down at each set of places tied together, with some of them held to
@@ -430,7 +438,9 @@ public final class FieldDomains {
                          Map<RuleKey, OrderedRuns> orderedRegions,
                          InvariantChecker.Inherited inherited,
                          Map<RuleKey, List<ElementGuarantee>> guarantees,
-                         Map<FactSubject, DerivedNumber> readBack) {
+                         Map<FactSubject, DerivedNumber> readBack,
+                         Map<String, FieldsReadTogether> together) {
+        this.together = together;
         Map<FactSubject, Map<FactSubject, DerivedNumber>> ofEachPlace = new HashMap<>();
         readBack.forEach((atom, number) ->
                 ofEachPlace.computeIfAbsent(atomAt.get(number.position()),
@@ -743,7 +753,7 @@ public final class FieldDomains {
                 reading.readings().revision(),
                 seeded.endsLeftOpen(), seeded.boundsLeftOpen(), seeded.derived(),
                 seeded.settledOrder(), seeded.orderedRegions(), inherited, seeded.guarantees(),
-                seeded.readBack());
+                seeded.readBack(), seeded.together());
     }
 
     /**
@@ -1045,9 +1055,12 @@ public final class FieldDomains {
      *
      * <p>None where {@code left}, the end asked about, is not where the clauses alone stop it: a
      * coordinate the program stops at working a clause out is moved by no declaration's relation.
+     * None for the value itself either, which is what the declaration is of and no field a clause
+     * reaches.
      */
     private List<TypeSymbol.AtModule> narrowedBy(RuleKey path, Endpoint left, boolean lower) {
-        List<TypeSymbol.AtModule> candidates = narrowers.get(path);
+        List<TypeSymbol.AtModule> candidates =
+                path.isTheValueItself() ? null : narrowers.get(path);
         if (candidates == null || candidates.isEmpty()) {
             return List.of();
         }
@@ -1064,12 +1077,13 @@ public final class FieldDomains {
      * Where the coordinate at {@code path} stops on the side asked for, read again without the
      * clauses of the declarations {@code removed} names.
      *
-     * <p>The one way a counterfactual reading is asked for here. Which reading an end is compared
-     * against is the whole of what {@link EndNarrowing} means by an answer, and a second way of
-     * standing one up is a second place for that comparison to be written a different way round.
+     * <p>Which reading an end is compared against is the whole of what {@link EndNarrowing} means by
+     * an answer, and a second way of standing one up is a second place for that comparison to be
+     * written a different way round.
      */
     private Endpoint endWithout(Set<TypeSymbol.AtModule> removed, RuleKey path, boolean lower) {
-        NumericDomain.Bounds bounds = withoutClausesOf(removed).statedOn(path);
+        NumericDomain.Bounds bounds = readAgain(InvariantChecker.Reach.withoutClausesOf(removed),
+                path, FieldDomains::statedOn);
         return bounds == null ? null : lower ? bounds.min() : bounds.max();
     }
 
@@ -1082,60 +1096,53 @@ public final class FieldDomains {
      * counterfactual here is, made once for the same rules left out.
      */
     public FieldDomains leavingOut(Set<PartId<RuleRef.Invariant>> parts) {
-        return parts.isEmpty() ? this : counterfactual(new LeftOut.Conjuncts(parts));
-    }
-
-    /** This value read again without the clauses of the declarations {@code removed} names. */
-    private FieldDomains withoutClausesOf(Set<TypeSymbol.AtModule> removed) {
-        return counterfactual(new LeftOut.ClausesOf(removed));
+        return parts.isEmpty() ? this : counterfactual(InvariantChecker.Reach.withoutParts(parts));
     }
 
     /**
-     * What a counterfactual reading leaves out, which is the whole of what decides what it comes
-     * to.
+     * What {@code asked} answers of where the numbers at {@code path} stop, in this value read
+     * again as far as {@code reach} says.
      *
-     * <p>Two kinds of omission and one identity. A declaration's clauses are left out to ask which
-     * declaration is holding an end, and authored conjuncts are left out to ask what those
-     * conjuncts were holding — and what either reading comes to is decided by which rules are gone:
-     * not by the name the question was asked at, and not by which side of a coordinate is being
-     * attributed. Said as a value, that is what a reading is kept under, and a third thing to leave
-     * out has to say what it leaves out before it can be one of these at all.
+     * <p>Only the fields some rule reads together with the one {@code path} is in can answer it
+     * ({@link FieldsReadTogether}), so only those are read. Where no rule of this declaration reads
+     * that field, what it is left is what its own type leaves it, and the question is that
+     * declaration's — asked there, every place of that type is answered by one reading.
+     *
+     * <p>Every field is read where the rules leave no value, since what refuses it may be about any
+     * of them and then nothing any field is left is a value.
      */
-    private sealed interface LeftOut {
-
-        /** How far the reading that leaves this out reaches. */
-        InvariantChecker.Reach reach();
-
-        /** Everything these declarations wrote, wherever it was read. */
-        record ClausesOf(Set<TypeSymbol.AtModule> declarations) implements LeftOut {
-
-            public ClausesOf {
-                declarations = Set.copyOf(declarations);
-            }
-
-            @Override
-            public InvariantChecker.Reach reach() {
-                return InvariantChecker.Reach.withoutClausesOf(declarations::contains);
-            }
+    NumericDomain.Bounds readAgain(InvariantChecker.Reach reach, RuleKey path,
+                                   BiFunction<FieldDomains, RuleKey, NumericDomain.Bounds> asked) {
+        if (path.isTheValueItself() || together.isEmpty() || leavesNoValue()) {
+            return asked.apply(counterfactual(reach), path);
         }
-
-        /** These conjuncts of the rules, everything else the declaration says being read. */
-        record Conjuncts(Set<PartId<RuleRef.Invariant>> parts) implements LeftOut {
-
-            public Conjuncts {
-                parts = Set.copyOf(parts);
-            }
-
-            @Override
-            public InvariantChecker.Reach reach() {
-                return InvariantChecker.Reach.withoutParts(parts);
-            }
+        String field = path.steps().getFirst();
+        FieldsReadTogether read = together.get(field);
+        if (read.rules().isEmpty() && settled.isEmpty()
+                && source.fieldTypes().of(named).get(field)
+                        instanceof Type.Ref(TypeSymbol.AtModule type)
+                && source.kinds().of(type.key()) == DeclarationKind.PRODUCT) {
+            return readingOf(type).readAgain(reach, path.withinItsFirstField(), asked);
         }
+        return asked.apply(counterfactual(reach.about(read)), path);
+    }
+
+    /** {@link #infeasible}, asked once and of the machines this reading made. */
+    private boolean leavesNoValue() {
+        Boolean known = noValue;
+        if (known == null) {
+            known = infeasible(StringMachineAnswers.borrowing(stringMachines, revision));
+            noValue = known;
+        }
+        return known;
     }
 
     /**
-     * This value read again with {@code omitted} left out, made when the first question asks for
+     * This value read again as far as {@code reach} says, made when the first question asks for
      * it.
+     *
+     * <p>What it comes to is decided by which rules are read: not by the name the question was
+     * asked at, and not by which side of a coordinate is being attributed.
      *
      * <p>The one place a counterfactual of this reading is stood up, so that what one is — the
      * declaration, its source, what it may spend, what it leaves out, and what it is handed rather
@@ -1146,13 +1153,13 @@ public final class FieldDomains {
      * the reading without every candidate and the one without a single candidate, which where
      * there is one candidate are the same reading.
      */
-    private FieldDomains counterfactual(LeftOut omitted) {
-        return counterfactuals.computeIfAbsent(omitted, left -> of(named,
+    private FieldDomains counterfactual(InvariantChecker.Reach reach) {
+        return counterfactuals.computeIfAbsent(reach, _ -> of(named,
                 RuleReadingContext.of(source, policy,
                         DeclarationReadings.borrowing(named == null ? null : named.key(),
                                 stringMachines, revision),
                         today),
-                settled, left.reach(), inherited));
+                settled, reach, inherited));
     }
 
     /**
@@ -1170,7 +1177,7 @@ public final class FieldDomains {
                                      Set<PartId<RuleRef.Invariant>> parts, StringFacts machines) {
         return of(named,
                 reading.forACounterfactual(named == null ? null : named.key(), machines),
-                Map.of(), new LeftOut.Conjuncts(parts).reach(), inherited);
+                Map.of(), InvariantChecker.Reach.withoutParts(parts), inherited);
     }
 
     /** What a rule of this value states of every element of the container at {@code place}. */
@@ -2019,8 +2026,9 @@ public final class FieldDomains {
     /** Where the coordinate stops on one side with these conjuncts taken away. */
     private Endpoint sideWithout(Set<AboutOneCoordinate> removed, NumberAt<RuleKey> at,
                                  boolean lower) {
-        FieldDomains read = withoutConjuncts(removed);
-        NumericDomain.Bounds without = read.leftBy(read.asStated, at.position(), at.of());
+        NumericDomain.Bounds without = readAgain(InvariantChecker.Reach.withoutParts(
+                        removed.stream().map(AboutOneCoordinate::part).collect(Collectors.toSet())),
+                at.position(), (read, path) -> read.statedLeftAt(path, at.of()));
         return without == null ? null : lower ? without.min() : without.max();
     }
 
@@ -2203,18 +2211,6 @@ public final class FieldDomains {
                 .filter(each -> each.part().equals(over.part()) && each.at().equals(over.at()))
                 .map(each -> new InvariantBound(each.lower(), each.end()))
                 .toList();
-    }
-
-    /**
-     * This value read again without some conjuncts of its rules.
-     *
-     * <p>Which conjuncts, and not which candidates named them: two sets of candidates writing the
-     * same conjuncts leave the same rules out, and are one reading.
-     */
-    private FieldDomains withoutConjuncts(Set<AboutOneCoordinate> removed) {
-        return counterfactual(new LeftOut.Conjuncts(removed.stream()
-                .map(AboutOneCoordinate::part)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet())));
     }
 
     /**
@@ -2544,12 +2540,12 @@ public final class FieldDomains {
      * program stops working one of them out.
      */
     public NarrowedBounds statedAt(RuleKey path) {
-        return namedAt(path, statedOn(path));
+        return namedAt(path, path.isTheValueItself() ? null : statedOn(path));
     }
 
     /** Where the clauses alone stop the coordinate at {@code path}, or null where they do not. */
     private NumericDomain.Bounds statedOn(RuleKey path) {
-        FactSubject atom = path.isTheValueItself() ? null : atomAt.get(path);
+        FactSubject atom = atomAt.get(path);
         NumericDomain.Bounds stated = atom == null ? null : asStated.numbers().boundsOf(atom);
         return (stated == null || stated.saysNothing()) ? null : stated;
     }
@@ -3811,10 +3807,18 @@ public final class FieldDomains {
         }
         Set<TypeSymbol.AtModule> deeper = new LinkedHashSet<>(asked);
         deeper.add(element);
-        return elements.computeIfAbsent(element, each -> of(each, RuleReadingContext.of(source,
-                        policy, DeclarationReadings.borrowing(named.key(), stringMachines,
-                                revision), today)))
-                .shownToHoldAValue(deeper);
+        return readingOf(element).shownToHoldAValue(deeper);
+    }
+
+    /** {@code declaration} read in the world this value was, made when it is first asked for. */
+    private FieldDomains readingOf(TypeSymbol.AtModule declaration) {
+        FieldDomains known = beneath.get(declaration);
+        if (known == null) {
+            known = of(declaration, RuleReadingContext.of(source, policy,
+                    DeclarationReadings.borrowing(named.key(), stringMachines, revision), today));
+            beneath.putIfAbsent(declaration, known);
+        }
+        return known;
     }
 
     /** The declaration the elements of the list or set at {@code at} are of, or null where they are

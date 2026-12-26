@@ -1012,7 +1012,7 @@ public final class NumericDomain<A> {
     }
 
     /** What stands for the part of a position that no rule weighs. */
-    static final int NO_PART = -1;
+    private static final int NO_PART = -1;
 
     /**
      * The least the upper end of {@code piece} is shown to be, by the rules as they stand and by
@@ -1117,21 +1117,6 @@ public final class NumericDomain<A> {
     public int partOf(A position) {
         Integer at = split().partOf.get(position);
         return at == null ? NO_PART : at;
-    }
-
-    /** The same positions, spaced as they are, with no rule said of them. */
-    NumericDomain<A> withoutItsRules() {
-        return new NumericDomain<>(StatedRules.none(), spaces, false, order, closedStates, null,
-                null);
-    }
-
-    /** This, with the rules of {@code whole}'s part {@code part} said as well ({@link #partOf}). */
-    NumericDomain<A> alsoHolding(NumericDomain<A> whole, int part) {
-        NumericDomain<A> out = this;
-        for (AffineConstraint<A> rule : whole.split().rulesOf(Set.of(part))) {
-            out = out.keeping(rule);
-        }
-        return out;
     }
 
     private Split<A> split() {

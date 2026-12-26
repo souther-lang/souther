@@ -52,12 +52,17 @@ class ANameARuleWritesIsMadeWhereOneIsReadTest {
      * clause reads as the clause names them — a field of the value and the fields read off it,
      * which of them are steps answered by {@code Location} — so that whether a rule reads a place
      * is published by the declaration rather than worked out by whoever asks.
+     *
+     * <p>{@code FieldDomains} decides no name. It hands a question about a field that no rule of
+     * the record reads to the reading of that field's own declaration, under the name it was asked
+     * by with that field taken off.
      */
     private static final List<String> THE_MAKERS = List.of(
             "souther.compiler.check.CardinalityPremise",
             "souther.compiler.check.CardinalityTransfer",
             "souther.compiler.check.Clauses$ReadsOfAClause",
             "souther.compiler.check.ElementsApart",
+            "souther.compiler.check.FieldDomains",
             "souther.compiler.check.GuaranteeWalk",
             "souther.compiler.check.InvariantChecker",
             "souther.compiler.check.UniversalElementFacts",
@@ -103,7 +108,7 @@ class ANameARuleWritesIsMadeWhereOneIsReadTest {
     /** Every class that builds a {@link RuleKey}, however it spells the making. */
     private static List<String> makersOfARuleKey() {
         Set<String> found = WhatWasCompiled.callersOf(RuleKey.class, "<init>");
-        for (String each : List.of("of", "then", "readFrom")) {
+        for (String each : List.of("of", "then", "readFrom", "withinItsFirstField")) {
             found.addAll(WhatWasCompiled.callersOf(RuleKey.class, each));
         }
         return found.stream().filter(each -> !each.equals(RuleKey.class.getName())).sorted()
