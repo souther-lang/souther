@@ -59,14 +59,9 @@ public sealed interface DeclarationMessage extends Message {
     record NullIsNotPartOfTheLanguage() implements DeclarationMessage, Reported {}
 
     @Code(DiagnosticCode.E1303)
-    record NothingHereIsAskingForNone() implements DeclarationMessage, Reported {}
+    record SomeIsWrittenWithTheValueItHolds() implements DeclarationMessage, Reported {}
 
-    record MakeAbsenceACaseOfItsOwnSum() implements DeclarationMessage, Supporting {}
-
-    @Code(DiagnosticCode.E1303)
-    record SomeIsNotACall() implements DeclarationMessage, Reported {}
-
-    record WriteTheValueOnItsOwn() implements DeclarationMessage, Supporting {}
+    record HandOverAFunctionThatWritesIt() implements DeclarationMessage, Supporting {}
 
     @Code(DiagnosticCode.E1305)
     record AnInjectedBehaviorConstructsWhatIsKept(String behavior, String data) implements DeclarationMessage, Reported {}

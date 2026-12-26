@@ -465,7 +465,7 @@ public final class TypeChecker {
                 if (helper != null) {
                     // The same rule a body is held to (spec §an-attached-files-values-are-for-its-rows),
                     // read here because an `exposing` list is a list of names and not an expression, so
-                    // it is not answered where a name written in one is. A value an attached file
+                    // it is not answered where a name written in one is. What an attached file
                     // declares is there for the rows beside it; published, it would be a name an
                     // importer reaches with no source of it in the jar.
                     if (!helper.role().isTheModels()) {

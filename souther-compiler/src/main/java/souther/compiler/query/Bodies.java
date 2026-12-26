@@ -1460,7 +1460,7 @@ public final class Bodies {
         @Override
         public Answer<Set<ReachName.Declaration>> compute(Db db) {
             Answer<Hir.FnDef> def = db.ask(new SettledFn(module, fn));
-            Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
+            Answer<Expanding.Of> against = expandingFor(db, module, def, policy);
             if (!def.present() || !against.present()) {
                 return Answer.absent();
             }
@@ -1491,7 +1491,7 @@ public final class Bodies {
         @Override
         public Answer<Set<ReachName.Declaration>> compute(Db db) {
             Answer<Hir.FnDef> def = db.ask(new SettledFn(module, fn));
-            Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
+            Answer<Expanding.Of> against = expandingFor(db, module, def, policy);
             if (!def.present() || !against.present()) {
                 return Answer.absent();
             }
@@ -1584,7 +1584,7 @@ public final class Bodies {
         @Override
         public Answer<Map<ValueName.Behavior, Integer>> compute(Db db) {
             Answer<Hir.FnDef> def = db.ask(new SettledFn(module, fn));
-            Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
+            Answer<Expanding.Of> against = expandingFor(db, module, def, policy);
             Answer<Set<ReachName.Declaration>> written =
                     db.ask(new WrittenIntoBody(module, fn, policy));
             Answer<Map<ValueName.Behavior, Integer>> arities =
@@ -2232,6 +2232,87 @@ public final class Bodies {
     }
 
     /**
+     * What a body of the model of {@code module} is expanded against: {@link Expanding} without what
+     * an attached file declares.
+     *
+     * <p>Its own question, so that a definition written for the rows is no part of what the model's
+     * bodies are read against. The model names none of them, and read out of the whole every body of
+     * the model would be expanded and checked again whenever a fixture was edited.
+     */
+    public record ExpandingTheModel(String name, InliningPolicy policy)
+            implements Key<Expanding.Of> {
+
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Expanding.Of> compute(Db db) {
+            Answer<Expanding.Of> whole = db.ask(new Expanding(name, policy));
+            if (!whole.present()) {
+                return Answer.absent();
+            }
+            HelperTable model = whole.value().table().ofTheModel();
+            return Answer.of(model == whole.value().table() ? whole.value()
+                    : new Expanding.Of(model, whole.value().graph().over(model)));
+        }
+    }
+
+    /** What {@code def}, a definition {@code module} holds, is expanded against. Whose the definition
+     *  is decides it: the model's reach the model's, and what is made for the rows reaches both. */
+    private static Answer<Expanding.Of> expandingFor(Db db, String module, Answer<Hir.FnDef> def,
+                                                     InliningPolicy policy) {
+        return def.present() && def.value().role().isTheModels()
+                ? db.ask(new ExpandingTheModel(module, policy))
+                : db.ask(new Expanding(module, policy));
+    }
+
+    /**
+     * What each value the model of {@code module} can name was settled as, by the check of the
+     * module that declares it.
+     *
+     * <p>The part of what {@link ModuleCheck} settled that a body of the model is read against. The
+     * whole holds what the rows' operands and an attached file's values came to as well, so a body
+     * that read it would be checked again whenever a row was edited.
+     */
+    public record ValuesTheModelNames(String name) implements Key<Preserved.SettledValues> {
+
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Preserved.SettledValues> compute(Db db) {
+            Answer<ModuleCheck.Of> checked = db.ask(new ModuleCheck(name));
+            Answer<Expanding.Of> model = db.ask(new ExpandingTheModel(name, InliningPolicy.FULL));
+            if (!checked.present() || !model.present()) {
+                return Answer.absent();
+            }
+            Map<ValueName, CompleteSignature> out =
+                    new LinkedHashMap<>(checked.value().settledValues().signatures());
+            Set<ValueName> own = new HashSet<>();
+            for (HelperEntry entry : model.value().table().declarations().values()) {
+                own.add(entry.reachedAs().denotes());
+            }
+            out.keySet().removeIf(value -> value instanceof ValueName.Helper helper
+                    && helper.module().equals(name) && !own.contains(helper));
+            return Answer.of(new Preserved.SettledValues(out));
+        }
+    }
+
+    /** What the values {@code def}, a definition {@code module} holds, can name were settled as. */
+    private static Answer<Preserved.SettledValues> settledValuesFor(Db db, String module,
+                                                                    Answer<Hir.FnDef> def) {
+        if (def.present() && def.value().role().isTheModels()) {
+            return db.ask(new ValuesTheModelNames(module));
+        }
+        Answer<ModuleCheck.Of> checked = db.ask(new ModuleCheck(module));
+        return checked.present() ? Answer.of(checked.value().settledValues()) : Answer.absent();
+    }
+
+    /**
      * Whether what {@code name} hands over to run in another module can be run there.
      *
      * <p>A published helper is expanded into its reader, so the classes the reader generates name
@@ -2333,10 +2414,9 @@ public final class Bodies {
         }
     }
 
-    /** An inliner over {@link Expanding}'s answer — a fresh one, because an expansion writes bindings
-     * as it runs and what it writes belongs to the body it is written into. */
-    private static Answer<HelperInliner> expanding(Db db, String module, InliningPolicy policy) {
-        Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
+    /** An inliner over {@code against} — a fresh one, because an expansion writes bindings as it runs
+     * and what it writes belongs to the body it is written into. */
+    private static Answer<HelperInliner> inlinerOver(Answer<Expanding.Of> against) {
         // What the checks below read is a tree that shares each value per region, the tree a body
         // that runs is checked as.
         return against.present()
@@ -2515,7 +2595,7 @@ public final class Bodies {
         public Answer<Expansion<LoweredDefinition>> compute(Db db) {
             Answer<Hir.FnDef> def = db.ask(new SettledFn(module, fn.text()));
             Answer<LoweringRole> role = db.ask(new LoweringRoleOf(module, fn.text()));
-            Answer<Expanding.Of> against = db.ask(new Expanding(module, InliningPolicy.FULL));
+            Answer<Expanding.Of> against = expandingFor(db, module, def, InliningPolicy.FULL);
             Answer<Map<ValueName.Behavior, Integer>> behaviors =
                     db.ask(new BehaviorAritiesForBody(module, fn.text(), InliningPolicy.FULL));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
@@ -2571,7 +2651,8 @@ public final class Bodies {
         public Answer<Expansion<Hir.FnDef>> compute(Db db) {
             Answer<Hir.FnDef> def = db.ask(new SettledFn(module, fn));
             Answer<LoweringRole> role = db.ask(new LoweringRoleOf(module, fn));
-            Answer<Expanding.Of> against = db.ask(new Expanding(module, InliningPolicy.DISCHARGE));
+            Answer<Expanding.Of> against =
+                    expandingFor(db, module, def, InliningPolicy.DISCHARGE);
             Answer<Map<ValueName.Behavior, Integer>> behaviors =
                     db.ask(new BehaviorAritiesForBody(module, fn, InliningPolicy.DISCHARGE));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
@@ -2623,9 +2704,10 @@ public final class Bodies {
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
             Answer<Map<ValueName.Behavior, ReqSig>> reqSigs = db.ask(new ReqSigs(module));
             Answer<Map<String, StandingSignature>> sigs = db.ask(new RecursiveCallSigsForBody(module, value));
-            Answer<ModuleCheck.Of> valuesChecked = db.ask(new ModuleCheck(module));
+            Answer<Preserved.SettledValues> settledValues =
+                    settledValuesFor(db, module, db.ask(new SettledFn(module, value)));
             if (!lowered.present() || !scope.present() || !reqSigs.present() || !sigs.present()
-                    || !valuesChecked.present()) {
+                    || !settledValues.present()) {
                 return Answer.absent();
             }
             Hir.FnDef template = lowered.value().value();
@@ -2636,7 +2718,7 @@ public final class Bodies {
                         template.writtenBody(), declared, lowered.value().provenance(),
                         scope.value(), Shapes.declarationAccess(db),
                         Shapes.reachedValueLocations(db),
-                        reqSigs.value(), sigs.value(), valuesChecked.value().settledValues()));
+                        reqSigs.value(), sigs.value(), settledValues.value()));
             } catch (Unanswerable _) {
                 return Answer.absent();
             } catch (CompileException e) {
@@ -2664,15 +2746,16 @@ public final class Bodies {
             Answer<Map<ValueName.Behavior, ReqSig>> reqSigs = db.ask(new ReqSigs(module));
             Answer<Map<String, StandingSignature>> sigs =
                     db.ask(new RecursiveCallSigsForBody(module, fn));
-            Answer<ModuleCheck.Of> valuesChecked = db.ask(new ModuleCheck(module));
+            Answer<Hir.FnDef> def = db.ask(new SettledFn(module, fn));
+            Answer<Preserved.SettledValues> settledValues = settledValuesFor(db, module, def);
             Answer<RuleReadingSource> reading = Shapes.ruleReading(db, module);
             if (!lowered.present() || !scope.present() || !reqSigs.present() || !sigs.present()
-                    || !valuesChecked.present() || !reading.present()) {
+                    || !settledValues.present() || !reading.present()) {
                 return Answer.absent();
             }
             Hir.FnDef helper = lowered.value().value();
             Answer<SequencedMap<ReachName.Declaration, InvariantChecker.Template>> built =
-                    templatesBuiltBy(db, module, helper.writtenBody());
+                    templatesBuiltBy(db, module, def, helper.writtenBody());
             if (!built.present()) {
                 return Answer.absent();
             }
@@ -2680,7 +2763,7 @@ public final class Bodies {
             try {
                 typed = RecursionChecker.check(helper, scope.value(), Shapes.declarationAccess(db),
                         Shapes.reachedValueLocations(db), reqSigs.value(), sigs.value(),
-                        valuesChecked.value().settledValues());
+                        settledValues.value());
             } catch (Unanswerable _) {
                 return Answer.absent();
             } catch (CompileException e) {
@@ -2705,15 +2788,15 @@ public final class Bodies {
     }
 
     /**
-     * The template of every value the analysis of {@code body} builds, and of every value those
-     * build in turn, each once.
+     * The template of every value the analysis of {@code body}, which is {@code def}'s, builds, and
+     * of every value those build in turn, each once.
      *
      * <p>Asked one value at a time, so a value more than one body builds is expanded once for the
      * lot and a chain of them costs the links it has. Absent where the expansion of any of them is.
      */
     private static Answer<SequencedMap<ReachName.Declaration, InvariantChecker.Template>>
-            templatesBuiltBy(Db db, String module, Hir.Expr body) {
-        Answer<Expanding.Of> against = db.ask(new Expanding(module, InliningPolicy.DISCHARGE));
+            templatesBuiltBy(Db db, String module, Answer<Hir.FnDef> def, Hir.Expr body) {
+        Answer<Expanding.Of> against = expandingFor(db, module, def, InliningPolicy.DISCHARGE);
         if (!against.present()) {
             return Answer.absent();
         }
@@ -3122,7 +3205,8 @@ public final class Bodies {
 
         @Override
         public Answer<Map<String, DataChecker.Constructs>> compute(Db db) {
-            Answer<HelperInliner> inliner = expanding(db, name, InliningPolicy.FULL);
+            Answer<HelperInliner> inliner =
+                    inlinerOver(db.ask(new Expanding(name, InliningPolicy.FULL)));
             // The recursions this module processes, which is what has bodies here. A signature is a
             // wider answer — it says what a call could be typed against, including a recursion
             // nothing here reaches — and a body for one of those is a body nobody wrote.
@@ -3302,7 +3386,8 @@ public final class Bodies {
             Answer<Map<ValueName.Behavior, ReqSig>> calleeSigs =
                     db.ask(new CalleeSigsForBody(module, behavior));
             Answer<Map<ValueName.Behavior, ReqSig>> reqSigs = db.ask(new ReqSigs(module));
-            Answer<HelperInliner> inliner = expanding(db, module, InliningPolicy.FULL);
+            Answer<HelperInliner> inliner =
+                    inlinerOver(expandingFor(db, module, fn, InliningPolicy.FULL));
             // The recursions this body's expansion left standing, and not the module's index of all
             // of them: a recursive helper this body never calls is no part of what it is checked
             // against, and depending on the index would check this body again whenever one was
@@ -3314,7 +3399,7 @@ public final class Bodies {
                     db.ask(new BodyForInvariantDischarge(module, behavior));
             // What each value of the module was settled as: a reference to one that the emitted tree
             // calls the method of is typed by it.
-            Answer<ModuleCheck.Of> valuesChecked = db.ask(new ModuleCheck(module));
+            Answer<Preserved.SettledValues> settledValues = settledValuesFor(db, module, fn);
             // What the behaviors this body reaches state about their answers, and only those: a
             // relation declared by a behavior it does not call is no part of what it is checked
             // against, and depending on one would re-check this body whenever that one was edited.
@@ -3322,7 +3407,7 @@ public final class Bodies {
                     db.ask(new ContractsForBody(module, behavior));
             if (!spec.present() || !fn.present() || !body.present() || !scope.present()
                     || !calleeSigs.present() || !reqSigs.present() || !inliner.present()
-                    || !sigs.present() || !constructs.present() || !valuesChecked.present()) {
+                    || !sigs.present() || !constructs.present() || !settledValues.present()) {
                 return Answer.absent();
             }
             ReadingPolicy policy = db.ask(new Front.Reading()).value();
@@ -3341,7 +3426,8 @@ public final class Bodies {
             // not be made is not.
             Answer<SequencedMap<ReachName.Declaration, InvariantChecker.Template>> templates =
                     discharge.present()
-                            ? templatesBuiltBy(db, module, discharge.value().value().writtenBody())
+                            ? templatesBuiltBy(db, module, fn,
+                                    discharge.value().value().writtenBody())
                             : Answer.absent();
             InvariantChecker.Source dischargeSource =
                     discharge.present() && templates.present()
@@ -3372,7 +3458,7 @@ public final class Bodies {
                         Shapes.reachedValueLocations(db),
                         calleeSigs.value(), reqSigs.value(),
                         inliner.value(), sigs.value(), constructs.value(),
-                        valuesChecked.value().settledValues());
+                        settledValues.value());
                 Core core = checked.emitted();
                 // The last thing done to a body before it is emitted, and the only one that is not a
                 // check: a fold that only grows a list is turned into a build (see GrowingFold).

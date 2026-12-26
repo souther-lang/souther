@@ -7,7 +7,9 @@ import souther.compiler.diag.msg.TypeMessage.AParameterCarriesAnOptional;
 import souther.compiler.diag.msg.TypeMessage.AnOutputCarriesAnOptional;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -15,10 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * `Option<T>` is the name of the type a `?` field has, and a model may write it wherever it reads one
- * inside the model. What it may not do is make one — that is the `?` field being given its value, and
- * nothing else — or stand in a behavior's boundary, where the vocabulary is the model's own and
- * absence belongs to the data that carries it.
+ * `Option<T>` is the name of the type a `?` field has, and a model may write it, and make one with
+ * `Some` and `None`, anywhere inside the model. Where it may not stand is a behavior's boundary, where
+ * the vocabulary is the model's own and absence belongs to the data that carries it.
  */
 class OptionAsAWrittenTypeTest {
 
@@ -75,8 +76,7 @@ class OptionAsAWrittenTypeTest {
     @Test
     void aRecursiveHelperMayDeclareAnOptionalReturn() {
         // A recursive helper must declare its return type (spec §fn-declaration), so naming the type is the only
-        // way to write this one at all. It answers the absence it read — the binding that holds it —
-        // rather than making one.
+        // way to write this one at all. It answers the binding that holds what it read.
         assertDoesNotThrow(() -> Compiler.compile(HEAD + """
                 behavior bill : (a: Amount) -> Receipt
                     constructs Receipt, Amount
@@ -91,35 +91,29 @@ class OptionAsAWrittenTypeTest {
     }
 
     @Test
-    void aHelperMayNotAnswerAnAbsenceItDidNotRead() {
-        // The same helper writing `None` in the arm rather than passing on what it read. This was
-        // accepted before, and only in that position: the same helper inlined as a `List.filterMap`
-        // step was refused, so one helper had two answers depending on where it was used.
-        CompileException e = err(HEAD + """
+    void aRecursiveHelperMayAnswerAnOptionalItMakes() {
+        // The same helper writing what it answers in each arm rather than passing on what it read.
+        assertDoesNotThrow(() -> Compiler.compile(HEAD + """
                 behavior bill : (a: Amount) -> Receipt
                     constructs Receipt, Amount
                 partial let firstOver (n: Int, xs: List<Int>) : Option<Int> =
                     match List.get(0, xs) with
-                        | Some v -> if v > n then List.get(0, xs) else firstOver(n, List.drop(1, xs))
+                        | Some v -> if v > n then Some(v) else firstOver(n, List.drop(1, xs))
                         | None -> None
                 let bill (a) = Receipt { total = Amount(Option.withDefault(0, firstOver(1, [ 1, 2 ]))) }
-                """);
-        assertTrue(e.getMessage().contains("E1303"), e.getMessage());
+                """));
     }
 
     @Test
-    void aFilterMapStepMayNotDropEverything() {
-        // ADR-0011's reason for the rule: absence the model owns is a case of its own sum, and a step
-        // for `List.filterMap` has to answer an optional it read (issue #166).
-        CompileException e = err(HEAD + """
+    void aFilterMapStepMayDropEverything() {
+        assertDoesNotThrow(() -> Compiler.compile(HEAD + """
                 behavior bill : (a: Amount) -> Receipt
                     constructs Receipt, Amount
                 let drop (n: Int) : Option<Int> = match List.get(0, [ n ]) with
                     | Some v -> None
                     | None -> None
                 let bill (a) = Receipt { total = Amount(List.length(List.filterMap(drop, [ 1, 2 ]))) }
-                """);
-        assertTrue(e.getMessage().contains("E1303"), e.getMessage());
+                """));
     }
 
     @Test
@@ -148,11 +142,11 @@ class OptionAsAWrittenTypeTest {
                 """));
     }
 
-    // --- making an optional: the `?` field, and nowhere else -------------------------------------
+    // --- making an optional: `Some` and `None`, and a value given to a `?` field -----------------
 
     @Test
     void aFieldTakesAnOptionalMadeByARule() {
-        // The permission reaches the branches of the value being given to the field (ADR-0011).
+        // The wrap reaches the branches of the value being given to the field.
         assertDoesNotThrow(() -> Compiler.compile(HEAD + """
                 data Note = { text: String? }
                 behavior write : (a: Amount) -> Note
@@ -161,56 +155,118 @@ class OptionAsAWrittenTypeTest {
                 """));
     }
 
+    /** What each expression comes to for an input of 2, worked out by the code it compiles to. */
     @Test
-    void anAnnotationDoesNotLicenseMakingOne() {
-        CompileException e = err(HEAD + """
-                behavior bill : (a: Amount) -> Receipt
-                    constructs Receipt, Amount
-                let bill (a) = {
-                    let p: Option<Int> = None
-                    Receipt { total = Amount(Option.withDefault(9, p)) }
-                }
-                """);
-        assertTrue(e.getMessage().contains("E1303"), e.getMessage());
+    void anOptionalIsMadeAnywhereAnExpressionStands() throws Exception {
+        Map<String, Long> comesTo = new LinkedHashMap<>();
+        comesTo.put("Option.withDefault(9, None)", 9L);
+        comesTo.put("Option.withDefault(9, Some(n))", 2L);
+        comesTo.put("orNine(None)", 9L);
+        comesTo.put("orNine(Some(n))", 2L);
+        comesTo.put("orNine(nothing(n))", 9L);
+        comesTo.put("orNine(small(n))", 2L);
+        comesTo.put("orNine(small(n + 5))", 9L);
+        comesTo.put("orNine(if n > 5 then None else Some(n))", 2L);
+        comesTo.put("orNine(if n > 5 then Some(n) else None)", 9L);
+        comesTo.put("orNine(match small(n) with | Some v -> Some(v + 1) | None -> None)", 3L);
+        comesTo.put("{ let p = None orNine(p) }", 9L);
+        comesTo.put("{ let p: Option<Int> = None orNine(p) }", 9L);
+        comesTo.put("{ let p = Some(n) orNine(p) }", 2L);
+        comesTo.put("List.length(List.filterMap(x -> None, [ 1, 2, 3 ]))", 0L);
+        comesTo.put("List.sum(List.filterMap(x -> if x > 1 then Some(x) else None, [ 1, 2, 3 ]))",
+                5L);
+        comesTo.put("List.sum(List.filterMap(small, [ 1, 7, 3 ]))", 4L);
+        comesTo.put("List.length([ None, Some(n) ])", 2L);
+        comesTo.put("if Some(n) == Some(2) then 1 else 0", 1L);
+        comesTo.put("if small(n) == nothing(n) then 1 else 0", 0L);
+        // An optional of an optional holds an absence of its own.
+        comesTo.put("match Some(nothing(n)) with | Some v -> orNine(v) | None -> 0", 9L);
+        comesTo.put("depth(Some(None))", 1L);
+        comesTo.put("depth(Some(Some(n)))", 2L);
+        comesTo.put("depth(None)", 0L);
+        // A case is held as the sum the optional is of.
+        comesTo.put("weight(None)", 9L);
+        comesTo.put("weight(Some(Full))", 1L);
+        comesTo.put("weight(if n > 5 then Some(Full) else Some(Empty))", 0L);
+
+        for (Map.Entry<String, Long> each : comesTo.entrySet()) {
+            assertEquals(each.getValue(), answerOf(each.getKey()), each.getKey());
+        }
     }
 
-    @Test
-    void aHelperMayNotFabricateAnAbsence() {
-        CompileException e = err(HEAD + """
-                behavior bill : (a: Amount) -> Receipt
-                    constructs Receipt, Amount
-                let nothing (n: Int) : Option<Int> = None
-                let bill (a) = Receipt { total = Amount(Option.withDefault(7, nothing(1))) }
-                """);
-        assertTrue(e.getMessage().contains("E1303"), e.getMessage());
-    }
-
-    /**
-     * The field's permission to make an optional does not reach what the value calls or the functions
-     * it hands over. Two things stop it — an argument and a lambda body are typed with no expected
-     * type, and the permission is dropped at both boundaries — and these rows are what would notice if
-     * either stopped being true.
-     */
-    @Test
-    void theFieldsPermissionDoesNotReachWhatItsValueCalls() {
-        String head = """
+    private static Object answerOf(String expression) throws Exception {
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
                 module demo
 
-                data Note = { value: Int? }
-                """;
-        for (String value : new String[] {
-                "Option.withDefault(0, None)",
-                "List.get(0, List.filterMap(x -> None, [ 1, 2, 3 ]))",
-                "List.length(List.map(x -> None, [ 1, 2, 3 ]))",
-                "{ let p = None\n p }",
-                "orZero(None)",
+                data Full
+                data Empty
+                data Level = Full | Empty
+
+                let orNine (o: Option<Int>) : Int = Option.withDefault(9, o)
+                let nothing (n: Int) : Option<Int> = None
+                let small (n: Int) : Option<Int> = if n > 5 then None else Some(n)
+                let depth (o: Option<Option<Int>>) : Int = match o with
+                    | Some held -> match held with
+                        | Some v -> 2
+                        | None -> 1
+                    | None -> 0
+                let weight (o: Option<Level>) : Int = match o with
+                    | Some level -> match level with
+                        | Full -> 1
+                        | Empty -> 0
+                    | None -> 9
+
+                behavior count : (n: Int) -> Int
+                let count (n) =
+                """ + "    " + expression + "\n"),
+                OptionAsAWrittenTypeTest.class.getClassLoader());
+        return Codecs.apply(
+                Emitted.behavior(loader, "demo", "count").getConstructor().newInstance(), 2L);
+    }
+
+    /** Stating an optional type wraps nothing: a value standing there is not one. */
+    @Test
+    void aValueOnItsOwnIsNoOptionalOutsideAField() {
+        for (String helper : new String[] {
+                "let keep (n: Int) : Option<Int> = n",
+                "let keep (n: Int) : Option<Int> = { let p: Option<Int> = n p }",
         }) {
-            CompileException e = err(head + """
-                    behavior write : (n: Int) -> Note
-                        constructs Note
-                    let orZero (o: Option<Int>) : Int = Option.withDefault(0, o)
-                    let write (n) = Note { value =""" + value + " }\n");
-            assertTrue(e.getMessage().contains("E1303"), value + " :: " + e.getMessage());
+            CompileException e = err(HEAD + helper + """
+
+                    behavior bill : (a: Amount) -> Receipt
+                        constructs Receipt, Amount
+                    let bill (a) = Receipt { total = Amount(Option.withDefault(7, keep(1))) }
+                    """);
+            assertTrue(e.getMessage().contains("Int?"), helper + " :: " + e.getMessage());
+        }
+    }
+
+    /** The branches of an `if` or a `match` standing where an optional type is stated are each held
+     *  as one, whatever states it. */
+    @Test
+    void aBranchIsHeldAsTheOptionalItsPositionStates() throws Exception {
+        assertEquals(2L, answerOf("""
+                {
+                        let p: Option<Int> = if n > 5 then None else n
+                        orNine(p)
+                    }"""));
+        assertEquals(3L, answerOf("""
+                {
+                        let p: Option<Int> = match small(n) with
+                            | Some v -> v + 1
+                            | None -> None
+                        orNine(p)
+                    }"""));
+    }
+
+    @Test
+    void someTakesOneValue() {
+        for (String some : new String[] {"Some()", "Some(1, 2)"}) {
+            CompileException e = err(HEAD + """
+                    behavior bill : (a: Amount) -> Int
+                    let bill (a) =
+                    """ + "    Option.withDefault(7, " + some + ")\n");
+            assertTrue(e.getMessage().contains("Some"), some + " :: " + e.getMessage());
         }
     }
 

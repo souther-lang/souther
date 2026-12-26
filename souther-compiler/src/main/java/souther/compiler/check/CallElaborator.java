@@ -222,6 +222,10 @@ public final class CallElaborator {
         if (kept != null) {
             return preservedCall(call, kept, env, ctx, expected);
         }
+        if (callee != null && callee.denotes() instanceof ValueName.Builtin given
+                && given.name().equals("Some")) {
+            return present(call, env, ctx, expected);
+        }
         CallArgs ca = new CallArgs(call.args(), env, ctx);
         // A temporal written out is a value, not an application: which it is was settled when the
         // callee was resolved, and it becomes a value of its own here so that nothing downstream is
@@ -271,6 +275,24 @@ public final class CallElaborator {
         }
         return new Core.Call(reached(declaration, ctx), typed.args(), wroteIt(call, ctx),
                 typed.settlement(), result, call.pos());
+    }
+
+    /**
+     * {@code Some(e)}: the optional holding what {@code e} comes to.
+     *
+     * <p>A value built where it is written, as a tuple is, and no call: the node is the one a value
+     * given to a {@code ?} field is wrapped in. What is expected of the optional is expected of what
+     * it holds, so a case is held as the sum the position asks for; where the position asks for
+     * nothing, or for something this is not, it is an optional of what it holds and the position
+     * reports the difference.
+     */
+    private static Core present(Hir.Apply call, Scope env, CheckContext ctx, Type expected) {
+        arity(call, 1);
+        Type want = expected instanceof Type.OptionOf optional ? optional.element() : null;
+        Core held = Elaborator.elaborate(call.args().getFirst(), env, ctx, want);
+        return want != null && TypeOps.assignable(held.type(), want, ctx.kinds(), ctx.sums())
+                ? new Core.OptionSome(Core.standingAs(held, want), expected, call.pos())
+                : new Core.OptionSome(held, Type.option(held.type()), call.pos());
     }
 
     /**
@@ -428,11 +450,7 @@ public final class CallElaborator {
             this.args = args;
             this.cores = new Core[args.size()];
             this.env = env;
-            // An argument is not the value a `?` field is being given, whatever encloses the call, so
-            // it does not make an optional (ADR-0011). An argument is also typed with no expected
-            // type, which already refuses `None`; dropping the permission states the rule here rather
-            // than leaving it to rest on that.
-            this.ctx = ctx.makingAnOptional(false);
+            this.ctx = ctx;
         }
 
         /**
@@ -608,8 +626,8 @@ public final class CallElaborator {
                     call, locations).build());
             case ValueName.Helper _ -> unelaborated("a helper", call);
             case ValueName.Stdlib _ -> unelaborated("a standard-library function", call);
-            // A name the language itself gives (`None`), applied. `Some`/`None` applications are
-            // told apart earlier (E1303), so reaching here is a value position no rewrite covers.
+            // A name the language itself gives, applied, that takes nothing: `None` is the absence
+            // whole. `Some` applied is the optional it makes and is answered before this.
             case ValueName.Builtin b -> CompileException.of(Diagnostic
                             .at(call.appliedAt()).say(new NameMessage.ANameTheLanguageGivesIsNotAFunction(b.name())).build());
             case null -> unelaborated("nothing", call);
@@ -993,7 +1011,6 @@ public final class CallElaborator {
             required = ctx.callees().get(reached);
         }
         if (required == null) {
-            Elaborator.optionCaseWritten(call.written(), call.pos());
             // The name answered to something here, so the report is about what it answered to,
             // whatever the library publishes under the same spelling.
             throw noCallee(call, ctx.symbols(), ctx.reachedLocations());

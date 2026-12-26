@@ -221,19 +221,25 @@ class WhatAFixtureMaySupplyIsItsOwnQuestionTest {
     }
 
     /**
-     * An optional standing at the position itself is refused, and an optional a data holds is not
-     * this rule's business at all: the walk stops at a nominal, and that data's own decoder reads
-     * its {@code ?} field — which is why {@code None} goes on being written there.
+     * An optional standing at the position itself is refused, and one a helper reads on the way to
+     * the position's value, or a data holds, is not this rule's business at all: a helper is
+     * compiled as any code is, and the walk stops at a nominal, whose own decoder reads its
+     * {@code ?} field.
      */
     @Test
-    void anOptionalIsRefusedWhereItStandsAndNotWhereADataHoldsIt() {
+    void anOptionalIsRefusedWhereItStandsAndNotWhereAHelperReadsItOrADataHoldsIt() {
         CompileException e = err(HEAD + """
+                example f
+                  | "r" : (Some(0)) -> Out { n = 0 }
+                """);
+        assertTrue(e.getMessage().contains("E1812"), e.getMessage());
+
+        assertDoesNotThrow(() -> Compiler.compile(HEAD + """
                 let orZero (o: Option<Int>) : Int = Option.withDefault(0, o)
                 example f
-                  | "r" : (orZero(None)) -> Out { n = 0 }
-                """);
-        assertTrue(e.getMessage().contains("E1303"), e.getMessage());
-        assertTrue(e.getMessage().contains("nothing here is asking for one"), e.getMessage());
+                  | "absent" : (orZero(None)) -> Out { n = 0 }
+                  | "present" : (orZero(Some(3))) -> Out { n = 3 }
+                """));
 
         assertDoesNotThrow(() -> Compiler.compile("""
                 module demo
@@ -244,6 +250,7 @@ class WhatAFixtureMaySupplyIsItsOwnQuestionTest {
                 let f (note) = Out { n = 1 }
                 example f
                   | "absent" : (Note { text = None }) -> Out { n = 1 }
+                  | "present" : (Note { text = Some("a") }) -> Out { n = 1 }
                 """));
     }
 }

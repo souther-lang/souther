@@ -277,8 +277,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                 case ValueName.Behavior behavior -> fnOf(behaviors.get(behavior));
                 // A type written where a value goes. What is wrong with it is reported there.
                 case ValueName.OfType _ -> null;
-                // `Some` and `None`, which are written where a `?` field is given a value and are
-                // values of nothing on their own (spec §algebraic-types).
+                // `None` is an optional of what the position it is written at says, and no
+                // declaration says it (spec §algebraic-types).
                 case ValueName.Builtin _ -> null;
                 // A library operation standing where a value goes is expanded into the block it
                 // stands for before anything reads it, so a name still here states nothing.
@@ -510,8 +510,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                 // else applied is refused where it is written.
                 case ValueName.OfType named -> ofASignature(!facts.isNewtype(named.type()) ? null
                         : fnOf(wraps(named.type()), Type.ref(named.type())));
-                // A name the language gives is not a function (spec §algebraic-types), so nothing
-                // states what applying one answers.
+                // `Some` applied is an optional of what it is given, and no declaration states what
+                // it takes.
                 case ValueName.Builtin _ -> new Applied.StatesNothing();
             };
         }

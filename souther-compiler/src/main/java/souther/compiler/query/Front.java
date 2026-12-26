@@ -392,8 +392,8 @@ public final class Front {
                     return Answer.absent(reserved);
                 }
             }
-            // The attached files join before the imports are read, because their values are the
-            // module's values: a name one of them declares reaches the value namespace exactly as a
+            // The attached files join before the imports are read, because their `let`s are the
+            // module's: a name one of them declares reaches the value namespace exactly as a
             // name in the model file does, so an import of that spelling collides with it the same
             // way. They bring no imports of their own — an attached file writes none — so what is
             // read here is still the model file's lines.
@@ -415,12 +415,12 @@ public final class Front {
         }
 
         /**
-         * The module with every attached file's examples, fakes and values appended.
+         * The module with every attached file's examples, fakes and definitions appended.
          *
-         * <p>The values join the module the rows join, as the fakes do: a module's own values are what its
-         * attached files' rows name, and the other way round. Nothing outside can reach them either way —
-         * an attached file is not a module and is not imported, and the values it declares are in no
-         * {@code exposing}.
+         * <p>The definitions join the module the rows join, as the fakes do: a module's own definitions
+         * are what its attached files' rows name, and the other way round. Nothing outside can reach
+         * them either way — an attached file is not a module and is not imported, and what it declares
+         * is in no {@code exposing}.
          */
         private Ast.Module withAttachedRows(Db db, Ast.Module m, List<SourceId> files) {
             if (files.isEmpty()) {
@@ -429,10 +429,7 @@ public final class Front {
             List<Ast.Example> examples = new ArrayList<>(m.examples());
             List<Ast.Fake> fakes = new ArrayList<>(m.fakes());
             List<Ast.FnDef> fns = new ArrayList<>(m.fns());
-            Set<String> taken = new LinkedHashSet<>();
-            for (Ast.FnDef fn : m.fns()) {
-                taken.add(fn.name());
-            }
+            Set<String> taken = takenByTheModel(m);
             for (SourceId id : files) {
                 Answer<CstFrontend.Parsed> file = db.ask(new Parsed(id));
                 if (!file.present()) {
@@ -440,22 +437,45 @@ public final class Front {
                 }
                 examples.addAll(file.value().module().examples());
                 fakes.addAll(file.value().module().fakes());
-                for (Ast.FnDef value : file.value().module().fns()) {
+                for (Ast.FnDef fn : file.value().module().fns()) {
                     // A name already declared is not merged, so the module has no duplicate to report
                     // against a position in a file it cannot quote — the attached file's own key reports
                     // it, where the position and the file agree (see Output.Examples).
-                    if (taken.add(value.name())) {
-                        fns.add(value);
+                    if (taken.add(fn.name())) {
+                        fns.add(fn);
                     }
                 }
             }
-            // An attached file writes rows and the values they name, which are declarations of the
-            // target module. What that module takes on to emit is worked out further down and is
+            // An attached file writes rows and the definitions they name, which are declarations of
+            // the target module. What that module takes on to emit is worked out further down and is
             // nothing an attached file adds to.
             return new Ast.Module(m.name(), m.exposing(), m.exposedOutputs(), m.imports(), m.defs(),
                     m.behaviors(), fns, m.takenOn(), examples, fakes, m.exampleFileTarget(),
                     m.pos());
         }
+    }
+
+    /**
+     * The names {@code model} takes in the namespace a {@code let} is declared in, which an attached
+     * file may not declare again.
+     *
+     * <p>Its {@code let}s and its behaviors alike. A behavior is a name of that namespace whether or
+     * not anything implements it, and one nothing implements has no {@code let} here to be found by:
+     * read off the {@code let}s alone, a definition written for the rows would be the implementation
+     * the model says it does not have.
+     *
+     * <p>One answer for the merge and for the report of what the merge left out, so a definition is
+     * left out exactly where it is reported.
+     */
+    static Set<String> takenByTheModel(Ast.Module model) {
+        Set<String> taken = new LinkedHashSet<>();
+        for (Ast.FnDef fn : model.fns()) {
+            taken.add(fn.name());
+        }
+        for (Ast.BehaviorDef behavior : model.behaviors()) {
+            taken.add(behavior.name());
+        }
+        return taken;
     }
 
     /**
@@ -1102,9 +1122,9 @@ public final class Front {
     }
 
     /**
-     * The sources that wrote any of a module's {@code example} blocks or {@code fake} tables, in the
-     * order the layout holds them: the module's own first, then each attached {@code examples for}
-     * file.
+     * The sources that wrote any of a module's {@code example} blocks or {@code fake} tables, or a
+     * {@code let} for them, in the order the layout holds them: the module's own first, then each
+     * attached {@code examples for} file.
      *
      * <p>Which sources, and not which block came from where. A block carries a position and a
      * position says which source it is in, so a list running alongside the blocks is that answer
@@ -1112,8 +1132,11 @@ public final class Front {
      * reader of the pair had to say what a length that did not match meant. What is asked of this is
      * which sources have something to report on, which is a question about the set.
      *
-     * <p>A source that wrote neither is not one of them. It has nothing said about it, so a run over
-     * it would report on a file with nothing to report.
+     * <p>A source that wrote none of them is not one of them. It has nothing said about it, so a run
+     * over it would report on a file with nothing to report. An attached file that declares a
+     * {@code let} and writes no row is one: a name it may not declare is reported against that file
+     * and by no other question. The module's own {@code let}s are the model's, and are no reason for
+     * its source to be here.
      */
     public record ExampleSources(String name) implements Key<SequencedSet<SourceId>> {
         @Override
@@ -1139,7 +1162,10 @@ public final class Front {
                 if (parsed == null) {
                     continue;
                 }
-                if (!parsed.module().examples().isEmpty() || !parsed.module().fakes().isEmpty()) {
+                Ast.Module module = parsed.module();
+                boolean declaresForTheRows = !id.equals(own) && !module.fns().isEmpty();
+                if (!module.examples().isEmpty() || !module.fakes().isEmpty()
+                        || declaresForTheRows) {
                     wrote.add(id);
                 }
             }

@@ -406,21 +406,40 @@ class ADecoderMayNotSupplyANameAFixtureDidNotWriteTest {
 
     @Test
     void absenceStandsWhereAnOptionalMakesRoomForItAndNowhereElse() {
-        // `None` is the empty value of a `?` position, and none of these is one. The refusal is the
-        // language's (E1303), whose sentence is about where absence may stand — it does not need to
-        // name the position's type to refuse standing anywhere else.
+        // `None` is an optional, and none of these positions takes one.
         refused("""
                 example takesOk
                     | (None) -> Ok
-                """, "E1303");
+                """, "E1812", "Ok");
         refused("""
                 example takesAmount
                     | (None) -> Ok
-                """, "E1303");
+                """, "E1812", "AmountN");
         refused("""
                 example takesInt
                     | (None) -> Ok
-                """, "E1303");
+                """, "E1812", "Int");
+    }
+
+    @Test
+    void aPresentValueIsHeldToTheNameUnderTheOptional() {
+        admits("""
+                example takesHeld
+                    | (Held { amount = Some(AmountN(1)) }) -> Ok
+                    | (Held { amount = Some(wrapped(1)) }) -> Ok
+                """);
+        refused("""
+                example takesHeld
+                    | (Held { amount = Some(1) }) -> Ok
+                """, "E1317", "AmountN");
+        refused("""
+                example takesHeld
+                    | (Held { amount = Some(OtherAmountN(1)) }) -> Ok
+                """, "E1317", "AmountN");
+        refused("""
+                example takesAmount
+                    | (Some(AmountN(1))) -> Ok
+                """, "E1812", "AmountN");
     }
 
     @Test

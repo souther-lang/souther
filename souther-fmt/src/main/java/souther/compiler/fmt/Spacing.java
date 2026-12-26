@@ -457,8 +457,6 @@ final class Spacing {
             FIELD_ACCESS    DOT     *       tight
             FIELD_GETTER    DOT     *       tight
             SPREAD_MEMBER   SPREAD  *       tight
-            SPREAD_MEMBER   *       DOT     tight
-            SPREAD_MEMBER   DOT     *       tight
             STAGE           *       DOT     tight
             STAGE           DOT     *       tight
             CONSTRUCTS_CLAUSE  *    DOT     tight

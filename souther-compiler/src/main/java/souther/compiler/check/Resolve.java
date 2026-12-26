@@ -87,8 +87,8 @@ public final class Resolve {
     /** The definition whose text is being read. Every binding met belongs to it. */
     private BindingOwner owner;
 
-    /** Whether the definition being read is a value an attached file declares. */
-    private boolean readingAnAttachedValue;
+    /** Whether the definition being read is one an attached file declares. */
+    private boolean readingAnAttachedDefinition;
     /**
      * The behaviors this module named through another module's name, by that module.
      *
@@ -164,7 +164,7 @@ public final class Resolve {
      * an editor offering completions — hold one: it is a value, it is equal to the next one that
      * says the same thing, and holding it reaches nothing.
      *
-     * <p>{@code attachedValues} names which of the helpers an attached file declares, which is not
+     * <p>{@code attachedDefinitions} names which of the helpers an attached file declares, which is not
      * a second table: those spellings are in {@code helpers} and mean what they mean, and this says
      * which of them only the rows may write (spec §an-attached-files-values-are-for-its-rows).
      * Here rather than worked out again by each reader, because two readers ask it — resolution
@@ -175,7 +175,7 @@ public final class Resolve {
                             Map<String, ValueName.Behavior> behaviors,
                             Set<String> standingForNothing, boolean behaviorsWhole,
                             Map<String, ValueName.Stdlib> exposed,
-                            Set<String> attachedValues) {
+                            Set<String> attachedDefinitions) {
 
         /** Copied, because a reader holds this. A table something else can still write to is not a
          *  value, and the reader that held one would find what it read had changed under it — the
@@ -188,8 +188,8 @@ public final class Resolve {
             standingForNothing =
                     Collections.unmodifiableSet(new LinkedHashSet<>(standingForNothing));
             exposed = Collections.unmodifiableMap(new LinkedHashMap<>(exposed));
-            attachedValues =
-                    Collections.unmodifiableSet(new LinkedHashSet<>(attachedValues));
+            attachedDefinitions =
+                    Collections.unmodifiableSet(new LinkedHashSet<>(attachedDefinitions));
         }
 
         /**
@@ -885,7 +885,7 @@ public final class Resolve {
 
     private Hir.FnDef fn(Ast.FnDef f) {
         owner = ownerOfValue(f.name());
-        readingAnAttachedValue = !f.role().isTheModels();
+        readingAnAttachedDefinition = !f.role().isTheModels();
         List<Hir.FnParam> params = new ArrayList<>();
         InForce bound = InForce.of(Reading.THE_MODELS_OWN);
         for (Ast.FnParam p : f.params()) {
@@ -1281,7 +1281,7 @@ public final class Resolve {
      * reaches by that spelling, where the binding is what the name means here.
      *
      * <p>Asked of the namespace and not of {@link #lookup}. That one answers with the binding again,
-     * and it treats what it reaches as used — an attached value reached from the model is refused
+     * and it treats what it reaches as used — an attached definition reached from the model is refused
      * there. What was hidden is used by nothing; it is what the name would have meant.
      *
      * <p>A name and nothing more. Whether a library name has a declaration behind it or is
@@ -1406,7 +1406,7 @@ public final class Resolve {
             return new Reach.Reaches(binding);
         }
         // names the language itself gives: Option's two cases
-        if (written.equals("None") || written.equals("Some")) {
+        if (Elaborator.BUILTIN_VALUES.contains(written)) {
             return new Reach.Reaches(new ValueName.Builtin(written));
         }
         // A library qualifier makes this a library reference — `Date(...)`, whose namespace is the
@@ -1438,7 +1438,7 @@ public final class Resolve {
         // definitions and what the import lines were left with.
         Reach reached = reachable.reachIn(reaches, written);
         if (!(reached instanceof Reach.NotInScope)) {
-            refuseAnAttachedValueOutsideTheRows(name, reached, bound);
+            refuseAnAttachedDefinitionOutsideTheRows(name, reached, bound);
             return reached;
         }
         // A type written as a value, which is the construction of what it denotes. Read after the
@@ -1455,10 +1455,10 @@ public final class Resolve {
     }
 
     /**
-     * Refuses a value an attached file declares where what is being read is the model.
+     * Refuses what an attached file declares where what is being read is the model.
      *
-     * <p>An attached file holds the rows, the fakes they run against, and the values those rows
-     * name (spec §example-placement). Its values join the module its rows join, so from resolution
+     * <p>An attached file holds the rows, the fakes they run against, and the {@code let}s those rows
+     * use (spec §example-placement). Those join the module its rows join, so from resolution
      * onwards they are reachable under the same names as the model's own — and the model reaching
      * one is a model whose invariants, clauses and bodies are held up by a file of fixtures. The
      * module then does not compile without it, and a clause carrying such a name travels to an
@@ -1476,11 +1476,11 @@ public final class Resolve {
      * right; the module is one whose names did not all come out, which is what stops it being
      * emitted.
      */
-    private void refuseAnAttachedValueOutsideTheRows(WrittenName written, Reach reached,
-                                                     InForce bound) {
-        if (bound.readingAFixture() || readingAnAttachedValue
+    private void refuseAnAttachedDefinitionOutsideTheRows(WrittenName written, Reach reached,
+                                                          InForce bound) {
+        if (bound.readingAFixture() || readingAnAttachedDefinition
                 || !(reached instanceof Reach.Reaches(ValueName.Helper helper))
-                || !reachable.attachedValues().contains(helper.name())) {
+                || !reachable.attachedDefinitions().contains(helper.name())) {
             return;
         }
         unresolved.add(CompileException.of(Diagnostic.at(written.reportedAt())

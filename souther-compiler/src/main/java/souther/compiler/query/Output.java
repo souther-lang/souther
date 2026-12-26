@@ -1500,6 +1500,10 @@ public final class Output {
          * nothing in, whose rows were read wherever they are written — and two rows of one behavior
          * that were not read would arrive as one thing to go and look at.
          *
+         * <p>A block naming nothing the module declares as a behavior holds rows of no behavior, and
+         * none is written here for it. It is refused where it is evaluated, which is where a person
+         * is told of it; filed here, its rows would be a behavior's that the module does not have.
+         *
          * @param stopped where the reasons that count against one behavior are collected, which is
          *     where a reason about a row of it goes
          */
@@ -1521,9 +1525,14 @@ public final class Output {
                 }
                 return;
             }
+            Set<String> declared = new HashSet<>();
+            prepared.behaviors().forEach(each -> declared.add(each.name()));
             for (souther.compiler.check.Prepared.Example block
                     : prepared.forExamplesWrittenIn(sourceId).examples()) {
                 souther.compiler.ast.Hir.Example written = block.read();
+                if (!declared.contains(written.named())) {
+                    continue;
+                }
                 List<ReadRow> mine = into.computeIfAbsent(written.named(),
                         _ -> new ArrayList<>());
                 named.add(written.named());
@@ -1861,16 +1870,18 @@ public final class Output {
 
         /** The rows of one source, run. */
         private static Answer<Examples.Of> evaluate(Db db, String name, SourceId sourceId) {
+            // Before the rows are looked for, because it is asked of what the source declares: a
+            // source that writes no row declares its definitions all the same.
+            List<Report> reports = new ArrayList<>(alreadyDeclared(db, name, sourceId));
+            if (!reports.isEmpty()) {
+                return Answer.absent(reports);   // a row naming one would read the other declaration
+            }
             ExampleExecution asked = ExampleExecutions.of(db, name);
             if (asked == null) {
                 return Answer.absent();   // nothing here can have its examples evaluated yet
             }
             if (asked.forExamplesWrittenIn(sourceId).examples().isEmpty()) {
                 return Answer.of(Examples.Of.NONE);
-            }
-            List<Report> reports = new ArrayList<>(alreadyDeclared(db, name, sourceId));
-            if (!reports.isEmpty()) {
-                return Answer.absent(reports);   // a row naming one would read the other declaration
             }
             if (!(db.execution().run(asked, sourceId)
                     instanceof souther.compiler.observe.RowRun.Ran(Observations observed))) {
@@ -1891,9 +1902,9 @@ public final class Output {
         }
 
         /**
-         * A value this source declares under a name something already declares — the module itself, or an
-         * attached file ahead of this one. The rows would read that other declaration, so the one written
-         * here would say nothing.
+         * A definition this source writes under a name something already declares — the module itself, or
+         * an attached file ahead of this one. The rows would read that other declaration, so the one
+         * written here would say nothing.
          *
          * <p>Reported from this key rather than from the module's own duplicate check because a position
          * is a line and a column: the module's key can only be quoted against the module's file, and the
@@ -1904,18 +1915,22 @@ public final class Output {
             if (layout == null || sourceId.equals(layout.idOfModule().get(name))) {
                 return List.of();   // the module's own source declares what it declares
             }
-            Set<String> taken = new LinkedHashSet<>(declaredIn(db, layout.idOfModule().get(name)));
+            SourceId model = layout.idOfModule().get(name);
+            CstFrontend.Parsed written = model == null ? null
+                    : db.ask(new Front.Parsed(model)).value();
+            Set<String> taken = written == null ? new LinkedHashSet<>()
+                    : Front.takenByTheModel(written.module());
             List<Report> reports = new ArrayList<>();
             for (SourceId id : layout.exampleFilesOf().getOrDefault(name, List.of())) {
                 CstFrontend.Parsed parsed = db.ask(new Front.Parsed(id)).value();
                 if (parsed == null) {
                     continue;
                 }
-                for (Ast.FnDef value : parsed.module().fns()) {
-                    boolean fresh = taken.add(value.name());
+                for (Ast.FnDef fn : parsed.module().fns()) {
+                    boolean fresh = taken.add(fn.name());
                     if (!fresh && id.equals(sourceId)) {
-                        reports.add(Report.of(Diagnostic.at(value.written().reportedAt())
-                                .say(new ExampleMessage.TheNameIsAlreadyDeclared(value.name(), name))
+                        reports.add(Report.of(Diagnostic.at(fn.written().reportedAt())
+                                .say(new ExampleMessage.TheNameIsAlreadyDeclared(fn.name(), name))
                                 .build()));
                     }
                 }
@@ -1924,18 +1939,6 @@ public final class Output {
                 }
             }
             return Collections.unmodifiableList(reports);
-        }
-
-        /** The names the values of one source declare, or none where nothing parsed it. */
-        private static Set<String> declaredIn(Db db, SourceId id) {
-            Set<String> names = new LinkedHashSet<>();
-            CstFrontend.Parsed parsed = id == null ? null : db.ask(new Front.Parsed(id)).value();
-            if (parsed != null) {
-                for (Ast.FnDef fn : parsed.module().fns()) {
-                    names.add(fn.name());
-                }
-            }
-            return names;
         }
 
     }

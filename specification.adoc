@@ -280,7 +280,7 @@ module example.businesstrip exposing ( TravelRequest, submitTravelRequest, preAp
 // only these three are published
 ----
 
-[[only-a-modules-own-declarations-are-published]]What a module publishes is taken from its own declarations: its data, its behaviors, and its values and helpers (<<fn-declaration>>). Leaving the clause out publishes no definition the module did not declare, and so no definition carried in from another module; it publishes no value an attached file declares (<<an-attached-files-values-are-for-its-rows>>), and no core module's `+private let+` (<<stdlib>>). Naming any of these in a clause does not publish it either (<<exposing-lists-this-modules-own-definitions>>).
+[[only-a-modules-own-declarations-are-published]]What a module publishes is taken from its own declarations: its data, its behaviors, and its values and helpers (<<fn-declaration>>). Leaving the clause out publishes no definition the module did not declare, and so no definition carried in from another module; it publishes no value or helper an attached file declares (<<an-attached-files-values-are-for-its-rows>>), and no core module's `+private let+` (<<stdlib>>). Naming any of these in a clause does not publish it either (<<exposing-lists-this-modules-own-definitions>>).
 
 `+exposing+` exposes at type granularity. A public data's `+decoder()+` / `+encoder()+` is always public API (<<jvm-codec>>), so member-level narrowing such as `+TravelRequest.decoder+` is not written — there is nothing to narrow.
 
@@ -961,9 +961,9 @@ A decode-side violation does not abort; Raoh's `+Result+` failure carries it (<<
 
 `+Option<T>+` is the name of the type a `+?+` field has. It is written in a type position like any other name (<<a-type-is-written-in-a-type-position>>), and the positions that refuse it are these: the boundary, which is a behavior's parameter and its output (<<an-optional-does-not-stand-in-a-boundary>>); a newtype's base, which wraps a value that is always there (<<newtype>>); and, where an external representation is required, inside another optional, which leaves absence no way to say which of the two it is (<<what-has-no-external-representation>>). A helper's signature requires no representation and takes any of them (<<a-type-is-written-in-a-type-position>>). On a data field `+T?+` means the same thing and is the shorter spelling. A recursive helper and a function-typed parameter MUST declare their types (<<fn-declaration>>), so for those the name is the only way to say it at all.
 
-The mark `+?+` outside a field is written only in the shipped core, as a type variable is (<<stdlib>>): `+?+` marks where an optional is *made*, and the name says what the type is.
+The mark `+?+` outside a field is written only in the shipped core, as a type variable is (<<stdlib>>): `+?+` marks a field that may be left empty, and the name says what the type is.
 
-An optional is *made* in one place: a `+?+` field being given its value (<<optional>>). Writing the type does not make one — `+let p: Option<Int> = None+` is <<e1303>> — and neither does declaring it as a helper's return: a helper answers the optional it read. Where a helper's absence is its own to name, that is a case of the model's own sum.
+An optional is written `+Some(e)+` or `+None+` anywhere an expression stands (<<optional>>), so a helper answers one it read or one it makes. Where an absence has a meaning the business names, it is a case of the model's own sum: `+None+` says that there is nothing and not why.
 
 [,souther]
 ----
@@ -974,8 +974,8 @@ data OrgMember =
 
 let firstOver (n: Int, m: OrgMember): Option<OrgMember> =
     match m.manager with
-        | Some b -> if b.level > n then m.manager else firstOver(n, b)
-        | None -> m.manager // the absence it read, passed on
+        | Some b -> if b.level > n then Some(b) else firstOver(n, b)
+        | None -> None
 ----
 
 Where the boundary refuses it, what replaces it is a name the model owns. To state "might not be found" as a business result, that is a domain sum (<<unmarked-sum>>); an optional output is reported as itself rather than as a composition that does not fit (<<e1701>>).
@@ -1009,15 +1009,29 @@ preApprover: Option<EmployeeId>
 [[optional-marks-one-type]]`+?+` marks one type optional. It is written on a single type and not on a sum: what a sum of several cases is missing is a case of its own, not a mark on the whole.
 
 [#option-cases-are-not-written]
-To put a value in a `+?+` field, write an `+EmployeeId+` value directly and it is wrapped in `+Some+`; write `+None+` for empty. This is the only place either name may be written as a value: what puts it there is the field, not the type of the position — a model may name `+Option<T>+` where it reads one (<<algebraic-types>>), and an annotation saying so does not license making one. Users never write `+Some(...)+` to construct a value (as in <<algebraic-types>>, this form is built-in only); `+Some(...)+` appears only as a destructuring pattern in `+match+` (<<match>>).
+To put a value in a `+?+` field, write an `+EmployeeId+` value directly and it is wrapped in `+Some+`; write `+None+` for empty.
 
 [,text]
 ----
-TravelCompleted { preApprover = approverId }   // wrapped in Some(approverId)
-TravelCompleted { preApprover = None }         // empty
+TravelCompleted { preApprover = approverId }         // wrapped in Some(approverId)
+TravelCompleted { preApprover = Some(approverId) }   // the same optional
+TravelCompleted { preApprover = None }               // empty
 ----
 
-Wrapping in `+Some+` and `+None+` are not data construction, so `+constructs+` is not required (<<constructs>>). Extraction is done with `+match+`'s `+| Some v+` / `+| None+` (<<match>>).
+[[some-and-none-are-expressions]]`+Some(e)+` is an expression whose value is the optional holding what `+e+` comes to, and `+None+` is one whose value is the empty optional. Either MAY be written anywhere an expression stands. `+Some(e)+` has the type `+Option<T>+` where `+e+` has the type `+T+`. `+None+` has the optional type its position states; where the position states none, what it is an optional of is left open, as the element of `+[]+` is (<<stdlib-list>>), and a branch or an application beside it decides.
+
+[,souther]
+----
+let small (n: Int): Option<Int> = if n > 5 then None else Some(n)
+
+let smallOnes (xs: List<Int>): List<Int> = List.filterMap(small, xs)
+----
+
+[[some-is-written-with-its-value]]`+Some+` MUST be written with exactly one value. It is not a function, so it is not handed to one: `+x -> Some(x)+` is (<<e1303>>).
+
+[[where-a-value-is-wrapped]]A value written on its own is wrapped in two places: where it is given to a `+?+` field, and where a branch of an `+if+` or a `+match+` answers it in a position that states an optional type, so that a branch answering a value stands beside one answering `+None+`. No other position wraps one. A helper declared to answer `+Option<Int>+` whose body is an `+Int+` is a type mismatch, and so is an argument of that shape: `+Some(e)+` is written there.
+
+Neither `+Some(e)+`, `+None+` nor the wrap is a data construction, so `+constructs+` is not required (<<constructs>>). Extraction is done with `+match+`'s `+| Some v+` / `+| None+` (<<match>>).
 
 Outside a field, `+?+` is written only in the shipped core (<<algebraic-types>>); a user model marks nothing else with it, and names the type where it reads one.
 
@@ -2620,6 +2634,18 @@ PreApproved { ...request, preApprovedAt = now(), preApprover = approverId }
 
 To replace only some fields while keeping the same type, also write the type name and use a spread.
 
+[[a-spread-is-of-any-expression]]What is spread MAY be any expression. It is worked out as though it had been bound to a name just outside the literal and the name spread: once for each place it is written, however many fields it supplies; in the order the spreads are written, before any field the literal writes; and where the literal writes every field it would have supplied. The two constructions below are one.
+
+[,text]
+----
+Order { ...normalize(draft), status = Submitted }
+
+{
+    let normalized = normalize(draft)
+    Order { ...normalized, status = Submitted }
+}
+----
+
 [[a-spread-copies-a-product]]What is spread MUST be a product data, or a sum whose cases all spread one. There has to be a set of fields to copy, and a sum whose cases share nothing has none.
 
 [[a-field-is-supplied-once]]A field is supplied once. A field the literal writes takes the value written, whatever any spread carries; where several spreads carry one field, the first of them supplies it and the rest carry it no more than they carry any other field the literal does not want. So what every field of the construction is given is settled by the literal alone, and it is the same answer wherever it is asked — what runs, what the field's type is checked against, and what the invariant check reads.
@@ -3701,15 +3727,30 @@ Where a bare case name does not determine a value on its own, what the row state
 include::syntax/grammar.ebnf[tag=example-placement]
 ----
 
-[[examples-file-holds-only-examples]]An `+examples for+` file MUST hold only examples, the fakes they run against and the values their rows name, and MUST NOT declare a name the target module already declares.
+[[examples-file-holds-only-examples]]An `+examples for+` file MUST hold only examples, the fakes they run against and the values and helpers their rows name, and MUST NOT declare a name the target module already declares.
 
 [[examples-file-names-a-compiled-module]]An `+examples for <module>+` file MUST name a module among those being compiled.
 
-[[an-attached-files-values-are-for-its-rows]]A value an attached file declares MAY be named by a row, by a `+fake+` and by another value of an attached file, and MUST NOT be named by the model: not by a `+data+`'s `+invariant+`, a `+behavior+`'s `+ensures+`, a `+let+`'s body, or the module's `+exposing+` list.
+[[an-attached-files-values-are-for-its-rows]]A `+let+` an attached file declares, a value or a helper, MAY be named by a row, by a `+fake+` and by another `+let+` of an attached file, and MUST NOT be named by the model: not by a `+data+`'s `+invariant+`, a `+behavior+`'s `+ensures+`, a `+let+`'s body, or the module's `+exposing+` list.
 
-The base form is written inline, in the same source as the behavior. To keep fixtures out of the model source, examples may instead be written in an attached file that begins with `+examples for <module>+`. It holds the rows, the `+fake+` tables they run against, and the values they use; data, behaviors, imports and `+let+`​s with parameters go in the module itself, and writing one there is <<e1906>>. The compiler merges an attached file into its target module; it is not a module of its own and needs no `+import+` (it sees the target module's names directly). Its values join the module the rows join, so a name the module already declares is <<e1906>> too — the rows would use that declaration and the one written here would never be used. An attached file that names a module not being compiled is <<e1907>>.
+The base form is written inline, in the same source as the behavior. To keep fixtures out of the model source, examples may instead be written in an attached file that begins with `+examples for <module>+`. It holds the rows, the `+fake+` tables they run against, and the `+let+`​s they use; data, behaviors and imports go in the module itself, and writing one there is <<e1906>>. The compiler merges an attached file into its target module; it is not a module of its own and needs no `+import+` (it sees the target module's names directly). Its `+let+`​s join the module the rows join, so a name the module already declares is <<e1906>> too — the rows would use that declaration and the one written here would never be used. An attached file that names a module not being compiled is <<e1907>>.
 
-The merge makes those values reachable under the same names as the module's own, and the direction they may be reached in is one way. A row is what the file is for, and a row written inline in the model source is a row too, so it names them as freely as one written beside them. The model is the other way: a module that named one would not compile without a file of fixtures, and a clause that named one would travel to an importer under <<a-published-module-carries-what-it-says-it-declares>> spelling a name the jar has no source for — the module's own source is what is published, and an attached file adds nothing to it. Naming one from the model is <<e1626>>. A value the model needs is declared in the model.
+A helper written there is a helper as one in the module is (<<fn-declaration>>): it is typed, and held to ending, by the same rules. What builds a fixture with one field varied is therefore written beside the rows it is for.
+
+[,text]
+----
+examples for example.crm
+
+let leadOf (budgetFixed: Bool) = QualifiedLead { companyName = CompanyName("Acme"), budgetFixed = budgetFixed, ... }
+
+example convert
+    | "a fixed budget converts" : (leadOf(true)) -> Converted
+    | "an unfixed budget does not convert" : (leadOf(false)) -> NotConverted
+----
+
+[[an-attached-file-implements-nothing]]A `+let+` an attached file declares MUST NOT carry the name of a behavior of the module, so it implements none. With it a behavior Java is to supply would have a body where the file is compiled and none where it is not, and what a model means does not depend on the examples compiled with it. It is <<e1906>>, as any other name the module already declares is.
+
+The merge makes those definitions reachable under the same names as the module's own, and the direction they may be reached in is one way. A row is what the file is for, and a row written inline in the model source is a row too, so it names them as freely as one written beside them. The model is the other way: a module that named one would not compile without a file of fixtures, and a clause that named one would travel to an importer under <<a-published-module-carries-what-it-says-it-declares>> spelling a name the jar has no source for — the module's own source is what is published, and an attached file adds nothing to it. Naming one from the model is <<e1626>>. A value the model needs is declared in the model.
 
 [#example-adequacy]
 === What the rows establish
@@ -4558,7 +4599,7 @@ An outside-world dependency is declared as a behavior with no implementation, an
 
 The standard library is bundled with the compiler and referenced by short qualifiers — `+List+` (list), `+Map+` (map), `+Set+` (set), `+String+` (string), `+Bool+` (boolean), `+Int+` / `+Decimal+` / `+Rational+` (numbers), `+Date+` / `+DateTime+` (temporal), `+Option+` (optional). Every function is called through this qualifier: `+List.map(f, xs)+`, `+String.trim(s)+`, `+List.length(xs)+`. There is no automatic import — names are not delivered implicitly. What may be written bare is operators (`+==+` `+<+` `+{plus}{plus}+`, etc.), `+if+` / `+match+`, literals, and the current module's helpers. Argument order follows the convention of <<pipe>> (primary subject last).
 
-A standard-library function is therefore never a bare name and never crosses what a module writes bare. What a module writes bare in a value position is one of: a binding in force, one of its own `+let+`s, a data of its own written as a value, a behavior it can reach, a name an import let it write without its qualifier, a name the language gives (`+None+`), or a case of a data core declares (`+HALF_UP+`; <<stdlib-decimal>>). One spelling means one of these — a `+let+` may not be named like a data (<<fn-rules>>), a name the language gives may not be taken, and a binding in force wins over a declaration.
+A standard-library function is therefore never a bare name and never crosses what a module writes bare. What a module writes bare in a value position is one of: a binding in force, one of its own `+let+`s, a data of its own written as a value, a behavior it can reach, a name an import let it write without its qualifier, a name the language gives (`+Some+`, `+None+`), or a case of a data core declares (`+HALF_UP+`; <<stdlib-decimal>>). One spelling means one of these — a `+let+` may not be named like a data (<<fn-rules>>), a name the language gives may not be taken, and a binding in force wins over a declaration.
 
 A qualifier is the only spelling that reaches its library, so a *type* MUST NOT be named like one: `+data List = String+` is a compile error, as `+module souther.foo+` is. In expression position the qualifier still yields to a binding — a parameter or a `+let+` named `+Map+` makes `+Map.empty+` that binding's `+empty+` field — because a binding in force wins over everything.
 
@@ -5783,7 +5824,7 @@ Reported at the name (<<a-construction-names-a-data>>).
 built-in; choose another name.
 ----
 
-Reported at the binding (<<a-binding-does-not-shadow-a-builtin>>). Shadowing a model's own name is ordinary and harmless — the outer one is still there to read — and a built-in has no declaration to read instead.
+Reported at the binding (<<a-binding-does-not-shadow-a-builtin>>). Shadowing a model's own name is ordinary and harmless — the outer one is still there to read — and a built-in has no declaration to read instead. A `+let+` or a behavior of the module that takes `+Some+` or `+None+` is reported where it is declared (<<reserved-namespace>>): the name written in a body is the built-in, so nothing would reach the declaration.
 
 [#e1020]
 === A sum names a case that is not declared
@@ -6037,29 +6078,15 @@ Reported at the arm (<<an-arms-alternatives-each-add-what-it-answers-for>>). A c
 E1302 is retired. `+.sou+` has no `+throw+` and no `+catch+` to reject: the rule that a failure is answered as a case of the output rather than raised is carried by the grammar, and a Java method named in an expression names nothing the language knows, so it is reported as a name that is not in scope (<<out-of-scope>>, <<e1023>>).
 
 [#e1303]
-=== Writing an option case
-
-Reported where `+Some+` or `+None+` is written outside the one place an optional is made — a `+?+` field being given a value, where a plain value is wrapped and `+None+` is the empty one (<<optional>>). The two names fail for different reasons and are reported apart.
-
-`+Some(...)+` is never a call, wherever it is written, because the wrap at the field is implicit:
+=== `+Some+` without the value it holds
 
 [,text]
 ----
-`Some(...)` is not a call: a value written into a `?` field is wrapped for you,
-and that is the only place an optional is made.
-Hint: Where a `?` field is being given a value, write the value on its own.
-Elsewhere an optional is only read — a `?` field, `Map.get`, `List.find` — never made.
+`Some` has to be written with the value it holds, as in `Some(x)`.
+Hint: Where a function is needed, write `x -> Some(x)`.
 ----
 
-`+None+` is a value, and the error is that this position is not asking for one:
-
-[,text]
-----
-`None` is the empty value of a `?` field, and nothing here is asking for one.
-Hint: Where the model owns the absence, make it a case of its own sum. `List.filterMap`
-cannot express absence of that kind, because its step has to return an optional. Use
-`List.flatMap` with a step that returns a list of zero or one element.
-----
+Emitted where `+Some+` is written on its own (<<some-is-written-with-its-value>>). It is the form of a value and not a function, so there is nothing for the name alone to stand for.
 
 A pattern is unaffected by either: `+| Some v+` matches an optional the model was given.
 
@@ -6587,7 +6614,7 @@ Reported at the clause (<<a-composition-carries-no-ensures>>).
 E1625 is retired. It refused a case named twice under one arrow, on the reading that a test selecting one branch would leave the second naming unread. What a clause states is a conjunction — every rule whose guard holds applies — so the second naming states what the first did, which is redundant and not ambiguous. The two collapse to one rule (<<ensures>>).
 
 [#e1626]
-=== The model names a value an attached file declares
+=== The model names a definition an attached file declares
 
 [,text]
 ----
@@ -6596,11 +6623,11 @@ cannot use it. The module would not compile without that file, and a module impo
 this one would get a clause that uses a name it has no source for.
 ----
 
-Emitted where a declaration of the model reaches a value an attached file declares (<<an-attached-files-values-are-for-its-rows>>). Two things follow from naming one and either is enough: the module no longer compiles from its own source, because the name it writes is declared in a file of fixtures; and a `+data+`'s `+invariant+` or a `+behavior+`'s `+ensures+` is published as the text that was written (<<a-published-module-carries-what-it-says-it-declares>>), so an importer reads a clause spelling a name it has no source for.
+Emitted where a declaration of the model reaches a value or a helper an attached file declares (<<an-attached-files-values-are-for-its-rows>>). Two things follow from naming one and either is enough: the module no longer compiles from its own source, because the name it writes is declared in a file of fixtures; and a `+data+`'s `+invariant+` or a `+behavior+`'s `+ensures+` is published as the text that was written (<<a-published-module-carries-what-it-says-it-declares>>), so an importer reads a clause spelling a name it has no source for.
 
 Said where the name is written, once for each occurrence, and the module is not emitted. The `+exposing+` list is reported at the module header, because a name in it is written nowhere else.
 
-What is not reported is the other direction. A row names such a value wherever the row is written — beside the values in the attached file, or inline in the model source — because the values join the module the rows join and a row is what the file is for. A `+fake+` names one as a row does, and one attached value names another. An attached value naming the model's own `+let+` is a fixture reading the model, which is what a fixture is.
+What is not reported is the other direction. A row names such a definition wherever the row is written — beside it in the attached file, or inline in the model source — because the definitions join the module the rows join and a row is what the file is for. A `+fake+` names one as a row does, and one attached definition names another. An attached definition naming the model's own `+let+` is a fixture reading the model, which is what a fixture is.
 
 The fix is to declare the value in the module's own source. A value the model is written against is part of the model, and the attached file goes on reaching it from there.
 
@@ -7024,11 +7051,11 @@ Emitted when a row's evaluated result does not match the expected arm or value, 
 
 [,text]
 ----
-An `examples for` file holds examples, the fakes they run against, and the values they
-use. Put data, behaviors, imports and `let`s with parameters in the module itself.
+An `examples for` file holds examples, the fakes they run against, and the `let`s they
+use. Put data, behaviors and imports in the module itself.
 ----
 
-Emitted when a file that begins with `+examples for+` holds something other than an example, a `+fake+` table, or a value its rows name — and when a value it declares carries a name the target module already declares (<<example-placement>>). The second is reported on the attached file, where the declaration is written.
+Emitted when a file that begins with `+examples for+` holds something other than an example, a `+fake+` table, or a `+let+` its rows name — and when a `+let+` it declares carries a name the target module already declares, a behavior's included (<<example-placement>>). The second is reported on the attached file, where the declaration is written.
 
 [#e1907]
 === Examples file names an absent module

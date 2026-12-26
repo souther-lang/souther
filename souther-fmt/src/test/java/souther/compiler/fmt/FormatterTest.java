@@ -255,6 +255,21 @@ class FormatterTest {
         assertEquals(code(src), code(formatted));
     }
 
+    /** What a spread is of is laid out as the expression it is. */
+    @Test
+    void aSpreadOfAnyExpressionIsLaidOutAsThatExpression() {
+        String formatted = Formatter.format("""
+                module demo
+
+                data Pair = { a: Int, b: Int }
+
+                let pair (n: Int): Pair = Pair { ... pair( n+1 ), ...if n>0 then pair(n) else pair(0), b=1 }
+                """);
+        assertTrue(formatted.contains("...pair(n + 1)"), formatted);
+        assertTrue(formatted.contains("...if n > 0 then pair(n) else pair(0)"), formatted);
+        assertEquals(formatted, Formatter.format(formatted));
+    }
+
     @Test
     void canonicalFormOfASmallModule() {
         String messy = "module demo\n\n\ndata Id=String\n  invariant length(value)>0\n"

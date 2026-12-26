@@ -80,6 +80,20 @@ public record HelperGraph(Map<ReachName.Declaration, Set<ReachName.Declaration>>
     }
 
     /**
+     * The graph of {@code model}, the table this graph's own answers with for the model
+     * ({@link HelperTable#ofTheModel}).
+     *
+     * <p>Read off this one rather than walked again. What the narrower table leaves out is reached
+     * from none of what it keeps, so every edge and every cycle of what it keeps is the one here.
+     */
+    public HelperGraph over(HelperTable model) {
+        Map<ReachName.Declaration, Set<ReachName.Declaration>> kept = new LinkedHashMap<>(callsOf);
+        kept.keySet().retainAll(model.reachable().keySet());
+        return new HelperGraph(Collections.unmodifiableMap(kept),
+                recursive.stream().filter(model::reaches).toList());
+    }
+
+    /**
      * {@code callsOf} as a graph nothing can change, edges included.
      *
      * <p>Fixing the map alone leaves each of its sets the one that was built here, and both accessors

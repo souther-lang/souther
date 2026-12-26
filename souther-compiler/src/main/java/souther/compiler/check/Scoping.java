@@ -547,6 +547,10 @@ public final class Scoping {
 
         /** A behavior and a data are written under one spelling. */
         record ABehaviorAndADataShareASpelling(Ast.BehaviorDef behavior) implements Refusal {}
+
+        /** A {@code let} or a behavior takes a name the language itself gives, which nothing
+         *  written in a body would reach it by. */
+        record TakesANameTheLanguageGives(String name, SourcePos pos) implements Refusal {}
     }
 
     /**
@@ -586,7 +590,7 @@ public final class Scoping {
         Set<String> behaviorNames = behaviorNames(m);
         Map<String, ValueName.Helper> helpers = new LinkedHashMap<>();
         // Which of them an attached file declares, read off the definition rather than off which
-        // file's text it arrived in. The values of an attached file join the module its rows join,
+        // file's text it arrived in. The `let`s of an attached file join the module its rows join,
         // so they are reachable under the same names as the module's own, and this is what says
         // which of those names only the rows may write.
         Set<String> attached = new LinkedHashSet<>();
@@ -698,9 +702,17 @@ public final class Scoping {
             if (declared.containsKey(behavior.name())) {
                 refused.add(new Refusal.ABehaviorAndADataShareASpelling(behavior));
             }
+            if (Elaborator.BUILTIN_VALUES.contains(behavior.name())) {
+                refused.add(new Refusal.TakesANameTheLanguageGives(behavior.name(),
+                        behavior.pos()));
+            }
         }
         Set<String> implementing = behaviorNames(m);
         for (Ast.FnDef fn : m.fns()) {
+            if (!implementing.contains(fn.name())
+                    && Elaborator.BUILTIN_VALUES.contains(fn.name())) {
+                refused.add(new Refusal.TakesANameTheLanguageGives(fn.name(), fn.pos()));
+            }
             if (!implementing.contains(fn.name()) && declared.containsKey(fn.name())) {
                 refused.add(new Refusal.ALetAndADataShareASpelling(fn));
             }

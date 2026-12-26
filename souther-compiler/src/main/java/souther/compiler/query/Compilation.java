@@ -418,7 +418,8 @@ public final class Compilation {
     }
 
     /**
-     * The sources that wrote any of {@code module}'s example rows or fakes, in order.
+     * The sources that wrote any of {@code module}'s example rows or fakes, or a {@code let} for
+     * them, in order.
      *
      * <p>The fakes as well as the rows, because a source that wrote only a fake still has something
      * said about it: a fake that answers otherwise than a row records is reported at both, and the

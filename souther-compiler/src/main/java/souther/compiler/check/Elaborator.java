@@ -205,13 +205,12 @@ public final class Elaborator {
                 case ValueName.OfType named
                         when ctx.symbols().declaredNode(named.type()) instanceof Hir.UnitData ->
                         new Core.UnitValue(named.type(), Type.ref(named.type()), v.pos());
-                // `None` where a `?` field is being given a value: the empty optional (spec §algebraic-types).
-                // What puts it here is the field, which the context says (ADR-0011) — not the expected
-                // type, since a model may name `Option<T>` where it reads one and an expectation would
-                // then license making one anywhere the name is written (issue #202).
-                case ValueName.Builtin b when b.name().equals("None")
-                        && ctx.makingAnOptional() && expected instanceof Type.OptionOf ->
-                        new Core.OptionNone(expected, v.pos());
+                // `None`: the empty optional. What it is an optional of is the position's to say,
+                // and where the position says nothing it is the bottom a later one fixes, as the
+                // element of `[]` is.
+                case ValueName.Builtin b when b.name().equals("None") ->
+                        new Core.OptionNone(expected instanceof Type.OptionOf ? expected
+                                : Type.option(Type.NOTHING), v.pos());
                 // a library name written with no parameter list where it was declared: a value,
                 // typed from the context as `[]` is
                 case ValueName.Stdlib _ -> {
@@ -897,10 +896,12 @@ public final class Elaborator {
 
     /**
      * The type to bind an un-annotated binding at. A binding carrying an inlined helper's declared
-     * parameter type keeps that type when it is a sum: a case argument widens to its sum (spec §sum-data),
-     * so a {@code match} in the body still sees the sum rather than the argument's specific case.
-     * Other declared types (a type variable in a generic prelude helper, a record, a list) are left to
-     * the argument's own type, which monomorphisation and the call-site check already handle.
+     * parameter type is of that type where the declaration says what it is, so the body reads what
+     * the helper was written against and not what this call handed it: a case handed over is read as
+     * its sum (spec §sum-data), at whatever depth it stands, and an empty collection or a
+     * {@code None} as one of what the declaration says it is of. A declared type carrying a variable
+     * says no such thing, and is left to the argument's own type. So is a function's, which is
+     * assigned only where it is the type declared.
      */
     static Type carriedType(Hir.LetIn li, Type valueType, DeclarationKinds kinds,
                             SumCases sums) {
@@ -918,14 +919,9 @@ public final class Elaborator {
      *  application's variables. */
     static Type carriedType(Type declared, Type valueType, DeclarationKinds kinds,
                             SumCases sums) {
-        if (Type.mentions(declared, x -> x instanceof Type.MetaVar)) {
-            return valueType;   // it stands for what this application decides, and is not a sum
-        }
-        if (TypeOps.isSumType(declared, kinds)
-                && TypeOps.assignable(valueType, declared, kinds, sums)) {
-            return declared;
-        }
-        return valueType;
+        boolean says = states(declared) && !(declared instanceof Type.FnOf);
+        return says && TypeOps.assignable(valueType, declared, kinds, sums)
+                ? declared : valueType;
     }
 
     /**
@@ -1563,10 +1559,8 @@ public final class Elaborator {
      * function type (spec §blocks).
      *
      * <p>A function's body is not the value a {@code ?} field is being given, whatever encloses the
-     * function, so it does not make an optional (ADR-0011): a step handed to {@code List.filterMap}
-     * answers an optional it read. A body is typed with no expected type, which already refuses
-     * {@code None} — this drops the permission as well, so the rule holds here on its own rather than
-     * resting on how an argument happens to be typed elsewhere.
+     * function, so nothing here wraps one: a step handed to {@code List.filterMap} writes
+     * {@code Some(e)} where it answers a value.
      */
     static Core elaborateFunctionValue(Hir.Expr value, Type.FnOf expected, Scope env,
                                        CheckContext outer) {
@@ -1588,8 +1582,7 @@ public final class Elaborator {
      *  answer or null where nothing says. Reached only through the two above, so that a function
      *  type known whole is never taken apart on the way. */
     private static Core functionValue(Hir.Expr value, List<Type> paramTypes, Type result,
-                                      Scope env, CheckContext outer) {
-        CheckContext ctx = outer.makingAnOptional(false);
+                                      Scope env, CheckContext ctx) {
         Type answers = settledAnswer(result);
         return switch (value) {
             case Hir.Block b -> {
@@ -1715,11 +1708,11 @@ public final class Elaborator {
         return result;
     }
 
-    /** Built-in values written as bare identifiers ({@code None}): a binding may not take one of
-     * these names, because it would shadow the built-in and make it unreachable. A unit data name
-     * — a rounding mode included — is ordinary and may be bound, the local taking precedence
-     * ([#unit-data]). */
-    static final Set<String> BUILTIN_VALUES = Set.of("None");
+    /** The names the language itself gives where a value is written, {@code Some} and {@code None}:
+     * neither a binding nor a declaration may take one, because the built-in would then have no
+     * spelling that reaches it, or the declaration none. A unit data name — a rounding mode
+     * included — is ordinary and may be bound, the local taking precedence ([#unit-data]). */
+    static final Set<String> BUILTIN_VALUES = Set.of("Some", "None");
 
     static void rejectBuiltinShadow(String name, SourcePos pos) {
         if (BUILTIN_VALUES.contains(name)) {
@@ -1847,13 +1840,14 @@ public final class Elaborator {
 
     /**
      * Wraps a value being given to a {@code ?} field, so {@code Out { note = n }} puts {@code n}
-     * where an optional is asked for (spec §algebraic-types). Construction is the one place this happens: an
-     * expected optional only ever arrives from a field's own type, because nowhere else in a model
-     * can {@code T?} be written (ADR-0011) — a lambda handed to a stdlib combinator is read against
-     * no optional, since what its application declared it to answer stays open until the lambda's
-     * own answer decides it ({@link #expansion}), so a step for {@code List.filterMap} still has to
-     * answer an optional of its own. That keeps this a rule about building a data rather than a
-     * coercion applied wherever two shapes nearly line up.
+     * where an optional is asked for (spec §where-a-value-is-wrapped). Asked where a field is given
+     * its value and of each branch of an {@code if} or a {@code match}, so a value on one side and
+     * {@code None} on the other are of one type; and not a coercion applied wherever two shapes
+     * nearly line up — a value handed to a call, or the whole body of a helper declared to answer an
+     * optional, is written {@code Some(n)}. A lambda handed to a stdlib combinator is read against no
+     * optional, since what its application declared it to answer stays open until the lambda's own
+     * answer decides it ({@link #expansion}), so a step for {@code List.filterMap} answers an
+     * optional of its own.
      *
      * <p>A value that is already the optional — read from another field, or {@code None} — is
      * returned untouched, and so is one whose type has nothing to do with the field, which the
@@ -1956,15 +1950,20 @@ public final class Elaborator {
 
     /**
      * A name written where a value goes that is not one: an unknown name, a type that is not a unit
-     * data, a function named without being applied, or one of Option's cases outside the one place
-     * an optional is made.
+     * data, a function named without being applied, or {@code Some} without the value it holds.
      */
     private static RuntimeException notAValue(Hir.Var v, Scope env) {
         if (v instanceof Hir.Var.Unanswered) {
             // reported where the name was written; this definition has no meaning to work out
             return new Unanswerable(v.pos());
         }
-        optionCaseWritten(v.name(), v.pos());
+        if (v.answered().denotes() instanceof ValueName.Builtin given
+                && given.name().equals("Some")) {
+            return CompileException.of(Diagnostic.at(v.written().reportedAt())
+                    .say(new DeclarationMessage.SomeIsWrittenWithTheValueItHolds())
+                    .hint(new DeclarationMessage.HandOverAFunctionThatWritesIt())
+                    .build());
+        }
         // A name that was answered is not an unknown one, and saying it is sends the reader looking
         // for a spelling mistake. What it denotes is what cannot stand here, so that is the report.
         String denotes = switch (v.answered().denotes()) {
@@ -1984,27 +1983,6 @@ public final class Elaborator {
                         .at(v.written().reportedAt())
                         .repair(v.written().reportedAt(), Suggest.candidate(v.name(), env.spellings()))
                         .say(new NameMessage.NoValueOfThatNameInScope(v.name())).build());
-    }
-
-    /**
-     * Rejects {@code Some} / {@code None} written where no {@code ?} field is being given a value
-     * (E1303). Giving a field its value is the one place an optional is made — the wrap is implicit
-     * and {@code None} is the empty one (spec §algebraic-types) — and everywhere else an optional is read and
-     * passed on. Neither an unknown-name report nor an arbitrary-call report says that, and the
-     * latter sent the reader off to write a Java binding, which makes no optional either (issue
-     * #166). Patterns do not come through here: {@code | Some v} is matched, not evaluated.
-     */
-    static void optionCaseWritten(String name, SourcePos pos) {
-        boolean some = name.equals("Some");
-        if (!some && !name.equals("None")) {
-            return;
-        }
-        throw CompileException.of(Diagnostic.at(pos, name.length())
-                .say(some ? new DeclarationMessage.SomeIsNotACall()
-                        : new DeclarationMessage.NothingHereIsAskingForNone())
-                .hint(some ? new DeclarationMessage.WriteTheValueOnItsOwn()
-                        : new DeclarationMessage.MakeAbsenceACaseOfItsOwnSum())
-                .build());
     }
 
     /**

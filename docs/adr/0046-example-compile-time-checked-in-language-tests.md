@@ -1,6 +1,7 @@
 # ADR-0046: `example` — compile-time-checked tests written in the model
 
-Status: Accepted
+Status: Accepted. Extended by ADR-0132: an attached file may also hold the `let`s its rows use, and
+implements no behavior.
 
 ## Context
 

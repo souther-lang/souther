@@ -211,15 +211,14 @@ public final class AstBuilder {
 
     /**
      * An {@code examples for <module>} file: what its target module's rows are written in. It holds the
-     * rows, the fakes they run against, and the values those rows name; anything else in it is E1906. The
-     * returned {@link Ast.Module} carries those and its {@code exampleFileTarget}; the compiler merges it
-     * into the target.
+     * rows, the fakes they run against, and the {@code let}s those rows use; anything else in it is E1906.
+     * The returned {@link Ast.Module} carries those and its {@code exampleFileTarget}; the compiler merges
+     * it into the target.
      *
-     * <p>A value is a {@code let} with no parameter list, and it is here because a row that names one had
-     * nowhere in this file to declare it — so the fixture went back to the model file, which is the file
-     * the rows exercise rather than the one they are written in (issue #210). A {@code let} with
-     * parameters is a helper, which is a method the target module emits, and a companion file does not
-     * add to what the model compiles to.
+     * <p>A {@code let} is here with parameters or without. Either is what the rows are written in terms
+     * of, and declared in the model file it would be a fixture among what the rows exercise. What keeps
+     * the model apart from it is whose definition it is, which it says of itself, and not whether it takes
+     * anything.
      */
     private Ast.Module exampleFileModule(SyntaxNode file, SyntaxNode header) {
         String target = qualifiedNameText(header.child(SyntaxKind.QUALIFIED_NAME).orElseThrow());
@@ -227,7 +226,7 @@ public final class AstBuilder {
         SourcePos pos = pos(header);
         List<Ast.Example> examples = new ArrayList<>();
         List<Ast.Fake> fakes = new ArrayList<>();
-        List<Ast.FnDef> values = new ArrayList<>();
+        List<Ast.FnDef> fns = new ArrayList<>();
         for (SyntaxNode n : file.childNodes()) {
             switch (n.kind()) {
                 case EXAMPLE_DEF -> {
@@ -243,14 +242,11 @@ public final class AstBuilder {
                     WrittenName declared = nameOf(firstIdentToken(n));
                     Ast.FnDef fn = reading(new WrittenOwner.Body(moduleName, declared.canonical()))
                             .fnDef(n, declared);
-                    if (!fn.params().isEmpty()) {
-                        throw onlyExamples(n);
-                    }
-                    // Read as what this file wrote it as. Its values join the module its rows join,
-                    // so from here on it sits among the module's own definitions under one set of
-                    // names, and nothing about the definition would say which of the two files
-                    // wrote it. Everything that turns on that reads this.
-                    values.add(fn.asAnAttachedValue());
+                    // Read as what this file wrote it as. Its definitions join the module its rows
+                    // join, so from here on it sits among the module's own under one set of names,
+                    // and nothing else about it would say which of the two files wrote it.
+                    // Everything that turns on that reads this.
+                    fns.add(fn.asAnAttachedDefinition());
                 }
                 case IMPORT_DECL, DATA_DEF, BEHAVIOR_DEF -> throw onlyExamples(n);
                 default -> { /* ERROR nodes already reported */ }
@@ -259,7 +255,7 @@ public final class AstBuilder {
         // An attached file writes no header clause; it joins a module whose own header says what that
         // module publishes, and nothing it declares is published.
         return new Ast.Module(target, ExposingClause.Omitted.INSTANCE, new HashMap<>(), List.of(),
-                List.of(), List.of(), values, List.of(), examples, fakes, target, pos);
+                List.of(), List.of(), fns, List.of(), examples, fakes, target, pos);
     }
 
     private CompileException onlyExamples(SyntaxNode n) {
@@ -1253,28 +1249,25 @@ public final class AstBuilder {
         Ast.Name typeName = Ast.Name.written(joined(identTokens(n)));
         List<Ast.FieldInit> inits = new ArrayList<>();
         List<Ast.Var> spreads = new ArrayList<>();
-        // a spread naming a field path (`...c.address`) binds that path first, so the construction
-        // itself still spreads a plain local: `let $s0 = c.address in Address { ...$s0, ... }`
-        List<String> pathNames = new ArrayList<>();
-        List<Ast.Expr> pathValues = new ArrayList<>();
+        // A construction spreads names. A spread of anything else is bound to one first, so what the
+        // source wrote is a `let` around it: `let $s0 = c.address in Address { ...$s0, ... }`. The
+        // binding is what makes the expression be worked out once however many fields come of it,
+        // and be worked out at all where every one of them is written over.
+        List<String> boundNames = new ArrayList<>();
+        List<Ast.Expr> boundValues = new ArrayList<>();
         for (SyntaxNode c : n.childNodes()) {
             if (c.kind() == SyntaxKind.SPREAD_MEMBER) {
-                List<SyntaxToken> path = identTokens(c);
-                if (path.size() == 1) {
-                    spreads.add(Ast.Var.written(nameOf(path.get(0)), reference()));
+                SyntaxNode written = c.firstExpressionChild();
+                Ast.Expr spread = expr(written);
+                if (spread instanceof Ast.Var name) {
+                    spreads.add(name);
                 } else {
                     String bound = "$s" + (spreadCounter++);
-                    Ast.Expr value = Ast.Var.written(nameOf(path.get(0)), reference());
-                    for (int i = 1; i < path.size(); i++) {
-                        value = new Ast.FieldAccess(value, nameOf(path.get(i)),
-                                posOf(path.get(i)),
-                                new Region(posOf(path.get(0)), layout.after(path.get(i))));
-                    }
-                    pathNames.add(bound);
-                    pathValues.add(value);
-                    // the path is bound just outside the construction, so this name is answered
-                    // against that binding like any other the source wrote
-                    spreads.add(Ast.Var.desugared(bound, posOf(path.get(0)), reference()));
+                    boundNames.add(bound);
+                    boundValues.add(spread);
+                    // Bound just outside the construction, so this name is answered against that
+                    // binding like any other the source wrote.
+                    spreads.add(Ast.Var.desugared(bound, pos(written), reference()));
                 }
             } else if (c.kind() == SyntaxKind.FIELD_INIT) {
                 WrittenName field = nameOf(firstIdentToken(c));
@@ -1285,10 +1278,11 @@ public final class AstBuilder {
             }
         }
         Ast.Expr built = new Ast.NewData(typeName, inits, spreads, pos(n), region(n));
-        // The bindings the spread paths become are the construction as it was written: they stand
-        // where it stands and there is nothing else at those characters.
-        for (int i = pathNames.size() - 1; i >= 0; i--) {
-            built = new Ast.LetIn(pathNames.get(i), pathValues.get(i), built, pos(n), region(n));
+        // The bindings the spreads become are the construction as it was written: they stand where
+        // it stands and there is nothing else at those characters. The first written is outermost,
+        // so they are worked out in the order they are written.
+        for (int i = boundNames.size() - 1; i >= 0; i--) {
+            built = new Ast.LetIn(boundNames.get(i), boundValues.get(i), built, pos(n), region(n));
         }
         return built;
     }

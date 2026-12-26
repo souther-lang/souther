@@ -247,6 +247,32 @@ public final class HelperTable {
                 declared, emits, heldAs, Collections.unmodifiableSet(more), stdlib);
     }
 
+    /**
+     * The same table without what an attached file declares, which is what a body of the model is
+     * expanded against: a declaration of the model names none of those, so what they say is nothing
+     * a body of it is made of.
+     *
+     * <p>This table where the module has none, so a module with no attached definitions holds one
+     * table and not two alike.
+     */
+    public HelperTable ofTheModel() {
+        if (declared.values().stream().allMatch(HelperTable::isTheModels)) {
+            return this;
+        }
+        SequencedMap<ReachName.Declaration, HelperEntry> reached = new LinkedHashMap<>(byReference);
+        reached.values().removeIf(entry -> !isTheModels(entry));
+        Map<DefinitionName, HelperEntry> own = new LinkedHashMap<>(declared);
+        own.values().removeIf(entry -> !isTheModels(entry));
+        Map<DefinitionName, HelperEntry> held = new LinkedHashMap<>(emits);
+        held.values().removeIf(entry -> !isTheModels(entry));
+        return built(module, policy, Collections.unmodifiableSequencedMap(reached),
+                Collections.unmodifiableMap(own), Collections.unmodifiableMap(held), stdlib);
+    }
+
+    private static boolean isTheModels(HelperEntry entry) {
+        return entry.definition().role().isTheModels();
+    }
+
     /** The entry {@code reference} reaches here, or null where it reaches none or is hidden. */
     private HelperEntry entryFor(ReachName.Declaration reference) {
         return hidden.contains(reference) ? null : byReference.get(reference);

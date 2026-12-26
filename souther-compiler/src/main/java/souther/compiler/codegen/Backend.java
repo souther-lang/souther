@@ -1579,6 +1579,12 @@ public final class Backend {
      * module built under 42, whose decoders hand on JDK maps, hands another module a collection its
      * classes refuse to read.
      *
+     * <p>Version 44 changes what a published definition may be written with. Its body and the clauses
+     * naming it travel as source, and that source may make an optional anywhere an expression stands,
+     * {@code Some(e)} and {@code None}, and may spread any expression into a construction. A reader of
+     * 43 refuses each where it is written, in a text its author did not write and cannot edit, so a
+     * module written under 44 is refused by it before its text is read.
+     *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a
      * behavior's class and methods, how one is held and built, a type's layout and codecs. It does
@@ -1589,7 +1595,7 @@ public final class Backend {
      * {@code [#a-published-module-agrees-with-what-it-copied]}). An edit to a declaration moves
      * that and not this; an edit to a rule moves this.
      */
-    public static final int BOUNDARY_VERSION = 43;
+    public static final int BOUNDARY_VERSION = 44;
 
     /** Emits the class a module's own declarations are published on, carrying {@code declarations}.
      * What it says is the caller's; that it is built like every other generated class — the same Java

@@ -5,6 +5,7 @@ import souther.compiler.diag.CompileException;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,21 +78,30 @@ class CompileValueNamespaceCollisionTest {
         assertTrue(e.getMessage().contains("In"), e.getMessage());
     }
 
-    /** {@code None} is the language's own name for the empty optional, so a module cannot take it. */
+    /**
+     * {@code Some} and {@code None} are the language's own names, so a module cannot take one —
+     * refused where it is declared, whether or not anything names it.
+     */
     @Test
-    void aValueMayNotBeNamedLikeABuiltin() {
-        CompileException e = refused("""
-                module demo
+    void nothingMayBeNamedLikeABuiltin() {
+        for (String declared : new String[] {
+                "let None = 1",
+                "let Some = 1",
+                "let Some (n: Int): Int = n",
+                "behavior None : (i: In) -> In",
+        }) {
+            CompileException e = refused("""
+                    module demo
 
-                data In = { n: Int }
+                    data In = { n: Int }
 
-                let None = 1
+                    behavior go : (i: In) -> In
+                    let go (i) = i
 
-                behavior go : (i: In) -> In
-                let go (i) = In { n = i.n + None }
-                """);
+                    """ + declared + "\n");
 
-        assertTrue(e.getMessage().contains("None"), e.getMessage());
+            assertEquals("E1019", e.code(), declared + " :: " + e.getMessage());
+        }
     }
 
     @Test

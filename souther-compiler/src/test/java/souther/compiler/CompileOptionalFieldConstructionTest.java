@@ -1,23 +1,26 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.msg.TypeMessage;
+import souther.compiler.jvm.ClassFileImage;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Giving a {@code ?} field a value from a behavior body (spec §algebraic-types): a plain value is wrapped in
- * {@code Some}, and {@code None} is the empty one. Both are construction — the one place an optional
- * is made — so the type is still never named and {@code Some(...)} is still not a call anyone can
- * write (ADR-0011, issue #167). {@link OptionalFieldReadsAWrittenNullTest} covers the codec side of the same
- * field.
+ * {@code Some}, a value written {@code Some(...)} is the same optional, and {@code None} is the empty
+ * one. {@link OptionalFieldReadsAWrittenNullTest} covers the codec side of the same field.
  */
 class CompileOptionalFieldConstructionTest {
 
@@ -141,7 +144,7 @@ class CompileOptionalFieldConstructionTest {
     @Test
     void aStepForFilterMapStillHasToAnswerAnOptionalOfItsOwn() {
         // The lift reaches branches, but only under a field: a lambda is typed with no expected type,
-        // so absence the model owns still does not become an optional here (issue #166).
+        // so a branch answering a value is not wrapped and has to write `Some`.
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
                 module demo
 
@@ -156,33 +159,36 @@ class CompileOptionalFieldConstructionTest {
 
                 let run (i) = Out { notes = filterMap(x -> if x.keep then x.n else None, i.issues) }
                 """));
-        assertTrue(e.getMessage().contains("None") || e.getMessage().contains("filterMap"),
+        assertInstanceOf(TypeMessage.TheBranchesOfThisIfDisagree.class, e.diagnostic().said(),
                 e.getMessage());
     }
 
     @Test
-    void noneOutsideAnOptionalFieldIsStillRejected() {
-        // The wrap is a construction rule, not a coercion: `None` means nothing where the field is
-        // not optional, and nothing where there is no field at all.
-        CompileException onField = assertThrows(CompileException.class,
-                () -> Compiler.compile(MODULE.formatted("Out { id = None, note = None }")));
-        assertEquals("E1303", onField.code(), onField.getMessage());
-
-        CompileException bare = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Note = String
-                data Out = { note: Note? }
-                behavior run : (o: Out) -> Out
-                let run (o) = None
-                """));
-        assertEquals("E1303", bare.code(), bare.getMessage());
+    void anOptionalIsRefusedWhereNoOptionalIsAskedFor() {
+        // An optional is a type like any other, so one given to a field that takes none is the
+        // mismatch any other value of the wrong type is.
+        for (String optional : new String[] {"None", "Some(i.id)"}) {
+            CompileException onField = assertThrows(CompileException.class,
+                    () -> Compiler.compile(MODULE.formatted(
+                            "Out { id = " + optional + ", note = None }")), optional);
+            assertTrue(onField.getMessage().contains("id"), onField.getMessage());
+            assertNotEquals("E1303", onField.code(), onField.getMessage());
+        }
     }
 
     @Test
-    void someIsStillNotACallAnyoneCanWrite() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compile(MODULE.formatted("Out { id = i.id, note = Some(i.n) }")));
-        assertEquals("E1303", e.code(), e.getMessage());
+    void aValueWrittenAsSomeIsTheOneAValueOnItsOwnIsWrappedIn() throws Exception {
+        assertEquals("hello", run("Out { id = i.id, note = Some(i.n) }").get("note"));
+        String mixed = "Out { id = i.id, note = if i.keep then Some(i.n) else None }";
+        assertEquals("hello", run(mixed).get("note"));
+
+        Map<String, ClassFileImage> written = Compiler.compile(
+                MODULE.formatted("Out { id = i.id, note = Some(i.n) }"));
+        Map<String, ClassFileImage> wrapped = Compiler.compile(
+                MODULE.formatted("Out { id = i.id, note = i.n }"));
+        assertEquals(wrapped.keySet(), written.keySet());
+        wrapped.forEach((name, image) ->
+                assertArrayEquals(image.bytes(), written.get(name).bytes(), name));
     }
 
     @Test

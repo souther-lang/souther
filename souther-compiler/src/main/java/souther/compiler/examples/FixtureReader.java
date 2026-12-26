@@ -546,6 +546,12 @@ public final class FixtureReader {
                 ? named.type() : null;
     }
 
+    /** Whether an application is {@code Some(e)}, the optional that holds what it is given. */
+    private static boolean isPresent(Hir.Apply c) {
+        return c.answered() != null && c.answered().denotes() instanceof ValueName.Builtin given
+                && given.name().equals("Some") && c.args().size() == 1;
+    }
+
     /** Whether an application is a newtype's construction written in call form (ADR-0032). */
     private boolean constructsANewtype(Hir.Apply c) {
         TypeSymbol built = constructs(c);
@@ -937,6 +943,9 @@ public final class FixtureReader {
             // The three that go on at this same position, so what this frame is read under travels
             // with them: a name stands for a body, a `let` for its own body, and an application for
             // the value it answers with.
+            // `Some(e)` stands where an optional does, and the neutral form of an optional that
+            // holds something is what it holds — the same a value written on its own there reads as.
+            case Hir.Apply c when isPresent(c) -> raw(c.args().getFirst(), at, admission);
             case Hir.Apply c when composedElementWise(c) -> elementWise(c, at, admission);
             case Hir.Apply c -> collectionOrNewtype(c, at, admission);
             case Hir.Var v -> named(v, at, admission);
@@ -1115,6 +1124,7 @@ public final class FixtureReader {
                     new Stated.Name(nd.typeName().answered().type());
             case Hir.Var v -> statedByName(v);
             case Hir.Apply c when constructsANewtype(c) -> caseNamed(constructs(c));
+            case Hir.Apply c when isPresent(c) -> states(c.args().getFirst());
             // `Date("…")` is a temporal, and `Set.fromList([…])` a collection: values under no name.
             // Whether the first of those builds anything is {@link ValueName.Stdlib#constructs},
             // which is the one place that says so — and it is what this asks, so a module's own
