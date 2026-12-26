@@ -22,7 +22,10 @@ public sealed interface DeclarationMessage extends Message {
             implements DeclarationMessage, Supporting {}
 
     @Code(DiagnosticCode.E1024)
-    record ItCannotBeHeldAsAValueHere(String name, String what) implements DeclarationMessage, Reported {}
+    record ItCannotBeHeldAsAValueHere(String name, souther.compiler.diag.Localizable what)
+            implements DeclarationMessage, Reported {}
+
+    record TakeItThroughDependsOn(String behavior) implements DeclarationMessage, Supporting {}
 
     @Code(DiagnosticCode.E1817)
     record ItNeedsANumericElement(String call, souther.compiler.diag.Localizable needs, String element) implements DeclarationMessage, Reported {}

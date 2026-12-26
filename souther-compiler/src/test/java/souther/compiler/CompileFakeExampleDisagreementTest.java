@@ -549,7 +549,7 @@ class CompileFakeExampleDisagreementTest {
                 example use
                     | "runs" : () with lookup = Missing -> Done
                 """));
-        assertEquals("E1023", e.diagnostic().code(), e.getMessage());
+        assertEquals("E1024", e.diagnostic().code(), e.getMessage());
         assertTrue(e.getMessage().contains("Missing"), e.getMessage());
     }
 

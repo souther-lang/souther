@@ -570,28 +570,48 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                         .call());
     }
 
-    /** A name that means nothing where it stands is refused for that, and nothing is said of the
-     *  call it was handed to. */
+    /** A name nothing answers is reported where it is written, whatever call it was handed to. */
     @Test
-    void aNameThatMeansNothingOnItsOwnIsRefusedWhereItIsHandedOver() {
+    void aNameOfNothingIsRefusedWhereItIsHandedOver() {
         eachIsRefusedWhereItIsHandedOver(Map.of(
-                "Some", "E1303",
-                "Decimal", "E1024",
                 "nowhere", "E1023",
                 "nowhere(1)", "E1023"));
     }
 
-    /** And so is one that names a value, or a type that is not one. */
+    /** And so is a name of anything that is no function: a value, or something that is no value
+     *  either and is refused for what it is. */
     @Test
-    void aNameOfAValueIsRefusedWhereItIsHandedOver() {
+    void aNameOfNoFunctionIsRefusedWhereItIsHandedOver() {
         eachIsRefusedWhereItIsHandedOver(Map.of(
                 "None", "E1803",
                 "Lost", "E1803",
                 "Map.empty", "E1803",
                 "seven", "E1803",
                 "statedSeven", "E1803",
-                "String.nowhere", "E1506",
-                "Amount", "E1023"));
+                "Some", "E1303",
+                "Amount", "E1024",
+                "Decimal", "E1024",
+                "injected", "E1024",
+                "String.nowhere", "E1506"));
+    }
+
+    /** A behavior handed over is a function wherever it goes: to a callee that applies it, to one
+     *  that never does, and to an operation of the library. */
+    @Test
+    void aBehaviorIsAFunctionWhereverItIsHandedOver() {
+        assertEquals(List.of(), ACompiledModel.diagnosticsOf(Compilation.ofSource("""
+                module m
+                behavior injected : (n: Int) -> Int
+                behavior bump : (n: Int) -> Int
+                let bump (n) = n + 1
+                let applies (f: (Int) -> Int, n: Int): Int = f(n)
+                let ignores (f: (Int) -> Int, n: Int): Int = n
+                behavior named : (n: Int) -> List<Int>
+                let named (n) = List.map(bump, [ applies(bump, n), ignores(bump, n) ])
+                behavior required : (n: Int) -> List<Int>
+                    depends on injected
+                let required (n, injected) = List.map(injected, [ applies(injected, n) ])
+                """, "m")));
     }
 
     /**
@@ -604,6 +624,7 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                 module m
                 data Amount = Int
                 data Lost
+                behavior injected : (n: Int) -> Int
                 let seven = 7
                 let statedSeven: Int = 7
                 let applies (f: (Int) -> Int, n: Int): Int = f(n)

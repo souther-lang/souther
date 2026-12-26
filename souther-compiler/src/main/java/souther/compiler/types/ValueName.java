@@ -288,9 +288,20 @@ public sealed interface ValueName extends SettledAnswer {
         }
     }
 
-    /** A name the language itself gives a meaning: {@code None}, and the rounding modes a
-     * {@code divide} takes. Declared by no module and bound by no body. */
+    /** A name the language itself gives a meaning, which is one of the two an optional is written
+     * with. Declared by no module and bound by no body. */
     record Builtin(String name) implements InScope {
+
+        /** {@code Some}, applied to the value the optional holds. */
+        public static final Builtin SOME = new Builtin("Some");
+
+        /** {@code None}, the empty optional. */
+        public static final Builtin NONE = new Builtin("None");
+
+        /** The one {@code written} spells, or null where it spells neither. */
+        public static Builtin named(String written) {
+            return written.equals(SOME.name) ? SOME : written.equals(NONE.name) ? NONE : null;
+        }
 
         @Override
         public String toString() {

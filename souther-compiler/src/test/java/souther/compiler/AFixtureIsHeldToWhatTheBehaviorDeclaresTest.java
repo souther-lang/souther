@@ -379,7 +379,7 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
     /**
      * A fake stands in with a value, and a bare case name carrying fields is not one. Such a name
      * denotes a value only where the type has one — a unit case — so in a fake's answer it is
-     * <em>E1023</em> before anything holds it, and the case-alone reading an {@code example} row's
+     * <em>E1024</em> before anything holds it, and the case-alone reading an {@code example} row's
      * expectation gets is not one this position has.
      *
      * <p>Written down because it is what keeps the two apart. A row's expectation may name the case
@@ -388,7 +388,7 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
      */
     @Test
     void aFakeAnsweringWithACaseThatCarriesFieldsNamesNoValue() {
-        List<String> codes = codesOf(List.of("E1023"), Compilation.ofSource("""
+        List<String> codes = codesOf(List.of("E1024"), Compilation.ofSource("""
                 module example.order
 
                 data Id = Int
@@ -412,7 +412,7 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
                     | (Id(0)) -> Missing
                 """, "Main"));
 
-        assertTrue(codes.contains("E1023"),
+        assertTrue(codes.contains("E1024"),
                 "`Missing` carries fields, so it names no value here: " + codes);
         assertFalse(codes.contains("E1929"),
                 "nothing was built for the declaration to be asked about: " + codes);

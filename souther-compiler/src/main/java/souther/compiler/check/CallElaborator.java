@@ -222,8 +222,7 @@ public final class CallElaborator {
         if (kept != null) {
             return preservedCall(call, kept, env, ctx, expected);
         }
-        if (callee != null && callee.denotes() instanceof ValueName.Builtin given
-                && given.name().equals("Some")) {
+        if (callee != null && ValueName.Builtin.SOME.equals(callee.denotes())) {
             return present(call, env, ctx, expected);
         }
         CallArgs ca = new CallArgs(call.args(), env, ctx);

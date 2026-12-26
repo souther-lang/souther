@@ -5,6 +5,7 @@ import souther.compiler.core.CompleteSignature;
 import souther.compiler.core.Core;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.Localizable;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.diag.msg.DataMessage;
@@ -202,27 +203,21 @@ public final class Elaborator {
                 // body before the binding it asks about has one, and reads the report to find out.
                 case ValueName.Local local when env.typeOf(local.id()) != null ->
                         new Core.Read(v.name(), local.id(), env.typeOf(local.id()), v.pos());
-                case ValueName.OfType named
-                        when ctx.symbols().declaredNode(named.type()) instanceof Hir.UnitData ->
+                case ValueName.OfType named when named.type() instanceof TypeSymbol.AtModule declared
+                        && ctx.kinds().of(declared.key()) == DeclarationKind.UNIT ->
                         new Core.UnitValue(named.type(), Type.ref(named.type()), v.pos());
                 // `None`: the empty optional. What it is an optional of is the position's to say,
                 // and where the position says nothing it is the bottom a later one fixes, as the
                 // element of `[]` is.
-                case ValueName.Builtin b when b.name().equals("None") ->
+                case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) ->
                         new Core.OptionNone(expected instanceof Type.OptionOf ? expected
                                 : Type.option(Type.NOTHING), v.pos());
                 // a library name written with no parameter list where it was declared: a value,
                 // typed from the context as `[]` is
-                case ValueName.Stdlib named -> {
-                    if (named instanceof ValueName.Stdlib.Operation member
-                            && ctx.symbols().library().entry(member) == null) {
-                        throw CompileException.of(Diagnostic.at(v.written().reportedAt())
-                                .say(new NameMessage.NotAStandardLibraryFunction(v.name()))
-                                .build());
-                    }
+                case ValueName.Stdlib _ -> {
                     Core value = CallElaborator.libraryValue(v, ctx, expected);
                     if (value == null) {
-                        throw notAValue(v, env);   // a library function, not a library value
+                        throw notAValue(v, env, ctx);   // a library function, not a library value
                     }
                     yield value;
                 }
@@ -232,7 +227,7 @@ public final class Elaborator {
                 // to learn that a name can stand for one.
                 case ValueName.Helper _ when ctx.preserved().valueKept(v.denotes()) != null ->
                         keptValue(ctx.preserved().valueKept(v.denotes()), v.origin(), v.pos());
-                default -> throw notAValue(v, env);
+                default -> throw notAValue(v, env, ctx);
             };
             case Hir.FieldAccess fa -> elaborateFieldAccess(fa, env, ctx);
             case Hir.Apply call -> CallElaborator.elaborateCall(call, env, ctx, expected);
@@ -262,7 +257,7 @@ public final class Elaborator {
                 for (Hir.Var s : nd.spreads()) {
                     if (!(s instanceof Hir.Var.Denoting named
                             && named.denotes() instanceof ValueName.Local local)) {
-                        throw notAValue(s, env);
+                        throw notAValue(s, env, ctx);
                     }
                     spreads.add(new Core.Read(named.denotes().name(), local.id(), env.typeOf(local.id()),
                             s.pos()));
@@ -1089,21 +1084,12 @@ public final class Elaborator {
                             instanceof Type.FnOf declared)) {
                 continue;
             }
-            // A name this scope holds as a value is no function, whatever the callee does with it.
-            // Asked before what it arrives as, which for a value is the value's own declared type
-            // and would be refused as a mismatch of types rather than as what it is.
-            if (g.value() instanceof Hir.Var.Denoting v
-                    && env.of(v.denotes(), v.reaches()) instanceof Type held
-                    && !(held instanceof Type.FnOf)) {
-                throw aValueWhereAFunctionIsTaken(g.handover(), v);
-            }
-            // A declaration taking arguments is written out as a block before a call is given it, so
-            // a name of one still standing here is read as the value it names, and a name that is
-            // no value is refused in the reading. A behavior is left to where it is applied, which
-            // says what naming it takes.
-            if (g.value() instanceof Hir.Var.Denoting v
-                    && !(v.denotes() instanceof ValueName.Local)
-                    && !(v.denotes() instanceof ValueName.Behavior)
+            // A name is read as the value it names, whatever the callee does with it: a declaration
+            // taking arguments is written out as a block before a call is given it, so what a name
+            // still standing here names is a function only where the scope holds it as one. Asked
+            // before what it arrives as, which for a value is the value's own declared type and
+            // would be refused as a mismatch of types rather than as what it is.
+            if (g.value() instanceof Hir.Var.Denoting v && inSight(v, env, ctx)
                     && !(elaborate(v, env, ctx).type() instanceof Type.FnOf)) {
                 throw aValueWhereAFunctionIsTaken(g.handover(), v);
             }
@@ -1123,7 +1109,7 @@ public final class Elaborator {
                         argument(ex, "a function"));
                 continue;
             }
-            if (g.applied() || !inSight(g.value(), env)) {
+            if (g.applied() || !inSight(g.value(), env, ctx)) {
                 continue;   // a lambda the callee applies is read at that application
             }
             List<Type> takes = takes(declared, decided, g.value(), env, ctx);
@@ -1207,14 +1193,20 @@ public final class Elaborator {
      * <p>A name given to a function parameter is not always a value: where a helper hands its own
      * function parameter on to another, the name stands for a block the inliner is holding and
      * answers by substituting it into the body. Nothing binds it, so there is nothing here to read
-     * it as, and what it is declared as is carried on the boundary instead.
+     * it as, and what it is declared as is carried on the boundary instead. A value of a module is
+     * read as what its own check settled it as, and one holding a function whose type nobody wrote
+     * is settled as nothing: it is typed where it is applied, which is the only place that says
+     * what it takes.
      */
-    private static boolean inSight(Hir.Expr function, Scope env) {
-        if (function instanceof Hir.Var.Denoting v
-                && v.denotes() instanceof ValueName.Local local) {
-            return env.holds(local.id());
+    private static boolean inSight(Hir.Expr function, Scope env, CheckContext ctx) {
+        if (!(function instanceof Hir.Var.Denoting v)) {
+            return reads(function, env);
         }
-        return reads(function, env);
+        return switch (v.denotes()) {
+            case ValueName.Local local -> env.holds(local.id());
+            case ValueName.Helper value -> ctx.preserved().valueKept(value) != null;
+            default -> true;
+        };
     }
 
     /**
@@ -1724,12 +1716,6 @@ public final class Elaborator {
         return result;
     }
 
-    /** The names the language itself gives where a value is written, {@code Some} and {@code None}:
-     * neither a binding nor a declaration may take one, because the built-in would then have no
-     * spelling that reaches it, or the declaration none. A unit data name — a rounding mode
-     * included — is ordinary and may be bound, the local taking precedence ([#unit-data]). */
-    static final Set<String> BUILTIN_VALUES = Set.of("Some", "None");
-
     static void requireType(Hir.Expr e, Type expected, Scope env, CheckContext ctx, String what) {
         requireType(e, typeOf(e, env, ctx), expected, ctx.kinds(), ctx.sums(), what);
     }
@@ -1930,33 +1916,49 @@ public final class Elaborator {
     }
 
     /**
-     * A name written where a value goes that is not one: an unknown name, a type that is not a unit
-     * data, or a function named without being applied.
+     * A name written where a value goes that is not one, refused for what it names.
+     *
+     * <p>Every kind of name is answered here, so that what a report says of one does not depend on
+     * where it was written: as an operand, in a spread, or handed to a function parameter.
      */
-    private static RuntimeException notAValue(Hir.Var v, Scope env) {
+    private static RuntimeException notAValue(Hir.Var v, Scope env, CheckContext ctx) {
         if (v instanceof Hir.Var.Unanswered) {
             // reported where the name was written; this definition has no meaning to work out
             return new Unanswerable(v.pos());
         }
-        // A name that was answered is not an unknown one, and saying it is sends the reader looking
-        // for a spelling mistake. What it denotes is what cannot stand here, so that is the report.
-        String denotes = switch (v.answered().denotes()) {
-            case ValueName.Behavior _ -> "a behavior";
-            case ValueName.Builtin _ -> "written at the position that reads it, not evaluated";
+        Diagnostic.Builder report = Diagnostic.at(v.written().reportedAt());
+        Diagnostic.Builder refused = switch (v.answered().denotes()) {
+            case ValueName.Builtin _ -> report
+                    .say(new DeclarationMessage.SomeIsWrittenWithTheValueItHolds())
+                    .hint(new DeclarationMessage.HandOverAFunctionThatWritesIt());
+            case ValueName.Stdlib.Operation member
+                    when ctx.symbols().library().entry(member) == null ->
+                    report.say(new NameMessage.NotAStandardLibraryFunction(v.name()));
+            case ValueName.Stdlib.Namespace _ ->
+                    namesAnotherThing(report, v, "kind.library.qualifier");
+            case ValueName.OfType _ -> namesAnotherThing(report, v, "kind.type");
+            // One that requires something is reached through what the `let` takes for it.
+            case ValueName.Behavior named when ctx.reqs().containsKey(named) ->
+                    namesAnotherThing(report, v, "kind.behavior")
+                            .hint(new DeclarationMessage.TakeItThroughDependsOn(v.name()));
+            case ValueName.Behavior _ -> namesAnotherThing(report, v, "kind.behavior");
             // Reached from a name slot the inliner does not substitute into — a spread. In an
-            // expression slot the inliner has already put the helper's block here, and the block is
-            // refused as one.
-            case ValueName.Helper _ -> "a function";
-            case null, default -> null;
+            // expression slot the inliner has already put the function's block here, and the block
+            // is refused as one.
+            case ValueName.Helper _, ValueName.Stdlib.Operation _ ->
+                    namesAnotherThing(report, v, "kind.function");
+            // A binding this scope does not hold.
+            case ValueName.Local _ -> report
+                    .repair(v.written().reportedAt(), Suggest.candidate(v.name(), env.spellings()))
+                    .say(new NameMessage.NoValueOfThatNameInScope(v.name()));
         };
-        if (denotes != null) {
-            return CompileException.of(Diagnostic
-                            .at(v.written().reportedAt()).say(new DeclarationMessage.ItCannotBeHeldAsAValueHere(v.name(), denotes)).build());
-        }
-        return CompileException.of(Diagnostic
-                        .at(v.written().reportedAt())
-                        .repair(v.written().reportedAt(), Suggest.candidate(v.name(), env.spellings()))
-                        .say(new NameMessage.NoValueOfThatNameInScope(v.name())).build());
+        return CompileException.of(refused.build());
+    }
+
+    private static Diagnostic.Builder namesAnotherThing(Diagnostic.Builder report, Hir.Var v,
+                                                        String kind) {
+        return report.say(new DeclarationMessage.ItCannotBeHeldAsAValueHere(v.name(),
+                Localizable.of(kind)));
     }
 
     /**

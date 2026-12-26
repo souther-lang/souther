@@ -1373,7 +1373,8 @@ public final class HelperInliner {
      *
      * <p>Where the callee is expanded the two already are the same thing — the expansion substitutes
      * the argument's name into the parameter's applications, so the name only ever stands in a call.
-     * A recursive helper is lowered to a method instead (spec §fn-declaration), which leaves the argument
+     * A recursive helper is lowered to a method instead (spec §fn-declaration), and an operation of
+     * the library is left standing for a reader with rules about it. Either leaves the argument
      * standing as a value, and a {@code depends on} parameter is reached through the behavior it
      * names rather than bound to a slot. Forwarding here is what makes the two callees say the same
      * thing about the same argument.
@@ -1399,6 +1400,14 @@ public final class HelperInliner {
             out.set(i, etaExpand(v, want.params().size(), _ -> "$" + next() + "_" + v.name()));
         }
         return out;
+    }
+
+    /** The declaration of the library operation {@code name} is, whether or not this expansion holds
+     *  its body, or null where it is no such operation. */
+    private Hir.FnDef declaredByTheLibrary(Hir.Var.Denoting name) {
+        Stdlib.Entry entry = name != null && name.denotes() instanceof ValueName.Stdlib.Operation lib
+                ? table.library().entry(lib) : null;
+        return entry == null ? null : entry.declaration();
     }
 
     /** As {@link #inline(Hir.Expr, BindingOwner)}, for the body of a behavior {@code let} whose
@@ -1777,7 +1786,8 @@ public final class HelperInliner {
             // builtin, injected behavior, a function-typed parameter, or a recursive helper —
             // a recursive helper is lowered to a method, so its call stays a Call (spec §fn-declaration);
             // only its args inline.
-            return call.withArgs(forwardDependencies(helper, args));
+            return call.withArgs(forwardDependencies(
+                    helper != null ? helper : declaredByTheLibrary(callee), args));
         }
         // A declaration written with no parameter list is a value ([#fn-declaration]), so
         // applying it applies whatever function that value is — not the declaration, which
@@ -1800,9 +1810,19 @@ public final class HelperInliner {
         if (args.size() != helper.params().size()) {
             throw wrongArity(call, helper, args.size());
         }
-        Hir.Var.Unanswered nothing = aFunctionThatRestsOnNothing(helper, args);
-        if (nothing != null) {
-            return nothing;
+        for (int i = 0; i < args.size(); i++) {
+            Hir.FnParam p = helper.params().get(i);
+            Hir.Expr arg = args.get(i);
+            if (p.type() != null && p.type().asFn() != null
+                    && !(arg instanceof Hir.Var.Denoting) && !(arg instanceof Hir.Block)) {
+                // What rests on a name that denotes nothing is not known to be no function. The call
+                // means nothing either, and is answered with that name, which is reported already.
+                Hir.Var.Unanswered nothing = theFirstUnansweredIn(arg);
+                if (nothing != null) {
+                    return nothing;
+                }
+                throw notAFunction(rawCall, p, i, arg);
+            }
         }
         // The body is copied here and the call is gone, so this is the last place that knows which
         // declaration the copy is of — followed through the names that hold it, since a helper
@@ -2071,31 +2091,8 @@ public final class HelperInliner {
                 .build());
     }
 
-    /**
-     * The name that denotes nothing which a function among {@code args} rests on, or null where every
-     * one of them can be read.
-     *
-     * <p>What such an argument is, is not known, so neither is whether it is a function, and a call
-     * expanded over it would have to say. The call means nothing either: it is answered with the
-     * name, which was reported where it is written, and what reads it abandons the definition as it
-     * does for the name anywhere else.
-     */
-    private static Hir.Var.Unanswered aFunctionThatRestsOnNothing(Hir.FnDef helper,
-                                                                  List<Hir.Expr> args) {
-        for (int i = 0; i < args.size(); i++) {
-            Hir.RetType takes = helper.params().get(i).type();
-            Hir.Expr arg = args.get(i);
-            if (takes != null && takes.asFn() != null
-                    && !(arg instanceof Hir.Var.Denoting) && !(arg instanceof Hir.Block)) {
-                Hir.Var.Unanswered nothing = theFirstUnansweredIn(arg);
-                if (nothing != null) {
-                    return nothing;
-                }
-            }
-        }
-        return null;
-    }
-
+    /** The first name in {@code e} that denotes nothing, or null where every one of them denotes
+     *  something. */
     private static Hir.Var.Unanswered theFirstUnansweredIn(Hir.Expr e) {
         if (e instanceof Hir.Var.Unanswered nothing) {
             return nothing;
@@ -2298,7 +2295,8 @@ public final class HelperInliner {
                     // name handed to a function parameter stands for is reached exactly as the
                     // caller reached it.
                     subst.put(p.binder().id(), new Substituted(fnName.name(), fnName.reachedAs()));
-                } else if (arg instanceof Hir.Block lambda) {
+                } else {
+                    Hir.Block lambda = (Hir.Block) arg;   // held to be one before the call is expanded
                     Hir.Binder f = ours.binder(suppliedAs(p.name()), lambda.pos());
                     subst.put(p.binder().id(), Substituted.of(f));
                     // The lambda is registered under what the callee declared of the
@@ -2342,8 +2340,6 @@ public final class HelperInliner {
                             theAssembler = f.id();
                         }
                     }
-                } else {
-                    throw notAFunction(rawCall, p, i, arg);
                 }
             } else {
                 // the binding the argument is bound to; the reads of the parameter inside the
@@ -2576,9 +2572,8 @@ public final class HelperInliner {
             return OptionalInt.empty();   // it stands for no declaration to take anything
         }
         int arity = switch (v.denotes()) {
-            case ValueName.Stdlib.Operation lib -> {
-                Stdlib.Entry entry = table.library().entry(lib);
-                Hir.FnDef declared = entry == null ? null : entry.declaration();
+            case ValueName.Stdlib.Operation _ -> {
+                Hir.FnDef declared = declaredByTheLibrary(v);
                 yield declared == null ? 0 : declared.params().size();
             }
             // A namespace is not applied to anything, so it takes no arguments.

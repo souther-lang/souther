@@ -893,29 +893,28 @@ public final class Bodies {
      * against signatures none of them names differently. Read here and projected, the index is still
      * built once and what comes out of this is the same answer until one of these signatures moves.
      *
-     * <p>Over what the body reaches rather than what it applies, which is the frontier
-     * {@link BehaviorsReached} draws and the same one a body's contracts are read at. That frontier
-     * is taken over the representation the discharge analysis reads, and this is handed to a check
-     * that reads the fully expanded one — which is the same set of names, because a helper cannot
-     * reach a behavior at all (E1818), so expanding one into a body brings no name the other tree
-     * has not got.
+     * <p>Over the names its expansion was told of ({@link BehaviorAritiesForBody}), so that every name
+     * the expansion turned into the behavior it denotes is one the check can type. That takes in a
+     * behavior handed to a helper that never applies it: no application of it is left in the tree,
+     * and it is still held to what the helper declared it takes.
      *
      * <p>One lookup by name is all the check does with it, so a body that named something not in
-     * here would be told there is no such behavior — which is what a body naming something outside
-     * its own frontier would have to be. Nothing iterates it, so nothing sees a smaller module.
+     * here would be told there is no such behavior. Nothing iterates it, so nothing sees a smaller
+     * module.
      */
     public record CalleeSigsForBody(String module, String behavior)
             implements Key<Map<ValueName.Behavior, ReqSig>> {
 
         @Override
         public Answer<Map<ValueName.Behavior, ReqSig>> compute(Db db) {
-            Answer<Set<ValueName.Behavior>> targets = db.ask(new BehaviorsReached(module, behavior));
+            Answer<Map<ValueName.Behavior, Integer>> targets =
+                    db.ask(new BehaviorAritiesForBody(module, behavior, InliningPolicy.FULL));
             Answer<Map<ValueName.Behavior, ReqSig>> callable = db.ask(new CalleeSigs(module));
             if (!targets.present() || !callable.present()) {
                 return Answer.absent();
             }
             Map<ValueName.Behavior, ReqSig> out = new LinkedHashMap<>();
-            for (ValueName.Behavior each : targets.value()) {
+            for (ValueName.Behavior each : targets.value().keySet()) {
                 ReqSig sig = callable.value().get(each);
                 if (sig != null) {
                     out.put(each, sig);

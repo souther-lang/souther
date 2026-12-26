@@ -702,7 +702,7 @@ public final class Scoping {
             if (declared.containsKey(behavior.name())) {
                 refused.add(new Refusal.ABehaviorAndADataShareASpelling(behavior));
             }
-            if (Elaborator.BUILTIN_VALUES.contains(behavior.name())) {
+            if (ValueName.Builtin.named(behavior.name()) != null) {
                 refused.add(new Refusal.TakesANameTheLanguageGives(behavior.name(),
                         behavior.pos()));
             }
@@ -710,7 +710,7 @@ public final class Scoping {
         Set<String> implementing = behaviorNames(m);
         for (Ast.FnDef fn : m.fns()) {
             if (!implementing.contains(fn.name())
-                    && Elaborator.BUILTIN_VALUES.contains(fn.name())) {
+                    && ValueName.Builtin.named(fn.name()) != null) {
                 refused.add(new Refusal.TakesANameTheLanguageGives(fn.name(), fn.pos()));
             }
             if (!implementing.contains(fn.name()) && declared.containsKey(fn.name())) {

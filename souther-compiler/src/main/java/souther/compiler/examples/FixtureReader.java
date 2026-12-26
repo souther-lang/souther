@@ -548,8 +548,8 @@ public final class FixtureReader {
 
     /** Whether an application is {@code Some(e)}, the optional that holds what it is given. */
     private static boolean isPresent(Hir.Apply c) {
-        return c.answered() != null && c.answered().denotes() instanceof ValueName.Builtin given
-                && given.name().equals("Some") && c.args().size() == 1;
+        return c.answered() != null && ValueName.Builtin.SOME.equals(c.answered().denotes())
+                && c.args().size() == 1;
     }
 
     /** Whether an application is a newtype's construction written in call form (ADR-0032). */
@@ -1167,7 +1167,7 @@ public final class FixtureReader {
         }
         return switch (v.denotes()) {
             case ValueName.OfType of -> new Stated.Name(of.type());
-            case ValueName.Builtin b when b.name().equals("None") -> ABSENCE;
+            case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) -> ABSENCE;
             // `Map.empty` / `Set.empty`: the empty collection, under no name.
             case ValueName.Stdlib.Operation lib
                     when symbols.library().isEmptyCollectionValue(lib) ->
@@ -1232,7 +1232,7 @@ public final class FixtureReader {
         return switch (v.denotes()) {
             // `None` maps to a null, which the optional decoder reads as the absent optional
             // (spec §absence-is-written-as-null, absent/null -> None), the same as omitting a `T?` field
-            case ValueName.Builtin b when b.name().equals("None") -> null;
+            case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) -> null;
             case ValueName.OfType named
                     when symbols.declaredNode(named.type()) instanceof Hir.UnitData ->
                     unitInput(named.type(), at);

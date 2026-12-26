@@ -8,7 +8,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A definition that writes a function type is a value of that type, and a value is named where the
@@ -67,8 +66,7 @@ class AFunctionTypedValueIsThatTypeWhereItIsHandedOnTest {
                 behavior use : (n: Int) -> Int
                 let use (n) = apply(k, n)
                 """, 10L));
-        assertEquals(DiagnosticCode.E1317.name(), refused.code());
-        assertTrue(refused.getMessage().contains("but got Int"), refused.getMessage());
+        assertEquals(DiagnosticCode.E1803.name(), refused.code());
     }
 
     @Test
