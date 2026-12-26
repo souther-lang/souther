@@ -1911,32 +1911,12 @@ public final class Output {
          * position is in this one.
          */
         private static List<Report> alreadyDeclared(Db db, String name, SourceId sourceId) {
-            Front.Layout.Of layout = db.ask(new Front.Layout()).value();
-            if (layout == null || sourceId.equals(layout.idOfModule().get(name))) {
-                return List.of();   // the module's own source declares what it declares
-            }
-            SourceId model = layout.idOfModule().get(name);
-            CstFrontend.Parsed written = model == null ? null
-                    : db.ask(new Front.Parsed(model)).value();
-            Set<String> taken = written == null ? new LinkedHashSet<>()
-                    : Front.takenByTheModel(written.module());
             List<Report> reports = new ArrayList<>();
-            for (SourceId id : layout.exampleFilesOf().getOrDefault(name, List.of())) {
-                CstFrontend.Parsed parsed = db.ask(new Front.Parsed(id)).value();
-                if (parsed == null) {
-                    continue;
-                }
-                for (Ast.FnDef fn : parsed.module().fns()) {
-                    boolean fresh = taken.add(fn.name());
-                    if (!fresh && id.equals(sourceId)) {
-                        reports.add(Report.of(Diagnostic.at(fn.written().reportedAt())
-                                .say(new ExampleMessage.TheNameIsAlreadyDeclared(fn.name(), name))
-                                .build()));
-                    }
-                }
-                if (id.equals(sourceId)) {
-                    break;   // the files after this one are their own key's to report
-                }
+            for (Ast.FnDef fn : db.ask(new Front.DeclaredAlready(name)).value()
+                    .getOrDefault(sourceId, List.of())) {
+                reports.add(Report.of(Diagnostic.at(fn.written().reportedAt())
+                        .say(new ExampleMessage.TheNameIsAlreadyDeclared(fn.name(), name))
+                        .build()));
             }
             return Collections.unmodifiableList(reports);
         }

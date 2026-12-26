@@ -429,7 +429,8 @@ public final class Front {
             List<Ast.Example> examples = new ArrayList<>(m.examples());
             List<Ast.Fake> fakes = new ArrayList<>(m.fakes());
             List<Ast.FnDef> fns = new ArrayList<>(m.fns());
-            Set<String> taken = takenByTheModel(m);
+            Map<SourceId, List<Ast.FnDef>> leftOut =
+                    db.ask(new DeclaredAlready(m.name())).value();
             for (SourceId id : files) {
                 Answer<CstFrontend.Parsed> file = db.ask(new Parsed(id));
                 if (!file.present()) {
@@ -437,11 +438,12 @@ public final class Front {
                 }
                 examples.addAll(file.value().module().examples());
                 fakes.addAll(file.value().module().fakes());
+                // A name already declared is not merged, so the module has no duplicate to report
+                // against a position in a file it cannot quote — the attached file's own key reports
+                // it, where the position and the file agree (see Output.Examples).
+                List<Ast.FnDef> already = leftOut.getOrDefault(id, List.of());
                 for (Ast.FnDef fn : file.value().module().fns()) {
-                    // A name already declared is not merged, so the module has no duplicate to report
-                    // against a position in a file it cannot quote — the attached file's own key reports
-                    // it, where the position and the file agree (see Output.Examples).
-                    if (taken.add(fn.name())) {
+                    if (!already.contains(fn)) {
                         fns.add(fn);
                     }
                 }
@@ -456,26 +458,65 @@ public final class Front {
     }
 
     /**
-     * The names {@code model} takes in the namespace a {@code let} is declared in, which an attached
-     * file may not declare again.
+     * The definitions each file attached to the module {@code name} writes under a name something
+     * already declares — the module itself, or an attached file ahead of it.
      *
-     * <p>Its {@code let}s and its behaviors alike. A behavior is a name of that namespace whether or
-     * not anything implements it, and one nothing implements has no {@code let} here to be found by:
-     * read off the {@code let}s alone, a definition written for the rows would be the implementation
-     * the model says it does not have.
+     * <p>What the module takes is its {@code let}s and its behaviors alike. A behavior is a name of
+     * that namespace whether or not anything implements it, and one nothing implements has no
+     * {@code let} to be found by: read off the {@code let}s alone, a definition written for the rows
+     * would be the implementation the model says it does not have.
      *
-     * <p>One answer for the merge and for the report of what the merge left out, so a definition is
-     * left out exactly where it is reported.
+     * <p>One answer for the module, read by the merge that leaves these out and by the report each
+     * file makes of its own, so a definition is left out exactly where it is reported. A file that
+     * writes none has no entry, so what the files say about each other changes only where a name is
+     * declared twice.
      */
-    static Set<String> takenByTheModel(Ast.Module model) {
-        Set<String> taken = new LinkedHashSet<>();
-        for (Ast.FnDef fn : model.fns()) {
-            taken.add(fn.name());
+    record DeclaredAlready(String name) implements Key<Map<SourceId, List<Ast.FnDef>>> {
+        @Override
+        public String module() {
+            return name;
         }
-        for (Ast.BehaviorDef behavior : model.behaviors()) {
-            taken.add(behavior.name());
+
+        @Override
+        public Answer<Map<SourceId, List<Ast.FnDef>>> compute(Db db) {
+            Layout.Of layout = db.ask(new Layout()).value();
+            Map<SourceId, List<Ast.FnDef>> out = new LinkedHashMap<>();
+            if (layout == null) {
+                return Answer.of(Collections.unmodifiableMap(out));
+            }
+            SourceId own = layout.idOfModule().get(name);
+            Set<String> taken = new HashSet<>();
+            for (SourceId id : sourcesOf(layout, name)) {
+                CstFrontend.Parsed parsed = db.ask(new Parsed(id)).value();
+                if (parsed == null) {
+                    continue;
+                }
+                List<Ast.FnDef> already = new ArrayList<>();
+                for (Ast.FnDef fn : parsed.module().fns()) {
+                    if (!taken.add(fn.name()) && !id.equals(own)) {
+                        already.add(fn);
+                    }
+                }
+                if (id.equals(own)) {
+                    parsed.module().behaviors().forEach(behavior -> taken.add(behavior.name()));
+                }
+                if (!already.isEmpty()) {
+                    out.put(id, Collections.unmodifiableList(already));
+                }
+            }
+            return Answer.of(Collections.unmodifiableMap(out));
         }
-        return taken;
+    }
+
+    /** The sources that write the rows of {@code module}: its own, and every file attached to it. */
+    private static List<SourceId> sourcesOf(Layout.Of layout, String module) {
+        List<SourceId> sources = new ArrayList<>();
+        SourceId own = layout.idOfModule().get(module);
+        if (own != null) {
+            sources.add(own);
+        }
+        sources.addAll(layout.exampleFilesOf().getOrDefault(module, List.of()));
+        return Collections.unmodifiableList(sources);
     }
 
     /**
@@ -1152,12 +1193,7 @@ public final class Front {
             }
             SequencedSet<SourceId> wrote = new LinkedHashSet<>();
             SourceId own = layout.idOfModule().get(name);
-            List<SourceId> sources = new ArrayList<>();
-            if (own != null) {
-                sources.add(own);
-            }
-            sources.addAll(layout.exampleFilesOf().getOrDefault(name, List.of()));
-            for (SourceId id : sources) {
+            for (SourceId id : sourcesOf(layout, name)) {
                 CstFrontend.Parsed parsed = db.ask(new Parsed(id)).value();
                 if (parsed == null) {
                     continue;
@@ -1267,9 +1303,6 @@ public final class Front {
      */
     public record RowNames(SourceId id) implements Key<Boolean> {
 
-        /** One name, as one behavior's rows carry it. */
-        private record Carried(String target, String name) {}
-
         @Override
         public SourceId sourceId() {
             return id;
@@ -1277,54 +1310,65 @@ public final class Front {
 
         @Override
         public Answer<Boolean> compute(Db db) {
-            String module = db.ask(new ModuleOf(id)).value();
-            Layout.Of layout = db.ask(new Layout()).value();
             CstFrontend.Parsed here = db.ask(new Parsed(id)).value();
-            if (module == null || layout == null || here == null) {
+            String module = db.ask(new ModuleOf(id)).value();
+            if (module == null || here == null) {
                 return Answer.of(Boolean.TRUE);   // what is wrong with the source is said where it is read
             }
-            Map<Carried, Integer> carried = new LinkedHashMap<>();
-            for (SourceId source : sourcesOf(layout, module)) {
-                CstFrontend.Parsed parsed = db.ask(new Parsed(source)).value();
-                if (parsed != null) {
-                    forEachNamedRow(parsed.module(),
-                            (target, name, _) -> carried.merge(new Carried(target, name), 1, Integer::sum));
-                }
-            }
             List<Report> reports = new ArrayList<>();
-            forEachNamedRow(here.module(), (target, name, pos) -> {
-                if (carried.getOrDefault(new Carried(target, name), 0) > 1) {
+            forEachNamedRow(here.module(), (row, pos) -> {
+                if (db.ask(new RepeatedRowNames(module)).value().contains(row)) {
                     reports.add(Report.of(Diagnostic.at(pos)
-                            .say(new ExampleMessage.TheNameIsOnMoreThanOneRow(name, target))
+                            .say(new ExampleMessage.TheNameIsOnMoreThanOneRow(row.name(), row.target()))
                             .build()));
                 }
             });
             return reports.isEmpty() ? Answer.of(Boolean.TRUE) : Answer.of(Boolean.TRUE, reports);
         }
 
-        /** The sources that write this module's rows: its own, and every file attached to it. */
-        private static List<SourceId> sourcesOf(Layout.Of layout, String module) {
-            List<SourceId> sources = new ArrayList<>();
-            SourceId own = layout.idOfModule().get(module);
-            if (own != null) {
-                sources.add(own);
-            }
-            sources.addAll(layout.exampleFilesOf().getOrDefault(module, List.of()));
-            return sources;
-        }
-
         private static void forEachNamedRow(Ast.Module m, NamedRow read) {
             for (Ast.Example example : m.examples()) {
                 for (Ast.ExampleRow row : example.rows()) {
                     if (row.identity() instanceof RowIdentity.Named named) {
-                        read.accept(example.target().name(), named.name(), row.pos());
+                        read.accept(new CarriedName(example.target().name(), named.name()),
+                                row.pos());
                     }
                 }
             }
         }
 
         private interface NamedRow {
-            void accept(String target, String name, SourcePos pos);
+            void accept(CarriedName row, SourcePos pos);
+        }
+    }
+
+    /** One name, as one behavior's rows carry it. */
+    record CarriedName(String target, String name) {}
+
+    /** The names more than one row of a behavior carries, over every source that writes rows of the
+     *  module {@code name}. */
+    record RepeatedRowNames(String name) implements Key<Set<CarriedName>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Set<CarriedName>> compute(Db db) {
+            Layout.Of layout = db.ask(new Layout()).value();
+            Set<CarriedName> seen = new HashSet<>();
+            Set<CarriedName> repeated = new LinkedHashSet<>();
+            for (SourceId source : layout == null ? List.<SourceId>of() : sourcesOf(layout, name)) {
+                CstFrontend.Parsed parsed = db.ask(new Parsed(source)).value();
+                if (parsed != null) {
+                    RowNames.forEachNamedRow(parsed.module(), (row, _) -> {
+                        if (!seen.add(row)) {
+                            repeated.add(row);
+                        }
+                    });
+                }
+            }
+            return Answer.of(Collections.unmodifiableSet(repeated));
         }
     }
 

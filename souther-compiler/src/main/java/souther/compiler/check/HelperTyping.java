@@ -219,7 +219,16 @@ public final class HelperTyping {
             // is no copy to type it in: it is refused here, at the value. Which values an entry
             // reaches is settled in lowering, and does not move with which of them this check happens
             // to meet first.
-            if (declaredReturn == null && Elaborator.producesFunction(body)) {
+            //
+            // An entry is what is read, and is expanded into nothing: it is typed here as it stands.
+            boolean typedWhereItIsRead = switch (role) {
+                case LoweringRole.ValueHome _, LoweringRole.Helper _ -> true;
+                case LoweringRole.RowValue _, LoweringRole.PublishedValueEntry _,
+                     LoweringRole.FixtureValueEntry _, LoweringRole.Behavior _,
+                     LoweringRole.ValueDeclaredElsewhere _ -> false;
+            };
+            if (typedWhereItIsRead && declaredReturn == null
+                    && Elaborator.producesFunction(body)) {
                 if (valuesWithAnEntry.contains(h.name())) {
                     throw CompileException.of(Diagnostic.at(h.pos())
                             .say(new HelperMessage.TheValuesFunctionTypeIsNotWritten(h.name()))

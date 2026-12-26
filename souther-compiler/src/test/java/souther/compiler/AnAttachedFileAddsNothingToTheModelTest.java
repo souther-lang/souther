@@ -65,6 +65,22 @@ class AnAttachedFileAddsNothingToTheModelTest {
         return c;
     }
 
+    /** Of two files declaring one name, the one ahead has it and the other is told. */
+    @Test
+    void aNameAFileAheadDeclaresIsRefusedInTheFileAfterIt() {
+        Map<String, String> byId = new LinkedHashMap<>();
+        byId.put("model.sou", MODEL);
+        byId.put("ahead.sou", "examples for beside.rows\n\nlet base = 1\n");
+        byId.put(ATTACHED.value(), "examples for beside.rows\n\nlet base = 2\nlet other = 3\n");
+        Compilation c = Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY)
+                .writtenOn(TestDay.DATE);
+
+        ACompiledModel.refusedWith(List.of("E1906"), c);
+        assertEquals(List.of(new ExampleMessage.TheNameIsAlreadyDeclared("base", "beside.rows")),
+                c.db().ask(new Output.Examples("beside.rows", ATTACHED)).reports().stream()
+                        .map(each -> each.diagnostic().said()).toList());
+    }
+
     /**
      * With parameters or without, and whether or not the file writes a row: it is refused, and what
      * the behavior is stays the model's to say.

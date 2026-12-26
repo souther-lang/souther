@@ -1951,11 +1951,12 @@ public interface Hir {
      * wants of the position, and what the function handed to it is — and reading them against each
      * other is what the boundary is for.
      *
-     * <p>{@code applied} is whether the callee's body still reaches it. Where it does, the body is
-     * where this argument is typed and what the signature said is checked by that application, as it
-     * is for a function written in place. Where it does not — the callee named a function parameter
-     * and never used it — the body says nothing about it at all, and this is the only place it can
-     * be held to the type the callee declared for it.
+     * <p>{@code applied} is whether the callee's body applies it under what the signature said.
+     * Where it does, the body is where this argument is typed and what the signature said is checked
+     * by that application, as it is for a function written in place. Where it does not, this is the
+     * only place it can be held to the type the callee declared for it: the callee applied the
+     * parameter nowhere, or was given one name at two of its parameters, whose applications do not
+     * say which of the two they are of.
      *
      * <p>{@code argument} is which argument of the call it is, counted in the order the call writes
      * them. Which arguments are functions and which are values is the callee's to say, so what the

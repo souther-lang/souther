@@ -2982,7 +2982,7 @@ What holds wherever something is applied:
 
 Where an application takes a function, that position states the function type of the value written there, and it is part of what the standard library states:
 
-* [[a-function-goes-where-a-function-is-taken]]a block or a function name written at an argument that takes a function is read at the function type that argument states. Which argument that is belongs to the function being called (<<stdlib>>), and one written at an argument that takes no function has no such type to be read at;
+* [[a-function-goes-where-a-function-is-taken]]a block or a function name written at an argument that takes a function is read at the function type that argument states. Which argument that is belongs to the function being called (<<stdlib>>), and one written at an argument that takes no function has no such type to be read at. It is held to that type whatever name the function is written under, and whether or not the function called applies it;
 * [[a-block-answers-the-type-its-position-takes]]a block MUST answer with what its position takes — the accumulator of a `+fold+`, `+Bool+` for a predicate, the element type of what is being grown.
 
 [[a-function-value-has-a-type-where-it-is-written]]A function value has a type where it is written. A position that takes a function gives the lambda written there what it takes and what it answers, so a lambda answering a lambda is read against the function type its outer position gives, and a name gives the type its declaration states (<<blocks>>). A lambda written where neither does — returned, held in a collection, chosen between — and that nothing applies has no type to stand at, and MUST be written where one is given. A function still has no external representation (<<external-representation>>), so it MUST NOT be stored in a field or cross a behavior's input or output.
@@ -6822,7 +6822,12 @@ Reported at the application (<<an-application-gives-the-arguments-it-takes>>). I
 `unreachable` is a name the language gives, not a function, so it cannot be applied to arguments.
 ----
 
-Reported at the application (<<what-is-applied-is-a-function>>).
+[,text]
+----
+`f` of `twice` expects a function, but `k` is a value, not a function.
+----
+
+Reported at the application (<<what-is-applied-is-a-function>>), or at the argument where a value is handed to a parameter that takes a function (<<a-function-goes-where-a-function-is-taken>>), whether or not the function called applies it.
 
 [#e1804]
 === A function is written where a value goes, or the other way round

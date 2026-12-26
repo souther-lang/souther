@@ -2597,6 +2597,8 @@ public final class Bodies {
             Answer<Expanding.Of> against = expandingFor(db, module, def, InliningPolicy.FULL);
             Answer<Map<ValueName.Behavior, Integer>> behaviors =
                     db.ask(new BehaviorAritiesForBody(module, fn.text(), InliningPolicy.FULL));
+            Answer<Map<String, Integer>> dependencies =
+                    db.ask(new DependencyArities(module, fn.text()));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
             if (!def.present() || !role.present() || !against.present() || !behaviors.present()
                     || !scope.present()) {
@@ -2626,7 +2628,7 @@ public final class Bodies {
                          LoweringRole.PublishedValueEntry _, LoweringRole.FixtureValueEntry _ ->
                             Lower.asWritten(Lower.body(def.value(),
                                     inliner.namingBehaviors(behaviors.value()),
-                                    recursive, dependencyParams(db, module, fn.text())));
+                                    recursive, dependencies.value()));
                 });
             } catch (CompileException e) {
                 return Answer.absent(e);
@@ -2654,6 +2656,8 @@ public final class Bodies {
                     expandingFor(db, module, def, InliningPolicy.DISCHARGE);
             Answer<Map<ValueName.Behavior, Integer>> behaviors =
                     db.ask(new BehaviorAritiesForBody(module, fn, InliningPolicy.DISCHARGE));
+            Answer<Map<String, Integer>> dependencies =
+                    db.ask(new DependencyArities(module, fn));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
             if (!def.present() || !role.present() || !against.present() || !behaviors.present()
                     || !scope.present()) {
@@ -2678,7 +2682,7 @@ public final class Bodies {
                     case LoweringRole.Behavior _, LoweringRole.Helper _, LoweringRole.RowValue _,
                          LoweringRole.PublishedValueEntry _, LoweringRole.FixtureValueEntry _ ->
                             Lower.body(def.value(), inliner.namingBehaviors(behaviors.value()),
-                                    recursive, dependencyParams(db, module, fn));
+                                    recursive, dependencies.value());
                 });
             } catch (CompileException e) {
                 return Answer.absent(e);
@@ -3253,21 +3257,36 @@ public final class Bodies {
         }
     }
 
-    /** What {@code fn}'s behavior declares in {@code depends on}, or nothing where {@code fn}
-     * implements no behavior — a helper has no such parameters (spec §depends-on). */
-    private static Set<String> dependencyParams(Db db, String module, String fn) {
-        Answer<Hir.SpecBehavior> spec = db.ask(new Spec(module, fn));
-        if (!spec.present()) {
-            return Set.of();
-        }
-        Set<String> names = new HashSet<>();
-        for (Hir.Var req : spec.value().dependsOn()) {
-            // Reported where it is written; it names no parameter for a body to be held to.
-            if (req instanceof Hir.Var.Denoting named) {
-                names.add(named.denotes().name());
+    /**
+     * What {@code fn}'s behavior declares in {@code depends on}, each with how many inputs it takes,
+     * or nothing where {@code fn} implements no behavior — a helper has no such parameters (spec
+     * §depends-on).
+     *
+     * <p>Its own question, as {@link NamedBehaviorArity} is: a body is expanded again when a
+     * dependency takes another number of inputs and not when it takes other types.
+     */
+    public record DependencyArities(String module, String fn)
+            implements Key<Map<String, Integer>> {
+
+        @Override
+        public Answer<Map<String, Integer>> compute(Db db) {
+            Answer<Hir.SpecBehavior> spec = db.ask(new Spec(module, fn));
+            if (!spec.present() || spec.value().dependsOn().isEmpty()) {
+                return Answer.of(Map.of());
             }
+            Answer<Map<ValueName.Behavior, ReqSig>> sigs = db.ask(new ReqSigs(module));
+            Map<String, Integer> out = new LinkedHashMap<>();
+            for (Hir.Var req : spec.value().dependsOn()) {
+                // One that names nothing is reported where it is written, and names no parameter
+                // for a body to be held to.
+                if (sigs.present() && req instanceof Hir.Var.Denoting named
+                        && named.denotes() instanceof ValueName.Behavior behavior
+                        && sigs.value().get(behavior) instanceof ReqSig sig) {
+                    out.put(behavior.name(), sig.params().size());
+                }
+            }
+            return Answer.of(Ordered.map(out));
         }
-        return Collections.unmodifiableSet(names);
     }
 
     /** One behavior's declaration, so what a body is checked against is the behavior it implements

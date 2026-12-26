@@ -1,43 +1,44 @@
 package souther.compiler.check;
 
-import souther.compiler.stdlib.Stdlib;
-import souther.compiler.core.TheWalk;
-import souther.compiler.coverage.SuppliedRules;
-import souther.compiler.semantics.BuiltFrom;
-import souther.compiler.semantics.ClosurePositions;
-import souther.compiler.semantics.Combinator;
-import souther.compiler.semantics.HowAClosureIsApplied;
 import souther.compiler.ast.DefinitionName;
 import souther.compiler.ast.Hir;
 import souther.compiler.ast.StructuralCost;
 import souther.compiler.ast.WrittenName;
 import souther.compiler.copied.CopyTarget;
+import souther.compiler.core.TheWalk;
+import souther.compiler.coverage.SuppliedRules;
+import souther.compiler.diag.CompileException;
+import souther.compiler.diag.DeclaringCode;
+import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.QuotedFrom;
+import souther.compiler.diag.Region;
+import souther.compiler.diag.SourcePos;
+import souther.compiler.diag.msg.DeclarationMessage;
+import souther.compiler.diag.msg.HelperMessage;
+import souther.compiler.semantics.BuiltFrom;
+import souther.compiler.semantics.ClosurePositions;
+import souther.compiler.semantics.Combinator;
+import souther.compiler.semantics.HowAClosureIsApplied;
+import souther.compiler.stdlib.Stdlib;
+import souther.compiler.types.ApplicationOrigin;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
-import souther.compiler.types.ApplicationOrigin;
 import souther.compiler.types.EtaOrigin;
 import souther.compiler.types.ExpansionLineage;
 import souther.compiler.types.ExpansionSite;
 import souther.compiler.types.MaterialisationSite;
 import souther.compiler.types.ParameterSlot;
+import souther.compiler.types.ReachName;
 import souther.compiler.types.ReferenceOrigin;
 import souther.compiler.types.RegionSlot;
 import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.SourceReferenceOrigin;
 import souther.compiler.types.Type;
-import souther.compiler.types.ReachName;
 import souther.compiler.types.ValueName;
 import souther.compiler.types.WrittenOwner;
-import souther.compiler.diag.CompileException;
-import souther.compiler.diag.Diagnostic;
-import souther.compiler.diag.msg.DeclarationMessage;
-import souther.compiler.diag.msg.HelperMessage;
-import souther.compiler.diag.Region;
-import souther.compiler.diag.SourcePos;
-import souther.compiler.diag.DeclaringCode;
-import souther.compiler.diag.QuotedFrom;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -130,6 +131,13 @@ public final class HelperInliner {
     private final Map<ReachName.Declaration, Optional<Object>> constantOfValues = new HashMap<>();
     /** What the method emitted for each value takes, by what the value is reached by. */
     private final Map<ReachName.Declaration, Handover> handovers = new HashMap<>();
+
+    /** How many arguments the function each value asked about holds takes, empty where it holds none,
+     *  worked out once. */
+    private final Map<ReachName.Declaration, OptionalInt> heldArities = new HashMap<>();
+    /** What a value is expanded with to ask what it holds, apart from this one: what it copies and
+     *  leaves standing is of no tree, and this one answers for the trees it wrote. */
+    private HelperInliner asking = null;
     /** The fold that says which values are constants, the one every reader of a constant asks. */
     private ConstEval constEval = null;
     /** What each value folds to, asked by a build that carries its constant ({@link #foldedValue}). */
@@ -195,8 +203,8 @@ public final class HelperInliner {
      * @param binders the minter for this pass's own names — an expansion writes names no source
      *                wrote, so they belong to this writing rather than to the definition whose text
      *                it splices
-     * @param dependencies which bindings the {@code depends on} parameters of a behavior's
-     *                     {@code let} are; empty while writing anything else, because only a
+     * @param dependencies how many inputs each {@code depends on} parameter of a behavior's
+     *                     {@code let} takes; empty while writing anything else, because only a
      *                     behavior's {@code let} has them (spec §depends-on)
      * @param root the region the expression being written is the whole of, where the caller says
      *             which one it is, and null where it is the body of the definition
@@ -227,20 +235,36 @@ public final class HelperInliner {
      *                the element arrives on, read where {@code pointwise} is and for the same
      *                reason ({@link ElementProvenance.Builder#handedEachElementOf})
      *
-     * <p>The last three are of one operation's copy and of the copies inside it, and of nothing
-     * after: a lambda handed over by name is one binding however many operations are handed it, and
+     * @param declaredHere the lambdas a call was handed by a local name nothing declares the type
+     *                     of, each with what the callee declared of the parameter it filled
+     *                     written on it, so that an application of the name in the callee's copy
+     *                     is held to that as an application of a lambda written at the call is
+     * @param applied the lambdas an application has been expanded of, which is what says that what
+     *                a callee declared of one was read there
+     *
+     * <p>All but the last of those after {@code suppliedFrom} are of one operation's copy and of
+     * the copies inside it, and of nothing after: a lambda handed over by name is one binding however many operations are handed it, and
      * what one of them makes of it is not what the next does. So they are made where the copy is
      * ({@link #inside}) and go when it does, whether the copy was finished or refused partway.
      */
     private record Writing(BindingOwner destination, MaterialisationSite root,
                            BindingOwner enclosing,
                            ExpansionLineage lineage, Hir.Binders binders,
-                           Set<BindingId> dependencies,
+                           Map<BindingId, Integer> dependencies,
                            Map<BindingId, ScopedLambda> scopedLambdas,
                            Map<BindingId, ExpansionSite.Supplied.Handover> suppliedFrom,
                            Map<BindingId, BindingId> pointwise,
                            Map<BindingId, ElementProvenance.AssembledFrom> assembling,
-                           Map<BindingId, HandingEach> handing) {
+                           Map<BindingId, HandingEach> handing,
+                           Map<BindingId, ScopedLambda> declaredHere,
+                           Set<BindingId> applied) {
+
+        /** The lambda {@code binding} holds, under what the copy being written declares of it where
+         *  it declares anything, or null where it holds none. */
+        ScopedLambda lambda(BindingId binding) {
+            ScopedLambda declared = declaredHere.get(binding);
+            return declared != null ? declared : scopedLambdas.get(binding);
+        }
 
         /**
          * The same writing, one copy deeper.
@@ -264,7 +288,8 @@ public final class HelperInliner {
                        Map<BindingId, ExpansionSite.Supplied.Handover> supplied,
                        Map<BindingId, BindingId> walksEach,
                        Map<BindingId, ElementProvenance.AssembledFrom> assembles,
-                       Map<BindingId, HandingEach> handsEach) {
+                       Map<BindingId, HandingEach> handsEach,
+                       Map<BindingId, ScopedLambda> declares) {
             // Where the callables in scope crossed in. A boundary in force outside this copy is
             // still in force inside it — the copy being written is code the caller's callable was
             // handed to, and where that callable came from is not changed by being handed on. What
@@ -280,7 +305,7 @@ public final class HelperInliner {
             // adds nothing.
             return new Writing(destination, root, copy, deeper, binders, dependencies,
                     scopedLambdas, here, joined(pointwise, walksEach), joined(assembling, assembles),
-                    joined(handing, handsEach));
+                    joined(handing, handsEach), joined(declaredHere, declares), applied);
         }
 
         /** {@code outer} with {@code here} over it, or {@code outer} itself where this adds none.
@@ -309,20 +334,23 @@ public final class HelperInliner {
     private Hir.Expr insideThisCopy(BindingOwner copy, ExpansionLineage deeper,
                                     Map<BindingId, ExpansionSite.Supplied.Handover> supplied,
                                     java.util.function.Supplier<Hir.Expr> work) {
-        return insideThisCopy(copy, deeper, supplied, Map.of(), Map.of(), Map.of(), work);
+        return insideThisCopy(copy, deeper, supplied, Map.of(), Map.of(), Map.of(), Map.of(), work);
     }
 
     /** The same, inside the copy of an operation that proved {@code walksEach},
      *  {@code assembles} and {@code handsEach} of the lambdas it was handed
-     *  ({@link Writing#pointwise}, {@link Writing#assembling}, {@link Writing#handing}). */
+     *  ({@link Writing#pointwise}, {@link Writing#assembling}, {@link Writing#handing}) and
+     *  declared {@code declares} of them ({@link Writing#declaredHere}). */
     private Hir.Expr insideThisCopy(BindingOwner copy, ExpansionLineage deeper,
                                     Map<BindingId, ExpansionSite.Supplied.Handover> supplied,
                                     Map<BindingId, BindingId> walksEach,
                                     Map<BindingId, ElementProvenance.AssembledFrom> assembles,
                                     Map<BindingId, HandingEach> handsEach,
+                                    Map<BindingId, ScopedLambda> declares,
                                     java.util.function.Supplier<Hir.Expr> work) {
         Writing outer = writing;
-        writing = outer.inside(copy, deeper, supplied, walksEach, assembles, handsEach);
+        writing = outer.inside(copy, deeper, supplied, walksEach, assembles, handsEach,
+                declares);
         try {
             return work.get();
         } finally {
@@ -1099,9 +1127,9 @@ public final class HelperInliner {
         if (is == null || is.declaredReturn() == null) {
             return null;
         }
-        // A value takes nothing and is named where what it answers would be written, so what
-        // arrives is that type and no function of it.
-        if (is.params().isEmpty()) {
+        // A value a module declares takes nothing and is named where what it answers would be
+        // written, so what arrives is that type and no function of it.
+        if (is.params().isEmpty() && is.declaredIn() != null) {
             return is.declaredReturn();
         }
         List<Hir.RetType> params = new ArrayList<>();
@@ -1355,7 +1383,7 @@ public final class HelperInliner {
             // ask.
             case ValueName.Local local -> {
                 ScopedLambda lambda = writing == null ? null
-                        : writing.scopedLambdas().get(local.id());
+                        : writing.lambda(local.id());
                 yield lambda == null ? null : lambda.fn();
             }
             case ValueName.Helper _, ValueName.Stdlib _ ->
@@ -1367,39 +1395,139 @@ public final class HelperInliner {
     }
 
     /**
-     * The arguments of a call that stays a call, with a dependency handed over by name replaced by
-     * the block that forwards to it: {@code depth(code, fetch)} becomes {@code depth(code, (c) ->
-     * fetch(c))}, which spec §blocks says is the same thing.
-     *
-     * <p>Where the callee is expanded the two already are the same thing — the expansion substitutes
-     * the argument's name into the parameter's applications, so the name only ever stands in a call.
-     * A recursive helper is lowered to a method instead (spec §fn-declaration), and an operation of
-     * the library is left standing for a reader with rules about it. Either leaves the argument
-     * standing as a value, and a {@code depends on} parameter is reached through the behavior it
-     * names rather than bound to a slot. Forwarding here is what makes the two callees say the same
-     * thing about the same argument.
-     *
-     * <p>What is forwarded is the parameter, not every name spelled like it: the argument is matched
-     * against the binder its name was answered with. A binding in force wins over the declaration it
-     * shadows (spec §fn-rules), so a local named after a dependency is a local, and wrapping it would
-     * both call the wrong thing and report a value as an uncallable name.
+     * The arguments of a call, with a value handed over where a function of nothing is taken written
+     * as the block that answers it. A definition with no parameters is what stands there, and its
+     * name says a value everywhere else.
      */
-    private List<Hir.Expr> forwardDependencies(Hir.FnDef callee, List<Hir.Expr> args) {
-        if (callee == null || writing.dependencies().isEmpty()) {
+    private List<Hir.Expr> functionsOfNothingWrittenOut(Hir.FnDef callee, List<Hir.Expr> args) {
+        if (callee == null) {
             return args;
         }
         List<Hir.Expr> out = new ArrayList<>(args);
         for (int i = 0; i < callee.params().size() && i < out.size(); i++) {
             Hir.RetType declared = callee.params().get(i).type();
             Hir.FnType want = declared == null ? null : declared.asFn();
-            if (want == null || !(out.get(i) instanceof Hir.Var.Denoting v)
-                    || !(v.denotes() instanceof ValueName.Local local)
-                    || !writing.dependencies().contains(local.id())) {
-                continue;
+            if (want != null && want.params().isEmpty()
+                    && out.get(i) instanceof Hir.Var.Denoting v
+                    && v.denotes() instanceof ValueName.Helper
+                    && declarationArity(v).isEmpty() && expands(v) != null) {
+                out.set(i, etaExpand(v, 0, _ -> v.name()));
             }
-            out.set(i, etaExpand(v, want.params().size(), _ -> "$" + next() + "_" + v.name()));
         }
-        return out;
+        return Collections.unmodifiableList(out);
+    }
+
+    /** The binding of the lambda {@code e} names, or null where it names none. A name of a value a
+     *  module declares is none, whatever the value holds. */
+    private BindingId lambdaNamed(Hir.Expr e) {
+        if (e instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local
+                && writing.lambda(local.id()) instanceof ScopedLambda held
+                && held.fn().declaredIn() == null) {
+            return local.id();
+        }
+        return null;
+    }
+
+    /** The block applying the lambda {@code name} names ({@link #lambdaNamed}). */
+    private Hir.Expr applying(Hir.Var.Denoting name) {
+        return inline(etaExpand(name, expands(name).params().size(),
+                _ -> "$" + next() + "_" + name.name()));
+    }
+
+    /**
+     * What a call gave a function parameter, with whether {@code body}, the callee's body as this
+     * call expanded it, reads it under what the callee declared.
+     *
+     * <p>An expanded application reads it, and so does a place it still stands in, which binds it.
+     * Where there is neither, nothing binds a local name of it either, and it is read as the block
+     * applying it. The name stays the name everywhere else, so that two calls given it are given
+     * one function.
+     */
+    private Hir.Given heldTo(Handed handed, Hir.Expr body) {
+        Hir.Given given = handed.given();
+        BindingId lambda = handed.lambda();
+        if (lambda == null) {
+            return given;
+        }
+        boolean read = (writing.applied().contains(lambda) && !handed.twice())
+                || references(body, lambda);
+        if (handed.appliedBefore()) {
+            writing.applied().add(lambda);
+        }
+        boolean unread = !read && given.arrivesAs() == null;
+        Hir.Expr value = given.value();
+        if (unread && value instanceof Hir.Var.Denoting v) {
+            value = applying(v);
+        }
+        return new Hir.Given(given.handover(), given.declaredType(), value, read,
+                given.arrivesAs(), given.argument());
+    }
+
+    /**
+     * How many arguments the function {@code value} holds takes, where its declaration does not say
+     * it holds one, and empty where it holds none. One whose declaration does say so is held to it
+     * as a name ({@link #arrivesAs}).
+     *
+     * <p>Read off the value's body with its calls expanded, as its own check reads it
+     * ({@link Elaborator#producesFunction}).
+     */
+    private OptionalInt heldArity(ReachName.Declaration reaches, Hir.FnDef value) {
+        if (value.declaredReturn() != null || graph.recurses(reaches) || leftNamed(reaches)) {
+            return OptionalInt.empty();
+        }
+        OptionalInt known = heldArities.get(reaches);
+        if (known == null) {
+            // Put before it is asked as "none", so a value that reaches itself answers.
+            heldArities.put(reaches, OptionalInt.empty());
+            // The shape first: nearly every value is told to hold none by its last expression, and
+            // is then not expanded to be asked.
+            known = mayComeToAFunction(value.writtenBody())
+                    ? Elaborator.functionArity(asking().callsExpanded(value))
+                    : OptionalInt.empty();
+            heldArities.put(reaches, known);
+        }
+        return known;
+    }
+
+    /** Whether {@code e} may come to a function, read off what it answers with as it is written:
+     *  false only where that says it does not. */
+    private boolean mayComeToAFunction(Hir.Expr e) {
+        return switch (e) {
+            case Hir.Block _ -> true;
+            case Hir.LetIn li -> mayComeToAFunction(li.body());
+            case Hir.If iff -> mayComeToAFunction(iff.then()) || mayComeToAFunction(iff.els());
+            case Hir.Expansion ex -> mayComeToAFunction(ex.body());
+            case Hir.Var.Denoting v ->
+                    v.denotes() instanceof ValueName.Local || declarationArity(v).isPresent();
+            case Hir.Apply call -> {
+                Hir.Var.Denoting callee = call.answered();
+                Hir.FnDef applied = callee == null ? null : expands(callee);
+                if (applied == null || applied.body() == null) {
+                    yield true;
+                }
+                // A call of a recursion is never expanded, so it answers as a call does.
+                yield !graph.recurses(callee.reachesADeclaration())
+                        && (applied.declaredReturn() == null
+                                ? mayComeToAFunction(applied.writtenBody())
+                                : applied.declaredReturn().asFn() != null);
+            }
+            default -> false;
+        };
+    }
+
+    private HelperInliner asking() {
+        if (asking == null) {
+            asking = over(table, graph, ValueAtAReference.SHARED_PER_REGION)
+                    .namingBehaviors(callableBehaviors);
+            asking.asking = asking;
+        }
+        return asking;
+    }
+
+    /** The body of {@code value} with its calls expanded and the values it names left named. */
+    private Hir.Expr callsExpanded(Hir.FnDef value) {
+        return writing(new BindingOwner.OfValue(moduleName(), value.name()), null, Map.of(),
+                () -> inline(value.writtenBody()));
     }
 
     /** The declaration of the library operation {@code name} is, whether or not this expansion holds
@@ -1412,7 +1540,7 @@ public final class HelperInliner {
 
     /** As {@link #inline(Hir.Expr, BindingOwner)}, for the body of a behavior {@code let} whose
      * {@code depends on} parameters are the trailing bindings named in {@code dependencies}. */
-    public Hir.Expr inline(Hir.Expr e, Set<BindingId> dependencies, BindingOwner into) {
+    public Hir.Expr inline(Hir.Expr e, Map<BindingId, Integer> dependencies, BindingOwner into) {
         heldToTheBound(e);
         return writing(into, null, dependencies, () -> expanded(e));
     }
@@ -1439,7 +1567,7 @@ public final class HelperInliner {
      */
     public Hir.Expr inline(Hir.Expr e, BindingOwner into) {
         heldToTheBound(e);
-        return writing(into, null, Set.of(), () -> expanded(e));
+        return writing(into, null, Map.of(), () -> expanded(e));
     }
 
     /**
@@ -1459,7 +1587,7 @@ public final class HelperInliner {
                     + " region, and this one copies them: " + root);
         }
         heldToTheBound(e);
-        return writing(into, root, Set.of(), () -> expanded(e));
+        return writing(into, root, Map.of(), () -> expanded(e));
     }
 
     /**
@@ -1514,7 +1642,7 @@ public final class HelperInliner {
      * being expanded, so the one in force is put back when this one is done rather than dropped.
      */
     private Hir.Expr writing(BindingOwner into, MaterialisationSite root,
-                             Set<BindingId> dependencies,
+                             Map<BindingId, Integer> dependencies,
                              java.util.function.Supplier<Hir.Expr> expansion) {
         Writing outer = writing;
         // Numbered among what this pass has written into that body, so a second writing into it — a
@@ -1526,7 +1654,8 @@ public final class HelperInliner {
         // the body instead, two writings into one body would place one call's copy in one spot
         // twice — the body cannot tell them apart, and which writing this is is exactly what does.
         writing = new Writing(into, root, mine, ExpansionLineage.ORIGINAL, new Hir.Binders(mine),
-                dependencies, new HashMap<>(), new LinkedHashMap<>(), Map.of(), Map.of(), Map.of());
+                dependencies, new HashMap<>(), new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(),
+                Map.of(), new HashSet<>());
         try {
             return expansion.get();
         } finally {
@@ -1653,8 +1782,14 @@ public final class HelperInliner {
                 Hir.Expr value = inline(li.value());
                 // A binding that holds a function, read into another binding: the second names the
                 // same function, so it is registered under it. Nothing is copied — what a name means
-                // is what it was given, and here it was given a binding.
+                // is what it was given, and here it was given a binding. A module's value declared as
+                // no function is a value, bound as any other is.
                 Hir.FnDef aliased = value instanceof Hir.Var.Denoting v ? expands(v) : null;
+                if (aliased != null && aliased.declaredIn() != null && aliased.params().isEmpty()
+                        && (aliased.declaredReturn() == null
+                                || aliased.declaredReturn().asFn() == null)) {
+                    aliased = null;
+                }
                 if (aliased != null) {
                     BindingId alias = li.binder().id();
                     // A second name for a callable is the same callable, so what the first crossed
@@ -1665,7 +1800,7 @@ public final class HelperInliner {
                     BindingId first = value instanceof Hir.Var.Denoting v2
                             && v2.denotes() instanceof ValueName.Local held ? held.id() : null;
                     ScopedLambda under =
-                            first == null ? null : writing.scopedLambdas().get(first);
+                            first == null ? null : writing.lambda(first);
                     writing.scopedLambdas().put(alias,
                             under != null && under.origin() != null
                                     ? new ScopedLambda(aliased, under.origin())
@@ -1760,11 +1895,7 @@ public final class HelperInliner {
             return rawCall.mapArgs(this::inline);
         }
         checkFunctionArgumentPlacement(rawCall);
-        Hir.Apply call = desugarNamedBlock(desugar(table.library(), rawCall));
-        List<Hir.Expr> args = new ArrayList<>();
-        for (Hir.Expr a : call.args()) {
-            args.add(inline(a));
-        }
+        Hir.Apply call = desugar(table.library(), rawCall);
         Hir.FnDef helper = appliedHelper(call);
         // What is applied, where it is a name that names something. A body stands behind nothing
         // else, so where this is absent the call is left as it is.
@@ -1774,6 +1905,22 @@ public final class HelperInliner {
         ReachName.Declaration reaches =
                 callee == null ? null : callee.reachesADeclaration();
         boolean standing = reaches != null && graph.recurses(reaches);
+        List<Hir.Expr> args = new ArrayList<>();
+        // The walk applies its step where the walk stands, so a lambda named there is written out as
+        // an application of it is. Everything else left standing is handed the one function a name
+        // is of.
+        TheWalk walk = table.library().walk();
+        boolean walks = callee != null && walk.operation().equals(callee.denotes());
+        for (Hir.Expr a : functionsOfNothingWrittenOut(
+                helper != null ? helper : declaredByTheLibrary(callee), call.args())) {
+            Hir.Expr arg = inline(a);
+            boolean isTheStep = walks && args.size() == walk.step();
+            if (isTheStep && arg instanceof Hir.Var.Denoting named && lambdaNamed(named) != null) {
+                args.add(applying(named));
+            } else {
+                args.add(arg);
+            }
+        }
         if (standing) {
             // The requirement this expansion just made: the call stays a call, so a method for what
             // it reaches has to be emitted wherever this tree ends up.
@@ -1786,8 +1933,7 @@ public final class HelperInliner {
             // builtin, injected behavior, a function-typed parameter, or a recursive helper —
             // a recursive helper is lowered to a method, so its call stays a Call (spec §fn-declaration);
             // only its args inline.
-            return call.withArgs(forwardDependencies(
-                    helper != null ? helper : declaredByTheLibrary(callee), args));
+            return call.withArgs(args);
         }
         // A declaration written with no parameter list is a value ([#fn-declaration]), so
         // applying it applies whatever function that value is — not the declaration, which
@@ -1895,6 +2041,7 @@ public final class HelperInliner {
         // tell them apart. What this call proved of the lambdas it was handed is this copy's.
         Hir.Expr body = insideThisCopy(mine, deeper, arguments.supplied(),
                 arguments.pointwise(), arguments.assembling(), arguments.handing(),
+                arguments.declaredHere(),
                 () -> inline(rename(helper.writtenBody(), renaming)));
         List<Hir.Bound> bound = new ArrayList<>(arguments.bound());
         // A scoped lambda the body still names was passed rather than applied, so nothing
@@ -1907,9 +2054,13 @@ public final class HelperInliner {
         });
         arguments.unreduced().keySet().forEach(writing.scopedLambdas()::remove);
         LambdaOrigin handedOver = handedOver(callee);
+        if (callee.denotes() instanceof ValueName.Local applying) {
+            writing.applied().add(applying.id());
+        }
         return new Hir.Expansion(callee.denotes(),
                 handedOver == null ? null : handedOver.handover(), mine, site, bound,
-                arguments.given(), instantiated(helper.declaredReturn(), applied), body,
+                arguments.given().stream().map(g -> heldTo(g, body)).toList(),
+                instantiated(helper.declaredReturn(), applied), body,
                 call.pos(), call.region());
     }
 
@@ -2112,7 +2263,7 @@ public final class HelperInliner {
     private LambdaOrigin handedOver(Hir.Var.Denoting applied) {
         ScopedLambda lambda = applied != null
                 && applied.denotes() instanceof ValueName.Local local
-                ? writing.scopedLambdas().get(local.id()) : null;
+                ? writing.lambda(local.id()) : null;
         return lambda == null ? null : lambda.origin();
     }
 
@@ -2159,11 +2310,23 @@ public final class HelperInliner {
      * operation's step.
      */
     private record Arguments(Map<BindingId, Substituted> subst, List<Hir.Bound> bound,
-                             List<Hir.Given> given, Map<BindingId, Hir.Bound> unreduced,
+                             List<Handed> given, Map<BindingId, Hir.Bound> unreduced,
                              Map<BindingId, ExpansionSite.Supplied.Handover> supplied,
                              Map<BindingId, BindingId> pointwise,
                              Map<BindingId, ElementProvenance.AssembledFrom> assembling,
-                             Map<BindingId, HandingEach> handing) {}
+                             Map<BindingId, HandingEach> handing,
+                             Map<BindingId, ScopedLambda> declaredHere) {}
+
+    /**
+     * A function a call was given, and the lambda standing for it in the callee's body, or null
+     * where what stands there is no lambda this writing holds.
+     *
+     * @param appliedBefore whether an application of it had been expanded before this call's copy
+     * @param twice whether this call was given it at another parameter too, where an application
+     *              of the one name says neither which was applied nor what is declared of it
+     */
+    private record Handed(Hir.Given given, BindingId lambda, boolean appliedBefore,
+                          boolean twice) {}
 
     /**
      * What an operation applying the lambda it was handed to every element of a container proved
@@ -2191,6 +2354,9 @@ public final class HelperInliner {
         Map<BindingId, Hir.Bound> unreduced = new LinkedHashMap<>();
         List<Hir.Bound> bound = new ArrayList<>();
         List<Hir.Given> given = new ArrayList<>();
+        Map<BindingId, ScopedLambda> declaredHere = new HashMap<>();
+        // The lambda each of `given` stands in the body as, or null.
+        List<BindingId> lambdas = new ArrayList<>();
         // Where this call is the application of a lambda that answers one result per element of a
         // container, the element arrives under the parameter being bound below. Read before the
         // loop, since what it is about is the call and not any one argument.
@@ -2242,8 +2408,8 @@ public final class HelperInliner {
                 // to the lambda's body, so the expansion holds no reference either way.
                 Hir.FunctionHandover handover =
                         new Hir.FunctionHandover(p.name(), rawCall.written());
-                given.add(new Hir.Given(handover, instantiated(p.type(), applied), arg,
-                        references(helper.writtenBody(), p.binder().id()), arrivesAs(arg), i));
+                Hir.Given handed = new Hir.Given(handover, instantiated(p.type(), applied), arg,
+                        references(helper.writtenBody(), p.binder().id()), arrivesAs(arg), i);
                 Hir.FnType declares = declaredFn(p.type(), applied);
                 // Which rule this call handed to this parameter, said where the call site is
                 // still here to say it. What the expansion holds afterwards is the rule's own body
@@ -2255,7 +2421,7 @@ public final class HelperInliner {
                 // arrives, naming one declaration at two call sites would be two rules.
                 Hir.Expr authored = rawCall.args().size() == args.size()
                         ? rawCall.args().get(i) : arg;
-                souther.compiler.coverage.SuppliedRules.RuleIdentity handedIn = authored instanceof Hir.Var.Denoting handed ? ruleOf(handed)
+                souther.compiler.coverage.SuppliedRules.RuleIdentity handedIn = authored instanceof Hir.Var.Denoting named ? ruleOf(named)
                         : authored instanceof Hir.Block written ? ruleOf(written) : null;
                 // Both, or nothing. A copy whose declaration nothing here names cannot be matched
                 // against the one whose parameters were named, and recording it under a name that
@@ -2295,6 +2461,15 @@ public final class HelperInliner {
                     // name handed to a function parameter stands for is reached exactly as the
                     // caller reached it.
                     subst.put(p.binder().id(), new Substituted(fnName.name(), fnName.reachedAs()));
+                    BindingId lambda = lambdaNamed(fnName);
+                    lambdas.add(lambda);
+                    given.add(handed);
+                    if (lambda != null && handed.arrivesAs() == null && declares != null) {
+                        ScopedLambda under = new ScopedLambda(
+                                declaredAs(declares, fnName.name(), writing.lambda(lambda).fn()),
+                                new LambdaOrigin(handover, arg.pos()));
+                        declaredHere.put(lambda, under);
+                    }
                 } else {
                     Hir.Block lambda = (Hir.Block) arg;   // held to be one before the call is expanded
                     Hir.Binder f = ours.binder(suppliedAs(p.name()), lambda.pos());
@@ -2308,18 +2483,18 @@ public final class HelperInliner {
                     // leaving nothing between the caller's function and what was declared of
                     // it (issues #318, #320).
                     List<Hir.FnParam> lparams = new ArrayList<>();
-                    for (int lp = 0; lp < lambda.params().size(); lp++) {
-                        lparams.add(new Hir.FnParam(lambda.params().get(lp),
-                                declares == null || lp >= declares.params().size() ? null
-                                        : declares.params().get(lp)));
+                    for (Hir.Binder lp : lambda.params()) {
+                        lparams.add(new Hir.FnParam(lp, null));
                     }
                     // the lambda's body is caller code, so it is not renamed by this helper's
                     // substitution — only the enclosing helper body is.
+                    Hir.FnDef bare = Hir.FnDef.lambda(f.name(), lparams, null,
+                            new Hir.FnBody.Written(lambda.body()), lambda.pos());
                     writing.scopedLambdas().put(f.id(), new ScopedLambda(
-                            Hir.FnDef.lambda(f.name(), lparams,
-                                    declares == null ? null : declares.result(),
-                                    new Hir.FnBody.Written(lambda.body()), lambda.pos()),
+                            declares == null ? bare : declaredAs(declares, f.name(), bare),
                             new LambdaOrigin(handover, lambda.pos())));
+                    lambdas.add(f.id());
+                    given.add(handed);
                     // A block written at this call was written by whoever wrote the call, so what it
                     // crosses into is this copy whatever stood before it. Recorded in the one place
                     // a crossing is, so that handing it on from inside reads the same as handing on
@@ -2393,8 +2568,31 @@ public final class HelperInliner {
                 theHandedLambda == null || theHandedContainer == null ? Map.of()
                         : Map.of(theHandedLambda,
                                 new HandingEach(theHandedContainer, handsEveryElement.elementParam()));
-        return new Arguments(subst, bound, given, unreduced, Map.copyOf(handedHere), walksEach,
-                assembles, handsEach);
+        List<Handed> handed = new ArrayList<>();
+        for (int g = 0; g < given.size(); g++) {
+            BindingId lambda = lambdas.get(g);
+            boolean twice = lambda != null && Collections.frequency(lambdas, lambda) > 1;
+            if (twice) {
+                declaredHere.remove(lambda);
+            }
+            handed.add(new Handed(given.get(g), lambda, writing.applied().contains(lambda), twice));
+        }
+        // Whether one is applied is asked of this call's copy, which nothing is written into yet.
+        writing.applied().removeAll(lambdas);
+        return new Arguments(subst, bound, handed, unreduced, Map.copyOf(handedHere), walksEach,
+                assembles, handsEach, declaredHere);
+    }
+
+    /** {@code lambda} under {@code name}, with what a callee declared of the parameter it was handed
+     *  to written on it. */
+    private static Hir.FnDef declaredAs(Hir.FnType declares, String name, Hir.FnDef lambda) {
+        List<Hir.FnParam> params = new ArrayList<>();
+        for (int i = 0; i < lambda.params().size(); i++) {
+            params.add(new Hir.FnParam(lambda.params().get(i).binder(),
+                    i < declares.params().size() ? declares.params().get(i) : null));
+        }
+        return Hir.FnDef.lambda(name, params, declares.result(),
+                new Hir.FnBody.Written(lambda.writtenBody()), lambda.pos());
     }
 
     /**
@@ -2521,7 +2719,16 @@ public final class HelperInliner {
             case ValueName.Helper _ -> {
                 ReachName.Declaration reaches = v.reachesADeclaration();
                 Hir.FnDef declared = reaches == null ? null : table.reached(reaches);
-                yield declared == null ? null : settledTakes(declared);
+                if (declared == null) {
+                    yield null;
+                }
+                // A value takes nothing itself: what it holds takes what its written type says.
+                if (declared.params().isEmpty()) {
+                    yield declared.declaredReturn() != null
+                            && TypeOps.resolveParamType(declared.declaredReturn())
+                                    instanceof Type.FnOf held ? held.params() : null;
+                }
+                yield settledTakes(declared);
             }
             default -> null;
         };
@@ -2563,37 +2770,53 @@ public final class HelperInliner {
      * <p>Empty covers a declaration taking nothing and every name that stands for no declaration at
      * all: a binding, a construction, a library name the library does not declare, and a behavior
      * this body may not name. Each of those is left as it was written and reported where it is
-     * used. A declaration taking nothing has no function value to become rather than one this
-     * declines to make: a {@code let} with no parameter list is a value and is written without
-     * {@code ()}, and there is no block taking no parameter to expand it to.
+     * used. A {@code let} with no parameter list is a value, and takes what the function it holds
+     * takes: one holding none has no function value to become. A behavior taking nothing is a
+     * function all the same, and is not one of these.
      */
     private OptionalInt declarationArity(Hir.Var name) {
         if (!(name instanceof Hir.Var.Denoting v)) {
             return OptionalInt.empty();   // it stands for no declaration to take anything
         }
-        int arity = switch (v.denotes()) {
+        return switch (v.denotes()) {
             case ValueName.Stdlib.Operation _ -> {
                 Hir.FnDef declared = declaredByTheLibrary(v);
-                yield declared == null ? 0 : declared.params().size();
+                yield declared == null || declared.params().isEmpty()
+                        ? OptionalInt.empty() : OptionalInt.of(declared.params().size());
             }
-            // A namespace is not applied to anything, so it takes no arguments.
-            case ValueName.Stdlib.Namespace _ -> 0;
             case ValueName.Helper _ -> {
                 ReachName.Declaration reaches = v.reachesADeclaration();
                 Hir.FnDef declared = reaches == null ? null : table.reached(reaches);
-                yield declared == null || declared.body() == null ? 0 : declared.params().size();
+                if (declared == null || declared.body() == null) {
+                    yield OptionalInt.empty();
+                }
+                if (!declared.params().isEmpty()) {
+                    yield OptionalInt.of(declared.params().size());
+                }
+                // A name this compiler composed is the value's entry, which stands for the value as
+                // it is and has no place in a source to tell a copy of its body by.
+                yield writtenReference(v) == null
+                        ? OptionalInt.empty() : heldArity(reaches, declared);
             }
             // A behavior's name handed over is the behavior: the block applies the behavior, so the
             // emitted code goes through the behavior's class and not through the `let` that
             // implements it. Only the ones a body may name are here — a behavior with a requirement
             // is a binding by the time it can be written.
-            case ValueName.Behavior b -> callableBehaviors.getOrDefault(b, 0);
-            // A binding holds whatever it was given; a construction, a checker built-in and a name
+            case ValueName.Behavior b -> takenBy(callableBehaviors.get(b));
+            // A binding holds whatever it was given, but one a `depends on` brought is the behavior
+            // declared there.
+            case ValueName.Local local ->
+                    takenBy(writing == null ? null : writing.dependencies().get(local.id()));
+            // A namespace is not applied to anything; a construction, a checker built-in and a name
             // that denotes nothing stand for no declaration at all.
-            case ValueName.Local _, ValueName.OfType _, ValueName.Builtin _ -> 0;
-            case null -> 0;
+            case ValueName.Stdlib.Namespace _, ValueName.OfType _, ValueName.Builtin _ ->
+                    OptionalInt.empty();
+            case null -> OptionalInt.empty();
         };
-        return arity == 0 ? OptionalInt.empty() : OptionalInt.of(arity);
+    }
+
+    private static OptionalInt takenBy(Integer inputs) {
+        return inputs == null ? OptionalInt.empty() : OptionalInt.of(inputs);
     }
 
     /**
@@ -2967,7 +3190,7 @@ public final class HelperInliner {
      * is written under no build and every reader of a build reads the same tree.
      */
     public Hir.FnDef valueTemplate(Hir.FnDef fn) {
-        Hir.Expr body = writing(bodyOf(fn.name()), null, Set.of(), () -> {
+        Hir.Expr body = writing(bodyOf(fn.name()), null, Map.of(), () -> {
             heldToTheBound(fn.writtenBody());
             return region(inline(fn.writtenBody()), rootSite());
         });
@@ -3221,7 +3444,7 @@ public final class HelperInliner {
     public LoweredDefinition valueMethod(Hir.FnDef fn) {
         List<Hir.FnParam> parameters = new ArrayList<>();
         Map<BindingId, ValueName.Helper> carried = new LinkedHashMap<>();
-        Hir.Expr body = writing(bodyOf(fn.name()), null, Set.of(), () -> {
+        Hir.Expr body = writing(bodyOf(fn.name()), null, Map.of(), () -> {
             heldToTheBound(fn.writtenBody());
             Hir.Expr calls = inline(fn.writtenBody());
             Map<String, Hir.Var.Denoting> demanded = demandedHere(calls);
@@ -3492,38 +3715,6 @@ public final class HelperInliner {
             out.add(i.withValue(inline(i.value())));
         }
         return out;
-    }
-
-    /**
-     * A helper fn passed to {@code fold} by name is sugar for a block that wraps a call:
-     * {@code List.fold(step, seed, xs)} with a named {@code step} becomes
-     * {@code List.fold(($b0, $b1) -> step($b0, $b1), seed, xs)} (spec §blocks, "名前で直接渡す。同じこと").
-     * The generated block has one parameter per helper parameter, so a later arity check against
-     * {@code fold} (it wants two) still applies. The block is then expanded inline like any other
-     * helper call. Only {@code fold} needs this — map/filter/all/any are helpers whose function
-     * parameter the inliner binds directly (see {@link #inline}).
-     */
-    private Hir.Apply desugarNamedBlock(Hir.Apply call) {
-        if (call.answered() == null) {
-            return call;   // it reaches nothing, so it is no named block to desugar
-        }
-        // Only the walk takes a block, and which operation that is and which of its arguments the
-        // block is, the library says.
-        TheWalk walk = table.library().walk();
-        Integer idx = walk.operation().equals(call.answered().denotes()) ? walk.step() : null;
-        if (idx == null || idx >= call.args().size()
-                || !(call.args().get(idx) instanceof Hir.Var.Denoting named)) {
-            return call;
-        }
-        Hir.FnDef helper = expands(named);
-        if (helper == null) {
-            return call;   // a bare name that stands for no body is left for the type checker to report
-        }
-        int k = next();
-        Hir.Block block = etaExpand(named, helper.params().size(), i -> "$b" + k + "_" + i);
-        List<Hir.Expr> args = new ArrayList<>(call.args());
-        args.set(idx, block);
-        return call.withArgs(args);
     }
 
     /**

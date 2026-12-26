@@ -442,6 +442,7 @@ final class IndexEdges {
         names(out, Adequacy.InputsOf.class, "behavior");
         names(out, Adequacy.ReadsOf.class, "behavior");
         names(out, Bodies.BehaviorAritiesForBody.class, "fn");
+        names(out, Bodies.DependencyArities.class, "fn");
         names(out, Bodies.BehaviorsReached.class, "behavior");
         names(out, Bodies.BodyForInvariantDischarge.class, "fn");
         names(out, Bodies.CalleeSigsForBody.class, "behavior");
