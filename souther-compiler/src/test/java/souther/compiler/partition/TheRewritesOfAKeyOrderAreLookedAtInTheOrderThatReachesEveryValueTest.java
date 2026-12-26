@@ -134,8 +134,8 @@ class TheRewritesOfAKeyOrderAreLookedAtInTheOrderThatReachesEveryValueTest {
             }
 
             @Override
-            public Admissibility admissibility(Type of, FixtureTemplate candidate) {
-                return Admissibility.ADMITTED;
+            public Built buildAlone(Type of, FixtureTemplate candidate) {
+                return new Built.Value(new ObservedValue.Text("x"));
             }
         };
         Generator.CandidateCheck refusedOnItsOwn = new Generator.CandidateCheck() {
@@ -145,8 +145,8 @@ class TheRewritesOfAKeyOrderAreLookedAtInTheOrderThatReachesEveryValueTest {
             }
 
             @Override
-            public Admissibility admissibility(Type of, FixtureTemplate candidate) {
-                return Admissibility.REFUSED;
+            public Built buildAlone(Type of, FixtureTemplate candidate) {
+                return Built.Refused.inItsOwnWords("the type refuses it");
             }
         };
 

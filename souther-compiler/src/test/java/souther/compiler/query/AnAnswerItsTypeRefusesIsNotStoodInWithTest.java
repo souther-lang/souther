@@ -129,7 +129,39 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         assertNotEquals(NOTHING_FOUND, came(answers));
     }
 
-    private static final List<AnswersStoodIn> NOTHING_FOUND =List.of(
+    /** A value found for one case says nothing of the case whose building ran out. */
+    @Test
+    void anAnswerOneCaseOfWhichRanOutIsLookedForAgain() {
+        Db db = checked("""
+                module m
+
+                data Found = { at: Int }
+                data Missing
+
+                behavior load : () -> Found | Missing
+
+                behavior find : () -> Bool
+                    depends on load
+                let find (load) =
+                    match load() with
+                        | Found -> true
+                        | Missing -> false
+                """);
+        AtomicBoolean ranOut = new AtomicBoolean(true);
+        AnswersForARule answers = Adequacy.answering(db, "m", "find",
+                Adequacy.subjectOf(db, "m", "find"),
+                _ -> (_, candidate) -> ranOut.get() && !candidate.text().equals("Missing")
+                        ? new Generator.CandidateCheck.Built.RanOut()
+                        : new Generator.CandidateCheck.Built.NothingBuiltIt());
+
+        List<AnswersStoodIn> ofOneCase = came(answers);
+        assertNotEquals(NOTHING_FOUND, ofOneCase);
+        assertEquals(1, ofOneCase.size());
+        ranOut.set(false);
+        assertEquals(2, came(answers).size());
+    }
+
+    private static final List<AnswersStoodIn> NOTHING_FOUND = List.of(
             new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination.Reason
                     .NOTHING_STANDS_IN_FOR_A_DEPENDENCY));
 

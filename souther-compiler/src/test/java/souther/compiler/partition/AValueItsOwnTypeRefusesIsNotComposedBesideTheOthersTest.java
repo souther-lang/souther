@@ -83,12 +83,10 @@ class AValueItsOwnTypeRefusesIsNotComposedBesideTheOthersTest {
             extends RefusingEverything {
 
         @Override
-        public Admissibility admissibility(Type type, FixtureTemplate candidate) {
-            if (!Type.show(type).equals("Code")) {
-                return Admissibility.UNKNOWN;
-            }
-            return candidate.text().matches("Code\\(\"[A-Z]{3}\"\\)")
-                    ? Admissibility.ADMITTED : Admissibility.REFUSED;
+        public Built buildAlone(Type type, FixtureTemplate candidate) {
+            return !Type.show(type).equals("Code")
+                    || candidate.text().matches("Code\\(\"[A-Z]{3}\"\\)")
+                    ? new Built.NothingBuiltIt() : Built.Refused.inItsOwnWords("not a code");
         }
     }
 
@@ -169,8 +167,9 @@ class AValueItsOwnTypeRefusesIsNotComposedBesideTheOthersTest {
             }
 
             @Override
-            public Admissibility admissibility(Type type, FixtureTemplate candidate) {
-                return candidate.text().equals("0") ? Admissibility.REFUSED : Admissibility.ADMITTED;
+            public Built buildAlone(Type type, FixtureTemplate candidate) {
+                return candidate.text().equals("0") ? Built.Refused.inItsOwnWords("not nought")
+                        : new Built.NothingBuiltIt();
             }
         };
 

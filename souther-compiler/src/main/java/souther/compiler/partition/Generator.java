@@ -1214,44 +1214,21 @@ public final class Generator {
         }
 
         /**
-         * What the decoder of {@code type} says of {@code candidate} on its own, before it is put
-         * beside anything.
+         * What building {@code candidate} as a value of {@code type} on its own came to, before it
+         * is put beside anything. {@link Built.NothingBuiltIt} where the type has no decoder of its
+         * own, or nothing here can build.
          *
-         * <p>A proof a search can use, and only in one direction. A value put inside a parameter is
-         * read there by its own type's decoder, so a value that decoder refuses on its own is refused
-         * in every value it could be put in, and no assignment holding it needs composing. The
-         * converse does not follow: a value admitted on its own can still be refused beside the
-         * others, by a rule relating two fields, and that stays {@link #build}'s to say.
+         * <p>{@link Built.Refused} is a proof a search can use, and only in one direction. A value
+         * put inside a parameter is read there by its own type's decoder, so a value that decoder
+         * refuses on its own is refused in every value it could be put in, and no assignment holding
+         * it needs composing. The converse does not follow: a value admitted on its own can still be
+         * refused beside the others, by a rule relating two fields, and that stays {@link #build}'s
+         * to say. Nor is anything but a refusal one: a search that took a building that ran out for
+         * it would drop values nothing refused.
          *
-         * <p>{@link Admissibility#UNKNOWN} unless a runtime answers, and never read as either of the
-         * other two. A search that took it for a refusal would drop values nothing refused; one that
-         * took it for an admission would have nothing to drop, which is all it is.
-         */
-        default Admissibility admissibility(Type type, FixtureTemplate candidate) {
-            return switch (buildAlone(type, candidate)) {
-                case Built.Value _ -> Admissibility.ADMITTED;
-                case Built.Refused _ -> Admissibility.REFUSED;
-                case Built.NothingBuiltIt _, Built.RanOut _ -> Admissibility.UNKNOWN;
-            };
-        }
-
-        /**
-         * The value the decoder of {@code type} makes of {@code candidate} on its own, read the way
-         * a built row's input is: empty where it refuses it, where the type has no decoder of its
-         * own, or where nothing here can build.
-         *
-         * <p>The one way a value written as a fixture becomes a value a search walks. A reader of
-         * the fixture's text or tree would be a second reading of what the decoder already says.
-         */
-        default Optional<ObservedValue> builtAlone(Type type, FixtureTemplate candidate) {
-            return buildAlone(type, candidate) instanceof Built.Value(var observed)
-                    ? Optional.of(observed) : Optional.empty();
-        }
-
-        /**
-         * What building {@code candidate} as a value of {@code type} on its own came to, which is
-         * what {@link #admissibility} and {@link #builtAlone} each read a part of. {@link
-         * Built.NothingBuiltIt} where the type has no decoder of its own.
+         * <p>{@link Built.Value} is the one way a value written as a fixture becomes a value a
+         * search walks. A reader of the fixture's text or tree would be a second reading of what the
+         * decoder already says.
          */
         default Built buildAlone(Type type, FixtureTemplate candidate) {
             return new Built.NothingBuiltIt();
@@ -1284,13 +1261,6 @@ public final class Generator {
                     return built;
                 }
             };
-        }
-
-        /** What a type's own decoder said of a value, or that nothing asked it. */
-        enum Admissibility {
-            ADMITTED,
-            REFUSED,
-            UNKNOWN
         }
 
         /**
@@ -2905,8 +2875,8 @@ public final class Generator {
                     arranged -> !(ObservedFixtures.of(arranged, element, reading)
                             instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
                                     FixtureTemplate template))
-                            || check.admissibility(element, template)
-                                    != CandidateCheck.Admissibility.REFUSED);
+                            || !(check.buildAlone(element, template)
+                                    instanceof CandidateCheck.Built.Refused));
         };
     }
 
@@ -3505,8 +3475,8 @@ public final class Generator {
                                         FixtureTemplate value)) {
                             // An answer the type refuses is no answer to stand in with: a row
                             // carrying it cannot be run, as an input the type refuses is no row.
-                            if (check.admissibility(type, value)
-                                    == CandidateCheck.Admissibility.REFUSED) {
+                            if (check.buildAlone(type, value)
+                                    instanceof CandidateCheck.Built.Refused) {
                                 examining.refused();
                                 continue;
                             }
@@ -10175,8 +10145,8 @@ public final class Generator {
                 return false;
             }
             for (FixtureTemplate each : edge.values()) {
-                if (check.admissibility(edge.writtenAt(), each)
-                        != CandidateCheck.Admissibility.REFUSED) {
+                if (!(check.buildAlone(edge.writtenAt(), each)
+                        instanceof CandidateCheck.Built.Refused)) {
                     return false;
                 }
             }
@@ -10287,8 +10257,8 @@ public final class Generator {
             // reads back is no part of it: passed through, so a search under a point prunes on
             // the same proofs as any other.
             @Override
-            public Admissibility admissibility(Type type, FixtureTemplate candidate) {
-                return check.admissibility(type, candidate);
+            public CandidateCheck.Built buildAlone(Type type, FixtureTemplate candidate) {
+                return check.buildAlone(type, candidate);
             }
         };
     }
@@ -15006,7 +14976,7 @@ public final class Generator {
      *
      * <p><b>An assignment whose answer is already known is not composed again.</b> Two kinds are
      * known without composing them. One holds a value its own type refuses
-     * ({@link CandidateCheck#admissibility}), which is refused in every value holding it. The other
+     * ({@link CandidateCheck#buildAlone}), which is refused in every value holding it. The other
      * is one this search already composed — the conditioned search can arrive at an assignment the
      * product walk tried. What is saved is the composing. The walk that arrived at it spends its
      * unit of {@link CompositionBudget#ASSIGNMENTS_A_SEARCH_COMPOSES} as at any other end, since
@@ -15089,8 +15059,8 @@ public final class Generator {
          */
         boolean refusedAlone(TermPath at, FixtureTemplate value) {
             Type type = typeAt.get(at);
-            return type != null && check.admissibility(type, value)
-                    == CandidateCheck.Admissibility.REFUSED;
+            return type != null
+                    && check.buildAlone(type, value) instanceof CandidateCheck.Built.Refused;
         }
 
         /** What of this compiler's composing the assignments so far met. */

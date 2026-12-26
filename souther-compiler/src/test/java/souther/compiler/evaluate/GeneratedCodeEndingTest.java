@@ -1,7 +1,9 @@
 package souther.compiler.evaluate;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
+import souther.compiler.examples.Deadline;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.observe.Shortage;
 import souther.runtime.ConstraintViolation;
@@ -47,6 +49,27 @@ class GeneratedCodeEndingTest {
                     .getCause());
         }
         assertThrows(GeneratedClassDefect.class, () -> GeneratedCodeEnding.rejectDefect(null));
+    }
+
+    /** Every reader of what a piece of work ended with, whatever the defect was found by. */
+    @Test
+    void aDefectAlreadyFoundIsNotReadAgainByWhatItCarries() {
+        for (Throwable foundBy : List.of(new StackOverflowError(), new OutOfRoom("a number"),
+                new OutOfMemoryError())) {
+            GeneratedClassDefect found = new GeneratedClassDefect("found", foundBy);
+            for (Error arrived : List.of(found, new AssertionError("reported", found))) {
+                for (Executable reader : List.<Executable>of(
+                        () -> EvaluationContext.stopped(arrived),
+                        () -> EvaluationContext.passOn(arrived),
+                        () -> GeneratedCodeEnding.rejectDefect(arrived),
+                        () -> Deadline.Outcome.endedBy(arrived),
+                        () -> RanShort.answering(() -> {
+                            throw arrived;
+                        }, RanShort::of))) {
+                    assertSame(found, assertThrows(GeneratedClassDefect.class, reader));
+                }
+            }
+        }
     }
 
     /** Asked of the JVM, whose words for the second use are what is read. */

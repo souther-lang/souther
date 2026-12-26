@@ -535,10 +535,8 @@ final class AnswersForARule {
         if (had != null) {
             return had;
         }
-        AtomicBoolean ranOut = new AtomicBoolean();
-        Composing made = composing(required, demands, pinned,
-                check.noting(() -> ranOut.set(true)));
-        if (ranOut.get()) {
+        Composing made = composing(required, demands, pinned, check);
+        if (made.ranOut()) {
             return made;
         }
         Composing kept = askedNothing.putIfAbsent(required.dependency(), made);
@@ -550,6 +548,8 @@ final class AnswersForARule {
                                 List<AnswerDemand> demands,
                                 Map<NumericTerm, ExactRatio> pinned,
                                 Generator.CandidateCheck check) {
+        AtomicBoolean ranOut = new AtomicBoolean();
+        Generator.CandidateCheck noting = check.noting(() -> ranOut.set(true));
         AnswerSubjects subjects = standing.get(required.dependency());
         List<AnswerSubjects.Feasible> over = subjects == null ? List.of()
                 : subjects.against(demands);
@@ -558,7 +558,7 @@ final class AnswersForARule {
         for (AnswerSubjects.Feasible each : over) {
             AnAnswerComposed.Attempt attempt =
                     AnAnswerComposed.of(each.standing().subject(),
-                            each.standing().statements(), pinned, each.demands(), check);
+                            each.standing().statements(), pinned, each.demands(), noting);
             written.addAll(attempt.unaccounted());
             if (attempt.outcome() instanceof AnAnswerComposed.Outcome.Composed(var value)) {
                 // This value's own evidence, and never the asking's: what another case could not
@@ -567,7 +567,7 @@ final class AnswersForARule {
                         met(demands, attempt.unaccounted()), attempt.unaccounted()));
             }
         }
-        return new Composing(out, written);
+        return new Composing(out, written, ranOut.get());
     }
 
     /**
@@ -596,8 +596,12 @@ final class AnswersForARule {
      * without travels with that value ({@link Candidate}), since it is that row's; what is here is
      * for the case there is no row of this compiler's to carry it, where the account belongs to
      * whatever the row leans on instead.
+     *
+     * @param ranOut whether building a value ran out on the way, for any case of the answer. The
+     *               values are then the ones this looking came to and not the ones there are,
+     *               however many of them there be
      */
-    private record Composing(List<Candidate> values, List<DemandGap> written) {
+    private record Composing(List<Candidate> values, List<DemandGap> written, boolean ranOut) {
 
         private Composing {
             values = List.copyOf(values);

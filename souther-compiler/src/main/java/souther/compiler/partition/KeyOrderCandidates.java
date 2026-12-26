@@ -499,8 +499,11 @@ public final class KeyOrderCandidates {
         List<ObservedValue> out = new ArrayList<>();
         for (FixtureTemplate each : subject.representativesHolding(prim,
                 FieldDomains.ConstructionLimits.NONE).values()) {
-            check.builtAlone(prim, each).filter(value -> !out.contains(value))
-                    .ifPresent(out::add);
+            if (check.buildAlone(prim, each)
+                    instanceof Generator.CandidateCheck.Built.Value(var value)
+                    && !out.contains(value)) {
+                out.add(value);
+            }
         }
         return out;
     }
@@ -850,7 +853,7 @@ public final class KeyOrderCandidates {
 
     /**
      * Whether the type of a field refuses a value on its own, asked of the decoder of that type
-     * ({@link Generator.CandidateCheck#admissibility}) and of nothing beside it. A value it refuses
+     * ({@link Generator.CandidateCheck#buildAlone}) and of nothing beside it. A value it refuses
      * is refused in every rewrite that holds it, and a rewrite refused is counted against the
      * bound on those looked at ({@link #MOST_REWRITES_LOOKED_AT}) before the decoder says so, so
      * the value is left out before that.
@@ -896,8 +899,7 @@ public final class KeyOrderCandidates {
      */
     static boolean refusedOnItsOwn(Generator.CandidateCheck check, Type type,
                                    FixtureTemplate value) {
-        return check.admissibility(type, value)
-                == Generator.CandidateCheck.Admissibility.REFUSED;
+        return check.buildAlone(type, value) instanceof Generator.CandidateCheck.Built.Refused;
     }
 
     /** {@code element} with {@code replacement} at the fields {@code names} below it, or null

@@ -183,8 +183,13 @@ public final class EvaluationContext {
      * {@code InvocationTargetException}, and a layer that reports its own failure may carry it as the
      * cause of that. Read off the outermost throwable only, a stop wrapped once is a value that could
      * not be built, and the caller goes on working for an evaluation that is over.
+     *
+     * <p>A defect already found in {@code thrown} is raised and never read. What it carries is what
+     * it was found by, a stack that ran out among them, so a stop read under one would say again,
+     * and otherwise, what was settled where the code was called.
      */
     public static RuntimeException stopped(Throwable thrown) {
+        GeneratedLinkage.rethrowClassified(thrown);
         return firstUnder(thrown, EvaluationContext::asAStop);
     }
 
@@ -230,7 +235,6 @@ public final class EvaluationContext {
      * where the call was made ({@link GeneratedLinkage#rejectDefect}).
      */
     public static void passOn(Throwable thrown) {
-        GeneratedLinkage.rethrowClassified(thrown);
         RuntimeException stop = stopped(thrown);
         if (stop != null) {
             throw stop;

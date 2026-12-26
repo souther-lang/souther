@@ -8,9 +8,17 @@ import souther.compiler.Compiler;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.check.Sig;
+import souther.compiler.codegen.Backend;
 import souther.compiler.evaluate.RanShort;
 import souther.compiler.execute.BoundaryValues;
+import souther.compiler.execute.ConstantConstruction;
+import souther.compiler.execute.ConstantOutcome;
 import souther.compiler.execute.ExampleExecution;
+import souther.compiler.execute.WrittenValue;
+import souther.compiler.execute.jvm.JvmDeadlines;
+import souther.compiler.execute.jvm.JvmProgramExecution;
+import souther.compiler.execute.jvm.JvmProgramImage;
+import souther.compiler.execute.jvm.JvmProgramImages;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.ClassFileImage;
@@ -21,7 +29,10 @@ import souther.compiler.partition.FixtureTemplate;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.ExampleExecutions;
 import souther.compiler.types.Type;
+import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeReachName;
+import souther.compiler.types.TypeSymbol;
+import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.ValueName;
 import souther.runtime.ConstraintViolation;
 
@@ -33,7 +44,9 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,6 +67,8 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
 
             data Code = String
             data Missing
+            data Positive = Int
+                invariant positive = value > 0
 
             behavior load : () -> Code
             behavior count : () -> Int | Missing
@@ -145,6 +160,52 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
         assertThrows(GeneratedClassDefect.class, () -> own.asTheValue(count, out, member));
         assertInstanceOf(NoSuchMethodError.class, assertThrows(InvocationFailure.class,
                 () -> members(classes).asTheValue(count, out, member)).getCause());
+    }
+
+    /** The check of the whole invariant, and the check of a clause asked where that one failed. */
+    @Test
+    void aCheckOfAConstantEndingIsReadAsAnyGeneratedCodeEndingIs() {
+        assertEquals(new ConstantOutcome.Violates(Optional.of("positive")),
+                checked(Compiler.compile(SOURCE)));
+        for (String check : List.of(Backend.invariantCheck(), Backend.clauseCheck(0))) {
+            assertThrows(OutOfMemoryError.class,
+                    () -> checked(ending(check, OutOfMemoryError.class)));
+            assertThrows(GeneratedClassDefect.class,
+                    () -> checked(ending(check, NullPointerException.class)));
+        }
+        assertEquals(new ConstantOutcome.NotEvaluatedHere(),
+                checked(ending(Backend.invariantCheck(), StackOverflowError.class)));
+        assertEquals(new ConstantOutcome.Violates(Optional.empty()),
+                checked(ending(Backend.clauseCheck(0), StackOverflowError.class)));
+    }
+
+    private static final TypeSymbol.AtModule POSITIVE =
+            TypeSymbols.declared(new TypeKey("g", "Positive"));
+
+    private static Map<String, ClassFileImage> ending(String check,
+                                                      Class<? extends Throwable> ended) {
+        return with(new GeneratedClass.Ctfe(new GeneratedClass.Value(POSITIVE)), check,
+                throwing(ended));
+    }
+
+    /** What the check of {@code Positive(0)} says, over {@code classes}. */
+    private static ConstantOutcome checked(Map<String, ClassFileImage> classes) {
+        JvmProgramImages images = new JvmProgramImages() {
+
+            @Override
+            public ClassLoader compileTimeLoader(String module) {
+                return new MemoryClassLoader(classes, Failing.class.getClassLoader());
+            }
+
+            @Override
+            public JvmProgramImage evaluating(String module) {
+                throw new IllegalStateException("the check of a constant evaluates no module");
+            }
+        };
+        return new JvmProgramExecution(images, JvmDeadlines.onWorkers())
+                .check(new ConstantConstruction("g", "Positive", POSITIVE,
+                        new WrittenValue.Whole(0),
+                        List.of(new ConstantConstruction.Clause(Optional.of("positive"))), null));
     }
 
     private static UnionMembers members(Map<String, ClassFileImage> classes) {
