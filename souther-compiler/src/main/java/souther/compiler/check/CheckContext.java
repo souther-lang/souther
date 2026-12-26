@@ -1,7 +1,6 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
-import souther.compiler.core.Core;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.ConstructOccurrence;
@@ -37,8 +36,8 @@ import java.util.Map;
  * those. A reading with a compilation at hand is handed one; a reading that has none says so with
  * {@link ReachedValueLocations#NOT_HELD} where it builds this.
  *
- * <p>{@code leftOut} is where the check puts what it typed and left out of its answer, and null
- * where nobody reads that.
+ * <p>{@code functions} is what the functions bound in the body being read take, and null where what
+ * is read is no whole body.
  */
 public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                            ReachedValueLocations reachedLocations,
@@ -49,7 +48,7 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                            Map<BindingId, ValueName.Behavior> dependencies,
                            List<BindingOwner> within,
                            OccurrenceLineage lineage,
-                           List<Core> leftOut) {
+                           OneTypeForABinding functions) {
 
     public CheckContext {
         if (symbols == null || declarations == null) {
@@ -146,17 +145,9 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
         return same().within(within, lineage.builtFor(value, at));
     }
 
-    /** The same, adding to {@code into} each expression typed only to be checked
-     *  ({@link #leaveOut}). */
-    CheckContext leavingOut(List<Core> into) {
-        return same().leavingOut(into);
-    }
-
-    /** Says {@code typed} was typed to be checked and stands nowhere in what the check comes to. */
-    void leaveOut(Core typed) {
-        if (leftOut != null) {
-            leftOut.add(typed);
-        }
+    /** The same, reading a body whose functions take what {@code types} settles. */
+    CheckContext settling(OneTypeForABinding types) {
+        return same().functions(types);
     }
 
     /**
@@ -180,7 +171,7 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
      */
     private Same same() {
         return new Same(symbols, declarations, reachedLocations, data, reqs, callees,
-                preserved, dependencies, within, lineage, leftOut);
+                preserved, dependencies, within, lineage, functions);
     }
 
     /** One context being written out of another. */
@@ -193,30 +184,30 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                         Map<BindingId, ValueName.Behavior> dependencies,
                         List<BindingOwner> within,
                         OccurrenceLineage lineage,
-                        List<Core> leftOut) {
+                        OneTypeForABinding functions) {
 
         CheckContext data(Hir.Data other) {
-            return built(other, reqs, callees, preserved, dependencies, within, lineage, leftOut);
+            return built(other, reqs, callees, preserved, dependencies, within, lineage, functions);
         }
 
         CheckContext callees(Map<ValueName.Behavior, ReqSig> callable) {
-            return built(data, reqs, callable, preserved, dependencies, within, lineage, leftOut);
+            return built(data, reqs, callable, preserved, dependencies, within, lineage, functions);
         }
 
         CheckContext preserved(Preserved kept) {
-            return built(data, reqs, callees, kept, dependencies, within, lineage, leftOut);
+            return built(data, reqs, callees, kept, dependencies, within, lineage, functions);
         }
 
         CheckContext dependencies(Map<BindingId, ValueName.Behavior> bound) {
-            return built(data, reqs, callees, preserved, bound, within, lineage, leftOut);
+            return built(data, reqs, callees, preserved, bound, within, lineage, functions);
         }
 
         CheckContext within(List<BindingOwner> expansion, OccurrenceLineage copy) {
-            return built(data, reqs, callees, preserved, dependencies, expansion, copy, leftOut);
+            return built(data, reqs, callees, preserved, dependencies, expansion, copy, functions);
         }
 
-        CheckContext leavingOut(List<Core> into) {
-            return built(data, reqs, callees, preserved, dependencies, within, lineage, into);
+        CheckContext functions(OneTypeForABinding types) {
+            return built(data, reqs, callees, preserved, dependencies, within, lineage, types);
         }
 
         private CheckContext built(Hir.Data data, Map<ValueName.Behavior, ReqSig> reqs,
@@ -224,9 +215,9 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                                    Preserved preserved,
                                    Map<BindingId, ValueName.Behavior> deps,
                                    List<BindingOwner> within, OccurrenceLineage lineage,
-                                   List<Core> leftOut) {
+                                   OneTypeForABinding functions) {
             return new CheckContext(symbols, declarations, reachedLocations, data, reqs, callees,
-                    preserved, deps, within, lineage, leftOut);
+                    preserved, deps, within, lineage, functions);
         }
     }
 

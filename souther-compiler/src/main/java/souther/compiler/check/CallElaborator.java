@@ -956,6 +956,10 @@ public final class CallElaborator {
                                 .at(call.appliedAt())
                                 .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(fn.params().size()), String.valueOf(args.size()))).build());
             }
+            if (ctx.functions() != null && ctx.functions().goingOn()) {
+                Elaborator.givenTo(callee,
+                        args.stream().map(a -> Elaborator.typeOf(a, env, ctx)).toList(), ctx);
+            }
             // A recursive helper's declaration names its parameters, which a function value in
             // force does not.
             StandingSignature declared = env.standingOn(callee.denotes(), callee.reaches());

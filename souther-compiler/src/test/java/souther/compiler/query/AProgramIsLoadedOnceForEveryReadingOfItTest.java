@@ -49,6 +49,27 @@ class AProgramIsLoadedOnceForEveryReadingOfItTest {
         }
     }
 
+    /** Rows still written for a module do not keep what was loaded of it once nothing declares it. */
+    @Test
+    void aModuleOnlyRowsAreWrittenForIsLetGoOf() {
+        String rows = """
+                examples for m
+                example t
+                    | "one" : (1) -> 1
+                """;
+        Compilation c = ACompiledModel.compiles(Compilation.ofDocuments(
+                Map.of("f.sou", declaring("m"), "r.sou", rows), Set.of(), ModulePath.EMPTY));
+        JvmProgramImages images = c.jvmProgramImages();
+        ClassLoader evaluated = images.evaluating("m").loader();
+        ClassLoader compileTime = images.compileTimeLoader("m");
+
+        c.update(Map.of("r.sou", rows), Set.of(), LocalDate.EPOCH);
+        c.update(Map.of("f.sou", declaring("m"), "r.sou", rows), Set.of(), LocalDate.EPOCH);
+
+        assertNotSame(evaluated, images.evaluating("m").loader());
+        assertNotSame(compileTime, images.compileTimeLoader("m"));
+    }
+
     private static String declaring(String module) {
         return """
                 module %s exposing ( t )

@@ -233,6 +233,7 @@ public final class Compilation {
         // Not stopped part way: what stopped the last walk is not what this is for.
         db.abandonWhen(Abandonment.NEVER);
         Set<SourceId> left = new LinkedHashSet<>(sourceIds());
+        Set<String> declared = modulesDeclared();
         Set<String> gone = modulesNamed();
         db.set(new Front.Day(), new Today(writtenOn));
         for (Map.Entry<String, String> e : byId.entrySet()) {
@@ -241,18 +242,26 @@ public final class Compilation {
         db.set(new Front.Ids(), byId.keySet().stream().map(SourceId::new).toList());
         db.set(new Front.Broken(), Set.copyOf(broken));
         left.removeAll(sourceIds());
-        gone.removeAll(modulesNamed());
+        // A module rows are still written for is gone all the same where its declaration is.
+        Set<String> declares = modulesDeclared();
+        Set<String> names = modulesNamed();
+        gone.removeIf(each -> (declared.contains(each) ? declares : names).contains(each));
         db.forget(left, gone);
         db.dropWhatNothingAsks();
         jvmProgramImages.dropWhatTheStoreDropped();
     }
 
-    /** Every module a source of this compilation declares or writes rows for, as it now reads. */
+    /** Every module a source of this compilation declares, as it now reads. */
+    private Set<String> modulesDeclared() {
+        Front.Layout.Of layout = db.ask(new Front.Layout()).value();
+        return layout == null ? Set.of() : layout.idOfModule().keySet();
+    }
+
+    /** Those, and every module one writes rows for. */
     private Set<String> modulesNamed() {
         Front.Layout.Of layout = db.ask(new Front.Layout()).value();
-        Set<String> named = new LinkedHashSet<>();
+        Set<String> named = new LinkedHashSet<>(modulesDeclared());
         if (layout != null) {
-            named.addAll(layout.idOfModule().keySet());
             named.addAll(layout.exampleFilesOf().keySet());
         }
         return named;

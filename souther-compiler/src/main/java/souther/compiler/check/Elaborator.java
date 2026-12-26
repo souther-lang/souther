@@ -29,6 +29,7 @@ import souther.compiler.types.ReferenceOrigin;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -71,13 +72,42 @@ public final class Elaborator {
         return elaborate(e, env, ctx, null);
     }
 
-    /** {@code body}, the whole of a definition or a clause, typed, with each function it binds held
-     *  to one type ({@link OneTypeForABinding}). */
+    /**
+     * {@code body}, the whole of a definition or a clause, typed, with each function it binds of one
+     * type ({@link OneTypeForABinding}): read again for as long as a reading finds a function used
+     * at more than it was read at. One refused is read on past everything it is refused for, since
+     * what the function takes may be said by a use after that.
+     */
     static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
-        List<Core> leftOut = new ArrayList<>();
-        Core typed = elaborate(body, env, ctx.leavingOut(leftOut), expected);
-        OneTypeForABinding.held(body, typed, leftOut, ctx.kinds(), ctx.sums());
-        return typed;
+        OneTypeForABinding functions = new OneTypeForABinding();
+        CheckContext settling = ctx.settling(functions);
+        while (true) {
+            functions.read(false);
+            Core typed;
+            try {
+                typed = elaborate(body, env, settling, expected);
+            } catch (CompileException refused) {
+                if (!functions.anyLambda() || !usedAtMore(body, env, settling, expected)) {
+                    throw refused;
+                }
+                continue;
+            }
+            if (!functions.settle(body, ctx.kinds(), ctx.sums())) {
+                return typed;
+            }
+        }
+    }
+
+    /** Whether reading {@code body} on past what it is refused for finds a function used at more
+     *  than it was read at. */
+    private static boolean usedAtMore(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
+        ctx.functions().read(true);
+        try {
+            elaborate(body, env, ctx, expected);
+        } catch (CompileException | Unanswerable _) {
+            // what was found before that stands
+        }
+        return ctx.functions().settle(body, ctx.kinds(), ctx.sums());
     }
 
     /**
@@ -92,7 +122,14 @@ public final class Elaborator {
      * empty collection has its accumulator pinned by context before the step is checked.
      */
     public static Core elaborate(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
-        return equatableCollections(elaborating(e, env, ctx, expected), ctx);
+        try {
+            return equatableCollections(elaborating(e, env, ctx, expected), ctx);
+        } catch (CompileException refused) {
+            if (!goingOn(ctx)) {
+                throw refused;
+            }
+            return new Core.Unreachable("", Type.NEVER, ctx.lineage(), e.pos());
+        }
     }
 
     /**
@@ -177,7 +214,6 @@ public final class Elaborator {
                 Core body = elaborate(li.body(), bound.inner(), ctx, expected);
                 if (li.value() instanceof Hir.Block
                         && !HelperInliner.references(li.body(), li.binder().id())) {
-                    ctx.leaveOut(bound.value());
                     yield body;   // it stood here to be checked
                 }
                 yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
@@ -696,6 +732,7 @@ public final class Elaborator {
             // stands in for a block: check its shape and yield its result type.
             Core value = elaborate(arg, env, ctx);
             if (value.type() instanceof Type.FnOf fn) {
+                givenTo(arg, paramTypes, ctx);
                 if (fn.params().size() != paramTypes.size()) {
                     throw CompileException.of(Diagnostic.at(arg.pos())
                             .say(new HelperMessage.TheFunctionTakesAnotherNumberOfArguments(fnName,
@@ -844,9 +881,10 @@ public final class Elaborator {
             }
             List<Type> paramTypes = declaredTakes(value, env, ctx);
             if (paramTypes == null) {
-                paramTypes = inferFnParamTypes(li, env, ctx);
+                elaborated = takingWhatItsUsesGive(li, env, ctx);
+            } else {
+                elaborated = elaborateFunctionValueOfUnknownAnswer(value, paramTypes, env, ctx);
             }
-            elaborated = elaborateFunctionValueOfUnknownAnswer(value, paramTypes, env, ctx);
             type = elaborated.type();
         } else if (annotation != null) {
             // the written type is the value's expected type, so an empty collection bound here
@@ -860,10 +898,53 @@ public final class Elaborator {
                     : settledFunction(TypeOps.resolveParamType(li.declaredType())));
             type = carriedType(li, elaborated.type(), ctx.kinds(), ctx.sums());
         }
+        if (ctx.functions() != null && value instanceof Hir.Var.Denoting v
+                && v.denotes() instanceof ValueName.Local local) {
+            ctx.functions().names(li.binder().id(), local.id());
+        }
         if (li.opens() != null) {
             checkOpens(li, type, ctx.symbols());
         }
         return new Bound(elaborated, type, env.binding(li.binder(), type, value));
+    }
+
+    /** The function {@code li} binds, where nothing but its uses says what it takes. */
+    private static Core takingWhatItsUsesGive(Hir.LetIn li, Scope env, CheckContext ctx) {
+        OneTypeForABinding functions = ctx.functions();
+        List<Type> takes = functions == null ? null : functions.takes(li.binder().id());
+        try {
+            if (takes == null) {
+                takes = inferFnParamTypes(li, env, ctx);
+            }
+            if (functions != null) {
+                functions.standsTaking(li.binder(), takes);
+            }
+            return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
+        } catch (CompileException refused) {
+            OptionalInt arity = functionArity(li.value());
+            if (!goingOn(ctx) || arity.isEmpty()) {
+                throw refused;
+            }
+            if (takes == null) {
+                takes = Collections.nCopies(arity.getAsInt(), Type.NEVER);
+                functions.standsTaking(li.binder(), takes);
+            }
+            return new Core.Unreachable("", Type.fn(takes, Type.NEVER), ctx.lineage(), li.pos());
+        }
+    }
+
+    /** Whether the body is being read for what its functions are given, past what it is refused for.
+     *  What stands in place of what was refused is in no answer. */
+    private static boolean goingOn(CheckContext ctx) {
+        return ctx.functions() != null && ctx.functions().goingOn();
+    }
+
+    /** Says the function {@code read} reads is given {@code given}, where those are types
+     *  ({@link OneTypeForABinding#givenTo}). */
+    static void givenTo(Hir.Expr read, List<Type> given, CheckContext ctx) {
+        if (goingOn(ctx) && closed(given) != null) {
+            ctx.functions().givenTo(read, given);
+        }
     }
 
     /**
@@ -1056,6 +1137,8 @@ public final class Elaborator {
         Substitution decided = new Substitution(ex.application(), env.decisions());
         List<AppliedArgument> arguments = new ArrayList<>();
         Scope inner = env;
+        ValueName.Local function = settledByItsUses(ex, env, ctx);
+        List<Type> takes = function == null ? null : ctx.functions().takes(function.id());
         for (Hir.Bound b : ex.bound()) {
             // A lambda bound rather than applied needs to be told what it takes — it is a block, and a
             // block is a value only where something says its parameter types. The declaration this
@@ -1077,6 +1160,10 @@ public final class Elaborator {
                     bindType = carriedType(required, value.type(), ctx.kinds(), ctx.sums());
                 }
             }
+            if (takes != null) {
+                bindType = carriedType(takes.get(arguments.size()), bindType, ctx.kinds(),
+                        ctx.sums());
+            }
             arguments.add(new AppliedArgument(CoreBinders.of(b.binder()), bindType,
                     Core.standingAs(value, bindType)));
             // What the argument was, under what it was written against. It is elaborated in the
@@ -1085,8 +1172,20 @@ public final class Elaborator {
             // the callee's body binds under that spelling.
             inner = inner.binding(b.binder(), bindType, b.value(), env.values());
         }
+        if (function != null) {
+            ctx.functions().applied(function, ex.application(),
+                    arguments.stream().map(AppliedArgument::bindType).toList(), ctx.within());
+        }
         givenFunctions(ex, decided, env, ctx);
         return new Applied(decided, List.copyOf(arguments), inner);
+    }
+
+    /** The binding of the function {@code ex} applies, where its uses say what it takes: a function
+     *  a name reaches takes what its declaration says, and each use is held to that. */
+    private static ValueName.Local settledByItsUses(Hir.Expansion ex, Scope env, CheckContext ctx) {
+        return ctx.functions() == null
+                || (ex.applies() != null && closed(takenBy(ex.applies(), env, ctx)) != null)
+                ? null : OneTypeForABinding.appliedBy(ex);
     }
 
     /**
@@ -1127,12 +1226,12 @@ public final class Elaborator {
                 if (!(read instanceof Type.FnOf)) {
                     throw aValueWhereAFunctionIsTaken(g.handover(), v);
                 }
+                if (decided.zonk(declared) instanceof Type.FnOf handed) {
+                    givenTo(v, handed.params(), ctx);
+                }
             }
             Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs()) : read;
             Type arrives = is == null ? null : instantiated(is, ex);
-            if (g.arrivesAs() != null) {
-                arrives = takingWhatItIsHanded(arrives, decided.zonk(declared), ctx);
-            }
             if (arrives != null) {
                 // Both sides are one statement each, so both are read as one. Each was instantiated
                 // once — the receiving declaration when this call was expanded, the arriving one
@@ -1156,30 +1255,9 @@ public final class Elaborator {
                 continue;   // nothing says what it takes, and its own body does not either
             }
             Core function = elaborateFunctionValueOfUnknownAnswer(g.value(), takes, env, ctx);
-            ctx.leaveOut(function);
             constrain(decided, declared, g.value(), function.type(), ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
         }
-    }
-
-    /**
-     * {@code arrives}, a function whose applications are expanded, as one taking what {@code wanted}
-     * says it is handed at each position where it can take that: a function written to take a sum
-     * takes a case. Its applications are read at what is written on it either way.
-     */
-    private static Type takingWhatItIsHanded(Type arrives, Type wanted, CheckContext ctx) {
-        if (!(arrives instanceof Type.FnOf is) || !(wanted instanceof Type.FnOf handed)
-                || is.params().size() != handed.params().size()) {
-            return arrives;
-        }
-        List<Type> takes = new ArrayList<>();
-        for (int i = 0; i < is.params().size(); i++) {
-            Type given = handed.params().get(i);
-            takes.add(states(given)
-                    && TypeOps.assignable(given, is.params().get(i), ctx.kinds(), ctx.sums())
-                    ? given : is.params().get(i));
-        }
-        return new Type.FnOf(takes, is.result());
     }
 
     /**

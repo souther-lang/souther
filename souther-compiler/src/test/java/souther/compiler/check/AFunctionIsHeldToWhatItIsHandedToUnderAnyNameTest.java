@@ -11,6 +11,7 @@ import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.msg.Message;
 import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A name of a function handed to a function parameter is the block that applies it (spec §blocks),
@@ -79,6 +81,11 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             let ofSum (s: S): Int = match s with
                 | A -> 1
                 | B -> 2
+            let ofAny (s: S) = 1
+            let same (s: S): S = s
+            let onlyA (a: A): Int = 1
+            let aToA (f: (A) -> A, n: Int): Int = onlyA(f(A))
+            let handsSumOn (f: (S) -> Int, n: Int): Int = ofA(f, n)
             let run (f: () -> Int, n: Int): Int = f() + n
             let handsOn (f: (Int) -> String, n: Int): Int = ignoresText(f, n)
             let runs (f: () -> Int, n: Int): Int = run(f, n)
@@ -275,6 +282,170 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         assertEquals(rows, said(rows, "", ""));
     }
 
+    /** A name's declaration says what a binding given it takes, so every use of it is held to that
+     *  and none to another, whether the declaration writes what it answers or leaves it off. */
+    @Test
+    void aBindingGivenANameTakesWhatItsDeclarationSays() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("ofSum", "ofAny", "if n > 0 then ofSum else ofSum")) {
+            for (String use : List.of("g(A) + g(B)", "let h = g; h(B) + g(A)",
+                    "ofA(g, n) + ofB(g, n)", "List.length(List.map(g, [ A ])) + g(B)")) {
+                rows.put("{ let g = " + f + "; " + use + " }", List.of());
+            }
+        }
+        rows.put("{ let g = onlyA; g(A) + g(B) }", List.of("E1317"));
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** What a lambda's uses give it between them is what it takes at each: its body is read at that
+     *  and so is what it answers, as it is where the type is written or the lambda is chosen. */
+    @Test
+    void aLambdaIsReadAtWhatAllItsUsesGiveIt() {
+        String matching = "x -> match x with; | A -> 1; | B -> 2";
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("x -> x", "if n > 0 then x -> x else x -> x")) {
+            rows.put("{ let s: S = B; let g = " + f + "; ofSum(g(A)) + ofSum(g(s)) }", List.of());
+            rows.put("{ let s: S = B; let g = " + f + "; onlyA(g(A)) + ofSum(g(s)) }",
+                    List.of("E1317"));
+        }
+        rows.put("{ let s: S = B; let g = x -> x; aToA(g, n) + ofSum(g(s)) }", List.of("E1805"));
+        rows.put("{ let s: S = B; let g = " + matching + "; g(A) + g(s) }", List.of());
+        rows.put("{ let s: S = B; let g = " + matching + "; g(s) + g(A) }", List.of());
+        rows.put("{ let g = " + matching + "; g(A) + g(A) }", List.of("E1202"));
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** What a use gives a function is read where the use stands, so it may rest on a name bound
+     *  between the two. */
+    @Test
+    void aUseMayRestOnANameBoundAfterTheFunction() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("x -> ofSum(x)",
+                "if n > 0 then x -> ofSum(x) else x -> ofSum(x)")) {
+            rows.put("{ let g = " + f + "; let s: S = B; g(A) + g(s) }", List.of());
+            rows.put("{ let g = " + f + "; let ys = [ same(A) ]; List.length(List.map(g, ys)) }",
+                    List.of());
+            rows.put("{ let g = " + f + "; let h = g; let ys = [ same(A) ]; "
+                    + "g(A) + List.length(List.map(h, ys)) }", List.of());
+            rows.put("{ let g = " + f + "; let a = A; let b = B; g(a) + g(b) }", List.of("E1807"));
+        }
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A function is given where one taking less, or answering more, is taken, whatever wrote it
+     *  and wherever it is given, and nowhere the other way round. */
+    @Test
+    void aFunctionOfTheSumStandsWhereOneOfACaseIsTaken() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("x -> 1", "if n > 0 then x -> 1 else x -> ofSum(x)", "ofSum")) {
+            String g = "{ let g: (S) -> Int = " + f + "; ";
+            for (String use : List.of("ofA(g, n)", "List.length(List.map(g, [ A ]))",
+                    "let h: (A) -> Int = g; h(A)", "let gs: List<(A) -> Int> = [ g ]; n")) {
+                rows.put(g + use + " }", List.of());
+            }
+        }
+        rows.put("handsSumOn(ofSum, n)", List.of());
+        for (String f : List.of("x -> x", "if n > 0 then x -> x else x -> x")) {
+            rows.put("{ let g: (S) -> S = " + f + "; aToA(g, n) }", List.of("E1317"));
+        }
+        rows.put("{ let g: (A) -> Int = if n > 0 then x -> 1 else x -> 2; "
+                + "let h: (S) -> Int = g; n }", List.of("E1317"));
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** What stands as a function of a case is the function it is when it runs. */
+    @Test
+    void aFunctionStandingAsAnotherRunsAsItself() {
+        assertDoesNotThrow(() -> Compiler.compile("""
+                module m exposing ( t )
+                data A
+                data B
+                data S = A | B
+                let number (s: S): Int = match s with
+                    | A -> 1
+                    | B -> 2
+                let ofA (f: (A) -> Int): Int = f(A)
+                let handsOn (f: (S) -> Int): Int = ofA(f)
+                behavior t : (n: Int) -> Int
+                let t (n) = {
+                    let s: S = if n > 0 then B else A
+                    let chosen: (S) -> Int = if n > 0 then x -> number(x) else x -> 7
+                    let kept: List<(A) -> Int> = [ chosen ]
+                    let named: (A) -> Int = chosen
+                    let g = x -> match x with
+                        | A -> 10
+                        | B -> 20
+                    let mapped = List.sum(List.map(chosen, [ A, A ]))
+                    ofA(chosen) + handsOn(number) + named(A) + List.length(kept) + mapped + g(A) + g(s)
+                }
+                example t
+                    | "all" : (1) -> 36
+                """));
+    }
+
+    /** Every reader of a body reads its functions at the same types: of a value, of a recursion, of
+     *  a clause, and of what another module reaches. */
+    @Test
+    void aBodyIsReadAlikeWhereverItStands() {
+        String body = """
+                {
+                    let g = x -> match x with
+                        | A -> 1
+                        | B -> 2
+                    g(A) + g(%s)
+                }
+                """;
+        Compilation c = ACompiledModel.compiles(Compilation.ofSources(List.of("""
+                module lib exposing ( A, B, S, ofB, reached )
+                data Kept
+                data A
+                data B
+                data S = A | B
+                let ofB: S = B
+                """ + "let reached (s: S): Int = " + body.formatted("s"), """
+                module app exposing ( t )
+                import lib ( A, B, S, ofB, reached )
+                """ + "let held = " + body.formatted("ofB")
+                + "let count (s: S): Int = " + body.formatted("s")
+                + "partial let down (s: S, n: Int): Int = if n > 0 then down(s, n - 1) else "
+                + body.formatted("s") + """
+                data Held = { s: S, n: Int }
+                    invariant count(s) > n
+                behavior t : (n: Int) -> Int
+                    ensures value > count(ofB) + n
+                let t (n) = held + down(B, n) + reached(B) + Held { s = B, n = n }.n
+                example t
+                    | "all" : (1) -> 10
+                """), ModulePath.EMPTY));
+
+        assertTrue(c.db().ask(new Bodies.RecursionAtACall("app", "down")).present());
+    }
+
+    /** A rule a clause states beside such a function is still known where a value is built. */
+    @Test
+    void aClauseHoldingAFunctionOfTheSumIsReadForWhatItStates() {
+        ACompiledModel.refusedWith(List.of("E2010"), Compilation.ofSource("""
+                module m exposing ( t )
+                data A
+                data B
+                data S = A | B
+                let count (s: S): Int = {
+                    let g = x -> match x with
+                        | A -> 1
+                        | B -> 2
+                    g(A) + g(s)
+                }
+                data Held = { s: S, n: Int }
+                    invariant n > 0 && count(s) > 0
+                behavior t : (n: Int) -> Int
+                let t (n) = Held { s = B, n = 0 }.n
+                """, "m"));
+    }
+
     /** A call that gives another number of arguments leaves the bodies beside it to be checked. */
     @Test
     void aBodyThatDoesNotExpandHidesNoOther() {
@@ -451,8 +622,8 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             out.put(row, new ArrayList<>());
             source.append("behavior t").append(at).append(" : (n: Int) -> Int").append(clause)
                     .append("\nlet t").append(at).append(" (n").append(parameter).append(") = ")
-                    .append(row.replace("{ ", "{\n    ").replace("; ", "\n    ")
-                            .replace(" }", "\n}")).append('\n');
+                    .append(row.replace("{ ", "{\n    ").replace("; |", "\n        |")
+                            .replace("; ", "\n    ").replace(" }", "\n}")).append('\n');
         }
         String model = source.toString();
         Compilation c = Compilation.ofSources(List.of(model), ModulePath.EMPTY);

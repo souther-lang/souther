@@ -455,7 +455,7 @@ public final class SpecChecker {
                         .withCallees(calleeSigs)
                         .withDependencies(dependsOn).forDischarge(settledValues);
         Core dischargeBody = discharge == null ? null
-                : Elaborator.elaborate(discharge.body(), tenv, dischargeContext, output);
+                : Elaborator.elaborateWhole(discharge.body(), tenv, dischargeContext, output);
         // What each value the body builds means, typed once for the value and not once for each
         // body that builds it ({@link TemplateChecker}).
         ValueTemplates templates = discharge == null ? ValueTemplates.NONE

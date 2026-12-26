@@ -1893,8 +1893,12 @@ public interface Hir {
      * something else is reported in those terms. Null for every other callee, a block bound by a
      * {@code let} among them: that one is handed over by name, and what its binding says it is
      * is read against the parameter at the call ({@link Given#arrivesAs}).
+     *
+     * <p>{@code applies} is the function a name reaches, where that is what the callee holds
+     * ({@link Block#named}), and null for every other callee.
      */
-    record Expansion(ValueName callee, FunctionHandover handover, BindingOwner application,
+    record Expansion(ValueName callee, NamedFunction applies, FunctionHandover handover,
+                     BindingOwner application,
                      ExpansionSite at, List<Bound> bound, List<Given> given,
                      RetType declaredReturn, Expr body, SourcePos pos, Region region)
             implements Expr {
@@ -3117,7 +3121,7 @@ public interface Hir {
                 });
                 Expr body = atExpr.apply(ex.body());
                 yield bound == ex.bound() && body == ex.body() ? ex
-                        : new Expansion(ex.callee(), ex.handover(), ex.application(), ex.at(),
+                        : new Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
                                 bound, ex.given(), ex.declaredReturn(), body, ex.pos(),
                                 ex.region());
             }

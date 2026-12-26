@@ -371,8 +371,11 @@ public final class HelperInliner {
      *
      * <p>{@code binding} is the binding that holds it. A second name for one is the same function,
      * so it is the first binding's under every name, and every application of it is of that binding.
+     *
+     * <p>{@code named} is the function a name reaches, where the binding was given a name.
      */
-    private record ScopedLambda(Hir.FnDef fn, LambdaOrigin origin, ValueName.Local binding) {}
+    private record ScopedLambda(Hir.FnDef fn, LambdaOrigin origin, ValueName.Local binding,
+                                Hir.NamedFunction named) {}
 
     /** Where a lambda given to a function parameter was written: what it was handed to, and the
      * lambda's own position. Asked by the
@@ -1747,7 +1750,7 @@ public final class HelperInliner {
                 }
                 // Walked with this expansion as the copy being written: a call the body still holds
                 // is one this expansion made, not one the body around it made.
-                yield new Hir.Expansion(ex.callee(), ex.handover(), ex.application(), ex.at(),
+                yield new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
                         bound, given, ex.declaredReturn(),
                         insideThisExpansion(ex, () -> inline(ex.body())),
                         ex.pos(), ex.region());
@@ -1792,7 +1795,8 @@ public final class HelperInliner {
                             first == null ? null : writing.lambda(first);
                     writing.scopedLambdas().put(alias, new ScopedLambda(aliased,
                             under == null ? null : under.origin(),
-                            under == null ? localOf(li.binder()) : under.binding()));
+                            under == null ? localOf(li.binder()) : under.binding(),
+                            under == null ? namedFunction((Hir.Var) value) : under.named()));
                     ExpansionSite.Supplied.Handover crossed =
                             first == null ? null : writing.suppliedFrom().get(first);
                     if (crossed != null) {
@@ -1827,7 +1831,7 @@ public final class HelperInliner {
                 if (!li.annotated() || describes(declares, lambda.params().size())) {
                     writing.scopedLambdas().put(bound, new ScopedLambda(declaredAs(declares,
                             li.name(), lambda.params(), lambda.body(), li.pos()), null,
-                            localOf(li.binder())));
+                            localOf(li.binder()), lambda.named()));
                 }
                 // Read off what the author bound, not off what it became: a name reaching a place
                 // that wants a function is wrapped in a block written at that place, and two names
@@ -2050,7 +2054,7 @@ public final class HelperInliner {
         if (held != null) {
             writing.applied().add(held.binding().id());
         }
-        return new Hir.Expansion(callee.denotes(),
+        return new Hir.Expansion(callee.denotes(), held == null ? null : held.named(),
                 handedOver == null ? null : handedOver.handover(), mine, site, bound,
                 arguments.given().stream().map(g -> heldTo(g, body)).toList(),
                 instantiated(helper.declaredReturn(), applied), body,
@@ -2471,7 +2475,8 @@ public final class HelperInliner {
                                         held.params().stream().map(Hir.FnParam::binder).toList(),
                                         held.writtenBody(), held.pos()),
                                 new LambdaOrigin(handover, arg.pos()),
-                                writing.lambda(lambda).binding());
+                                writing.lambda(lambda).binding(),
+                                writing.lambda(lambda).named());
                         declaredHere.put(lambda, under);
                     }
                 } else {
@@ -2491,7 +2496,8 @@ public final class HelperInliner {
                     writing.scopedLambdas().put(f.id(), new ScopedLambda(
                             declaredAs(declares, f.name(), lambda.params(), lambda.body(),
                                     lambda.pos()),
-                            new LambdaOrigin(handover, lambda.pos()), localOf(f)));
+                            new LambdaOrigin(handover, lambda.pos()), localOf(f),
+                            lambda.named()));
                     lambdas.add(f.id());
                     given.add(handed);
                     // A block written at this call was written by whoever wrote the call, so what it
@@ -2921,7 +2927,7 @@ public final class HelperInliner {
         Hir.Expr body = insideThisCopy(mine,
                 writing.lineage().copiedInto(applied, site), Map.of(),
                 () -> substituted(value.reached().rendered(), rename(written, renaming)));
-        return new Hir.Expansion(applied, null, mine, site, List.of(), List.of(),
+        return new Hir.Expansion(applied, null, null, mine, site, List.of(), List.of(),
                 value.definition().declaredReturn(), body, call.pos(), call.region());
     }
 
@@ -3606,7 +3612,7 @@ public final class HelperInliner {
                 for (Hir.Given g : ex.given()) {
                     given.add(g.with(read(g.value())));
                 }
-                yield new Hir.Expansion(ex.callee(), ex.handover(), ex.application(), ex.at(),
+                yield new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
                         bound, given, ex.declaredReturn(),
                         insideThisExpansion(ex, () -> read(ex.body())),
                         ex.pos(), ex.region());
@@ -4074,7 +4080,7 @@ public final class HelperInliner {
                 // What this copy of the expansion wrote, from the one place an owner is moved. Kept
                 // as it was, the two copies of one already-expanded body would say they wrote into
                 // the same place while their bindings had gone to two.
-                yield new Hir.Expansion(ex.callee(), ex.handover(),
+                yield new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(),
                         renaming.copy().ownerOf(ex.application()), ex.at(), bound, given,
                         ex.declaredReturn(), rename(ex.body(), renaming),
                         renaming.at(ex.pos()), renaming.over(ex.region()));

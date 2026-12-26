@@ -33,6 +33,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.BiConsumer;
 
 /**
@@ -553,7 +554,9 @@ public final class TypeOps {
             return true;   // nothing arrives from there, so nothing of the wrong shape can
         }
         return switch (declared) {
-            // Every compound, a function's parameters and result among them, position by position.
+            case Type.FnOf wanted -> actual instanceof Type.FnOf is
+                    && standsAs(is, wanted, (from, to) -> admits(to, from, kinds, sums));
+            // Every other compound, position by position.
             case Type.Compound _ -> Type.everyPaired(declared, actual,
                     (d, a) -> admits(d, a, kinds, sums));
             // Nothing inside it to weigh position by position, so what is left is the ordinary
@@ -588,14 +591,31 @@ public final class TypeOps {
         // assignable to one of S. Sound because they cannot be mutated (spec §collections), so no write can
         // smuggle a sibling case in — the same reason Scala's immutable List and Kotlin's read-only
         // List are covariant, and Java's mutable arrays are not. A tuple is read the same way, each
-        // position on its own. A function is not gone inside: one is assigned where it is the type
-        // expected and nowhere else.
-        if (!(from instanceof Type.FnOf) && Type.ofOneShape(from, to)) {
+        // position on its own.
+        if (from instanceof Type.FnOf is && to instanceof Type.FnOf wanted) {
+            return standsAs(is, wanted, (f, t) -> assignable(f, t, kinds, sums));
+        }
+        if (Type.ofOneShape(from, to)) {
             return Type.everyPaired(from, to, (f, t) -> assignable(f, t, kinds, sums));
         }
         List<TypeSymbol> fa = AtomSpace.subjectAtoms(from, kinds, sums);
         List<TypeSymbol> ta = AtomSpace.subjectAtoms(to, kinds, sums);
         return !fa.isEmpty() && !ta.isEmpty() && ta.containsAll(fa);
+    }
+
+    /** Whether a function of type {@code is} stands where one of {@code wanted} is taken: it takes
+     *  all it is handed there, and answers what is wanted of it. {@code goes} is whether a value of
+     *  its first may stand at its second. */
+    private static boolean standsAs(Type.FnOf is, Type.FnOf wanted, BiPredicate<Type, Type> goes) {
+        if (is.params().size() != wanted.params().size()) {
+            return false;
+        }
+        for (int i = 0; i < is.params().size(); i++) {
+            if (!goes.test(wanted.params().get(i), is.params().get(i))) {
+                return false;
+            }
+        }
+        return goes.test(is.result(), wanted.result());
     }
 
     /** The type two joined positions ({@code if} branches, {@code match} arms) agree on, or
@@ -629,8 +649,8 @@ public final class TypeOps {
         if (b instanceof Type.Never) {
             return a;
         }
-        // The constructors assignable goes inside, and no others: two functions join only where
-        // they are one type.
+        // The constructors assignable goes inside covariantly: two functions join only where they
+        // are one type.
         if (!(a instanceof Type.FnOf) && Type.ofOneShape(a, b)) {
             return Type.zipped(a, b, TypeOps::join);
         }
