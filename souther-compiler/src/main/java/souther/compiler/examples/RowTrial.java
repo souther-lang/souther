@@ -24,7 +24,6 @@ import souther.compiler.evaluate.RanShort;
 import souther.compiler.generated.GeneratedImplementations;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.generated.ProbeImage;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.observe.AnswerChange;
 import souther.compiler.observe.AnswerObservation;
 import souther.compiler.observe.FieldTypes;
@@ -65,7 +64,7 @@ public final class RowTrial {
     /**
      * A way to run rows against one module's generated classes.
      *
-     * <p>One loader for the module, defined once here. The values a row hands over have to be
+     * <p>One loader for the module, which is {@code loader}. The values a row hands over have to be
      * instances of the classes the answerer applies, so building them and applying them are two ends
      * of one loader rather than two loaders that agree — and the classes are defined once however
      * many behaviors are searched.
@@ -91,14 +90,12 @@ public final class RowTrial {
                               SumCases sums,
                               DeclarationKinds kinds,
                               FieldTypes fields,
-                              Map<String, ClassFileImage> classes,
-                              ClassLoader parent,
+                              MemoryClassLoader loader,
                               Map<String, Hir.FnDef> values, GeneratedImplementations generated,
                               Map<ValueName.Behavior, Sig> signatures,
                               DeclaredEnsures ensured,
                               ProbeImage probes,
                               EvaluationPolicy steps) {
-        MemoryClassLoader loader = new MemoryClassLoader(classes, parent);
         Answerer answerer = Answering.generatedHere().over(generated, loader);
         EnsuresChecks ensures = new EnsuresChecks(loader, ensured);
         UnionMembers members = new UnionMembers(loader, kinds, sums);

@@ -41,7 +41,7 @@ public final class TemplateChecker {
         CheckContext context =
                 new CheckContext(symbols, declarations, reachedLocations, null, reqSigs)
                         .forDischarge(settledValues);
-        Core typed = Elaborator.elaborate(body, Scope.NONE.reaching(recursiveHelperFns), context,
+        Core typed = Elaborator.elaborateWhole(body, Scope.NONE.reaching(recursiveHelperFns), context,
                 declared);
         return new InvariantChecker.Template(typed, elements);
     }

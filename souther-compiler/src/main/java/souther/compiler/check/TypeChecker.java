@@ -465,7 +465,7 @@ public final class TypeChecker {
                 if (helper != null) {
                     // The same rule a body is held to (spec §an-attached-files-values-are-for-its-rows),
                     // read here because an `exposing` list is a list of names and not an expression, so
-                    // it is not answered where a name written in one is. A value an attached file
+                    // it is not answered where a name written in one is. What an attached file
                     // declares is there for the rows beside it; published, it would be a name an
                     // importer reaches with no source of it in the jar.
                     if (!helper.role().isTheModels()) {
@@ -546,11 +546,6 @@ public final class TypeChecker {
         // Fail-fast too: a behavior reaching itself has no first element to build, and the code that
         // works out requirement sets and emits classes would walk the loop.
         SpecChecker.checkBehaviorsDoNotRecurse(module);
-        // A binding whose value is a lambda takes no annotation (spec §let). Read on the surface bodies:
-        // lowering has already expanded such a binding away at each of its applications.
-        for (Hir.FnDef fn : module.fns()) {
-            collect(errors, abandoned, () -> Elaborator.checkAnnotatedLambdaBindings(fn.writtenBody(), symbols));
-        }
         // Helper fns (no matching behavior) are expanded inline at each call site (spec §blocks); a
         // helper is checked standalone against its own parameter types, which its body settles
         // (spec §fn-declaration). Recovered so a broken helper does not hide the behavior-body errors below.

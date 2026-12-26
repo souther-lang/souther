@@ -1649,12 +1649,7 @@ public final class CstParser {
         if (at(SyntaxKind.SPREAD)) {
             start(SyntaxKind.SPREAD_MEMBER);
             bump();   // ...
-            expect(SyntaxKind.IDENT, Reading.AN_EXPRESSION);
-            // a spread may name a field path (`...c.address`), not only a local
-            while (at(SyntaxKind.DOT) && nth(1) == SyntaxKind.IDENT) {
-                bump();   // .
-                bump();   // field
-            }
+            expr();
             finish();
         } else {
             start(SyntaxKind.FIELD_INIT);

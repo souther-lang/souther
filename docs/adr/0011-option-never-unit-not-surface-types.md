@@ -4,7 +4,8 @@ Status: Accepted for `Never` and `Unit`. Amended (2026-07-28) — where an optio
 rather than left implicit, which is what issue #167 found: the compiler had implemented neither half of
 it. **Revised for `Option` by ADR-0078 (2026-07-30):** `Option<T>` is writable where a model reads an
 optional; what is refused is making one and answering one out of a behavior. The title's claim about
-`Option` is what ADR-0078 revises — read that one for the rule in force.
+`Option` is what ADR-0078 revises, and ADR-0132 revises where one is made — read those two for the
+rules in force.
 
 ## Context
 

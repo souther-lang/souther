@@ -46,7 +46,7 @@ class ALoaderStandsWhileTheClassesDoTest {
         assertNotSame(first, second, "two maps");
         assertEquals(first, second, "of one program");
 
-        LoaderOverClasses kept = new LoaderOverClasses();
+        LoaderOverClasses<ClassLoader> kept = new LoaderOverClasses<>();
         ClassLoader over = kept.of(first, ALoaderStandsWhileTheClassesDoTest::aLoader);
 
         assertSame(over, kept.of(second, ALoaderStandsWhileTheClassesDoTest::aLoader),
@@ -57,7 +57,7 @@ class ALoaderStandsWhileTheClassesDoTest {
     @Test
     void andTheSameMapIsToo() {
         Map<String, ClassFileImage> only = classes("a");
-        LoaderOverClasses kept = new LoaderOverClasses();
+        LoaderOverClasses<ClassLoader> kept = new LoaderOverClasses<>();
         ClassLoader over = kept.of(only, ALoaderStandsWhileTheClassesDoTest::aLoader);
 
         assertSame(over, kept.of(only, ALoaderStandsWhileTheClassesDoTest::aLoader));
@@ -65,7 +65,7 @@ class ALoaderStandsWhileTheClassesDoTest {
 
     @Test
     void twoProgramsAreTwoLoaders() {
-        LoaderOverClasses kept = new LoaderOverClasses();
+        LoaderOverClasses<ClassLoader> kept = new LoaderOverClasses<>();
         ClassLoader over = kept.of(classes("a"), ALoaderStandsWhileTheClassesDoTest::aLoader);
 
         assertNotSame(over, kept.of(classes("b"), ALoaderStandsWhileTheClassesDoTest::aLoader),
@@ -77,7 +77,7 @@ class ALoaderStandsWhileTheClassesDoTest {
     @Test
     void nothingIsBuiltWhileTheClassesStand() {
         AtomicInteger built = new AtomicInteger();
-        LoaderOverClasses kept = new LoaderOverClasses();
+        LoaderOverClasses<ClassLoader> kept = new LoaderOverClasses<>();
         kept.of(classes("a"), () -> {
             built.incrementAndGet();
             return aLoader();
@@ -99,7 +99,7 @@ class ALoaderStandsWhileTheClassesDoTest {
      */
     @Test
     void oneThatCouldNotBeBuiltClaimsNothing() {
-        LoaderOverClasses kept = new LoaderOverClasses();
+        LoaderOverClasses<ClassLoader> kept = new LoaderOverClasses<>();
         ClassLoader first = kept.of(classes("a"), ALoaderStandsWhileTheClassesDoTest::aLoader);
 
         assertThrows(IllegalStateException.class, () -> kept.of(classes("b"), () -> {

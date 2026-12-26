@@ -335,7 +335,7 @@ final class Intrinsics {
         }
         // What a kernel is handed it may keep, as `Map.insert` keeps its value, so a function
         // handed to a parameter that is not one it applies is a value of its own too.
-        return g.emitValue(argument, null);
+        return g.genExpr(argument);
     }
 
     private static int[] identity(int n) {

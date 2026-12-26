@@ -120,7 +120,6 @@ public final class HelperTyping {
             List<Integer> inferred = new ArrayList<>();
             for (int i = 0; i < h.params().size(); i++) {
                 Hir.FnParam p = h.params().get(i);
-                Elaborator.rejectBuiltinShadow(p.name(), p.pos());
                 if (p.type() == null) {
                     if (recursive) {
                         // a recursive helper is lowered to a method, not inlined, so no call site
@@ -164,7 +163,6 @@ public final class HelperTyping {
                     }
                 }
             }
-            Elaborator.rejectBuiltinShadowing(h.writtenBody());
             // A definition the lowered module carries is one the backend emits — a recursive helper,
             // and a row's operand — so it is typed on the tree the backend emits from, and the Core
             // this check produces is what is emitted (issue #81). A helper that is only
@@ -221,7 +219,16 @@ public final class HelperTyping {
             // is no copy to type it in: it is refused here, at the value. Which values an entry
             // reaches is settled in lowering, and does not move with which of them this check happens
             // to meet first.
-            if (declaredReturn == null && Elaborator.producesFunction(body)) {
+            //
+            // An entry is what is read, and is expanded into nothing: it is typed here as it stands.
+            boolean typedWhereItIsRead = switch (role) {
+                case LoweringRole.ValueHome _, LoweringRole.Helper _ -> true;
+                case LoweringRole.RowValue _, LoweringRole.PublishedValueEntry _,
+                     LoweringRole.FixtureValueEntry _, LoweringRole.Behavior _,
+                     LoweringRole.ValueDeclaredElsewhere _ -> false;
+            };
+            if (typedWhereItIsRead && declaredReturn == null
+                    && Elaborator.producesFunction(body)) {
                 if (valuesWithAnEntry.contains(h.name())) {
                     throw CompileException.of(Diagnostic.at(h.pos())
                             .say(new HelperMessage.TheValuesFunctionTypeIsNotWritten(h.name()))
@@ -235,7 +242,7 @@ public final class HelperTyping {
                 // cannot reach an injected behavior — put the effect in the behavior that calls it.
                 rejectInjectedCalls(body, h.name(), reqSigs.keySet());
             }
-            Core elaboratedBody = Elaborator.elaborate(body, tenv, typing, declaredReturn);
+            Core elaboratedBody = Elaborator.elaborateWhole(body, tenv, typing, declaredReturn);
             Type bodyType = elaboratedBody.type();
             // A definition standing at a row's position computes what the row writes there, and a
             // position holds a value. One that answers none — `unreachable` on its own — is refused

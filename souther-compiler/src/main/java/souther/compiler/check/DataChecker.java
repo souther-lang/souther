@@ -978,12 +978,9 @@ public final class DataChecker {
             }
             // push the field's declared type into the value expression, so a field initialised from a
             // fold over an empty-collection seed has its result pinned by the field type (issue #70).
-            // This is also the one place an optional may be made (ADR-0011), which the context carries
-            // rather than the expected type: a model may write `Option<T>` where it reads one, so an
-            // expected optional no longer means a field asked for it (issue #202).
-            CheckContext making = ctx.makingAnOptional(ft instanceof Type.OptionOf);
+            // A `?` field given a value that is no optional holds it as one.
             Core value = Elaborator.liftIntoOption(
-                    Elaborator.elaborate(init.value(), env, making, ft), ft, ctx.kinds(),
+                    Elaborator.elaborate(init.value(), env, ctx, ft), ft, ctx.kinds(),
                     ctx.sums());
             Type vt = value.type();
             // a case value widens to its sum-typed field (spec §sum-data)

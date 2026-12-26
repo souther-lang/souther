@@ -16,9 +16,7 @@ import java.util.Map;
 
 /**
  * What stays fixed while one definition is checked: the module's symbol table, the {@code data} an
- * invariant or a codec is written against, the injected behaviors a body may call, and whether the
- * expression being checked is a value being given to a {@code ?} field — the one place an optional is
- * made (ADR-0011).
+ * invariant or a codec is written against, and the injected behaviors a body may call.
  *
  * <p>None of them changes as the walk descends into an expression, so they travel together rather than
  * as separate parameters threaded through every method. What does change — the variable environment and
@@ -37,16 +35,20 @@ import java.util.Map;
  * be written is read against them — and a way to ask where code is written is no part of any of
  * those. A reading with a compilation at hand is handed one; a reading that has none says so with
  * {@link ReachedValueLocations#NOT_HELD} where it builds this.
+ *
+ * <p>{@code functions} is what the functions bound in the body being read take, and null where what
+ * is read is no whole body.
  */
 public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                            ReachedValueLocations reachedLocations,
                            Hir.Data data,
                            Map<ValueName.Behavior, ReqSig> reqs,
-                           Map<ValueName.Behavior, ReqSig> callees, boolean makingAnOptional,
+                           Map<ValueName.Behavior, ReqSig> callees,
                            Preserved preserved,
                            Map<BindingId, ValueName.Behavior> dependencies,
                            List<BindingOwner> within,
-                           OccurrenceLineage lineage) {
+                           OccurrenceLineage lineage,
+                           OneTypeForABinding functions) {
 
     public CheckContext {
         if (symbols == null || declarations == null) {
@@ -61,12 +63,23 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
         }
     }
 
+    /** A context whose reader wants only what the check comes to. */
+    public CheckContext(Symbols symbols, DeclarationAccess declarations,
+                        ReachedValueLocations reachedLocations, Hir.Data data,
+                        Map<ValueName.Behavior, ReqSig> reqs,
+                        Map<ValueName.Behavior, ReqSig> callees, Preserved preserved,
+                        Map<BindingId, ValueName.Behavior> dependencies,
+                        List<BindingOwner> within, OccurrenceLineage lineage) {
+        this(symbols, declarations, reachedLocations, data, reqs, callees, preserved, dependencies,
+                within, lineage, null);
+    }
+
     /** A context with no behavior callable by name — every position where only injected behaviors
-     *  are in sight — that makes no optional and keeps no call standing. */
+     *  are in sight — that keeps no call standing. */
     public CheckContext(Symbols symbols, DeclarationAccess declarations,
                         ReachedValueLocations reachedLocations, Hir.Data data,
                         Map<ValueName.Behavior, ReqSig> reqs) {
-        this(symbols, declarations, reachedLocations, data, reqs, Map.of(), false, Preserved.NONE,
+        this(symbols, declarations, reachedLocations, data, reqs, Map.of(), Preserved.NONE,
                 Map.of(), List.of(), OccurrenceLineage.ORIGINAL);
     }
 
@@ -132,6 +145,11 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
         return same().within(within, lineage.builtFor(value, at));
     }
 
+    /** The same, reading a body whose functions take what {@code types} settles. */
+    CheckContext settling(OneTypeForABinding types) {
+        return same().functions(types);
+    }
+
     /**
      * Which construct of the model {@code origin} is, here.
      *
@@ -153,7 +171,7 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
      */
     private Same same() {
         return new Same(symbols, declarations, reachedLocations, data, reqs, callees,
-                makingAnOptional, preserved, dependencies, within, lineage);
+                preserved, dependencies, within, lineage, functions);
     }
 
     /** One context being written out of another. */
@@ -161,44 +179,45 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                         ReachedValueLocations reachedLocations,
                         Hir.Data data,
                         Map<ValueName.Behavior, ReqSig> reqs,
-                        Map<ValueName.Behavior, ReqSig> callees, boolean makingAnOptional,
+                        Map<ValueName.Behavior, ReqSig> callees,
                         Preserved preserved,
                         Map<BindingId, ValueName.Behavior> dependencies,
                         List<BindingOwner> within,
-                        OccurrenceLineage lineage) {
+                        OccurrenceLineage lineage,
+                        OneTypeForABinding functions) {
 
         CheckContext data(Hir.Data other) {
-            return built(other, reqs, callees, makingAnOptional, preserved, dependencies, within, lineage);
+            return built(other, reqs, callees, preserved, dependencies, within, lineage, functions);
         }
 
         CheckContext callees(Map<ValueName.Behavior, ReqSig> callable) {
-            return built(data, reqs, callable, makingAnOptional, preserved, dependencies, within, lineage);
-        }
-
-        CheckContext makingAnOptional(boolean making) {
-            return built(data, reqs, callees, making, preserved, dependencies, within, lineage);
+            return built(data, reqs, callable, preserved, dependencies, within, lineage, functions);
         }
 
         CheckContext preserved(Preserved kept) {
-            return built(data, reqs, callees, makingAnOptional, kept, dependencies, within, lineage);
+            return built(data, reqs, callees, kept, dependencies, within, lineage, functions);
         }
 
         CheckContext dependencies(Map<BindingId, ValueName.Behavior> bound) {
-            return built(data, reqs, callees, makingAnOptional, preserved, bound, within, lineage);
+            return built(data, reqs, callees, preserved, bound, within, lineage, functions);
         }
 
         CheckContext within(List<BindingOwner> expansion, OccurrenceLineage copy) {
-            return built(data, reqs, callees, makingAnOptional, preserved, dependencies, expansion,
-                    copy);
+            return built(data, reqs, callees, preserved, dependencies, expansion, copy, functions);
+        }
+
+        CheckContext functions(OneTypeForABinding types) {
+            return built(data, reqs, callees, preserved, dependencies, within, lineage, types);
         }
 
         private CheckContext built(Hir.Data data, Map<ValueName.Behavior, ReqSig> reqs,
                                    Map<ValueName.Behavior, ReqSig> callees,
-                                   boolean makingAnOptional, Preserved preserved,
+                                   Preserved preserved,
                                    Map<BindingId, ValueName.Behavior> deps,
-                                   List<BindingOwner> within, OccurrenceLineage lineage) {
+                                   List<BindingOwner> within, OccurrenceLineage lineage,
+                                   OneTypeForABinding functions) {
             return new CheckContext(symbols, declarations, reachedLocations, data, reqs, callees,
-                    makingAnOptional, preserved, deps, within, lineage);
+                    preserved, deps, within, lineage, functions);
         }
     }
 
@@ -244,8 +263,7 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
      * operations and a {@code let} it reaches, and it may not call a behavior (spec
      * §invariant-expressions), so there is nothing for {@code reqs} or {@code callees} to answer:
      * a table of behaviors here would be a permission the language does not give, offered to a
-     * reading that cannot use it. It makes no optional — a clause states a condition rather than
-     * building a value — and it keeps no call standing, which is what an executable reading is.
+     * reading that cannot use it. It keeps no call standing, which is what an executable reading is.
      *
      * <p>Named rather than written out where it is needed. This context and the one below decide
      * what a clause means; assembled twice they were assembled differently, which is what put a
@@ -278,19 +296,6 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
      *  nothing (spec {@code [#calling-a-behavior]}). */
     public CheckContext withCallees(Map<ValueName.Behavior, ReqSig> callable) {
         return same().callees(callable);
-    }
-
-    /**
-     * The same context, checking the value a {@code ?} field is being given.
-     *
-     * <p>This is what says an optional may be *made* here, rather than the expected type saying it: a
-     * model can now write the type's name (issue #202), so an expected optional no longer means a field
-     * asked for one. It travels with the context because the permission reaches the branches of the
-     * value — a field may be given one thing or nothing by a rule — and stops at anything that is not
-     * that value.
-     */
-    public CheckContext makingAnOptional(boolean making) {
-        return same().makingAnOptional(making);
     }
 
     /**

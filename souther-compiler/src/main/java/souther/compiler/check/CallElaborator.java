@@ -37,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * Typing a call: a builtin, a helper, an injected behavior, or a data construction. Resolves the
@@ -222,6 +223,9 @@ public final class CallElaborator {
         if (kept != null) {
             return preservedCall(call, kept, env, ctx, expected);
         }
+        if (callee != null && ValueName.Builtin.SOME.equals(callee.denotes())) {
+            return present(call, env, ctx, expected);
+        }
         CallArgs ca = new CallArgs(call.args(), env, ctx);
         // A temporal written out is a value, not an application: which it is was settled when the
         // callee was resolved, and it becomes a value of its own here so that nothing downstream is
@@ -274,6 +278,24 @@ public final class CallElaborator {
     }
 
     /**
+     * {@code Some(e)}: the optional holding what {@code e} comes to.
+     *
+     * <p>A value built where it is written, as a tuple is, and no call: the node is the one a value
+     * given to a {@code ?} field is wrapped in. What is expected of the optional is expected of what
+     * it holds, so a case is held as the sum the position asks for; where the position asks for
+     * nothing, or for something this is not, it is an optional of what it holds and the position
+     * reports the difference.
+     */
+    private static Core present(Hir.Apply call, Scope env, CheckContext ctx, Type expected) {
+        arity(call, 1);
+        Type want = expected instanceof Type.OptionOf optional ? optional.element() : null;
+        Core held = Elaborator.elaborate(call.args().getFirst(), env, ctx, want);
+        return want != null && TypeOps.assignable(held.type(), want, ctx.kinds(), ctx.sums())
+                ? new Core.OptionSome(Core.standingAs(held, want), expected, call.pos())
+                : new Core.OptionSome(held, Type.option(held.type()), call.pos());
+    }
+
+    /**
      * Which call of the model this is, in the copy of the body being elaborated.
      *
      * <p>Read off what the application says it is here for, which is the one answer to that: a call
@@ -311,7 +333,8 @@ public final class CallElaborator {
             arity(call, params.size());
         }
         Map<String, Type> bind = SignatureApplication.settledByValues(
-                params, kept.result(), expected, ca::type, ctx.kinds(), ctx.sums());
+                params, kept.result(), expected, i -> ca.type(i, params.get(i)), ctx.kinds(),
+                ctx.sums());
         requireValueArgs(call, params, ca, bind);
         for (int i = 0; i < params.size(); i++) {
             if (params.get(i) instanceof Type.FnOf declared) {
@@ -328,7 +351,7 @@ public final class CallElaborator {
                 if (TypeOps.unify(declared.result(), answered, bind, ctx.kinds(), ctx.sums())
                         instanceof Fit.Disagrees d) {
                     throw Elaborator.doesNotFit(call.args().get(i), d.actual(), d.expected(),
-                            "argument " + (i + 1) + " of " + call.written());
+                            argument(i, call));
                 }
             }
         }
@@ -428,16 +451,12 @@ public final class CallElaborator {
             this.args = args;
             this.cores = new Core[args.size()];
             this.env = env;
-            // An argument is not the value a `?` field is being given, whatever encloses the call, so
-            // it does not make an optional (ADR-0011). An argument is also typed with no expected
-            // type, which already refuses `None`; dropping the permission states the rule here rather
-            // than leaving it to rest on that.
-            this.ctx = ctx.makingAnOptional(false);
+            this.ctx = ctx;
         }
 
         /**
-         * The type of argument {@code i}, elaborated with no expected type (bottom-up) the first
-         * time it is asked and remembered.
+         * The type of argument {@code i}, elaborated the first time it is asked, where {@code takes}
+         * is what its position takes so far as is known, and remembered.
          *
          * <p>Remembered because elaborating an argument is not a question with a stable answer:
          * typing it can decide a variable of the application it stands in, and the decision is
@@ -449,9 +468,9 @@ public final class CallElaborator {
          * once. It is a value argument's: a function argument is read at parameters, and read again
          * where those move ({@link #settledAs}).
          */
-        Type type(int i) {
+        Type type(int i, Type takes) {
             if (cores[i] == null) {
-                cores[i] = Elaborator.elaborate(args.get(i), env, ctx);
+                cores[i] = Elaborator.elaborate(args.get(i), env, ctx, Elaborator.stated(takes));
             }
             return cores[i].type();
         }
@@ -459,8 +478,7 @@ public final class CallElaborator {
         /** Argument {@code i} checked against {@code expected}, as {@link Elaborator#requireType}
          *  does, and handed to the call standing as {@code expected}. */
         void require(int i, Type expected, String what) {
-            cores[i] = Elaborator.standing(args.get(i), Elaborator.elaborate(args.get(i), env, ctx),
-                    expected, ctx.kinds(), ctx.sums(), what);
+            cores[i] = Elaborator.requireTyped(args.get(i), expected, env, ctx, what);
         }
 
         /** Argument {@code i}, elaborated once by {@link #type}, required to fit {@code required}
@@ -608,8 +626,8 @@ public final class CallElaborator {
                     call, locations).build());
             case ValueName.Helper _ -> unelaborated("a helper", call);
             case ValueName.Stdlib _ -> unelaborated("a standard-library function", call);
-            // A name the language itself gives (`None`), applied. `Some`/`None` applications are
-            // told apart earlier (E1303), so reaching here is a value position no rewrite covers.
+            // A name the language itself gives, applied, that takes nothing: `None` is the absence
+            // whole. `Some` applied is the optional it makes and is answered before this.
             case ValueName.Builtin b -> CompileException.of(Diagnostic
                             .at(call.appliedAt()).say(new NameMessage.ANameTheLanguageGivesIsNotAFunction(b.name())).build());
             case null -> unelaborated("nothing", call);
@@ -734,8 +752,8 @@ public final class CallElaborator {
                     + " with " + args.size() + " argument(s) against " + signature.params().size());
         }
         Map<String, Type> bind = SignatureApplication.settledByValues(
-                signature.params(), signature.result(), expected, ca::type, ctx.kinds(),
-                ctx.sums());
+                signature.params(), signature.result(), expected,
+                i -> ca.type(i, signature.params().get(i)), ctx.kinds(), ctx.sums());
         requireValueArgs(call, signature.params(), ca, bind);
         try {
             for (int i = 0; i < args.size(); i++) {
@@ -776,7 +794,7 @@ public final class CallElaborator {
             Type param = params.get(i);
             if (!(param instanceof Type.FnOf)) {
                 ca.fits(i, TypeOps.substitute(param, bind),
-                        "argument " + (i + 1) + " of " + call.written());
+                        argument(i, call));
             }
         }
     }
@@ -798,7 +816,7 @@ public final class CallElaborator {
         List<Type> declared = applied.signature().params();
         List<Type> takes = applied.takes();
         for (int i = 0; i < declared.size(); i++) {
-            String what = "argument " + (i + 1) + " of " + call.written();
+            String what = argument(i, call);
             if (declared.get(i) instanceof Type.FnOf step) {
                 // A step declared to answer a variable answers an accumulator, which is no
                 // parameter's to report (Elaborator#resolveStepBinding).
@@ -817,7 +835,8 @@ public final class CallElaborator {
     private static Hir.FunctionHandover handedTo(Hir.Apply call, StandingSignature declared,
                                                  int i) {
         return declared == null ? null
-                : new Hir.FunctionHandover(declared.parameters().get(i), call.written());
+                : new Hir.FunctionHandover(declared.parameters().get(i), call.written(), i,
+                        declared.parameters());
     }
 
     /**
@@ -934,6 +953,14 @@ public final class CallElaborator {
         // rewrite of the callee leaves alone, so a lookup on that finds the sugar and not the
         // operation it stands for.
         if (env.of(callee.denotes(), callee.reaches()) instanceof Type.FnOf fn) {
+            if (callee.denotes() instanceof ValueName.Local && ctx.functions() != null
+                    && ctx.functions().givenTo(callee, () -> IntStream.range(0, args.size())
+                            .mapToObj(i -> ca.type(i, i >= fn.params().size() ? null
+                                    : Elaborator.saidByUses(args.get(i), fn.params().get(i), env,
+                                            ctx)))
+                            .toList()) instanceof Type answers) {
+                return new TypedCall(ca.cores(), answers);
+            }
             if (args.size() != fn.params().size()) {
                 throw CompileException.of(Diagnostic
                                 .at(call.appliedAt())
@@ -993,14 +1020,13 @@ public final class CallElaborator {
             required = ctx.callees().get(reached);
         }
         if (required == null) {
-            Elaborator.optionCaseWritten(call.written(), call.pos());
             // The name answered to something here, so the report is about what it answered to,
             // whatever the library publishes under the same spelling.
             throw noCallee(call, ctx.symbols(), ctx.reachedLocations());
         }
         arity(call, required.params().size());
         for (int i = 0; i < required.params().size(); i++) {
-            ca.require(i, required.params().get(i), "argument " + (i + 1) + " of " + call.written());
+            ca.require(i, required.params().get(i), argument(i, call));
         }
         return new TypedCall(ca.cores(), required.success());
     }
@@ -1165,7 +1191,7 @@ public final class CallElaborator {
      * here once and nothing downstream reconstructs it from a call. */
     static Core.Temporal temporalLiteral(Hir.Apply call, Type.Prim kind, CallArgs ca) {
         arity(call, 1);
-        ca.type(0);   // the text, typed where it stands
+        ca.type(0, null);   // the text, typed where it stands
         if (!(call.args().get(0) instanceof Hir.StringLit lit)) {
             throw CompileException.of(Diagnostic
                             .at(call.appliedAt()).say(new TypeMessage.ATemporalTakesAWrittenString(call.written())).build());
@@ -1222,5 +1248,11 @@ public final class CallElaborator {
                             .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(n),
                                     String.valueOf(call.args().size()))).build());
         }
+    }
+
+    /** Argument {@code i} of {@code call} for a message, which names what is applied where the
+     *  source did. */
+    private static String argument(int i, Hir.Apply call) {
+        return "argument " + (i + 1) + (call.written().isEmpty() ? "" : " of " + call.written());
     }
 }

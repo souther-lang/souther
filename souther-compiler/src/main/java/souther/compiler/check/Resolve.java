@@ -87,8 +87,8 @@ public final class Resolve {
     /** The definition whose text is being read. Every binding met belongs to it. */
     private BindingOwner owner;
 
-    /** Whether the definition being read is a value an attached file declares. */
-    private boolean readingAnAttachedValue;
+    /** Whether the definition being read is one an attached file declares. */
+    private boolean readingAnAttachedDefinition;
     /**
      * The behaviors this module named through another module's name, by that module.
      *
@@ -135,7 +135,26 @@ public final class Resolve {
         }
         return new Answered(
                 new Hir.Binder(binder.written(), id, binder.pos()),
-                bound.and(binder.name(), new ValueName.Local(binder.name(), id)));
+                inForce(bound, binder.name(), id, binder.written()));
+    }
+
+    /**
+     * {@code bound} with {@code name} in force as {@code id}: the one place a name comes to be read
+     * as a binding, whichever form wrote it.
+     *
+     * <p>So it is where a binding is kept from taking a name the language gives. Asked of the forms
+     * that bind instead, the rule would hold of the ones somebody listed. The binding is in force
+     * all the same: what is written under it was written about it, and is not reported again.
+     *
+     * @param at the name the report stands at
+     */
+    private InForce inForce(InForce bound, String name, BindingId id, WrittenName at) {
+        if (ValueName.Builtin.named(name) != null) {
+            unresolved.add(CompileException.of(Diagnostic.at(at.reportedAt())
+                    .say(new NameMessage.ABindingMayNotShadowABuiltIn(name)).build()));
+            failed++;
+        }
+        return bound.and(name, new ValueName.Local(name, id));
     }
 
     /** Several binders answered, and the bindings that hold under all of them. */
@@ -164,7 +183,7 @@ public final class Resolve {
      * an editor offering completions — hold one: it is a value, it is equal to the next one that
      * says the same thing, and holding it reaches nothing.
      *
-     * <p>{@code attachedValues} names which of the helpers an attached file declares, which is not
+     * <p>{@code attachedDefinitions} names which of the helpers an attached file declares, which is not
      * a second table: those spellings are in {@code helpers} and mean what they mean, and this says
      * which of them only the rows may write (spec §an-attached-files-values-are-for-its-rows).
      * Here rather than worked out again by each reader, because two readers ask it — resolution
@@ -175,7 +194,7 @@ public final class Resolve {
                             Map<String, ValueName.Behavior> behaviors,
                             Set<String> standingForNothing, boolean behaviorsWhole,
                             Map<String, ValueName.Stdlib> exposed,
-                            Set<String> attachedValues) {
+                            Set<String> attachedDefinitions) {
 
         /** Copied, because a reader holds this. A table something else can still write to is not a
          *  value, and the reader that held one would find what it read had changed under it — the
@@ -188,8 +207,8 @@ public final class Resolve {
             standingForNothing =
                     Collections.unmodifiableSet(new LinkedHashSet<>(standingForNothing));
             exposed = Collections.unmodifiableMap(new LinkedHashMap<>(exposed));
-            attachedValues =
-                    Collections.unmodifiableSet(new LinkedHashSet<>(attachedValues));
+            attachedDefinitions =
+                    Collections.unmodifiableSet(new LinkedHashSet<>(attachedDefinitions));
         }
 
         /**
@@ -885,7 +904,7 @@ public final class Resolve {
 
     private Hir.FnDef fn(Ast.FnDef f) {
         owner = ownerOfValue(f.name());
-        readingAnAttachedValue = !f.role().isTheModels();
+        readingAnAttachedDefinition = !f.role().isTheModels();
         List<Hir.FnParam> params = new ArrayList<>();
         InForce bound = InForce.of(Reading.THE_MODELS_OWN);
         for (Ast.FnParam p : f.params()) {
@@ -1086,14 +1105,24 @@ public final class Resolve {
      * The fields of a declaration, as the names its own invariant reads — the ones written here and
      * the ones a spread brings in, which are as much this declaration's fields as the written ones
      * (and are what a spread-in invariant was written against).
+     *
+     * <p>Every field is in force over every clause, whichever of them a clause goes on to read. A
+     * declaration with no clause of its own has nowhere for its fields to be in force, and they are
+     * names of what it holds and nothing more.
      */
     private InForce boundFields(Ast.Data d, TypeSymbol.AtModule declared) {
         InForce bound = InForce.of(Reading.THE_MODELS_OWN);
+        if (d.invariants().isEmpty()) {
+            return bound;
+        }
+        Map<String, WrittenName> writtenHere = new HashMap<>();
+        d.fields().forEach(field -> writtenHere.put(field.name(), field.written()));
         // which binding each field is is answered in one place, so the pass that emits this
         // invariant reaches the same ones without working them out again
         for (Map.Entry<String, BindingId> f
                 : TypeOps.fieldBindingsAsWritten(declared, d, symbols).entrySet()) {
-            bound = bound.and(f.getKey(), new ValueName.Local(f.getKey(), f.getValue()));
+            bound = inForce(bound, f.getKey(), f.getValue(),
+                    writtenHere.getOrDefault(f.getKey(), d.written()));
         }
         return bound;
     }
@@ -1281,7 +1310,7 @@ public final class Resolve {
      * reaches by that spelling, where the binding is what the name means here.
      *
      * <p>Asked of the namespace and not of {@link #lookup}. That one answers with the binding again,
-     * and it treats what it reaches as used — an attached value reached from the model is refused
+     * and it treats what it reaches as used — an attached definition reached from the model is refused
      * there. What was hidden is used by nothing; it is what the name would have meant.
      *
      * <p>A name and nothing more. Whether a library name has a declaration behind it or is
@@ -1406,8 +1435,9 @@ public final class Resolve {
             return new Reach.Reaches(binding);
         }
         // names the language itself gives: Option's two cases
-        if (written.equals("None") || written.equals("Some")) {
-            return new Reach.Reaches(new ValueName.Builtin(written));
+        ValueName.Builtin given = ValueName.Builtin.named(written);
+        if (given != null) {
+            return new Reach.Reaches(given);
         }
         // A library qualifier makes this a library reference — `Date(...)`, whose namespace is the
         // whole name, included. Whether the library has a member of that name is the check's to say:
@@ -1438,8 +1468,7 @@ public final class Resolve {
         // definitions and what the import lines were left with.
         Reach reached = reachable.reachIn(reaches, written);
         if (!(reached instanceof Reach.NotInScope)) {
-            refuseAnAttachedValueOutsideTheRows(name, reached, bound);
-            return reached;
+            return refusedOutsideTheRows(name, reached, bound) ? Reach.STANDS_FOR_NOTHING : reached;
         }
         // A type written as a value, which is the construction of what it denotes. Read after the
         // value namespace and not before it, because it is what to do when nothing there answers
@@ -1455,10 +1484,11 @@ public final class Resolve {
     }
 
     /**
-     * Refuses a value an attached file declares where what is being read is the model.
+     * Whether {@code reached} is what an attached file declares and what is being read is the model,
+     * which is reported here.
      *
-     * <p>An attached file holds the rows, the fakes they run against, and the values those rows
-     * name (spec §example-placement). Its values join the module its rows join, so from resolution
+     * <p>An attached file holds the rows, the fakes they run against, and the {@code let}s those rows
+     * use (spec §example-placement). Those join the module its rows join, so from resolution
      * onwards they are reachable under the same names as the model's own — and the model reaching
      * one is a model whose invariants, clauses and bodies are held up by a file of fixtures. The
      * module then does not compile without it, and a clause carrying such a name travels to an
@@ -1471,23 +1501,23 @@ public final class Resolve {
      * the one thing this does not cover, because it is a list of names and not an expression, and
      * it is held to the same rule where it is read.
      *
-     * <p>Reported and answered with all the same. What the name means is what it means, and a
-     * reader told a second time that it reaches nothing would be sent after a spelling that is
-     * right; the module is one whose names did not all come out, which is what stops it being
-     * emitted.
+     * <p>The name then stands for nothing, as one an import line failed to bring in does. What is
+     * wrong has been said, and what the model is read against holds no such definition: answered
+     * with it, the tree would name a declaration no reader of the model can reach. An editor is
+     * still told which declaration the spelling is of, since that is a question about the source.
      */
-    private void refuseAnAttachedValueOutsideTheRows(WrittenName written, Reach reached,
-                                                     InForce bound) {
-        if (bound.readingAFixture() || readingAnAttachedValue
+    private boolean refusedOutsideTheRows(WrittenName written, Reach reached, InForce bound) {
+        if (bound.readingAFixture() || readingAnAttachedDefinition
                 || !(reached instanceof Reach.Reaches(ValueName.Helper helper))
-                || !reachable.attachedValues().contains(helper.name())) {
-            return;
+                || !reachable.attachedDefinitions().contains(helper.name())) {
+            return false;
         }
         unresolved.add(CompileException.of(Diagnostic.at(written.reportedAt())
                 .say(new ExampleMessage.TheModelNamesAValueAnAttachedFileDeclares(helper.name()))
                 .hint(new ExampleMessage.MoveTheValueIntoTheModuleItself(helper.name()))
                 .build()));
-        failed++;
+        answered(written, helper);
+        return true;
     }
 
     /**
@@ -1541,8 +1571,8 @@ public final class Resolve {
                         ReachName.of(resolved, written.canonical(), reachable.module()),
                         root.origin(), written.region());
             }
-            // A qualified spelling an import line was to bring in and could not. Said on that line
-            // already, so the chain is answered here rather than taken apart and reported again.
+            // What is wrong with it has been said, so the chain is answered here rather than taken
+            // apart and reported again.
             case Reach.StandsForNothing _ -> {
                 unanswered();
                 yield new Hir.Var.Unanswered(written, root.origin(), written.region());
@@ -1605,9 +1635,9 @@ public final class Resolve {
     private ValueName valueName(WrittenName written, InForce bound) {
         return switch (lookup(written, bound)) {
             case Reach.Reaches(ValueName named) -> named;
-            // Already accounted for on the import line that could not bring it in. Counted, so the
-            // module is not emitted, and said nothing about, so the author is not sent to a body
-            // where nothing is wrong.
+            // Already accounted for, on the import line that could not bring it in or where the
+            // model may not write it. Counted, so the module is not emitted, and said nothing more
+            // about.
             case Reach.StandsForNothing _ -> unanswered();
             case Reach.NotInScope _ -> nothing(unknownIdentifier(written, bound));
         };
@@ -1668,10 +1698,9 @@ public final class Resolve {
     /**
      * Records that a name in a body reached nothing, where what is wrong has already been said.
      *
-     * <p>Counted and not reported. A name an import line was to bring in is in scope reaching
-     * nothing, and the line it came from is where the author was told — so the module is one whose
-     * names did not all come out, which is what {@code failed} is, and nothing further is said
-     * about a body that is not what is wrong.
+     * <p>Counted and not reported. {@link Reach.StandsForNothing} is the answer that is already
+     * accounted for, so the module is one whose names did not all come out, which is what
+     * {@code failed} is, and nothing further is said.
      */
     private ValueName unanswered() {
         failed++;

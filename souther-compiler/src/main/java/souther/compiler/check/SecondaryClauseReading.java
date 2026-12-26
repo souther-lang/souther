@@ -47,7 +47,7 @@ final class SecondaryClauseReading {
                 return stoppedOn(describing, unreadable);
             }
             return new TypedClause.Typed(
-                    Elaborator.elaborate(clause.read(), read.scope(), read.ctx(), Type.BOOL));
+                    Elaborator.elaborateWhole(clause.read(), read.scope(), read.ctx(), Type.BOOL));
         } catch (CompileException why) {
             return stoppedOn(describing, WhatTheCheckCannotRead.secondaryTypingDidNotFinish(why));
         } catch (Unanswerable why) {

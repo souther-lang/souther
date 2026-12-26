@@ -89,8 +89,10 @@ public final class CoverageSites {
      */
     private static DecidedBy decidedAt(SourceConstructOrigin fork, List<BindingOwner> within,
                                        DecisionSources decisions, SuppliedRules supplied) {
-        if (!(decisions.at(fork) instanceof DecisionSource.Supplied by)) {
-            return DecidedBy.THE_DECLARATION;
+        DecisionSource source = decisions.at(fork);
+        if (!(source instanceof DecisionSource.Supplied by)) {
+            return source instanceof DecisionSource.HandedToALambda
+                    ? DecidedBy.NOT_SAID : DecidedBy.THE_DECLARATION;
         }
         // The rules this copy was handed, asked of the copy it is and of the parameters the
         // declaration named. Both are answers somebody else already had: which copy this is, the

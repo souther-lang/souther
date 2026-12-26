@@ -9,8 +9,9 @@ import java.util.Set;
  * one obligation is: a fork deciding for itself is one obligation however many bodies it is spliced
  * into, and a fork deciding by a rule the caller handed in is one per rule handed in.
  *
- * <p>Two answers and no third. A declaration's fork either rests on one or more of the rules it was
- * handed or it does not, and both are things this reading establishes. Rests on, and not applies: a
+ * <p>A declaration's fork either rests on one or more of the rules it was handed or it does not, and
+ * both are things this reading establishes. A lambda in its body may be handed a rule too, and what
+ * hands it over is no declaration's to say ({@link HandedToALambda}). Rests on, and not applies: a
  * fork can test what another helper answered out of a rule without applying the rule itself, and a
  * reading that asked the narrower question called that fork the declaration's own. Whether an
  * occurrence of a supplied fork could be told which rule it was handed is the other half of the
@@ -73,6 +74,13 @@ public sealed interface DecisionSource {
         }
     }
 
+    /** Whoever applies a lambda the body holds decides, by a rule handed to one of its parameters.
+     *  Each application may hand it another, and nothing records which one did. */
+    record HandedToALambda() implements DecisionSource {}
+
     /** The one {@link Own}, which carries nothing to tell instances apart. */
     DecisionSource OWN = new Own();
+
+    /** The one {@link HandedToALambda}. */
+    DecisionSource HANDED_TO_A_LAMBDA = new HandedToALambda();
 }

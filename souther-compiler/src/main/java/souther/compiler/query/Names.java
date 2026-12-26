@@ -32,6 +32,7 @@ import souther.compiler.examples.ExampleStatements;
 import souther.compiler.diag.msg.DataMessage;
 import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.ImportMessage;
+import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.diag.DiagnosticPlace;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.QuotedFrom;
@@ -703,6 +704,9 @@ public final class Names {
                     Report.raised(Diagnostic.at(behavior.pos())
                             .say(new DataMessage.ABehaviorAndADataShareOneSpelling(behavior.name()))
                             .build());
+            case Scoping.Refusal.TakesANameTheLanguageGives(String name, SourcePos pos) ->
+                    Report.raised(Diagnostic.at(pos)
+                            .say(new NameMessage.ABindingMayNotShadowABuiltIn(name)).build());
         };
     }
 

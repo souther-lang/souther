@@ -131,8 +131,9 @@ public final class ExampleVerifier {
      * of an imported type decodes against its declaring module's package, which its
      * {@link TypeSymbol} names (a cross-module example).
      *
-     * <p>Classes this compile did not generate resolve under {@code parent} — where an example calls
-     * into a module that was compiled by another project, that is the loader its classes come from.
+     * <p>{@code loader} holds {@code artifact}'s classes, and those this compile did not generate
+     * resolve above it — where an example calls into a module that was compiled by another project,
+     * that is the loader its classes come from.
      *
      * <p>{@code requirements} says what each behavior takes injected and in what order: the fakes a
      * row supplies are passed to the injecting constructor in that order, which is the same answer
@@ -141,14 +142,9 @@ public final class ExampleVerifier {
      * <p>{@code values} are the values a row may name beyond this module's own: the ones its imports
      * bring in, each already closed over the module that published it (ADR-0074).
      *
-     * <p>{@code answering} says what will apply a behavior for each row. The loader is built here
-     * because it is this run's — a row's fixtures are decoded and held to their invariants whether or
-     * not there is anything to run them against — and it is handed to {@code answering}, which is what
-     * makes an answerer applying this compile's own classes one that can only exist over them.
-     *
-     * <p>{@code artifact} is taken whole rather than as its classes and what they implement. Both are
-     * of one compile and a run has no use for a pairing of two, so the loader is built from one half
-     * of it and the other half goes to {@code answering} from the same value.
+     * <p>{@code answering} says what will apply a behavior for each row. It is handed
+     * {@code loader}, the one a row's fixtures are decoded and held to their invariants in, which is
+     * what makes an answerer applying this compile's own classes one that can only exist over them.
      *
      * <p>{@code declared} is where the declarations of the module the rows are written for are read
      * from, for holding an answer's own against. Given as something to ask rather than as the
@@ -179,7 +175,7 @@ public final class ExampleVerifier {
                                      EvaluationArtifact artifact,
                                      Supplier<PublishedClasses> declared,
                                      Map<String, List<BehaviorRequirement>> requirements,
-                                     ClassLoader parent, Map<String, Hir.FnDef> values,
+                                     MemoryClassLoader loader, Map<String, Hir.FnDef> values,
                                      Deadline deadline, EvaluationPolicy policy,
                                      Answering answering,
                                      DeclaredEnsures ensured) {
@@ -193,7 +189,7 @@ public final class ExampleVerifier {
         }
         ExampleVerifier v = evaluating(module, symbols, sums, kinds, fields, sigs, artifact,
                 declared,
-                requirements, parent, values, deadline, policy, answering, ensured);
+                requirements, loader, values, deadline, policy, answering, ensured);
         List<Diagnostic> failures = new ArrayList<>();
         List<RowOutcome> rows = new ArrayList<>();
         List<Incompleteness> incompleteness = new ArrayList<>();
@@ -241,11 +237,10 @@ public final class ExampleVerifier {
                                       EvaluationArtifact artifact,
                                       Supplier<PublishedClasses> declared,
                                       Map<String, List<BehaviorRequirement>> requirements,
-                                      ClassLoader parent, Map<String, Hir.FnDef> values,
+                                      MemoryClassLoader loader, Map<String, Hir.FnDef> values,
                                       Deadline deadline, EvaluationPolicy policy,
                                       Answering answering,
                                       DeclaredEnsures ensured) {
-        MemoryClassLoader loader = new MemoryClassLoader(artifact.classes(), parent);
         return new ExampleVerifier(module, symbols, sums, kinds, fields, sigs, requirements,
                 loader,
                 values,

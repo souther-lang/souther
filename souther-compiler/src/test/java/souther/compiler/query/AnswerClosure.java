@@ -489,6 +489,9 @@ final class AnswerClosure {
             new Known(at(Q + "Bodies$Expanding", "souther.compiler.stdlib.Stdlib",
                     m(ANSWER, "value"), m("souther.compiler.query.Bodies$Expanding$Of", "table"), m("souther.compiler.check.HelperTable", "stdlib")),
                     STDLIB, ONLY_WALKED),
+            new Known(at(Q + "Bodies$ExpandingTheModel", "souther.compiler.stdlib.Stdlib",
+                    m(ANSWER, "value"), m("souther.compiler.query.Bodies$Expanding$Of", "table"), m("souther.compiler.check.HelperTable", "stdlib")),
+                    STDLIB, ONLY_WALKED),
             // What the declarations a reading of an input reached have already been made into,
             // borrowed by the reading for the readers of those declarations that come after it. The
             // walk of the declarations stops at the way of asking, which nothing closes; this is
@@ -773,6 +776,11 @@ final class AnswerClosure {
             new KnownDeclared(declared(Q + "Front$Library", "souther.compiler.stdlib.Stdlib"),
                     STDLIB, Traversal.Why.SAYS_NOTHING_OF_ITSELF),
             new KnownDeclared(declared(Q + "Bodies$Expanding", "souther.compiler.stdlib.Stdlib",
+                    part(Q + "Bodies$Expanding$Of", "table"),
+                    part("souther.compiler.check.HelperTable", "stdlib")), STDLIB,
+                    Traversal.Why.SAYS_NOTHING_OF_ITSELF),
+            new KnownDeclared(declared(Q + "Bodies$ExpandingTheModel",
+                    "souther.compiler.stdlib.Stdlib",
                     part(Q + "Bodies$Expanding$Of", "table"),
                     part("souther.compiler.check.HelperTable", "stdlib")), STDLIB,
                     Traversal.Why.SAYS_NOTHING_OF_ITSELF),

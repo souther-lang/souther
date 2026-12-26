@@ -165,9 +165,8 @@ class TheRuleAnswersEveryBoundaryTheGrammarCanBuildTest {
             new Face(PATTERN_RECORD, of(IDENT), of(RBRACE, COMMA, ASSIGN)),
             new Face(PATTERN_RECORD, of(ASSIGN), of(IDENT)),
             new Face(PRODUCT_BODY, of(LBRACE, COMMA), of(IDENT, SPREAD)),
-            new Face(SPREAD_MEMBER, of(SPREAD), of(IDENT)),
-            new Face(SPREAD_MEMBER, of(IDENT), of(DOT)),
-            new Face(SPREAD_MEMBER, of(DOT), of(IDENT)),
+            // a data's body spreads a name, and a construction an expression, which a name begins
+            new Face(SPREAD_MEMBER, of(SPREAD), EXPR_FIRST),
             new Face(ARG_LIST, of(LPAREN), of(RPAREN)),
             new Face(LIST_EXPR, of(LBRACKET), of(RBRACKET)),
             new Face(TUPLE_EXPR, of(LPAREN), of(RPAREN)),

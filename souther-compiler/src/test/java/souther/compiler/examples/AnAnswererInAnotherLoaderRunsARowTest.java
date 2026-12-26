@@ -244,7 +244,7 @@ class AnAnswererInAnotherLoaderRunsARowTest {
                     throw new AssertionError("an answer of this compile's own read declarations");
                 },
                 c.db().ask(new Bodies.Requirements(name)).value(),
-                parent,
+                new MemoryClassLoader(artifact.classes(), parent),
                 c.db().ask(new Bodies.ModuleDefinitions(name)).value(),
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,

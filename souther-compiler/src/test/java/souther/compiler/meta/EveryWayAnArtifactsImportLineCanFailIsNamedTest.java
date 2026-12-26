@@ -236,6 +236,7 @@ class EveryWayAnArtifactsImportLineCanFailIsNamedTest {
         each.add(new Scoping.Refusal.ABehaviorAndADataShareASpelling(
                 new Ast.SpecBehavior(WrittenName.synthetic("Amount", null), List.of(), null,
                         List.of(), List.of(), List.of(), null)));
+        each.add(new Scoping.Refusal.TakesANameTheLanguageGives("None", null));
         return each;
     }
 

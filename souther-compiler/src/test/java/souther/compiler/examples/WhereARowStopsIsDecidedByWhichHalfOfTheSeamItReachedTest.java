@@ -4,6 +4,7 @@ import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.execute.jvm.JvmDeadlines;
+import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.ArmObservation;
 import org.junit.jupiter.api.Test;
@@ -346,7 +347,8 @@ class WhereARowStopsIsDecidedByWhichHalfOfTheSeamItReachedTest {
                     throw new AssertionError("an answer of this compile's own read declarations");
                 },
                 c.db().ask(new Bodies.Requirements(name)).value(),
-                ExampleVerifier.class.getClassLoader(),
+                new MemoryClassLoader(artifact.classes(),
+                        ExampleVerifier.class.getClassLoader()),
                 c.db().ask(new Bodies.ModuleDefinitions(name)).value(),
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,

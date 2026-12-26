@@ -87,7 +87,7 @@ public sealed interface ExampleMessage extends Message {
     @Code(DiagnosticCode.E1906)
     record AnExamplesFileHoldsOnlyExamples() implements ExampleMessage, Reported {}
 
-    /** A value the file names is already declared by the module it is about. */
+    /** A name the file declares is already declared by the module it is about. */
     @Code(DiagnosticCode.E1906)
     record TheNameIsAlreadyDeclared(String name, String module) implements ExampleMessage, Reported {}
 

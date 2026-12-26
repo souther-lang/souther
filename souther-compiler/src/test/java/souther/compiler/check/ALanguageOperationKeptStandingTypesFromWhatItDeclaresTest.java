@@ -56,7 +56,7 @@ class ALanguageOperationKeptStandingTypesFromWhatItDeclaresTest {
 
         Core typed = Elaborator.elaborate(call, Scope.NONE,
                 CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
-                DeclarationKinds.NONE).preserving(KEPT));
+                DeclarationKinds.NONE).preserving(KEPT), null);
 
         Core.PreservedCall kept = assertInstanceOf(Core.PreservedCall.class, typed);
         assertEquals(ValueName.Stdlib.operation("List", "length"), kept.operation());
@@ -81,7 +81,7 @@ class ALanguageOperationKeptStandingTypesFromWhatItDeclaresTest {
 
         Core typed = Elaborator.elaborate(call, Scope.NONE,
                 CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
-                DeclarationKinds.NONE).preserving(KEPT));
+                DeclarationKinds.NONE).preserving(KEPT), null);
 
         assertEquals(Type.list(Type.INT), typed.type());
     }
@@ -115,6 +115,6 @@ class ALanguageOperationKeptStandingTypesFromWhatItDeclaresTest {
 
         assertThrows(RuntimeException.class, () -> Elaborator.elaborate(call, Scope.NONE,
                 CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
-                DeclarationKinds.NONE).preserving(KEPT)));
+                DeclarationKinds.NONE).preserving(KEPT), null));
     }
 }

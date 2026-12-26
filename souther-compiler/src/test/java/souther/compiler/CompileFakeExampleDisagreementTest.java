@@ -1,5 +1,6 @@
 package souther.compiler;
 
+import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.observe.WrittenStatements;
 import souther.compiler.query.ExampleExecutions;
 import souther.compiler.diag.Primary;
@@ -470,9 +471,9 @@ class CompileFakeExampleDisagreementTest {
                 souther.compiler.query.Shapes.declarationKinds(c.db()),
                 ExampleExecutions.of(c.db(), name).fieldTypes(),
                 c.db().ask(new souther.compiler.query.Bodies.Reachable(name)).value(),
-                c.db().ask(new souther.compiler.query.Output.EvaluationLinked(
+                new MemoryClassLoader(c.db().ask(new souther.compiler.query.Output.EvaluationLinked(
                         name, souther.compiler.observe.ArmObservation.OMIT)).value().classes(),
-                parent,
+                        parent),
                 c.db().ask(new souther.compiler.query.Bodies.ModuleDefinitions(name)).value(),
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,
@@ -549,7 +550,7 @@ class CompileFakeExampleDisagreementTest {
                 example use
                     | "runs" : () with lookup = Missing -> Done
                 """));
-        assertEquals("E1023", e.diagnostic().code(), e.getMessage());
+        assertEquals("E1024", e.diagnostic().code(), e.getMessage());
         assertTrue(e.getMessage().contains("Missing"), e.getMessage());
     }
 

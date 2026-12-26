@@ -1,5 +1,6 @@
 package souther.compiler.check;
 
+import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.WhereItSits;
 import souther.compiler.diag.CompileException;
@@ -11,8 +12,13 @@ import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.msg.MatchMessage;
 import souther.compiler.diag.msg.Message;
 import souther.compiler.diag.msg.TypeMessage;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -562,6 +568,87 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
         assertEquals(WROTE,
                 assertInstanceOf(HelperMessage.CalledWithAnotherNumberOfArguments.class, said)
                         .call());
+    }
+
+    /** A name nothing answers is reported where it is written, whatever call it was handed to. */
+    @Test
+    void aNameOfNothingIsRefusedWhereItIsHandedOver() {
+        eachIsRefusedWhereItIsHandedOver(Map.of(
+                "nowhere", "E1023",
+                "nowhere(1)", "E1023"));
+    }
+
+    /** And so is a name of anything that is no function: a value, or something that is no value
+     *  either and is refused for what it is. */
+    @Test
+    void aNameOfNoFunctionIsRefusedWhereItIsHandedOver() {
+        eachIsRefusedWhereItIsHandedOver(Map.of(
+                "None", "E1803",
+                "Lost", "E1803",
+                "Map.empty", "E1803",
+                "seven", "E1803",
+                "statedSeven", "E1803",
+                "Some", "E1303",
+                "Amount", "E1024",
+                "Decimal", "E1024",
+                "injected", "E1024",
+                "String.nowhere", "E1506"));
+    }
+
+    /** A behavior handed over is a function wherever it goes: to a callee that applies it, to one
+     *  that never does, and to an operation of the library. */
+    @Test
+    void aBehaviorIsAFunctionWhereverItIsHandedOver() {
+        assertEquals(List.of(), ACompiledModel.diagnosticsOf(Compilation.ofSource("""
+                module m
+                behavior injected : (n: Int) -> Int
+                behavior bump : (n: Int) -> Int
+                let bump (n) = n + 1
+                let applies (f: (Int) -> Int, n: Int): Int = f(n)
+                let ignores (f: (Int) -> Int, n: Int): Int = n
+                behavior named : (n: Int) -> List<Int>
+                let named (n) = List.map(bump, [ applies(bump, n), ignores(bump, n) ])
+                behavior required : (n: Int) -> List<Int>
+                    depends on injected
+                let required (n, injected) = List.map(injected, [ applies(injected, n) ])
+                """, "m")));
+    }
+
+    /**
+     * Each of {@code refusedAs} handed to a callee that applies it and to one that never does, held
+     * to be refused once at the line it is written on. Each is a behavior of its own, so one model
+     * reports them all.
+     */
+    private static void eachIsRefusedWhereItIsHandedOver(Map<String, String> refusedAs) {
+        StringBuilder model = new StringBuilder("""
+                module m
+                data Amount = Int
+                data Lost
+                behavior injected : (n: Int) -> Int
+                let seven = 7
+                let statedSeven: Int = 7
+                let applies (f: (Int) -> Int, n: Int): Int = f(n)
+                let ignores (f: (Int) -> Int, n: Int): Int = n
+                """);
+        List<String> expected = new ArrayList<>();
+        refusedAs.forEach((name, code) -> {
+            for (String callee : List.of("applies", "ignores")) {
+                String call = "%s(%s, n)".formatted(callee, name);
+                model.append("behavior row%1$d : (n: Int) -> Int\nlet row%1$d (n) = %2$s\n"
+                        .formatted(expected.size(), call));
+                expected.add(call + " " + code);
+            }
+        });
+        String source = model.toString();
+        List<String> lines = source.lines().toList();
+        assertEquals(expected.stream().sorted().toList(),
+                ACompiledModel.diagnosticsOf(Compilation.ofSource(source, "m")).stream()
+                        .map(said -> {
+                            PhysicalPos at = WhereItSits.in(source,
+                                    ((Primary.InSource) said.primary()).place().region()).start();
+                            String line = lines.get(at.line() - 1);
+                            return line.substring(line.indexOf("= ") + 2) + " " + said.code();
+                        }).sorted().toList());
     }
 
     /** The report, held to be the one about a value handed to a function parameter and to start

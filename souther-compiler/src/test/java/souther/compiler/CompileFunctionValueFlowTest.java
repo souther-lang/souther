@@ -1,6 +1,5 @@
 package souther.compiler;
 
-import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.jvm.ClassFileImage;
 import org.junit.jupiter.api.Test;
@@ -120,28 +119,31 @@ class CompileFunctionValueFlowTest {
         return ((Map<?, ?>) Codecs.encode(loader, "demo.Result", Codecs.apply(check, order))).get("ok");
     }
 
-    // Without a written type the parameter types are read off the applications in this scope, and an
-    // application inside a lambda is not one of them. That is a diagnostic, not an internal name.
+    // Without a written type a function takes what its uses give it, and one standing inside a lambda
+    // the library applies is a use as any other is.
     @Test
-    void anUnannotatedFunctionAppliedOnlyInsideALambdaIsToldToStateItsType() {
-        souther.compiler.diag.CompileException e =
-                org.junit.jupiter.api.Assertions.assertThrows(
-                        souther.compiler.diag.CompileException.class,
-                        () -> Compiler.compile("""
-                                module demo
+    void anUnannotatedFunctionAppliedOnlyInsideALambdaTakesWhatItIsGivenThere() throws Exception {
+        String src = """
+                module demo
 
-                                data Order = { xs: List<Int>, spring: Bool }
-                                data Result = { ns: List<Int> }
+                data Order = { xs: List<Int>, spring: Bool }
+                data Result = { ns: List<Int> }
 
-                                behavior check : (o: Order) -> Result
-                                    constructs Result
+                behavior check : (o: Order) -> Result
+                    constructs Result
 
-                                let check (o) = {
-                                    let f = if o.spring then (x) -> x + 100 else (x) -> x + 1
-                                    Result { ns = List.map(f, o.xs) }
-                                }
-                                """));
-        assertInstanceOf(HelperMessage.TheFunctionsTypeCannotBeRead.class, e.diagnostic().said());
+                let check (o) = {
+                    let f = if o.spring then (x) -> x + 100 else (x) -> x + 1
+                    Result { ns = List.map(f, o.xs) }
+                }
+                """;
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
+        Object check = Emitted.behavior(loader, "demo", "check").getDeclaredConstructor().newInstance();
+        Object order = Codecs.decoded(loader, "demo.Order",
+                Map.of("xs", List.of(1L, 2L), "spring", true));
+        assertEquals(List.of(101L, 102L),
+                ((Map<?, ?>) Codecs.encode(loader, "demo.Result",
+                        Codecs.apply(check, order))).get("ns"));
     }
 
     // Reading the applications must not swallow what is wrong inside one. A mistake in an argument is

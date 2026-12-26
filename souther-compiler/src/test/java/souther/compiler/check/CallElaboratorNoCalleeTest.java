@@ -156,9 +156,9 @@ class CallElaboratorNoCalleeTest {
     }
 
     /**
-     * A name the language itself gives, applied. `Some` and `None` are told apart earlier (E1303),
-     * so what reaches here is a rounding mode — a bare identifier the operation taking one reads
-     * rather than evaluates. An author can write it, so they are told, not shown a compiler bug.
+     * A name the language itself gives, applied. `Some` applied is the optional it makes, so what
+     * reaches here takes nothing: `None`, or a rounding mode — a bare identifier the operation
+     * taking one reads rather than evaluates. An author can write it, so they are told, not shown a compiler bug.
      */
     @Test
     void aBuiltinIsToldItIsNotAFunction() {

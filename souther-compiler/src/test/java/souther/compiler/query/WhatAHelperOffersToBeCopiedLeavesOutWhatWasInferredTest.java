@@ -69,9 +69,10 @@ class WhatAHelperOffersToBeCopiedLeavesOutWhatWasInferredTest {
         Hir.Expansion inner = assertInstanceOfExpansion(has.writtenBody());
         List<Hir.Bound> retyped = new ArrayList<>();
         inner.bound().forEach(b -> retyped.add(
-                new Hir.Bound(b.binder(), A_STRING, b.value(), b.argument())));
-        Hir.Expansion otherwise = new Hir.Expansion(inner.callee(), inner.handover(),
-                inner.application(), inner.at(), retyped, inner.given(), A_STRING, inner.body(),
+                new Hir.Bound(b.binder(), A_STRING, b.value(), b.argument(),
+                        b.handover())));
+        Hir.Expansion otherwise = new Hir.Expansion(inner.callee(), inner.applies(),
+                inner.handover(), inner.application(), inner.at(), retyped, inner.given(), A_STRING, inner.body(),
                 inner.pos(), inner.region());
 
         assertEquals(offered(has), offered(has.withBody(new Hir.FnBody.Written(otherwise))));

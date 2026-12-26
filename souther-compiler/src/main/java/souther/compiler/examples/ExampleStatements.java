@@ -10,7 +10,6 @@ import souther.compiler.observe.WrittenStatements.UnreadFake;
 import souther.compiler.source.SourceId;
 
 import souther.compiler.generated.MemoryClassLoader;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.Sig;
 import souther.compiler.check.BoundaryInput;
@@ -354,8 +353,7 @@ public final class ExampleStatements {
                             souther.compiler.check.DeclarationKinds kinds,
                                          FieldTypes fields,
                                          Map<ValueName.Behavior, Sig> sigs,
-                                         Map<String, ClassFileImage> classes,
-                                         ClassLoader parent, Map<String, Hir.FnDef> values,
+                                         MemoryClassLoader loader, Map<String, Hir.FnDef> values,
                                          Deadline deadline, EvaluationPolicy policy,
                                          DeclaredEnsures ensured,
                                          Map<String, Declaring> declaring) {
@@ -372,7 +370,7 @@ public final class ExampleStatements {
             return Readings.NONE;
         }
         ExampleStatements v = new ExampleStatements(module, symbols, sums, kinds, fields, sigs,
-                new MemoryClassLoader(classes, parent), values, deadline, policy, ensured,
+                loader, values, deadline, policy, ensured,
                 declaring);
         try {
             return v.collectDisagreements(contested);
@@ -450,8 +448,7 @@ public final class ExampleStatements {
                             souther.compiler.check.DeclarationKinds kinds,
                                               FieldTypes fields,
                                               Map<ValueName.Behavior, Sig> sigs,
-                                              Map<String, ClassFileImage> classes,
-                                              ClassLoader parent, Map<String, Hir.FnDef> values,
+                                              MemoryClassLoader loader, Map<String, Hir.FnDef> values,
                                               SourceId sourceId,
                                               Deadline deadline, EvaluationPolicy policy,
                                               DeclaredEnsures ensured) {
@@ -463,7 +460,7 @@ public final class ExampleStatements {
         // Building a table reads statements written here and nothing another module wrote, so it
         // needs no reading of one.
         ExampleStatements v = new ExampleStatements(module, symbols, sums, kinds, fields, sigs,
-                new MemoryClassLoader(classes, parent), values, deadline, policy, ensured,
+                loader, values, deadline, policy, ensured,
                 Map.of());
         List<Diagnostic> said = new ArrayList<>();
         for (souther.compiler.check.FakeTables.Occurrence.Resolved table : building) {

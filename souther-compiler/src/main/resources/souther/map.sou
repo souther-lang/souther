@@ -49,8 +49,8 @@ let fromList (entries: List<('k, 'a)>): Map<'k, 'a> = intrinsic "map.fromList"
 //
 // `updateIfPresent` rewrites the value under one key with `f`; an absent key is a no-op, which is
 // what the name says and what `update` alone would not. Its step is `('a) -> 'a`, not Elm's
-// `Maybe v -> Maybe v`: `Option` is not surface-writable ([#algebraic-types]), so a step cannot
-// return one — insert a new key with `insert` and drop one with `remove`.
+// `Maybe v -> Maybe v`: it rewrites the value and does not decide whether the key is there —
+// insert a new key with `insert` and drop one with `remove`.
 let fold (step: ('acc, 'k, 'a) -> 'acc, seed: 'acc, m: Map<'k, 'a>): 'acc =
     List.fold(
         (acc, e) -> {

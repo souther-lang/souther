@@ -5,6 +5,7 @@ import souther.compiler.core.CompleteSignature;
 import souther.compiler.core.Core;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.Localizable;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.diag.msg.DataMessage;
@@ -28,12 +29,16 @@ import souther.compiler.types.ReferenceOrigin;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * Types an expression and produces the Core node for it, carrying the type this decided (issue #81):
@@ -65,8 +70,70 @@ public final class Elaborator {
         return elaborate(e, env, ctx, expected).type();
     }
 
-    public static Core elaborate(Hir.Expr e, Scope env, CheckContext ctx) {
-        return elaborate(e, env, ctx, null);
+    /**
+     * {@code body}, the whole of a definition or a clause, typed, with each function it binds of one
+     * type ({@link OneTypeForABinding}): read again for as long as a reading finds a function used
+     * at more than it was read at. One refused is read on past everything it is refused for, since a
+     * use after that may say more.
+     */
+    static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
+        OneTypeForABinding functions = new OneTypeForABinding(ctx.kinds(), ctx.sums());
+        CheckContext settling = ctx.settling(functions);
+        while (true) {
+            functions.read(false);
+            Core typed;
+            try {
+                typed = elaborate(body, env, settling, expected);
+            } catch (CompileException refused) {
+                boolean readAtLess = functions.anyReadAtLess();
+                if (!functions.anyLambda()
+                        || !(usedAtMore(body, env, settling, expected) || readAtLess)) {
+                    throw ofNoKnownType(functions, refused);
+                }
+                continue;
+            }
+            if (!functions.toReadAgain(body)) {
+                CompileException unknown = ofNoKnownType(functions, null);
+                if (unknown != null) {
+                    throw unknown;
+                }
+                return typed;
+            }
+        }
+    }
+
+    /** The refusal of a function nothing says the type of, or {@code otherwise} where there is
+     *  none. */
+    private static CompileException ofNoKnownType(OneTypeForABinding functions,
+                                                  CompileException otherwise) {
+        Hir.LetIn li = functions.ofNoKnownType(otherwise != null);
+        if (li == null) {
+            return otherwise;
+        }
+        // What rests on a name that denotes nothing is not known to apply nothing.
+        Hir.Var.Unanswered nothing = HelperInliner.theFirstUnansweredIn(li);
+        if (nothing != null) {
+            throw new Unanswerable(nothing.pos());
+        }
+        Hir.Binder binder = li.binder();
+        return CompileException.of(HelperInliner.isComposed(binder.name())
+                ? Diagnostic.at(binder.pos())
+                        .say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build()
+                : Diagnostic.at(li.body().pos())
+                        .say(new HelperMessage.TheFunctionsTypeCannotBeRead(binder.name()))
+                        .build());
+    }
+
+    /** Whether reading {@code body} on past what it is refused for finds a function used at more
+     *  than it was read at. */
+    private static boolean usedAtMore(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
+        ctx.functions().read(true);
+        try {
+            elaborate(body, env, ctx, expected);
+        } catch (CompileException | Unanswerable _) {
+            // what was found before that stands
+        }
+        return ctx.functions().toReadAgain(body);
     }
 
     /**
@@ -76,12 +143,23 @@ public final class Elaborator {
      * <p>Bidirectional typing: {@code expected} is the type this expression is checked against, pushed
      * down from the surrounding context (a declared field type, a declared return type). It may be
      * {@code null} — no context — in which case this behaves exactly as pure bottom-up synthesis.
+     * Every caller says which: one whose position is of a type hands that over ({@link #stated}).
      * Only a few arms consume it: the empty-collection leaves ([], Map.empty, Set.empty) adopt it,
      * and a generic call pre-binds its result-type variables from it, so a fold whose seed is an
      * empty collection has its accumulator pinned by context before the step is checked.
      */
     public static Core elaborate(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
-        return equatableCollections(elaborating(e, env, ctx, expected), ctx);
+        if (ctx.functions() == null && e instanceof Hir.LetIn) {
+            return elaborateWhole(e, env, ctx, expected);
+        }
+        try {
+            return equatableCollections(elaborating(e, env, ctx, expected), ctx);
+        } catch (CompileException refused) {
+            if (!goingOn(ctx)) {
+                throw refused;
+            }
+            return new Core.Unreachable("", Type.NEVER, ctx.lineage(), e.pos());
+        }
     }
 
     /**
@@ -117,7 +195,7 @@ public final class Elaborator {
             // position that states none leaves `Never`, and a sibling branch may still fix it at the
             // join (a `match` arm beside one that answers a value).
             case Hir.Unreachable u ->
-                    new Core.Unreachable(u.reason(), expected == null ? Type.NEVER : expected,
+                    new Core.Unreachable(u.reason(), decided(expected) == null ? Type.NEVER : expected,
                             ctx.lineage(), u.pos());
             case Hir.Tuple tup -> {
                 // A pushed-down tuple type reaches each element, so a written `(Set<Int>, List<Int>)`
@@ -135,7 +213,7 @@ public final class Elaborator {
                 yield new Core.Tuple(elems, Type.tuple(elemTypes), tup.pos());
             }
             case Hir.TupleGet tg -> {
-                Core tuple = elaborate(tg.tuple(), env, ctx);
+                Core tuple = elaborate(tg.tuple(), env, ctx, null);
                 Type tt = tuple.type();
                 if (!(tt instanceof Type.TupleOf to)) {
                     throw CompileException.of(Diagnostic
@@ -149,7 +227,7 @@ public final class Elaborator {
                         to.elements().get(tg.index()), tg.pos());
             }
             case Hir.Neg neg -> {
-                Core operand = elaborate(neg.operand(), env, ctx);
+                Core operand = elaborate(neg.operand(), env, ctx, null);
                 Type t = operand.type();
                 // A Rational among them: the negation answers the type it is given, and a model able
                 // to write `0 - r` and not `-r` would have the negation of a number depend on which
@@ -164,6 +242,10 @@ public final class Elaborator {
             case Hir.LetIn li -> {
                 Bound bound = bound(li, env, ctx);
                 Core body = elaborate(li.body(), bound.inner(), ctx, expected);
+                if (li.value() instanceof Hir.Block
+                        && !HelperInliner.references(li.body(), li.binder().id())) {
+                    yield body;   // it stood here to be checked
+                }
                 yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
                         Core.standingAs(bound.value(), bound.type()), body, body.type(), li.pos());
             }
@@ -177,7 +259,9 @@ public final class Elaborator {
             // A block where a function is expected is that function: the context said what it
             // takes, so nothing has to be read off its applications. Where the position keeps it
             // rather than applies it, the emitter makes it a closure (spec §blocks).
-            case Hir.Block block when expected instanceof Type.FnOf want ->
+            // A function is no optional, so where one is stated it is what the optional holds.
+            case Hir.Block block when (expected instanceof Type.OptionOf held
+                    ? held.element() : expected) instanceof Type.FnOf want ->
                     elaborateFunctionValue(block, want, env, ctx);
             // A name written where a value goes is the function it names, and that function's
             // declaration says what it takes where no position does. Anywhere else no position
@@ -185,6 +269,12 @@ public final class Elaborator {
             // it is written.
             case Hir.Block block -> {
                 List<Type> takes = declaredTakes(block, env, ctx);
+                if (takes == null && block.named() != null
+                        && block.named().target() instanceof ValueName.Behavior behavior) {
+                    // Its declaration says, and nothing here may reach the behavior it is.
+                    throw CompileException.of(namesAnotherThing(Diagnostic.at(block.pos()),
+                            behavior.name(), "kind.behavior").build());
+                }
                 if (takes == null) {
                     throw CompileException.of(Diagnostic
                             .at(block.pos()).say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build());
@@ -200,24 +290,27 @@ public final class Elaborator {
             case Hir.Var.Denoting v -> switch (v.denotes()) {
                 // A binding with no type here is not a naming question: an inference probe types a
                 // body before the binding it asks about has one, and reads the report to find out.
+                case ValueName.Local _ when expected instanceof Type.FnOf wanted
+                        && givenTo(v, wanted.params(), ctx) instanceof Type answers ->
+                        new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
+                                v.pos());
                 case ValueName.Local local when env.typeOf(local.id()) != null ->
                         new Core.Read(v.name(), local.id(), env.typeOf(local.id()), v.pos());
-                case ValueName.OfType named
-                        when ctx.symbols().declaredNode(named.type()) instanceof Hir.UnitData ->
+                case ValueName.OfType named when named.type() instanceof TypeSymbol.AtModule declared
+                        && ctx.kinds().of(declared.key()) == DeclarationKind.UNIT ->
                         new Core.UnitValue(named.type(), Type.ref(named.type()), v.pos());
-                // `None` where a `?` field is being given a value: the empty optional (spec §algebraic-types).
-                // What puts it here is the field, which the context says (ADR-0011) — not the expected
-                // type, since a model may name `Option<T>` where it reads one and an expectation would
-                // then license making one anywhere the name is written (issue #202).
-                case ValueName.Builtin b when b.name().equals("None")
-                        && ctx.makingAnOptional() && expected instanceof Type.OptionOf ->
-                        new Core.OptionNone(expected, v.pos());
+                // `None`: the empty optional. What it is an optional of is the position's to say,
+                // and where the position says nothing it is the bottom a later one fixes, as the
+                // element of `[]` is.
+                case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) ->
+                        new Core.OptionNone(expected instanceof Type.OptionOf ? expected
+                                : Type.option(Type.NOTHING), v.pos());
                 // a library name written with no parameter list where it was declared: a value,
                 // typed from the context as `[]` is
                 case ValueName.Stdlib _ -> {
                     Core value = CallElaborator.libraryValue(v, ctx, expected);
                     if (value == null) {
-                        throw notAValue(v, env);   // a library function, not a library value
+                        throw notAValue(v, env, ctx);   // a library function, not a library value
                     }
                     yield value;
                 }
@@ -227,11 +320,11 @@ public final class Elaborator {
                 // to learn that a name can stand for one.
                 case ValueName.Helper _ when ctx.preserved().valueKept(v.denotes()) != null ->
                         keptValue(ctx.preserved().valueKept(v.denotes()), v.origin(), v.pos());
-                default -> throw notAValue(v, env);
+                default -> throw notAValue(v, env, ctx);
             };
             case Hir.FieldAccess fa -> elaborateFieldAccess(fa, env, ctx);
-            case Hir.Apply call -> CallElaborator.elaborateCall(call, env, ctx, expected);
-            case Hir.Binary bin -> BinaryElaborator.elaborateBinary(bin, env, ctx);
+            case Hir.Apply call -> CallElaborator.elaborateCall(call, env, ctx, decided(expected));
+            case Hir.Binary bin -> BinaryElaborator.elaborateBinary(bin, env, ctx, expected);
             case Hir.NewData nd -> {
                 if (!(nd.typeName() instanceof Hir.Name.Denoting built)) {
                     // reported where the name is written; this definition has no meaning to work out
@@ -257,10 +350,9 @@ public final class Elaborator {
                 for (Hir.Var s : nd.spreads()) {
                     if (!(s instanceof Hir.Var.Denoting named
                             && named.denotes() instanceof ValueName.Local local)) {
-                        throw notAValue(s, env);
+                        throw notAValue(s, env, ctx);
                     }
-                    spreads.add(new Core.Read(named.denotes().name(), local.id(), env.typeOf(local.id()),
-                            s.pos()));
+                    spreads.add(new Core.Read(s.name(), local.id(), env.typeOf(local.id()), s.pos()));
                 }
                 List<Core.FieldValue> values = DataChecker.checkConstruction(built.written(),
                         nd.inits(), spreads, nd.pos(),
@@ -280,15 +372,18 @@ public final class Elaborator {
                         ctx.kinds(), ctx.sums());
                 Type tt = then.type();
                 Type et = els.type();
-                Type joined = TypeOps.join(tt, et);
-                if (joined == null) {
-                    joined = TypeOps.joinAt(expected, tt, et);
-                }
+                Type joined = TypeOps.joinAt(expected, tt, et, ctx.kinds(), ctx.sums());
                 if (joined != null) {
                     yield new Core.If(cond, Core.standingAs(then, joined),
                             Core.standingAs(els, joined),
                             new Core.ForkPlace(ctx.occurrenceOf(iff.origin()), ctx.within()),
                             joined, iff.pos());
+                }
+                if (tt instanceof Type.FnOf && et instanceof Type.FnOf) {
+                    throw CompileException.of(Diagnostic.at(iff.pos(), 2)
+                            .say(new HelperMessage.TheBranchesAnswerDifferentFunctionTypes(
+                                    Type.show(tt), Type.show(et)))
+                            .build());
                 }
                 throw CompileException.of(Diagnostic
                                 .at(iff.pos(), 2)
@@ -310,7 +405,8 @@ public final class Elaborator {
                     Core body = liftIntoOption(elaborate(arm.body(), env, ctx, expected), expected,
                             ctx.kinds(), ctx.sums());
                     arms.add(new Core.ElseArm(arm.clause(), body));
-                    Type next = TypeOps.join(joined, body.type());
+                    Type next = TypeOps.joinAt(expected, joined, body.type(), ctx.kinds(),
+                            ctx.sums());
                     if (next == null) {
                         // An `else` answering per clause folds its arms, so what this arm conflicts
                         // with is the join of the branches before it and not the `then` branch's
@@ -353,7 +449,7 @@ public final class Elaborator {
                         elem = c.type();
                         continue;
                     }
-                    Type joined = BottomInfer.unifyElem(elem, c.type());
+                    Type joined = TypeOps.joinAt(want, elem, c.type(), ctx.kinds(), ctx.sums());
                     if (joined == null) {
                         // The element is where the join was refused and is pointed at. What it
                         // conflicts with is `elem`, the join of the elements before it — one
@@ -410,7 +506,8 @@ public final class Elaborator {
                 for (Hir.Expr g : comp.guards()) {
                     requireType(g, Type.BOOL, env, ctx, "guard of a comprehension");
                 }
-                Core element = elaborate(comp.element(), env, ctx);
+                Core element = elaborate(comp.element(), env, ctx,
+                        expected instanceof Type.ListOf le ? le.element() : null);
                 yield new Core.ListLit(List.of(element), Type.list(element.type()), comp.pos());
             }
         };
@@ -470,11 +567,11 @@ public final class Elaborator {
                 row.pos(), row.region());
     }
 
-    /** Elaborates {@code e} and checks it against {@code expected}, returning its Core standing as
-     * {@code expected}. The check is bottom-up, as {@link #requireType} is: the expected type is not
-     * pushed into the expression. */
+    /** Elaborates {@code e} where {@code expected} is taken and checks it against that, returning
+     * its Core standing as {@code expected}. */
     static Core requireTyped(Hir.Expr e, Type expected, Scope env, CheckContext ctx, String what) {
-        return standing(e, elaborate(e, env, ctx), expected, ctx.kinds(), ctx.sums(), what);
+        return standing(e, elaborate(e, env, ctx, stated(expected)), expected, ctx.kinds(),
+                ctx.sums(), what);
     }
 
     /**
@@ -492,7 +589,7 @@ public final class Elaborator {
 
 
     static Core elaborateFieldAccess(Hir.FieldAccess fa, Scope env, CheckContext ctx) {
-        Core targetCore = elaborate(fa.target(), env, ctx);
+        Core targetCore = elaborate(fa.target(), env, ctx, null);
         Type target = targetCore.type();
         // What a `.` may name here, asked of the one reader of it: a record's own fields, a name
         // every case of a sum spreads, and a newtype's `value` and nothing of what it wraps. Which
@@ -674,7 +771,7 @@ public final class Elaborator {
         if (!(arg instanceof Hir.Block block)) {
             // a function-typed value — a helper's function parameter (spec §fn-declaration) —
             // stands in for a block: check its shape and yield its result type.
-            Core value = elaborate(arg, env, ctx);
+            Core value = elaborateFunctionValue(arg, takes, env, ctx);
             if (value.type() instanceof Type.FnOf fn) {
                 if (fn.params().size() != paramTypes.size()) {
                     throw CompileException.of(Diagnostic.at(arg.pos())
@@ -697,8 +794,8 @@ public final class Elaborator {
                 // what the call hands it.
                 return Core.standingAs(value, Type.fn(paramTypes, fn.result()));
             }
-            if (handover != null && arg instanceof Hir.Var.Denoting named) {
-                throw aValueWhereAFunctionIsTaken(handover, named);
+            if (handover != null) {
+                throw aValueWhereAFunctionIsTaken(handover, arg);
             }
             throw CompileException.of(Diagnostic.say(new HelperMessage.ThisExpectsABlock(fnName)).at(arg.pos()).build());
         }
@@ -729,14 +826,15 @@ public final class Elaborator {
      * whose branches are functions. Such a value cannot be inlined (the inliner leaves it), so it
      * becomes a first-class {@code Fn} (spec §blocks). */
     public static boolean producesFunction(Hir.Expr e) {
+        return functionArity(e).isPresent();
+    }
+
+    /** How many arguments the function {@code e} is takes, and empty where it is no function value. */
+    static OptionalInt functionArity(Hir.Expr e) {
         return switch (e) {
-            case Hir.Block _ -> true;
-            case Hir.If iff -> producesFunction(iff.then()) || producesFunction(iff.els());
-            // a lambda returned under its capture bindings, e.g. inlining `adder(5)` leaves
-            // `let $n = 5 in (x) -> x + $n` (spec §blocks)
-            case Hir.LetIn li -> producesFunction(li.body());
-            case Hir.Expansion ex -> producesFunction(ex.body());
-            default -> false;
+            case Hir.Block block -> OptionalInt.of(block.params().size());
+            default -> answeredBy(e).stream().map(Elaborator::functionArity)
+                    .filter(OptionalInt::isPresent).findFirst().orElse(OptionalInt.empty());
         };
     }
 
@@ -806,7 +904,7 @@ public final class Elaborator {
             elaborated = elaborateFunctionValue(value, declared, env, ctx);
             checkLetAnnotation(li, declared, elaborated.type(), ctx.kinds(), ctx.sums());
             type = declared;
-        } else if (isFunctionSelection(value)) {
+        } else if (isFunctionSelection(value) && !(annotation instanceof Type.OptionOf)) {
             // a function bound to a local that could not be inlined (e.g. chosen by an `if`):
             // it is a first-class function value. A name is the function it names, and its
             // declaration says what it takes. A lambda's parameter types are unannotated,
@@ -816,9 +914,10 @@ public final class Elaborator {
             }
             List<Type> paramTypes = declaredTakes(value, env, ctx);
             if (paramTypes == null) {
-                paramTypes = inferFnParamTypes(li.binder(), li.body(), env, ctx);
+                elaborated = takingWhatItsUsesGive(li, env, ctx);
+            } else {
+                elaborated = elaborateFunctionValueOfUnknownAnswer(value, paramTypes, env, ctx);
             }
-            elaborated = elaborateFunctionValueOfUnknownAnswer(value, paramTypes, env, ctx);
             type = elaborated.type();
         } else if (annotation != null) {
             // the written type is the value's expected type, so an empty collection bound here
@@ -827,13 +926,51 @@ public final class Elaborator {
             checkLetAnnotation(li, annotation, elaborated.type(), ctx.kinds(), ctx.sums());
             type = annotation;
         } else {
-            elaborated = elaborate(value, env, ctx);
+            elaborated = elaborate(value, env, ctx, li.declaredType() == null ? null
+                    : stated(TypeOps.resolveParamType(li.declaredType())));
             type = carriedType(li, elaborated.type(), ctx.kinds(), ctx.sums());
+        }
+        if (ctx.functions() != null && value instanceof Hir.Var.Denoting v
+                && v.denotes() instanceof ValueName.Local local) {
+            ctx.functions().names(li.binder().id(), local.id());
         }
         if (li.opens() != null) {
             checkOpens(li, type, ctx.symbols());
         }
         return new Bound(elaborated, type, env.binding(li.binder(), type, value));
+    }
+
+    /** The function {@code li} binds, where nothing but its uses says what it takes. */
+    private static Core takingWhatItsUsesGive(Hir.LetIn li, Scope env, CheckContext ctx) {
+        OneTypeForABinding functions = ctx.functions();
+        List<Type> takes = functions.takes(li.binder().id(),
+                functionArity(li.value()).orElseThrow());
+        // Read on past what the body is refused for, a function refused as a whole answers nothing.
+        functions.standsTaking(li, takes, at -> elaborateFunctionValueOfUnknownAnswer(li.value(),
+                at, env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
+        if (!takes.contains(Type.NEVER)) {
+            try {
+                return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
+            } catch (CompileException refused) {
+                if (!goingOn(ctx)) {
+                    throw refused;
+                }
+            }
+        }
+        return new Core.Unreachable("", Type.fn(takes, Type.NEVER), ctx.lineage(), li.pos());
+    }
+
+    /** Whether the body is being read for what its functions are given, past what it is refused for.
+     *  What stands in place of what was refused is in no answer. */
+    static boolean goingOn(CheckContext ctx) {
+        return ctx.functions() != null && ctx.functions().goingOn();
+    }
+
+    /** Says the function {@code read} reads is handed over where one taking {@code given} is taken,
+     *  where those are types ({@link OneTypeForABinding#givenTo}). */
+    static Type givenTo(Hir.Expr read, List<Type> given, CheckContext ctx) {
+        return ctx.functions() != null && closed(given) != null
+                ? ctx.functions().givenTo(read, () -> given) : null;
     }
 
     /**
@@ -849,7 +986,7 @@ public final class Elaborator {
      * into force.
      */
     static Attempted attempted(Hir.IfConstructed ic, Scope env, CheckContext ctx) {
-        Core built = elaborate(ic.construct(), env, ctx);
+        Core built = elaborate(ic.construct(), env, ctx, null);
         if (!(built instanceof Core.Construct made)) {
             throw CompileException.of(Diagnostic.at(ic.construct().reportedAt())
                     .say(new AttemptMessage.ThisIsNotAConstruction())
@@ -897,10 +1034,12 @@ public final class Elaborator {
 
     /**
      * The type to bind an un-annotated binding at. A binding carrying an inlined helper's declared
-     * parameter type keeps that type when it is a sum: a case argument widens to its sum (spec §sum-data),
-     * so a {@code match} in the body still sees the sum rather than the argument's specific case.
-     * Other declared types (a type variable in a generic prelude helper, a record, a list) are left to
-     * the argument's own type, which monomorphisation and the call-site check already handle.
+     * parameter type is of that type where the declaration says what it is, so the body reads what
+     * the helper was written against and not what this call handed it: a case handed over is read as
+     * its sum (spec §sum-data), at whatever depth it stands, and an empty collection or a
+     * {@code None} as one of what the declaration says it is of. A declared type carrying a variable
+     * says no such thing, and is left to the argument's own type. So is a function's, which is
+     * assigned only where it is the type declared.
      */
     static Type carriedType(Hir.LetIn li, Type valueType, DeclarationKinds kinds,
                             SumCases sums) {
@@ -918,14 +1057,9 @@ public final class Elaborator {
      *  application's variables. */
     static Type carriedType(Type declared, Type valueType, DeclarationKinds kinds,
                             SumCases sums) {
-        if (Type.mentions(declared, x -> x instanceof Type.MetaVar)) {
-            return valueType;   // it stands for what this application decides, and is not a sum
-        }
-        if (TypeOps.isSumType(declared, kinds)
-                && TypeOps.assignable(valueType, declared, kinds, sums)) {
-            return declared;
-        }
-        return valueType;
+        boolean says = states(declared) && !(declared instanceof Type.FnOf);
+        return says && TypeOps.assignable(valueType, declared, kinds, sums)
+                ? declared : valueType;
     }
 
     /**
@@ -1027,37 +1161,88 @@ public final class Elaborator {
      */
     private static Applied arguments(Hir.Expansion ex, Scope env, CheckContext ctx) {
         Substitution decided = new Substitution(ex.application(), env.decisions());
-        List<AppliedArgument> arguments = new ArrayList<>();
-        Scope inner = env;
-        for (Hir.Bound b : ex.bound()) {
-            // A lambda bound rather than applied needs to be told what it takes — it is a block, and a
-            // block is a value only where something says its parameter types. The declaration this
-            // binding came from says them, and nothing else here does.
-            Type says = b.value() instanceof Hir.Block && b.declaredType() != null
-                    ? TypeOps.resolveParamType(b.declaredType()) : null;
-            Core value = elaborate(b.value(), env, ctx, says instanceof Type.FnOf ? says : null);
+        AppliedArgument[] read = new AppliedArgument[ex.bound().size()];
+        // A function a name reaches takes what its declaration says. Any other takes what its uses
+        // say, each held to that.
+        List<Type> declares = ex.applies() == null ? null : closed(takenBy(ex.applies(), env, ctx));
+        ValueName.Local function = declares != null || ctx.functions() == null
+                ? null : OneTypeForABinding.appliedBy(ex);
+        // What it is given at each place the call writes, whatever order they are read in.
+        List<Type> gives = function == null ? null : new ArrayList<>(ctx.functions()
+                .takes(function.id(), ex.bound().size() + ex.given().size()));
+        for (int i : lambdasLast(ex.bound())) {
+            Hir.Bound b = ex.bound().get(i);
+            Type position = null;
+            if (b.declaredType() != null) {
+                // What another argument decided is what a function here is given. It is no more
+                // than what that one said to a value, which may say more.
+                Type declared = TypeOps.resolveParamType(b.declaredType());
+                position = stated(b.handover() == null ? declared : decided.zonk(declared));
+            } else if (declares != null && b.argument() < declares.size()) {
+                position = stated(declares.get(b.argument()));
+            } else if (gives != null) {
+                position = saidByUses(b.value(), gives.get(b.argument()), env, ctx);
+            }
+            Core value = elaborate(b.value(), env, ctx, position);
             Type bindType = value.type();
+            if (b.handover() != null && !(bindType instanceof Type.FnOf
+                    || bindType instanceof Type.Never || bindType instanceof Type.Erroneous)) {
+                throw aValueWhereAFunctionIsTaken(b.handover(), b.value());
+            }
             if (b.declaredType() != null) {
                 Type declared = TypeOps.resolveParamType(b.declaredType());
                 // The argument is held to everything the declaration states, whether or not the
                 // callee's body ever reads it, and however many variables stand inside it.
                 constrain(decided, declared, b.value(), value.type(), ctx.kinds(), ctx.sums(),
-                        argument(ex, b.binder().name()));
+                        HelperInliner.isComposed(b.binder().name())
+                                ? "argument " + (b.argument() + 1) + " of " + shown(ex)
+                                : argument(ex, b.binder().name()));
                 Type required = decided.zonk(declared);
                 if (states(required)) {
                     bindType = carriedType(required, value.type(), ctx.kinds(), ctx.sums());
                 }
             }
-            arguments.add(new AppliedArgument(CoreBinders.of(b.binder()), bindType,
-                    Core.standingAs(value, bindType)));
+            if (function != null && b.handover() == null) {
+                bindType = ctx.functions().given(function.id(), b.argument(), bindType);
+                gives.set(b.argument(), bindType);
+            }
+            read[i] = new AppliedArgument(CoreBinders.of(b.binder()), bindType,
+                    Core.standingAs(value, bindType));
+        }
+        List<AppliedArgument> arguments = List.of(read);
+        Scope inner = env;
+        for (int i = 0; i < read.length; i++) {
             // What the argument was, under what it was written against. It is elaborated in the
             // caller's scope above, so that is where a reader below reads it: read under the
             // bindings this expansion makes instead, a name in it would be answered by whatever
             // the callee's body binds under that spelling.
-            inner = inner.binding(b.binder(), bindType, b.value(), env.values());
+            Hir.Bound b = ex.bound().get(i);
+            inner = inner.binding(b.binder(), read[i].bindType(), b.value(), env.values());
+        }
+        if (function != null) {
+            Map<Integer, Hir.RetType> handed = new HashMap<>();
+            ex.given().forEach(g -> handed.put(g.argument(), g.declaredType()));
+            ex.bound().stream().filter(b -> b.handover() != null)
+                    .forEach(b -> handed.put(b.argument(), b.declaredType()));
+            handed.forEach((argument, declared) -> {
+                // Given a function there, it takes one of the type declared and not of that one's.
+                Type takes = decided.zonk(TypeOps.resolveParamType(declared));
+                if (states(takes)) {
+                    gives.set(argument, ctx.functions().given(function.id(), argument, takes));
+                }
+            });
+            ctx.functions().applied(function, ex.application(), gives, ctx.within());
         }
         givenFunctions(ex, decided, env, ctx);
-        return new Applied(decided, List.copyOf(arguments), inner);
+        return new Applied(decided, arguments, inner);
+    }
+
+    /** In the order they are written, save that one answering a lambda comes after the rest: it is
+     *  told what it takes by its declaration, and a variable in that may be one an argument beside
+     *  it decides. */
+    private static List<Integer> lambdasLast(List<Hir.Bound> bound) {
+        return IntStream.range(0, bound.size()).boxed()
+                .sorted(Comparator.comparing(i -> producesFunction(bound.get(i).value()))).toList();
     }
 
     /**
@@ -1068,11 +1253,11 @@ public final class Elaborator {
      * in hand is here. Read inside the callee's body it would be a value applied in code the
      * author did not write.
      *
-     * <p>Otherwise only the ones the callee never applies. Where it applies one, that application
-     * is an expansion like any other and carries what the callee declared of the parameter, so the
-     * function is read there — in the one place the types this application decided are in force.
-     * Where it never does, there is no such place, and this is the only reader that holds the
-     * signature and the argument at once.
+     * <p>Otherwise only the ones no application in the callee reads ({@link Hir.Given#applied}).
+     * Where one does, that application is an expansion like any other and carries what the callee
+     * declared of the parameter, so the function is read there — in the one place the types this
+     * application decided are in force. Where none does, there is no such place, and this is the
+     * only reader that holds the signature and the argument at once.
      *
      * <p>The whole function type is read, parameters and result together. A signature says something
      * at each position — {@code (f: ('a) -> Bool, x: 'a)} relates the argument to what {@code f}
@@ -1087,15 +1272,20 @@ public final class Elaborator {
                             instanceof Type.FnOf declared)) {
                 continue;
             }
-            // A name this scope holds as a value is no function, whatever the callee does with it.
-            // Asked before what it arrives as, which for a value is the value's own declared type
-            // and would be refused as a mismatch of types rather than as what it is.
-            if (g.value() instanceof Hir.Var.Denoting v
-                    && env.of(v.denotes(), v.reaches()) instanceof Type held
-                    && !(held instanceof Type.FnOf)) {
-                throw aValueWhereAFunctionIsTaken(g.handover(), v);
+            // A name is read as the value it names, whatever the callee does with it: a declaration
+            // taking arguments is written out as a block before a call is given it, so what a name
+            // still standing here names is a function only where the scope holds it as one. Asked
+            // before what it is declared as, which for a value is the value's own declared type and
+            // would be refused as a mismatch of types rather than as what it is.
+            Type read = null;
+            if (g.value() instanceof Hir.Var.Denoting v && inSight(v, env, ctx)) {
+                read = elaborate(v, env, ctx, decided.zonk(declared)).type();
+                if (!(read instanceof Type.FnOf)) {
+                    throw aValueWhereAFunctionIsTaken(g.handover(), v);
+                }
             }
-            Type arrives = arrivesAs(g, ex, env);
+            Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs()) : read;
+            Type arrives = is == null ? null : instantiated(is, ex);
             if (arrives != null) {
                 // Both sides are one statement each, so both are read as one. Each was instantiated
                 // once — the receiving declaration when this call was expanded, the arriving one
@@ -1111,33 +1301,17 @@ public final class Elaborator {
                         argument(ex, "a function"));
                 continue;
             }
-            if (g.applied() || !inSight(g.value(), env)) {
+            if (g.applied() || !inSight(g.value(), env, ctx)) {
                 continue;   // a lambda the callee applies is read at that application
             }
             List<Type> takes = takes(declared, decided, g.value(), env, ctx);
             if (takes == null) {
                 continue;   // nothing says what it takes, and its own body does not either
             }
-            constrain(decided, declared, g.value(),
-                    elaborateFunctionValueOfUnknownAnswer(g.value(), takes, env, ctx).type(),
-                    ctx.kinds(), ctx.sums(),
+            Core function = elaborateFunctionValueOfUnknownAnswer(g.value(), takes, env, ctx);
+            constrain(decided, declared, g.value(), function.type(), ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
         }
-    }
-
-    /**
-     * What the function this call was given is declared as, or null where nothing declares it.
-     *
-     * <p>Asked rather than worked out. A function reaching a parameter under a name is declared
-     * where it is bound — a helper's own parameter, a binding, a function an enclosing call
-     * supplied — and reading that declaration is what a boundary does. Only a lambda written at the
-     * call has no declaration of its own, and it is read at the application that decides it.
-     */
-    private static Type arrivesAs(Hir.Given g, Hir.Expansion ex, Scope env) {
-        Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs())
-                : g.value() instanceof Hir.Var.Denoting v
-                        && env.of(v.denotes(), v.reaches()) instanceof Type.FnOf fn ? fn : null;
-        return is == null ? null : instantiated(is, ex);
     }
 
     /**
@@ -1170,6 +1344,32 @@ public final class Elaborator {
         return theirs.isEmpty() ? declared : TypeOps.substituteVars(declared, theirs);
     }
 
+    /** {@code expected}, or null where something in it is still to be decided. A function written
+     *  there is told what it takes by what the position does say; anything else is told nothing. */
+    private static Type decided(Type expected) {
+        return expected == null || Type.mentions(expected, t -> t instanceof Type.MetaVar
+                || (t instanceof Type.Var v && v.inferred())) ? null : expected;
+    }
+
+    /** What a value written where {@code taken} is taken is told of its type: that type, or null
+     *  where something in it is still to be known. A function is told as much of what it takes as
+     *  a declaration says, though what it answers is open. */
+    static Type stated(Type taken) {
+        return taken == null || Type.mentions(taken, t -> t instanceof Type.Never
+                || (t instanceof Type.Open && !(taken instanceof Type.FnOf))) ? null : taken;
+    }
+
+    /**
+     * What {@code value} is told where a function is given it whose uses say it takes
+     * {@code taken} there. This use may say more, so it is held to nothing: only a function that
+     * does not itself say what it takes is told that, and never what it answers.
+     */
+    static Type saidByUses(Hir.Expr value, Type taken, Scope env, CheckContext ctx) {
+        return taken instanceof Type.FnOf fn && producesFunction(value)
+                && declaredTakes(value, env, ctx) == null
+                ? stated(Type.fn(fn.params(), ANSWERS_ANYTHING)) : null;
+    }
+
     /**
      * Whether a declared type says what a value at that position is. A variable does not, whichever
      * kind it is: one this application has not decided stands for what it settles on, and one the
@@ -1195,14 +1395,21 @@ public final class Elaborator {
      * <p>A name given to a function parameter is not always a value: where a helper hands its own
      * function parameter on to another, the name stands for a block the inliner is holding and
      * answers by substituting it into the body. Nothing binds it, so there is nothing here to read
-     * it as, and what it is declared as is carried on the boundary instead.
+     * it as, and what it is declared as is carried on the boundary instead. A value of a module is
+     * read as what its own check settled it as. One it settled as nothing was refused there, and
+     * what it is is that report's to say: one holding a function whose type nobody wrote is
+     * settled as nothing too, and is written out as a block before it can be handed over
+     * ({@link HelperInliner}).
      */
-    private static boolean inSight(Hir.Expr function, Scope env) {
-        if (function instanceof Hir.Var.Denoting v
-                && v.denotes() instanceof ValueName.Local local) {
-            return env.holds(local.id());
+    private static boolean inSight(Hir.Expr function, Scope env, CheckContext ctx) {
+        if (!(function instanceof Hir.Var.Denoting v)) {
+            return reads(function, env);
         }
-        return reads(function, env);
+        return switch (v.denotes()) {
+            case ValueName.Local local -> env.holds(local.id());
+            case ValueName.Helper value -> ctx.preserved().valueKept(value) != null;
+            default -> true;
+        };
     }
 
     /**
@@ -1303,13 +1510,21 @@ public final class Elaborator {
                 : Type.mapChildren(t, Elaborator::asDeclared);
     }
 
-    /** A name {@code handover}'s call was given in place of a function, which here is a value. */
+    /** What {@code handover}'s call was given in place of a function, which is a value. */
     static CompileException aValueWhereAFunctionIsTaken(Hir.FunctionHandover handover,
-                                                        Hir.Var.Denoting value) {
-        return CompileException.of(Diagnostic.at(value.pos())
-                .say(new HelperMessage.AValueWhereAFunctionIsTaken(handover.parameter(),
-                        handover.call(), value.name()))
-                .build());
+                                                        Hir.Expr value) {
+        Diagnostic.Builder at = Diagnostic.at(value.pos());
+        if (value instanceof Hir.Var.Denoting named) {
+            return CompileException.of(at.say(new HelperMessage.AValueWhereAFunctionIsTaken(
+                    handover.parameter(), handover.call(), named.name())).build());
+        }
+        at.say(new HelperMessage.ThisArgumentTakesAFunction(handover.call(),
+                String.valueOf(handover.argument() + 1), handover.parameter()));
+        if (handover.order() != null) {
+            at.hint(new HelperMessage.WriteTheCallThisWay(handover.call(),
+                    String.join(", ", handover.order())));
+        }
+        return CompileException.of(at.build());
     }
 
     /** The callee as the caller wrote it, for a message about the call. A function the caller
@@ -1319,7 +1534,9 @@ public final class Elaborator {
         if (ex.callee() == null) {
             return "a helper";
         }
-        return HelperInliner.asWritten(ex.callee().name());
+        // a function applied where it is written has a name no one wrote
+        return ex.handover() == null && HelperInliner.isComposed(ex.callee().name())
+                ? "a function" : HelperInliner.asWritten(ex.callee().name());
     }
 
     /** {@code let f: T = <function>} where {@code T} is not a function type. No ordinary type describes
@@ -1333,30 +1550,6 @@ public final class Elaborator {
                 .build());
     }
 
-    /**
-     * Checks an annotation on a lambda binding, read on the surface body: lowering expands such a
-     * binding away at its applications, so by the time the body is checked the annotation is gone.
-     * What it states is still held against the lambda here — a function type, of the arity the lambda
-     * binds. An ordinary type does not describe a lambda at all.
-     */
-    static void checkAnnotatedLambdaBindings(Hir.Expr e, Symbols symbols) {
-        if (e instanceof Hir.LetIn li && li.annotation() != null
-                && li.value() instanceof Hir.Block lambda) {
-            Hir.FnType declared = li.annotation().asFn();
-            if (declared == null) {
-                throw functionAnnotation(li);
-            }
-            if (declared.params().size() != lambda.params().size()) {
-                throw CompileException.of(Diagnostic.at(lambda.pos())
-                        .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
-                                String.valueOf(lambda.params().size()),
-                                String.valueOf(declared.params().size())))
-                        .build());
-            }
-        }
-        TypeChecker.forEachChild(e, sub -> checkAnnotatedLambdaBindings(sub, symbols));
-    }
-
     /** A value that is a function, whatever it was written as. One applied where it is bound is
      * expanded there and never reaches this; what does is one that escaped, and it becomes a
      * first-class {@code Fn} at the parameter types the context or its applications give. */
@@ -1365,208 +1558,14 @@ public final class Elaborator {
     }
 
 
-    /** Infers a let-bound function's parameter types from how the body applies it: every
-     * {@code f(args)} in the body must agree on the argument types (spec §blocks). A function that
-     * is never applied cannot have its type inferred. */
-    static List<Type> inferFnParamTypes(Hir.Binder binder, Hir.Expr body, Scope env,
-                                                CheckContext ctx) {
-        List<List<Type>> uses = new ArrayList<>();
-        collectApplications(binder, body, env, ctx, uses, new HashSet<>());
-        if (uses.isEmpty()) {
-            throw CompileException.of(Diagnostic.at(body.pos())
-                    .say(new HelperMessage.TheFunctionsTypeCannotBeRead(binder.name()))
-                    .build());
-        }
-        List<Type> first = uses.get(0);
-        for (List<Type> u : uses) {
-            if (!u.equals(first)) {
-                throw CompileException.of(Diagnostic.at(body.pos())
-                        .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(binder.name(),
-                                first.toString(), u.toString()))
-                        .build());
-            }
-        }
-        return first;
-    }
-
-    /**
-     * Collects the argument-type lists of every application {@code name(args)} in {@code e} that this
-     * scope can read.
-     *
-     * <p>{@code inner} names what a binder below this point has introduced — a lambda's parameters, a
-     * {@code let}, a {@code match} arm's binding. An application whose arguments reach one of those is
-     * not in this scope and says nothing about the parameter types here, which is exactly where a
-     * combinator's own expansion puts the application. It is skipped rather than typed: typing it
-     * would report a name that is bound, only not here, and the report would name what the expansion
-     * renamed it to.
-     *
-     * <p>Every other application is typed against {@code env}, so a mistake inside its arguments is
-     * still reported as the mistake it is.
-     */
-    static void collectApplications(Hir.Binder binder, Hir.Expr e, Scope env,
-                                            CheckContext ctx, List<List<Type>> out,
-                                            Set<BindingId> inner) {
-        // Handed to something that declares what it takes. A call a representation keeps standing
-        // holds the application inside itself, so a function passed to one is applied nowhere this
-        // walk can see — but the declaration says the parameter types as plainly as an application
-        // would, and it says them at the position the function was given to.
-        if (e instanceof Hir.Apply call) {
-            handedOver(binder, call, env, ctx, out);
-        }
-        if (e instanceof Hir.Apply call && call.answered() != null
-                && call.answered().denotes() instanceof ValueName.Local applied
-                && applied.id().equals(binder.id())
-                && call.args().stream().noneMatch(a -> reaches(a, inner))) {
-            List<Type> argTypes = new ArrayList<>();
-            for (Hir.Expr a : call.args()) {
-                argTypes.add(typeOf(a, env, ctx));
-            }
-            out.add(argTypes);
-        }
-        switch (e) {
-            case Hir.Block b -> {
-                List<BindingId> added = b.params().stream().map(Hir.Binder::id).toList();
-                added.forEach(inner::add);
-                collectApplications(binder, b.body(), env, ctx, out, inner);
-                added.forEach(inner::remove);
-            }
-            case Hir.LetIn li -> {
-                collectApplications(binder, li.value(), env, ctx, out, inner);
-                BindingId added = li.binder().id();
-                inner.add(added);
-                collectApplications(binder, li.body(), env, ctx, out, inner);
-                inner.remove(added);
-                // A name given to this function is this function: what the second name is used for is
-                // what the first one is used for. Followed rather than left to the applications alone,
-                // because an alias may be the only thing that is ever applied or handed over.
-                if (li.value() instanceof Hir.Var.Denoting v
-                        && v.denotes() instanceof ValueName.Local local
-                        && local.id().equals(binder.id())) {
-                    collectApplications(li.binder(), li.body(), env, ctx, out, inner);
-                }
-            }
-            case Hir.IfConstructed ic -> {
-                collectApplications(binder, ic.construct(), env, ctx, out, inner);
-                BindingId added = ic.binder().id();
-                inner.add(added);
-                collectApplications(binder, ic.then(), env, ctx, out, inner);
-                inner.remove(added);
-                for (Hir.ElseArm arm : ic.els()) {
-                    collectApplications(binder, arm.body(), env, ctx, out, inner);
-                }
-            }
-            case Hir.Match m -> {
-                collectApplications(binder, m.scrutinee(), env, ctx, out, inner);
-                for (Hir.Case c : m.cases()) {
-                    if (c.binding() == null) {
-                        collectApplications(binder, c.body(), env, ctx, out, inner);
-                        continue;
-                    }
-                    BindingId added = c.binding().id();
-                    inner.add(added);
-                    collectApplications(binder, c.body(), env, ctx, out, inner);
-                    inner.remove(added);
-                }
-            }
-            default -> TypeChecker.forEachChild(e,
-                    sub -> collectApplications(binder, sub, env, ctx, out, inner));
-        }
-    }
-
-    /**
-     * What {@code call} says the parameter types are, where {@code binder} is the function it was
-     * given at a position declared to take one.
-     *
-     * <p>The declaration is polymorphic, so what it says depends on the call: {@code List.filter}
-     * takes {@code ('a) -> Bool} and the list beside it decides {@code 'a}. The other arguments are
-     * read first for that reason, and one that cannot be read yet leaves this call saying nothing —
-     * another use, or the author's annotation, answers instead.
-     */
-    private static void handedOver(Hir.Binder binder, Hir.Apply call, Scope env, CheckContext ctx,
-                                   List<List<Type>> out) {
-        CompleteSignature kept = call.answered() == null
-                ? null : ctx.preserved().signatureOf(call.answered().denotes());
-        if (kept == null || kept.params().size() != call.args().size()) {
-            return;
-        }
-        for (int i = 0; i < call.args().size(); i++) {
-            if (!(call.args().get(i) instanceof Hir.Var.Denoting v)
-                    || !(v.denotes() instanceof ValueName.Local local)
-                    || !local.id().equals(binder.id())
-                    || !(kept.params().get(i) instanceof Type.FnOf declared)) {
-                continue;
-            }
-            Map<String, Type> bind;
-            try {
-                // The same settling the call itself does — this walk is reading that call's own
-                // question one position early, and an answer that differed from the one the call
-                // reaches would be a parameter type nothing later agrees with.
-                bind = SignatureApplication.settledByValues(kept.params(), kept.result(), null,
-                        j -> typeOf(call.args().get(j), env, ctx), ctx.kinds(), ctx.sums());
-            } catch (CompileException _) {
-                return;   // this call decides nothing here; what is wrong with it is reported there
-            }
-            Type.FnOf settled = (Type.FnOf) TypeOps.substitute(declared, bind);
-            if (settled.params().stream().noneMatch(p -> Type.mentions(p, t -> t instanceof Type.Var))) {
-                out.add(settled.params());
-            }
-        }
-    }
-
-    /**
-     * Whether {@code e} reads a binding a binder below the inference point introduced. A binder
-     * inside {@code e} introduces another binding, so nothing has to be taken off the set for what it
-     * covers: how either happens to be spelled decides nothing.
-     */
-    private static boolean reaches(Hir.Expr e, Set<BindingId> inner) {
-        if (inner.isEmpty()) {
-            return false;
-        }
-        ValueName denotes = switch (e) {
-            case Hir.Var.Denoting v -> v.denotes();
-            case Hir.Apply c when c.answered() != null -> c.answered().denotes();
-            default -> null;
-        };
-        if (denotes instanceof ValueName.Local local && inner.contains(local.id())) {
-            return true;
-        }
-        return switch (e) {
-            case Hir.Block b -> reaches(b.body(), inner);
-            case Hir.LetIn li -> reaches(li.value(), inner) || reaches(li.body(), inner);
-            case Hir.IfConstructed ic -> reaches(ic.construct(), inner)
-                    || reaches(ic.then(), inner)
-                    || ic.els().stream().anyMatch(arm -> reaches(arm.body(), inner));
-            case Hir.Match m -> {
-                if (reaches(m.scrutinee(), inner)) {
-                    yield true;
-                }
-                for (Hir.Case c : m.cases()) {
-                    if (reaches(c.body(), inner)) {
-                        yield true;
-                    }
-                }
-                yield false;
-            }
-            default -> {
-                boolean[] found = {false};
-                TypeChecker.forEachChild(e, sub -> found[0] |= reaches(sub, inner));
-                yield found[0];
-            }
-        };
-    }
-
-
-
     /**
      * Types a function value against inferred parameter types: a lambda binds its parameters and
      * yields {@code FnOf(params, resultOfBody)}; an {@code if} requires both branches to be the same
      * function type (spec §blocks).
      *
      * <p>A function's body is not the value a {@code ?} field is being given, whatever encloses the
-     * function, so it does not make an optional (ADR-0011): a step handed to {@code List.filterMap}
-     * answers an optional it read. A body is typed with no expected type, which already refuses
-     * {@code None} — this drops the permission as well, so the rule holds here on its own rather than
-     * resting on how an argument happens to be typed elsewhere.
+     * function, so nothing here wraps one: a step handed to {@code List.filterMap} writes
+     * {@code Some(e)} where it answers a value.
      */
     static Core elaborateFunctionValue(Hir.Expr value, Type.FnOf expected, Scope env,
                                        CheckContext outer) {
@@ -1584,12 +1583,14 @@ public final class Elaborator {
         return functionValue(value, inferredParams, null, env, outer);
     }
 
+    /** What a function answers where nothing says. */
+    private static final Type ANSWERS_ANYTHING = new Type.Var("answer", true);
+
     /** The one reading of a function value, {@code result} being what the body is expected to
      *  answer or null where nothing says. Reached only through the two above, so that a function
      *  type known whole is never taken apart on the way. */
     private static Core functionValue(Hir.Expr value, List<Type> paramTypes, Type result,
-                                      Scope env, CheckContext outer) {
-        CheckContext ctx = outer.makingAnOptional(false);
+                                      Scope env, CheckContext ctx) {
         Type answers = settledAnswer(result);
         return switch (value) {
             case Hir.Block b -> {
@@ -1605,42 +1606,18 @@ public final class Elaborator {
                     inner = inner.with(b.params().get(i), paramTypes.get(i));
                 }
                 Core body = elaborate(b.body(), inner, ctx, answers);
+                // A case is answered as the sum the function is written to answer, as it is where a
+                // binding is written at one.
+                if (answers != null
+                        && TypeOps.assignable(body.type(), answers, ctx.kinds(), ctx.sums())) {
+                    body = Core.standingAs(body, answers);
+                }
                 yield new Core.Block(CoreBinders.all(b.params()), paramTypes, body, b.pos());
             }
-            case Hir.If iff -> {
-                Core cond = requireTyped(iff.cond(), Type.BOOL, env, ctx, "if condition");
-                Core then = functionValue(iff.then(), paramTypes, result, env, ctx);
-                Core els = functionValue(iff.els(), paramTypes, result, env, ctx);
-                Type t = then.type();
-                Type f = els.type();
-                if (!t.equals(f)) {
-                    throw CompileException.of(Diagnostic.at(iff.pos(), 2)
-                            .say(new HelperMessage.TheBranchesAnswerDifferentFunctionTypes(
-                                    Type.show(t), Type.show(f)))
-                            .build());
-                }
-                yield new Core.If(cond, then, els,
-                        new Core.ForkPlace(ctx.occurrenceOf(iff.origin()), ctx.within()), t,
-                        iff.pos());
-            }
-            // a helper that answers a function: `adder(5)` expands to the lambda under the bindings
-            // its arguments became, and what those captured is what the lambda closes over
-            case Hir.Expansion ex -> {
-                Applied applied = arguments(ex, env, ctx);
-                // Everything the copy holds stands in this expansion, here as in {@link #expansion}.
-                Core body = functionValue(ex.body(), paramTypes, result, applied.inner(),
-                        ctx.inside(ex.application(), ex.callee(), ex.at()));
-                yield applied.wrap(body, body.type(), ex.pos());
-            }
-            case Hir.LetIn li -> {
-                // a capture binding around the function (e.g. `let $n = 5 in (x) -> x + $n`), brought
-                // into force as any binding is: written `let s: S = A { ... }`, `s` is the sum
-                Bound bound = bound(li, env, ctx);
-                Core body = functionValue(li.body(), paramTypes, result, bound.inner(), ctx);
-                yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
-                        Core.standingAs(bound.value(), bound.type()), body, body.type(), li.pos());
-            }
-            default -> elaborate(value, env, ctx);
+            // Chosen between, answered by a helper or standing under bindings: read as that is
+            // anywhere, for a function of this type.
+            default -> elaborate(value, env, ctx,
+                    Type.fn(paramTypes, answers == null ? ANSWERS_ANYTHING : answers));
         };
     }
 
@@ -1657,14 +1634,42 @@ public final class Elaborator {
         return switch (value) {
             case Hir.Block block -> block.named() == null
                     ? null : closed(takenBy(block.named(), env, ctx));
-            case Hir.If iff -> {
-                List<Type> then = declaredTakes(iff.then(), env, ctx);
-                yield then != null && then.equals(declaredTakes(iff.els(), env, ctx)) ? then : null;
+            case Hir.Expansion ex -> declaredFunction(ex) instanceof Type.FnOf declared
+                    ? declared.params() : declaredTakes(ex.body(), env, ctx);
+            default -> {
+                List<Hir.Expr> answered = answeredBy(value);
+                List<Type> first = answered.isEmpty() ? null
+                        : declaredTakes(answered.getFirst(), env, ctx);
+                yield first != null && answered.stream().skip(1).allMatch(each ->
+                        first.equals(declaredTakes(each, env, ctx))) ? first : null;
             }
-            case Hir.LetIn li -> declaredTakes(li.body(), env, ctx);
-            case Hir.Expansion ex -> declaredTakes(ex.body(), env, ctx);
-            default -> null;
         };
+    }
+
+    /** What {@code e} answers one of, where it is a choice or stands under bindings: what it is
+     *  answered as is what each of these is, and none of them is a value of its own. */
+    private static List<Hir.Expr> answeredBy(Hir.Expr e) {
+        return switch (e) {
+            case Hir.If iff -> List.of(iff.then(), iff.els());
+            case Hir.IfConstructed ic -> Stream.concat(Stream.of(ic.then()),
+                    ic.els().stream().map(Hir.ElseArm::body)).toList();
+            case Hir.Match m -> m.cases().stream().map(Hir.Case::body).toList();
+            // a lambda returned under its capture bindings, e.g. inlining `adder(5)` leaves
+            // `let $n = 5 in (x) -> x + $n` (spec §blocks)
+            case Hir.LetIn li -> List.of(li.body());
+            case Hir.Expansion ex -> List.of(ex.body());
+            default -> List.of();
+        };
+    }
+
+    /** The function type {@code ex} is declared to answer, or null where it declares none or
+     *  leaves one of its positions open. */
+    private static Type.FnOf declaredFunction(Hir.Expansion ex) {
+        return settledFunction(declaredResult(ex));
+    }
+
+    private static Type.FnOf settledFunction(Type type) {
+        return (type instanceof Type.FnOf fn && settled(fn)) ? fn : null;
     }
 
     /** What {@code named} takes, asked of what stands for that kind of function here: a binding
@@ -1715,49 +1720,8 @@ public final class Elaborator {
         return result;
     }
 
-    /** Built-in values written as bare identifiers ({@code None}): a binding may not take one of
-     * these names, because it would shadow the built-in and make it unreachable. A unit data name
-     * — a rounding mode included — is ordinary and may be bound, the local taking precedence
-     * ([#unit-data]). */
-    static final Set<String> BUILTIN_VALUES = Set.of("None");
-
-    static void rejectBuiltinShadow(String name, SourcePos pos) {
-        if (BUILTIN_VALUES.contains(name)) {
-            throw CompileException.of(Diagnostic
-                            .at(pos, name.length()).say(new NameMessage.ABindingMayNotShadowABuiltIn(name)).build());
-        }
-    }
-
-    /** Rejects any binder in {@code e} — a {@code let}, {@code match} binding, or lambda parameter —
-     * that takes a built-in value's name. */
-    static void rejectBuiltinShadowing(Hir.Expr e) {
-        switch (e) {
-            case Hir.LetIn li -> {
-                rejectBuiltinShadow(li.name(), li.pos());
-                rejectBuiltinShadowing(li.value());
-                rejectBuiltinShadowing(li.body());
-            }
-            case Hir.Block b -> {
-                for (String p : b.paramNames()) {
-                    rejectBuiltinShadow(p, b.pos());
-                }
-                rejectBuiltinShadowing(b.body());
-            }
-            case Hir.Match m -> {
-                rejectBuiltinShadowing(m.scrutinee());
-                for (Hir.Case c : m.cases()) {
-                    if (c.binding() != null) {
-                        rejectBuiltinShadow(c.bindingName(), c.pos());
-                    }
-                    rejectBuiltinShadowing(c.body());
-                }
-            }
-            default -> TypeChecker.forEachChild(e, Elaborator::rejectBuiltinShadowing);
-        }
-    }
-
     static void requireType(Hir.Expr e, Type expected, Scope env, CheckContext ctx, String what) {
-        requireType(e, typeOf(e, env, ctx), expected, ctx.kinds(), ctx.sums(), what);
+        requireTyped(e, expected, env, ctx, what);
     }
 
     /** As {@link #requireType}, but with the
@@ -1847,13 +1811,14 @@ public final class Elaborator {
 
     /**
      * Wraps a value being given to a {@code ?} field, so {@code Out { note = n }} puts {@code n}
-     * where an optional is asked for (spec §algebraic-types). Construction is the one place this happens: an
-     * expected optional only ever arrives from a field's own type, because nowhere else in a model
-     * can {@code T?} be written (ADR-0011) — a lambda handed to a stdlib combinator is read against
-     * no optional, since what its application declared it to answer stays open until the lambda's
-     * own answer decides it ({@link #expansion}), so a step for {@code List.filterMap} still has to
-     * answer an optional of its own. That keeps this a rule about building a data rather than a
-     * coercion applied wherever two shapes nearly line up.
+     * where an optional is asked for (spec §where-a-value-is-wrapped). Asked where a field is given
+     * its value and of each branch of an {@code if} or a {@code match}, so a value on one side and
+     * {@code None} on the other are of one type; and not a coercion applied wherever two shapes
+     * nearly line up — a value handed to a call, or the whole body of a helper declared to answer an
+     * optional, is written {@code Some(n)}. A lambda handed to a stdlib combinator is read against no
+     * optional, since what its application declared it to answer stays open until the lambda's own
+     * answer decides it ({@link #expansion}), so a step for {@code List.filterMap} answers an
+     * optional of its own.
      *
      * <p>A value that is already the optional — read from another field, or {@code None} — is
      * returned untouched, and so is one whose type has nothing to do with the field, which the
@@ -1955,56 +1920,49 @@ public final class Elaborator {
     }
 
     /**
-     * A name written where a value goes that is not one: an unknown name, a type that is not a unit
-     * data, a function named without being applied, or one of Option's cases outside the one place
-     * an optional is made.
+     * A name written where a value goes that is not one, refused for what it names.
+     *
+     * <p>Every kind of name is answered here, so that what a report says of one does not depend on
+     * where it was written: as an operand, in a spread, or handed to a function parameter.
      */
-    private static RuntimeException notAValue(Hir.Var v, Scope env) {
+    private static RuntimeException notAValue(Hir.Var v, Scope env, CheckContext ctx) {
         if (v instanceof Hir.Var.Unanswered) {
             // reported where the name was written; this definition has no meaning to work out
             return new Unanswerable(v.pos());
         }
-        optionCaseWritten(v.name(), v.pos());
-        // A name that was answered is not an unknown one, and saying it is sends the reader looking
-        // for a spelling mistake. What it denotes is what cannot stand here, so that is the report.
-        String denotes = switch (v.answered().denotes()) {
-            case ValueName.Behavior _ -> "a behavior";
-            case ValueName.Builtin _ -> "written at the position that reads it, not evaluated";
+        Diagnostic.Builder report = Diagnostic.at(v.written().reportedAt());
+        Diagnostic.Builder refused = switch (v.answered().denotes()) {
+            case ValueName.Builtin _ -> report
+                    .say(new DeclarationMessage.SomeIsWrittenWithTheValueItHolds())
+                    .hint(new DeclarationMessage.HandOverAFunctionThatWritesIt());
+            case ValueName.Stdlib.Operation member
+                    when ctx.symbols().library().entry(member) == null ->
+                    report.say(new NameMessage.NotAStandardLibraryFunction(v.name()));
+            case ValueName.Stdlib.Namespace _ ->
+                    namesAnotherThing(report, v.name(), "kind.library.qualifier");
+            case ValueName.OfType _ -> namesAnotherThing(report, v.name(), "kind.type");
+            // One that requires something is reached through what the `let` takes for it.
+            case ValueName.Behavior named when ctx.reqs().containsKey(named) ->
+                    namesAnotherThing(report, v.name(), "kind.behavior")
+                            .hint(new DeclarationMessage.TakeItThroughDependsOn(v.name()));
+            case ValueName.Behavior _ -> namesAnotherThing(report, v.name(), "kind.behavior");
             // Reached from a name slot the inliner does not substitute into — a spread. In an
-            // expression slot the inliner has already put the helper's block here, and the block is
-            // refused as one.
-            case ValueName.Helper _ -> "a function";
-            case null, default -> null;
+            // expression slot the inliner has already put the function's block here, and the block
+            // is refused as one.
+            case ValueName.Helper _, ValueName.Stdlib.Operation _ ->
+                    namesAnotherThing(report, v.name(), "kind.function");
+            // A binding this scope does not hold.
+            case ValueName.Local _ -> report
+                    .repair(v.written().reportedAt(), Suggest.candidate(v.name(), env.spellings()))
+                    .say(new NameMessage.NoValueOfThatNameInScope(v.name()));
         };
-        if (denotes != null) {
-            return CompileException.of(Diagnostic
-                            .at(v.written().reportedAt()).say(new DeclarationMessage.ItCannotBeHeldAsAValueHere(v.name(), denotes)).build());
-        }
-        return CompileException.of(Diagnostic
-                        .at(v.written().reportedAt())
-                        .repair(v.written().reportedAt(), Suggest.candidate(v.name(), env.spellings()))
-                        .say(new NameMessage.NoValueOfThatNameInScope(v.name())).build());
+        return CompileException.of(refused.build());
     }
 
-    /**
-     * Rejects {@code Some} / {@code None} written where no {@code ?} field is being given a value
-     * (E1303). Giving a field its value is the one place an optional is made — the wrap is implicit
-     * and {@code None} is the empty one (spec §algebraic-types) — and everywhere else an optional is read and
-     * passed on. Neither an unknown-name report nor an arbitrary-call report says that, and the
-     * latter sent the reader off to write a Java binding, which makes no optional either (issue
-     * #166). Patterns do not come through here: {@code | Some v} is matched, not evaluated.
-     */
-    static void optionCaseWritten(String name, SourcePos pos) {
-        boolean some = name.equals("Some");
-        if (!some && !name.equals("None")) {
-            return;
-        }
-        throw CompileException.of(Diagnostic.at(pos, name.length())
-                .say(some ? new DeclarationMessage.SomeIsNotACall()
-                        : new DeclarationMessage.NothingHereIsAskingForNone())
-                .hint(some ? new DeclarationMessage.WriteTheValueOnItsOwn()
-                        : new DeclarationMessage.MakeAbsenceACaseOfItsOwnSum())
-                .build());
+    private static Diagnostic.Builder namesAnotherThing(Diagnostic.Builder report, String name,
+                                                        String kind) {
+        return report.say(new DeclarationMessage.ItCannotBeHeldAsAValueHere(name,
+                Localizable.of(kind)));
     }
 
     /**
