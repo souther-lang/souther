@@ -6,7 +6,9 @@ import souther.compiler.numeric.Congruences;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.PlacesApart;
 import souther.compiler.numeric.Towards;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigDecimal;
@@ -47,7 +49,8 @@ class AClassIsMetWithTheRunItIsAskedAboutTest {
                 assertEquals(List.of(), members.values(), outside + " " + away);
                 assertFalse(members.stoppedShort(), outside + " " + away);
             }
-            assertSame(HeldClass.NO_VALUE, THIRTY_FIRSTS.within(outside), outside.toString());
+            assertSame(HeldClass.NO_VALUE, THIRTY_FIRSTS.within(outside, PlacesApart.NONE),
+                    outside.toString());
         }
     }
 
@@ -82,20 +85,31 @@ class AClassIsMetWithTheRunItIsAskedAboutTest {
     /** A run the class has no member in is no value of it, and one with a member keeps the class. */
     @Test
     void aRunWithNoMemberLeavesNoValue() {
-        assertSame(HeldClass.NO_VALUE, EVENS.within(between(1, 1)));
-        assertSame(EVENS, EVENS.within(between(1, 2)));
-        assertInstanceOf(HeldClass.OfDays.class,
-                THIRTY_FIRSTS.within(between(day("2024-01-01"), day("2024-01-31"))));
+        assertSame(HeldClass.NO_VALUE, EVENS.within(between(1, 1), PlacesApart.NONE));
+        assertSame(EVENS, EVENS.within(between(1, 2), PlacesApart.NONE));
+        assertInstanceOf(HeldClass.OfDays.class, THIRTY_FIRSTS.within(
+                between(day("2024-01-01"), day("2024-01-31")), PlacesApart.NONE));
+        assertSame(HeldClass.NO_VALUE, THIRTY_FIRSTS.within(
+                between(day("2024-02-01"), day("2024-02-29")), PlacesApart.NONE));
+    }
+
+    /** A member no value stands at is none the run leaves: a run of two members leaves the class
+     *  one where one of them is held apart, and no value where both are. */
+    @Test
+    void aRunWhoseEveryMemberIsHeldApartLeavesNoValue() {
+        PlacesApart two = PlacesApart.of(List.of(Count.of(2)));
+        assertSame(EVENS, EVENS.within(between(1, 4), two));
         assertSame(HeldClass.NO_VALUE,
-                THIRTY_FIRSTS.within(between(day("2024-02-01"), day("2024-02-29"))));
+                EVENS.within(between(1, 4), two.and(PlacesApart.of(List.of(Count.of(4))))));
     }
 
-    private static HeldClass days(Map<TakenAs.DatePart, NumericDomain.Bounds> parts) {
-        return new HeldClass.OfDays(new DatePartsLeft(parts));
+    private static HeldClass days(Map<TakenAs.DatePart, WholeNumberRuns> parts) {
+        return new HeldClass.OfDays(new DatePartsLeft(parts, Map.of(),
+                DatePartsLeft.EVERY_DATE.days()));
     }
 
-    private static NumericDomain.Bounds only(long value) {
-        return between(value, value);
+    private static WholeNumberRuns only(long value) {
+        return WholeNumberRuns.of(List.of(BigInteger.valueOf(value)));
     }
 
     private static NumericDomain.Bounds between(long low, long high) {

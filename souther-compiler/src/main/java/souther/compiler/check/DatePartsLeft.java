@@ -2,8 +2,7 @@ package souther.compiler.check;
 
 import souther.compiler.numeric.Congruences;
 import souther.compiler.numeric.DateTranslation;
-import souther.compiler.numeric.ExactRatio;
-import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
@@ -37,7 +36,7 @@ import java.util.TreeSet;
  * <p>Nothing said is every date ({@link #EVERY_DATE}), so what is left once any rule is set aside is
  * one of these too, and meeting it with another leaves the other.
  *
- * @param byPart the range each part the rules spoke of is left in. A part they said nothing of is
+ * @param byPart the numbers each part the rules spoke of is left. A part they said nothing of is
  *               absent, and runs as far as the calendar has it
  * @param yearsLeave what the year leaves by each divisor the rules spoke of: the remainders it may
  *                   leave. A divisor they said nothing of is absent
@@ -45,7 +44,7 @@ import java.util.TreeSet;
  *             parts: a day of the week is one of these by seven. The class by one, which is every
  *             day, where the rules said nothing of it
  */
-public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
+public record DatePartsLeft(Map<TakenAs.DatePart, WholeNumberRuns> byPart,
                             Map<Integer, Set<Integer>> yearsLeave, Congruences days) {
 
     /** Every day there is. */
@@ -84,10 +83,9 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         yearsLeave = Collections.unmodifiableMap(copied);
     }
 
-    /** What the rules leave of the parts of a date, where they said nothing of the year's
-     *  remainders or of the day's. */
-    public DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart) {
-        this(byPart, Map.of(), EVERY_DAY);
+    /** The date whose {@code part} is one of {@code left}. */
+    public static DatePartsLeft leaving(TakenAs.DatePart part, WholeNumberRuns left) {
+        return new DatePartsLeft(Map.of(part, left), Map.of(), EVERY_DAY);
     }
 
     /** The date whose year leaves one of {@code remainders} by {@code divisor}. */
@@ -118,9 +116,9 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         if (shared == null) {
             return null;
         }
-        Map<TakenAs.DatePart, NumericDomain.Bounds> both = new EnumMap<>(TakenAs.DatePart.class);
+        Map<TakenAs.DatePart, WholeNumberRuns> both = new EnumMap<>(TakenAs.DatePart.class);
         both.putAll(byPart);
-        other.byPart.forEach((part, bounds) -> both.merge(part, bounds, NumericDomain.Bounds::meet));
+        other.byPart.forEach((part, left) -> both.merge(part, left, WholeNumberRuns::and));
         Map<Integer, Set<Integer>> remainders = new TreeMap<>(yearsLeave);
         other.yearsLeave.forEach((divisor, left) -> remainders.merge(divisor, left, (one, two) -> {
             Set<Integer> ofBoth = new TreeSet<>(one);
@@ -132,8 +130,8 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
 
     /** Whether {@code part} is left at {@code value}. */
     public boolean leaves(TakenAs.DatePart part, int value) {
-        NumericDomain.Bounds left = byPart.get(part);
-        if (left != null && !left.admits(ExactRatio.of(value))) {
+        WholeNumberRuns left = byPart.get(part);
+        if (left != null && !left.holds(BigInteger.valueOf(value))) {
             return false;
         }
         if (part != TakenAs.DatePart.YEAR) {
@@ -280,16 +278,19 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         BigInteger high = upward ? to : from;
         BigInteger firstHeld = BigInteger.valueOf(FIRST_DAY);
         BigInteger lastHeld = BigInteger.valueOf(LAST_DAY);
-        NumericDomain.Bounds years = byPart.get(TakenAs.DatePart.YEAR);
-        if (years != null && years.min() != null && wholeYear(years, true) instanceof Long first) {
-            firstHeld = BigInteger.valueOf(LocalDate.of(first.intValue(), 1, 1).toEpochDay());
+        List<Long> out = new ArrayList<>();
+        if (byPart.values().stream().anyMatch(WholeNumberRuns::isNone)) {
+            return new Walked(out, false);
         }
-        if (years != null && years.max() != null && wholeYear(years, false) instanceof Long last) {
-            lastHeld = BigInteger.valueOf(LocalDate.of(last.intValue(), 12, 31).toEpochDay());
+        WholeNumberRuns years = byPart.getOrDefault(TakenAs.DatePart.YEAR, WholeNumberRuns.EVERY);
+        if (years.runs().getFirst().from() instanceof BigInteger first) {
+            firstHeld = BigInteger.valueOf(LocalDate.of(inTheCalendar(first), 1, 1).toEpochDay());
+        }
+        if (years.runs().getLast().to() instanceof BigInteger last) {
+            lastHeld = BigInteger.valueOf(LocalDate.of(inTheCalendar(last), 12, 31).toEpochDay());
         }
         BigInteger lowest = low == null ? firstHeld : low.max(firstHeld);
         BigInteger highest = high == null ? lastHeld : high.min(lastHeld);
-        List<Long> out = new ArrayList<>();
         if (lowest.compareTo(highest) > 0) {
             return new Walked(out, false);
         }
@@ -361,14 +362,9 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         return !walked.days().isEmpty() || walked.leftSome();
     }
 
-    /** The nearest year an end of {@code years} admits, inside the calendar, or null where the end
-     *  names no number this reads. */
-    private static Long wholeYear(NumericDomain.Bounds years, boolean lower) {
-        BigInteger whole = (lower ? years.min() : years.max()).wholeAdmitted(lower);
-        if (whole == null) {
-            return null;
-        }
-        return whole.max(BigInteger.valueOf(LocalDate.MIN.getYear()))
-                .min(BigInteger.valueOf(LocalDate.MAX.getYear())).longValueExact();
+    /** {@code year}, or the end of the calendar it lies past. */
+    private static int inTheCalendar(BigInteger year) {
+        return year.max(BigInteger.valueOf(LocalDate.MIN.getYear()))
+                .min(BigInteger.valueOf(LocalDate.MAX.getYear())).intValueExact();
     }
 }

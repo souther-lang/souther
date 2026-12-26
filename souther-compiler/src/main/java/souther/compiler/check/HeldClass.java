@@ -6,6 +6,7 @@ import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.PlacesApart;
 import souther.compiler.numeric.Towards;
 import souther.compiler.numeric.UsualPlace;
 
@@ -104,12 +105,19 @@ public sealed interface HeldClass {
         };
     }
 
+    /** Whether the value standing at {@code at} is one of this class, which only a whole number of
+     *  the order is where this is a class at all. */
+    default boolean holds(Place at) {
+        return this instanceof None || (at instanceof Count count
+                && count.exactly().wholeOrNull() instanceof BigInteger whole && holds(whole));
+    }
+
     /**
      * The members inside {@code run}, at most {@code most} of them, from the end nearest the line the
      * item is named for ({@link ClassMembers#within}).
      *
      * <p>Every member is inside the run and of the class. A run that holds none answers none and
-     * says it left none, which is the proof {@link #within(NumericDomain.Bounds)} rests on.
+     * says it left none, which is the proof {@link #within(NumericDomain.Bounds, PlacesApart)} rests on.
      *
      * @param away which side of its line the run lies on, or null where no end is the near one
      */
@@ -174,20 +182,21 @@ public sealed interface HeldClass {
 
     /**
      * This class with only what {@code range} leaves of it: the class itself where the range holds a
-     * member, and {@link NoValue} where it holds none.
+     * member that is none of {@code apart}, and {@link NoValue} where it holds none.
      *
      * <p>Said only where it is shown. A run holding no member is one walked to its end, or cut by the
-     * arithmetic of a remainder, and either is a proof.
+     * arithmetic of a remainder, and either is a proof. One member more is looked at than can be
+     * held apart, so the ones looked at are all held apart only where they are all there are.
      */
-    default HeldClass within(NumericDomain.Bounds range) {
+    default HeldClass within(NumericDomain.Bounds range, PlacesApart apart) {
         if (this instanceof None || this instanceof NoValue) {
             return this;
         }
         if (!range.holdsAValue()) {
             return NO_VALUE;
         }
-        ClassMembers first = within(range, Towards.ABOVE, 1);
-        return first.values().isEmpty() && !first.stoppedShort() ? NO_VALUE : this;
+        ClassMembers first = within(range, Towards.ABOVE, apart.count() + 1);
+        return (first.notApart(apart).isEmpty() && !first.stoppedShort()) ? NO_VALUE : this;
     }
 
     /**

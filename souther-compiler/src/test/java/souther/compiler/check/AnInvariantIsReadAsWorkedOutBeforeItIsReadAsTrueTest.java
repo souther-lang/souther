@@ -146,6 +146,28 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         }
     }
 
+    /** A value kept out between the ends is one the rest of the rules may leave alone: the last
+     *  members of a class in a run, and the last of the values a rule names. */
+    @Test
+    void theOnlyValuesLeftAreNoneWhereTheProgramStopsAtEach() {
+        holdsNothing("Int.floorMod(value, 7) == 3 && value >= 0 && value <= 10"
+                + " && Int.floorMod(0, value - 3) == 0 && value /= 10");
+        holdsNothing("(value == 3 || value == 5) && Int.floorMod(0, value - 3) == 0"
+                + " && Int.floorMod(0, value - 5) == 0");
+    }
+
+    /** One remainder is one number however it is written, so what one spelling is held away from is
+     *  met with what another leaves: nothing where that is the one number left, and the class of the
+     *  one that remains where the spellings leave one between them. */
+    @Test
+    void theSpellingsOfOneRemainderAreMetWithTheNumbersTheyAreHeldAwayFrom() {
+        holdsNothing("Int.floorMod(value, 7) == 3 && Int.floorMod(value + 7, 7) /= 3");
+        HeldClass held = domainsOf("Int.floorMod(value, 7) >= 5 && Int.floorMod(value + 7, 7) /= 5")
+                .composing(Map.of()).at(RuleKey.THE_VALUE).heldTo();
+        assertTrue(held.holds(BigInteger.valueOf(6)));
+        assertFalse(held.holds(BigInteger.valueOf(5)));
+    }
+
     /** What is worked out of a number made of the value is no range of the value, so the bounds of
      *  the value are not then the whole of what the rule leaves it: every third value stops the
      *  sum, and they lie between values that do not. */

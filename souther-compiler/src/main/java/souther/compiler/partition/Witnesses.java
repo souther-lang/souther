@@ -13,8 +13,6 @@ import souther.compiler.values.Value;
 import souther.compiler.values.ValueSet;
 import souther.compiler.revision.RevisionKnowledge;
 import souther.compiler.revision.RevisionWork;
-import souther.compiler.numeric.NumericDomain;
-import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Place;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Shape;
@@ -1958,9 +1956,6 @@ final class Witnesses {
         /** These kept to the numbers {@code limits} leaves, where a value is a number and a range
          *  is known; a value that is no number is not one a range says anything about. */
         Placed within(FieldDomains.ConstructionLimits limits) {
-            if (limits.values() == null && limits.ordered() == null) {
-                return this;
-            }
             return new Placed(offered.map(each -> heldWithin(each, limits) ? each : null),
                     everyValue);
         }
@@ -2005,15 +2000,10 @@ final class Witnesses {
      * Whether {@code value} is inside the numbers {@code limits} leaves, where it is a number and a
      * range is known; a value that is no number is not one a range says anything about.
      *
-     * <p>Between the ends, and in one of the runs the order leaves: a number between the ends of two
-     * runs is one every alternative refuses.
+     * <p>Where the limits say a value can stand ({@link FieldDomains.ConstructionLimits#holds}).
      */
     static boolean heldWithin(FixtureTemplate value, FieldDomains.ConstructionLimits limits) {
-        NumericDomain.Bounds within = limits.values();
-        OrderedRuns ordered = limits.ordered();
-        return !(Counts.writtenIn(value.value()) instanceof Place at)
-                || ((within == null || within.admits(at))
-                        && (ordered == null || ordered.admits(at)));
+        return !(Counts.writtenIn(value.value()) instanceof Place at) || limits.holds(at);
     }
 
     /** Whether {@code admitted} names the values it leaves, and some of them. */

@@ -2,13 +2,12 @@ package souther.compiler.check;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.numeric.Count;
 import souther.compiler.numeric.DateTranslation;
-import souther.compiler.numeric.Endpoint;
-import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
-import java.util.Map;
+import java.math.BigInteger;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,9 +15,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Which parts of a date, once moved, a class of dates shows some date to have. */
 class DatePartsLeftTest {
 
-    private static final Endpoint TWO = Endpoint.inclusive(Count.of(2));
-    private static final DatePartsLeft FEBRUARY =
-            new DatePartsLeft(Map.of(TakenAs.DatePart.MONTH, new NumericDomain.Bounds(TWO, TWO)));
+    private static final DatePartsLeft FEBRUARY = only(TakenAs.DatePart.MONTH, 2);
+
+    private static DatePartsLeft only(TakenAs.DatePart part, long value) {
+        return DatePartsLeft.leaving(part, WholeNumberRuns.of(List.of(BigInteger.valueOf(value))));
+    }
 
     /** The last day a February has is shown, and the one after is not. */
     @Test
@@ -53,11 +54,8 @@ class DatePartsLeftTest {
     @Test
     void aDateTheMoveIsNotDefinedAtIsNotShown() {
         DateTranslation there = DateTranslation.none().thenAddDays(1).thenAddDays(-1);
-        Endpoint lastYear = Endpoint.inclusive(Count.of(999_999_999));
-        Endpoint december = Endpoint.inclusive(Count.of(12));
-        DatePartsLeft lastDay = new DatePartsLeft(Map.of(
-                TakenAs.DatePart.YEAR, new NumericDomain.Bounds(lastYear, lastYear),
-                TakenAs.DatePart.MONTH, new NumericDomain.Bounds(december, december)));
+        DatePartsLeft lastDay = only(TakenAs.DatePart.YEAR, 999_999_999)
+                .and(only(TakenAs.DatePart.MONTH, 12));
         assertTrue(lastDay.someDateHas(TakenAs.DatePart.DAY, 30, there));
         assertFalse(lastDay.someDateHas(TakenAs.DatePart.DAY, 31, there));
     }

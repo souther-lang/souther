@@ -4,15 +4,14 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.check.DatePartsLeft;
 import souther.compiler.check.RuleOfDateParts;
-import souther.compiler.numeric.Count;
 import souther.compiler.numeric.DateTranslation;
-import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.ExactRatio;
-import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.time.LocalDate;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 
@@ -84,9 +83,8 @@ class DatesTheDeclarationsLeaveTest {
      *  twenty-eighth is shown by a day it has. */
     @Test
     void withNoRuleTheClassIsWalkedForTheRun() {
-        DatePartsLeft february = new DatePartsLeft(Map.of(TakenAs.DatePart.MONTH,
-                new NumericDomain.Bounds(Endpoint.inclusive(Count.of(2)),
-                        Endpoint.inclusive(Count.of(2)))));
+        DatePartsLeft february = DatePartsLeft.leaving(TakenAs.DatePart.MONTH,
+                WholeNumberRuns.of(List.of(BigInteger.TWO)));
 
         LocalDate date = theDate(DatesTheDeclarationsLeave.withThePartIn(february, List.of(),
                 EVERY_DAY, TakenAs.DatePart.DAY, from(28, 31), EVERY_DAY));

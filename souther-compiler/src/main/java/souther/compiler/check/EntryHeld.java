@@ -497,6 +497,9 @@ public final class EntryHeld {
         if (count == null || count.isEmpty()) {
             return Admission.NOT_SHOWN;
         }
+        if (own != null && !own.holds(count.get())) {
+            return Admission.REFUSED;
+        }
         Value value = Value.number(count.get().at());
         for (TypeSymbol each : view.wrappers()) {
             if (each instanceof TypeSymbol.AtModule named
@@ -634,10 +637,10 @@ public final class EntryHeld {
      * A number among {@code asked} that a value of {@code type} can be, which is a number and not
      * a record: the one place of it is the value itself.
      *
-     * <p>Chosen among the numbers a range is entered by: its ends, a step inside each end, and the
-     * middle. Each is held to the type's own rules ({@link #admission}), so a number the type
-     * refuses is never the answer, and to the carrier's grain, so a whole-number type is offered
-     * whole numbers only. A type whose rules leave a gap in the range that none of those numbers
+     * <p>Chosen among the numbers a range is entered by: its ends, a step inside each end, the
+     * middle, and the first the type offers there. Each is held to the type's own rules
+     * ({@link #admission}), so a number the type refuses is never the answer, and to the carrier's
+     * grain, so a whole-number type is offered whole numbers only. A type whose rules leave a gap in the range that none of those numbers
      * is outside of is answered {@link Among.NotFound}, which says nothing is known and not that
      * no number will do. Where what is asked is one number, there is no other to find, and the
      * type's refusing it is the answer that none exists.
@@ -657,19 +660,19 @@ public final class EntryHeld {
         // By the ends the rules place, where one of those does: an end no rule placed is not where
         // a number is looked for first ({@link ChosenIn}), and is where one is found last.
         return !placed.equals(held.run())
-                && numberAmong(type, asked, placed, whole, within, reading)
+                && numberAmong(type, asked, placed, own, whole, within, reading)
                         instanceof Among.Found found ? found
-                : numberAmong(type, asked, held.run(), whole, within, reading);
+                : numberAmong(type, asked, held.run(), own, whole, within, reading);
     }
 
     /** The same among the numbers of {@code asked} inside {@code held}. */
     private static Among numberAmong(Type type, OrderedRuns asked, NumericDomain.Bounds held,
-                                     boolean whole, TypeSymbol.AtModule within,
-                                     RuleReadingContext reading) {
+                                     DeclaredBounds.Values own, boolean whole,
+                                     TypeSymbol.AtModule within, RuleReadingContext reading) {
         boolean noneInAnyRun = true;
         for (OrderedInterval run : asked.meet(OrderedRuns.of(
                 new OrderedInterval(held.min(), held.max()))).runs()) {
-            switch (numberAmong(type, new NumericDomain.Bounds(run.low(), run.high()), whole,
+            switch (numberAmong(type, new NumericDomain.Bounds(run.low(), run.high()), own, whole,
                     within, reading)) {
                 case Among.Found found -> {
                     return found;
@@ -683,10 +686,18 @@ public final class EntryHeld {
 
     /** The same within one run of the numbers asked, where {@code whole} says the carrier holds
      *  whole numbers only. */
-    private static Among numberAmong(Type type, NumericDomain.Bounds room, boolean whole,
+    private static Among numberAmong(Type type, NumericDomain.Bounds room,
+                                     DeclaredBounds.Values own, boolean whole,
                                      TypeSymbol.AtModule within, RuleReadingContext reading) {
         boolean refused = true;
-        for (Count each : entering(room, whole)) {
+        List<Count> tried = new ArrayList<>(entering(room, whole));
+        // And past those the first the type offers there, which the ends and the middle miss where
+        // it is held to a class or away from them.
+        if (own != null && own.and(ChosenIn.ofTheRules(room), HeldClass.NONE)
+                .places(reading.today()).apply(0) instanceof Count offered) {
+            tried.add(offered);
+        }
+        for (Count each : tried) {
             if (!room.admits(each)) {
                 continue;
             }

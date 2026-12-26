@@ -18,9 +18,12 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.OrderedRuns;
+import souther.compiler.numeric.Place;
+import souther.compiler.numeric.PlacesApart;
 import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.Today;
 import souther.compiler.numeric.ValueTransformation;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.revision.RevisionKnowledge;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
@@ -1429,13 +1432,12 @@ public final class FieldDomains {
                 return ChosenIn.ANYWHERE;
             }
             NumericDomain.Bounds stated = asStated.numbers().boundsOf(atom);
-            if (asStated == constraints) {
-                return ChosenIn.ofTheRules(stated);
-            }
-            NumericDomain.Bounds held = constraints.numbers().boundsOf(atom);
+            NumericDomain.Bounds held = asStated == constraints ? stated
+                    : constraints.numbers().boundsOf(atom);
             return new ChosenIn(held, new NumericDomain.Bounds(
                     stated.min() == null ? held.min() : null,
-                    stated.max() == null ? held.max() : null));
+                    stated.max() == null ? held.max() : null),
+                    constraints.numbers().apartAt(atom));
         }
 
         /** {@code bounds}, or null where they say nothing. */
@@ -1486,6 +1488,12 @@ public final class FieldDomains {
             return chosen.run().saysNothing() ? null : chosen.run();
         }
 
+        /** Whether a value can stand at {@code at}: where one is chosen, in a run the order leaves
+         *  and of the class it is held to. */
+        public boolean holds(Place at) {
+            return chosen.holds(at) && (ordered == null || ordered.admits(at)) && heldTo.holds(at);
+        }
+
         /**
          * The limits of a value the order leaves {@code ordered}, met with where {@code chosen}
          * stops it, and with the ends around what is left as where it stops.
@@ -1508,8 +1516,7 @@ public final class FieldDomains {
             }
             OrderedInterval around = left.hull();
             return new ConstructionLimits(
-                    new ChosenIn(new NumericDomain.Bounds(around.low(), around.high()),
-                            chosen.workedOut()),
+                    chosen.inside(new NumericDomain.Bounds(around.low(), around.high())),
                     left, held, admits, heldTo);
         }
 
@@ -1552,8 +1559,8 @@ public final class FieldDomains {
          */
         public List<ChosenIn> runs() {
             return ordered == null ? List.of(chosen) : ordered.partsOf(null).stream()
-                    .map(run -> new ChosenIn(run == null ? NumericDomain.Bounds.OPEN : run,
-                            chosen.workedOut())).toList();
+                    .map(run -> chosen.inside(run == null ? NumericDomain.Bounds.OPEN : run))
+                    .toList();
         }
 
         /** Whether the rules leave the position no value at all, so nothing is to be offered. */
@@ -1597,11 +1604,6 @@ public final class FieldDomains {
             public ValueSet asASet() {
                 return areTheValues ? new ValueSet.Finite(values)
                         : values.isEmpty() ? ValueSet.ANY : new ValueSet.Cofinite(values);
-            }
-
-            /** How many values this keeps out, which is how many members of a class it can. */
-            public int keptOut() {
-                return areTheValues ? 0 : values.size();
             }
         }
 
@@ -2366,7 +2368,7 @@ public final class FieldDomains {
      * in the value is true as well and is the coarser of the two.
      */
     public AdmissibleSet admits(RuleKey path) {
-        ValueSet values = admittedByName.getOrDefault(path, ValueSet.ANY);
+        ValueSet values = standingAt(path, admittedByName.getOrDefault(path, ValueSet.ANY));
         // What the reading could not hold together, at this name and not at every one of them.
         // A choice reaching across two names leaves those two unable to show their projections
         // once something is met with it; a third the choice never named is answered by its own
@@ -2402,6 +2404,31 @@ public final class FieldDomains {
                 : AdmissibleSet.wider(values, spread);
     }
 
+
+    /** The numbers between the ends of where the value at {@code path} runs that no value stands at,
+     *  whether a rule names them or the program stops working one out there. */
+    public PlacesApart apartAt(RuleKey path) {
+        FactSubject place = atomAt.get(path);
+        return place == null ? PlacesApart.NONE : constraints.numbers().apartAt(place);
+    }
+
+    /**
+     * {@code values} without the numbers it names that no value stands at: the program stops working
+     * a rule out there, which no reading of the values a rule states says.
+     *
+     * <p>Only where it names the values it is. Every other set is one on an order, which this has
+     * no carrier to write a number of, and a reader that has one asks {@link #apartAt}.
+     */
+    private ValueSet standingAt(RuleKey path, ValueSet values) {
+        if (!(values instanceof ValueSet.Finite named)) {
+            return values;
+        }
+        PlacesApart apart = apartAt(path);
+        return apart.isEmpty() ? values : new ValueSet.Finite(named.values().stream()
+                .filter(each -> !(each instanceof Value.Number number
+                        && apart.has(Count.of(number.value()))))
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
+    }
 
     /** {@code these} and the rule's own reasons, in the order they are written here: a rule's own
      *  reason is what an author acts on, and what the reading could not hold together is beside
@@ -2648,8 +2675,11 @@ public final class FieldDomains {
         if (leavingNothing == null) {
             RuleKey found = null;
             for (Map.Entry<RuleKey, FactSubject> each : atomAt.entrySet()) {
-                // Only a place some number is taken of can be held to a class, and most are not.
-                if (readBackOf(each.getValue()).isEmpty()) {
+                // Only a place some number is taken of can be held to a class, and only one held
+                // away from some of its values can be left none of the ones its rules name. Most
+                // are neither.
+                if (readBackOf(each.getValue()).isEmpty()
+                        && apartAt(each.getKey()).isEmpty()) {
                     continue;
                 }
                 if (classAt(each.getKey()) instanceof HeldClass.NoValue) {
@@ -2680,16 +2710,15 @@ public final class FieldDomains {
         if (place == null) {
             return HeldClass.NONE;
         }
-        HeldClass held = classTakenOf(place).within(constraints.numbers().boundsOf(place));
-        // And the values the rules name there, where they name finitely many: a class none of them
-        // is of leaves the place nothing, which no range of them shows — the numbers one and three
-        // run over two, which is even, and neither of them is.
-        if (held instanceof HeldClass.OfResidues
-                && admits(path).approximation() instanceof ValueSet.Finite named
-                && named.values().stream().noneMatch(each -> each instanceof Value.Number number
-                        && Count.of(number.value()).exactly() instanceof ExactRatio at
-                        && at.wholeOrNull() instanceof BigInteger whole
-                        && held.holds(whole))) {
+        HeldClass held = classTakenOf(place).within(constraints.numbers().boundsOf(place),
+                apartAt(path));
+        // And the values the rules name there, where they name finitely many: none of them of the
+        // class, or none left standing, leaves the place nothing, which no range of them shows —
+        // the numbers one and three run over two, which is even, and neither of them is. A value
+        // that is no number is one the class says nothing of.
+        if (admits(path).approximation() instanceof ValueSet.Finite named
+                && named.values().stream().noneMatch(each -> !(each instanceof Value.Number number)
+                        || held.holds(Count.of(number.value())))) {
             return HeldClass.NO_VALUE;
         }
         return held;
@@ -2701,23 +2730,22 @@ public final class FieldDomains {
      * ({@link DerivedNumber#leaves}) — so a rule that reading takes in is one this holds a class
      * for, and the account and the values cannot part.
      *
-     * <p>Each number read off the envelope the rules leave it and not off the numbers the
-     * projection names: a number held inside a range by rules the projection lost is a number the
-     * range still holds, so reading the range keeps every value the rules leave — and under a
-     * conjunction it lies inside what any one rule left, so a remainder a rule left at one number is
-     * left at that number here, or at none.
+     * <p>Each number read off the envelope the rules leave it, without the numbers they hold it away
+     * from, and not off the numbers the projection names: a number held inside a range by rules the
+     * projection lost is a number the range still holds, so reading the range keeps every value the
+     * rules leave — and under a conjunction it lies inside what any one rule left, so a remainder a
+     * rule left at one number is left at that number here, or at none.
      */
     private HeldClass classTakenOf(FactSubject place) {
         HeldClass held = HeldClass.NONE;
         for (DerivedNumber number : new LinkedHashSet<>(readBackOf(place).values())) {
-            NumericDomain.Bounds left = leftOf(place, number);
-            held = held.and(left.holdsAValue() ? number.leaves(left) : HeldClass.NO_VALUE);
+            held = held.and(number.leaves(leftOf(place, number)));
         }
         return held;
     }
 
-    /** Where the rules leave {@code number} of {@code place} ({@link DerivedNumber#leftBy}). */
-    private NumericDomain.Bounds leftOf(FactSubject place, DerivedNumber number) {
+    /** What the rules leave {@code number} of {@code place} ({@link DerivedNumber#leftBy}). */
+    private WholeNumberRuns leftOf(FactSubject place, DerivedNumber number) {
         return number.leftBy(constraints.numbers(), readBackOf(place));
     }
 
@@ -2791,7 +2819,7 @@ public final class FieldDomains {
                 most = most.min(ends.most());
                 continue;
             }
-            if (aRangeOfOneOf(rule, parts.keySet()) || aRangeOfOneOf(rule, remainders)) {
+            if (aRuleOfOneOf(rule, parts.keySet()) || aRuleOfOneOf(rule, remainders)) {
                 continue;
             }
             RuleOfDateParts read = ruleOfTheParts(rule, parts);
@@ -2827,10 +2855,8 @@ public final class FieldDomains {
         // Once a number and not once an atom: every spelling of one remainder is left the same.
         Map<DerivedNumber, Boolean> held = new HashMap<>();
         readBackOf(place).forEach((atom, number) -> {
-            if (number.partOfTheDate() == null && held.computeIfAbsent(number, each -> {
-                NumericDomain.Bounds left = leftOf(place, each);
-                return each.carriesOut(new OrderedInterval(left.min(), left.max()));
-            })) {
+            if (number.partOfTheDate() == null && held.computeIfAbsent(number,
+                    each -> each.carriesOut(leftOf(place, each)))) {
                 remainders.add(atom);
             }
         });
@@ -2855,12 +2881,11 @@ public final class FieldDomains {
         return term.equals(place) || term.parts().stream().anyMatch(each -> mentions(each, place));
     }
 
-    /** Whether {@code rule} bounds one of {@code these} on its own, which the class holds. A hole
-     *  in it is no range. */
-    private static boolean aRangeOfOneOf(AffineConstraint<FactSubject> rule,
-                                         Set<FactSubject> these) {
-        return rule.form().coefs().size() == 1 && weighsOnly(rule, these)
-                && !(rule instanceof AffineConstraint.Disequality);
+    /** Whether {@code rule} says what one of {@code these} may be on its own, which the class holds:
+     *  the range it is left in, and the numbers in it that it is held away from. */
+    private static boolean aRuleOfOneOf(AffineConstraint<FactSubject> rule,
+                                        Set<FactSubject> these) {
+        return rule.form().coefs().size() == 1 && weighsOnly(rule, these);
     }
 
     /** Whether every number {@code rule} weighs is one of {@code these}. */
@@ -4121,9 +4146,12 @@ public final class FieldDomains {
                 ofTheNumber.add(atom);
             }
         }
-        if (!constraints.numbers().rulesWeighingAny(ofTheNumber).stream()
-                .allMatch(rule -> aRangeOfOneOf(rule, Set.of(number))
-                        || aRangeOfOneOf(rule, remainders))) {
+        // A value the number itself is held away from is no end of the range and is not of what the
+        // class says, so it is a rule neither of them states.
+        if (!apartAt(place).isEmpty()
+                || !constraints.numbers().rulesWeighingAny(ofTheNumber).stream()
+                        .allMatch(rule -> aRuleOfOneOf(rule, Set.of(number))
+                                || aRuleOfOneOf(rule, remainders))) {
             return false;
         }
         ProjectionEvidence rest = evidenceLeaving(heldHere);

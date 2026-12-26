@@ -3603,9 +3603,8 @@ final class ReadQuantities implements Quantities {
             if (own == null && other.takenAs() instanceof TakenAs.PartOfDate part
                     && other.transformation().translation().offsetDays() == 0
                     && (together instanceof HeldClass.None || together instanceof HeldClass.OfDays)) {
-                Endpoint at = Endpoint.inclusive(Count.of(each.getValue().longValueExact()));
-                together = together.and(new HeldClass.OfDays(new DatePartsLeft(
-                        Map.of(part.part(), new NumericDomain.Bounds(at, at)))));
+                together = together.and(new HeldClass.OfDays(DatePartsLeft.leaving(part.part(),
+                        WholeNumberRuns.of(List.of(each.getValue())))));
                 continue;
             }
             BigInteger left = each.getValue();

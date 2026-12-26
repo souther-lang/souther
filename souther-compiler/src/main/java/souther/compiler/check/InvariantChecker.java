@@ -2637,7 +2637,7 @@ public final class InvariantChecker {
 
         /** Whether the rules together leave {@code number} one value. */
         boolean leaveOne(DerivedNumber number) {
-            return number.leftBy(left, readBack).holdsOneWholeNumber() != null;
+            return number.leftBy(left, readBack).theOneNumber() != null;
         }
 
         Coordinate get(FactSubject name) {

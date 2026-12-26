@@ -4,10 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
-import souther.compiler.numeric.Count;
-import souther.compiler.numeric.Endpoint;
-import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.ValueTransformation;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.ReadAs;
 import souther.compiler.semantics.TakenArguments;
@@ -79,9 +77,8 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
                         BigInteger.valueOf(constant), counted));
     }
 
-    private static NumericDomain.Bounds only(long value) {
-        Endpoint end = Endpoint.inclusive(Count.of(value));
-        return new NumericDomain.Bounds(end, end);
+    private static WholeNumberRuns only(long value) {
+        return WholeNumberRuns.of(List.of(BigInteger.valueOf(value)));
     }
 
     /** A weight of either sign, sharing a factor with the divisor and not, a divisor of either

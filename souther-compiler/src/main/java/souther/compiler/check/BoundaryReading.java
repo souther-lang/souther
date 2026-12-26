@@ -4,6 +4,7 @@ import souther.compiler.core.Core;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.OrderedRuns;
+import souther.compiler.numeric.WholeNumberRuns;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -208,7 +209,8 @@ final class BoundaryReading {
                 && excluding.number().equals(said.number()) && excluding.runs() != null
                 && carriedOutOn(said.number(), excluding.runs())) {
             return new Read.Bounded(excluding.number(), subject, OrderedInterval.OPEN,
-                    said.number().carriesOut(excluding.runs()) ? excluding.runs()
+                    said.number().carriesOut(WholeNumberRuns.in(excluding.runs()))
+                            ? excluding.runs()
                             : OrderedRuns.of(OrderedInterval.OPEN),
                     positions.getOrDefault(excluding.number().position(), Set.of()),
                     workedOut.test(e, at));
@@ -238,15 +240,12 @@ final class BoundaryReading {
      * leaving three or less it is, and each of the two is then carried out.
      */
     private boolean carriedOutOn(DerivedNumber number, OrderedRuns runs) {
-        if (runs.holdsNothing()) {
-            return false;
+        WholeNumberRuns stated = WholeNumberRuns.in(runs);
+        if (stated.isNone() || number.carriesOut(stated)) {
+            return !stated.isNone();
         }
-        if (number.carriesOut(runs)) {
-            return true;
-        }
-        NumericDomain.Bounds together = number.leftBy(left, byName);
-        OrderedRuns held = OrderedRuns.of(new OrderedInterval(together.min(), together.max()));
-        return number.carriesOut(held) && held.meet(runs).sameValuesAs(held);
+        WholeNumberRuns held = number.leftBy(left, byName);
+        return number.isHeldAt(held) && held.and(stated).equals(held);
     }
 
     /** What the clauses call {@code number}, which is the name every other reader files it

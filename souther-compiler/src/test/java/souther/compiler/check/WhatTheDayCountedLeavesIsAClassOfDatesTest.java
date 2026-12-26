@@ -3,9 +3,9 @@ package souther.compiler.check;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.numeric.Congruences;
-import souther.compiler.numeric.Count;
-import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.PlacesApart;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
@@ -14,7 +14,6 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,8 +41,7 @@ class WhatTheDayCountedLeavesIsAClassOfDatesTest {
     }
 
     private static DatePartsLeft at(TakenAs.DatePart part, long value) {
-        Endpoint end = Endpoint.inclusive(Count.of(value));
-        return new DatePartsLeft(Map.of(part, new NumericDomain.Bounds(end, end)));
+        return DatePartsLeft.leaving(part, WholeNumberRuns.of(List.of(BigInteger.valueOf(value))));
     }
 
     /** The Sundays that are the thirteenth of their month, from either end of two years. */
@@ -106,7 +104,7 @@ class WhatTheDayCountedLeavesIsAClassOfDatesTest {
                 BigInteger.TWO.pow(70), BigInteger.TWO.pow(80)));
         assertFalse(none.leaveADate());
         assertSame(HeldClass.NO_VALUE,
-                new HeldClass.OfDays(none).within(NumericDomain.Bounds.OPEN));
+                new HeldClass.OfDays(none).within(NumericDomain.Bounds.OPEN, PlacesApart.NONE));
     }
 
     /** Only days of the class are looked at, past a year these do not leave as past any other: one

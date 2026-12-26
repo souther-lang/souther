@@ -66,9 +66,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Today;
-import souther.compiler.numeric.Towards;
 import souther.compiler.numeric.UnheldNumber;
-import souther.compiler.numeric.UsualPlace;
 import souther.compiler.regex.CodeMap;
 import souther.compiler.regex.Language;
 import net.unit8.notation199x.pattern.CodePoints;
@@ -1949,14 +1947,7 @@ public final class Partitions {
             return List.of();   // nothing here reads a number of this position at all
         }
         DeclaredBounds.Values here = own.and(within, HeldClass.NONE);
-        Place held;
-        if (here.isOfAClass()) {
-            List<BigInteger> members = here.members(reading.today(), 1);
-            held = members.isEmpty() ? null : new Count(new BigDecimal(members.getFirst()));
-        } else {
-            held = here.chosen().run().saysNothing() ? null
-                    : inside(here.chosen(), own.carrier(), reading.today());
-        }
+        Place held = here.saysNothing() ? null : here.places(reading.today()).apply(0);
         FixtureTemplate at = held == null ? null
                 : FixtureTemplate.on(own.carrier(), held, ruleSource.symbols().scope()::reach);
         return at == null ? List.of() : List.of(at);
@@ -2060,7 +2051,8 @@ public final class Partitions {
     /** A count the position is left able to hold, or none where what is left of it holds none. */
     private static List<FixtureTemplate> countStandingFor(Carrier carrier, ChosenIn within,
                                                           RuleReadingContext reading) {
-        Place at = inside(within, carrier, reading.today());
+        Place at = new DeclaredBounds.Values(within, null, HeldClass.NONE, carrier)
+                .places(reading.today()).apply(0);
         FixtureTemplate standing = at == null ? null
                 : FixtureTemplate.on(carrier, at, reading.source().symbols().scope()::reach);
         return standing == null ? List.of() : List.of(standing);
@@ -2892,9 +2884,9 @@ public final class Partitions {
         List<FixtureTemplate> offered = new ArrayList<>(Witnesses.distinctValuesOf(type,
                 CompositionBudget.NUMBERS_A_SIDE_IS_BALANCED_FROM.maximum(), limits.held(),
                 limits.admits(), reading, Set.of()).values());
-        for (BigInteger whole : wholeNumbersNear(limits.chosen(),
+        for (Count whole : wholeNumbersNear(limits, reading.today(),
                 CompositionBudget.NUMBERS_A_SIDE_IS_BALANCED_FROM.maximum())) {
-            FixtureTemplate written = writtenNumberAt(type, new BigDecimal(whole), reading);
+            FixtureTemplate written = writtenNumberAt(type, whole.at(), reading);
             if (written != null) {
                 offered.add(written);
             }
@@ -2908,8 +2900,8 @@ public final class Partitions {
                 break;
             }
             if (Counts.writtenIn(each.value()) instanceof Count count
-                    && (limits.values() == null || limits.values().admits(count.exactly()))
-                    && held.has(Value.number(count.at())) && seen.add(count.exactly().key())) {
+                    && limits.holds(count) && held.has(Value.number(count.at()))
+                    && seen.add(count.exactly().key())) {
                 out.add(each);
             }
         }
@@ -2917,34 +2909,23 @@ public final class Partitions {
     }
 
     /**
-     * Whole numbers from the end of {@code chosen} nearest to nought, as many as asked for: upward
-     * from its floor, downward from its ceiling where it has no floor, and from one upward where it
-     * has neither. The floor and the ceiling are the ones the rules place, and any other end only
-     * where one is no number of the run.
+     * Whole numbers {@code limits} leaves, as many as asked for and in the order they are offered
+     * ({@link DeclaredBounds.Values#places}): upward from its floor, downward from its ceiling where
+     * it has no floor, and from one upward where the rules place neither.
      */
-    private static List<BigInteger> wholeNumbersNear(ChosenIn chosen, int many) {
-        List<BigInteger> out = new ArrayList<>();
-        NumericDomain.Bounds placed = chosen.placedByRules();
-        NumericDomain.Bounds range = placed.saysNothing() && !chosen.run().admits(Count.of(1))
-                ? chosen.run() : placed;
-        if (range.min() != null) {
-            ExactRatio low = Count.number(range.min().at()).exactly();
-            if (low.ceiling() instanceof ExactAnswer.Held<BigInteger>(BigInteger first)) {
-                for (int i = 0; i < many; i++) {
-                    out.add(first.add(BigInteger.valueOf(i)));
-                }
-            }
-        } else if (range.max() != null) {
-            ExactRatio high = Count.number(range.max().at()).exactly();
-            if (high.floor() instanceof ExactAnswer.Held<BigInteger>(BigInteger last)) {
-                for (int i = 0; i < many; i++) {
-                    out.add(last.subtract(BigInteger.valueOf(i)));
-                }
-            }
-        } else {
-            for (int i = 1; i <= many; i++) {
-                out.add(BigInteger.valueOf(i));
-            }
+    private static List<Count> wholeNumbersNear(FieldDomains.ConstructionLimits limits, Today today,
+                                                int many) {
+        ChosenIn chosen = limits.chosen();
+        Count one = Count.of(1);
+        if (chosen.placedByRules().saysNothing() && chosen.run().admits(one)) {
+            chosen = chosen.meet(ChosenIn.ofTheRules(
+                    new NumericDomain.Bounds(Endpoint.inclusive(one), null)));
+        }
+        IntFunction<Place> places = new DeclaredBounds.Values(chosen, limits.ordered(),
+                limits.heldTo(), new Carrier.Whole()).places(today);
+        List<Count> out = new ArrayList<>();
+        while (out.size() < many && places.apply(out.size()) instanceof Count at) {
+            out.add(at);
         }
         return out;
     }
@@ -3370,11 +3351,9 @@ public final class Partitions {
      * two decimals there is no next value, so a dense order names the one value inside its range and
      * no more.
      *
-     * <p>Away from the end the range has ({@link #stepped}).
-     *
-     * <p>The rules are read and the range entered once, here, and each index is a step from there. A
-     * caller filling a collection asks for every index up to how many it holds, and none of what is
-     * read depends on which.
+     * <p>The rules are read and the range entered once, here, and each index is the next place from
+     * there ({@link DeclaredBounds.Values#places}). A caller filling a collection asks for every
+     * index up to how many it holds, and none of what is read depends on which.
      */
     static IntFunction<FixtureTemplate> valuesInside(TypeView view, RuleReadingContext reading) {
         DeclaredBounds.Values declared = countedOrder(view, reading);
@@ -3382,35 +3361,11 @@ public final class Partitions {
             return index -> null;
         }
         Carrier carrier = declared.carrier();
-        ChosenIn chosen = declared.chosen();
-        RuleReadingSource source = reading.source();
-        // The values of a class are its members, and what is a step beside one is no value.
-        if (declared.isOfAClass()) {
-            // Asked for twice as many each time they run out, since a caller asks index by index.
-            List<BigInteger> members = new ArrayList<>();
-            return index -> {
-                if (index >= members.size()) {
-                    List<BigInteger> more = declared.members(reading.today(),
-                            Math.max(index + 1, 2 * members.size()));
-                    members.clear();
-                    members.addAll(more);
-                }
-                return index >= members.size() ? null : standing(view, carrier,
-                        new Count(new BigDecimal(members.get(index))), source);
-            };
-        }
-        Place from = inside(chosen, carrier, reading.today());
-        if (from == null) {
-            return index -> null;
-        }
-        if (carrier.spacing() != Granularity.DISCRETE) {
-            FixtureTemplate only = standing(view, carrier, from, source);
-            return index -> index == 0 ? only : null;
-        }
+        boolean steps = carrier.spacing() == Granularity.DISCRETE;
+        IntFunction<Place> places = declared.places(reading.today());
         return index -> {
-            Place at = stepped(chosen.run(), carrier, from, index,
-                    chosen.enteredNear(carrier, reading.today()));
-            return at == null ? null : standing(view, carrier, at, source);
+            Place at = (index > 0 && !steps) ? null : places.apply(index);
+            return at == null ? null : standing(view, carrier, at, reading.source());
         };
     }
 
@@ -3429,51 +3384,6 @@ public final class Partitions {
         }
         DeclaredBounds.Values declared = DeclaredBounds.ofItsValues(view, reading);
         return declared != null && declared.carrier().counts() ? declared : null;
-    }
-
-    /**
-     * The count {@code index} steps from {@code from} on a discrete carrier, away from the one end
-     * {@code range} has, or null where the carrier or the range holds nothing there.
-     *
-     * <p>Away from that end because a range bounded only above is entered at its end, and a step up
-     * from there is a value the rules refuse. On the carrier's grid because a step past the end of
-     * what the carrier holds — the second after the last of the day — is no value.
-     *
-     * <p>And outward from {@code from} where it is where the number is usually near, in a range left
-     * open on a side ({@link Carrier#aPlaceInside}): the {@code index}th place of the range taking
-     * the one above before the one below at each step out, as every outward walk here does. Stepped
-     * one way from there, a range whose far end is before today would hold today's nearest date and
-     * nothing else.
-     */
-    private static Place stepped(NumericDomain.Bounds range, Carrier carrier, Place from,
-                                 int index, UsualPlace usual) {
-        Count origin = Count.number(from);
-        if (usual instanceof UsualPlace.Near near
-                && near.leftOpenIn(range == null ? null : range.min(),
-                        range == null ? null : range.max())) {
-            int reached = 0;
-            for (long away = 0; ; away++) {
-                boolean inside = false;
-                for (Count each : away == 0 ? List.of(origin)
-                        : Arrays.asList(origin.plus(away), origin.minus(away))) {
-                    Place at = each == null ? null : carrier.onTheGrid(each);
-                    if (at != null && holdsCount(range, at)) {
-                        inside = true;
-                        if (reached++ == index) {
-                            return at;
-                        }
-                    }
-                }
-                // A range of a discrete carrier holds every place between two it holds, so one
-                // past which neither side holds a place is one past which none does.
-                if (!inside) {
-                    return null;
-                }
-            }
-        }
-        boolean downwards = range != null && range.min() == null && range.max() != null;
-        Place at = carrier.onTheGrid(downwards ? origin.minus(index) : origin.plus(index));
-        return at != null && holdsCount(range, at) ? at : null;
     }
 
     /**
@@ -3595,8 +3505,8 @@ public final class Partitions {
         Carrier carrier = declared.carrier();
         // Displaced inside the first run, where the first value was chosen: the ends around every
         // run hold the gaps between them, and a value displaced into one is no second value but
-        // one every alternative refuses.
-        Place step = displaced(declared.chosen().meet(limits.runs().getFirst()), carrier,
+        // one every alternative refuses. And in the class the value is held to, for the same reason.
+        Place step = displaced(declared.and(limits.runs().getFirst(), limits.heldTo()),
                 reading.today());
         if (step == null) {
             return base.done();
@@ -3618,10 +3528,8 @@ public final class Partitions {
      * admit there take in, written as the position writes it; or null where it is held to no class,
      * its order counts none, or the run holds no such member.
      *
-     * <p>The members looked at are as many as can all be values the admitted set keeps out, and one
-     * more: a set naming finitely many values it refuses refuses at most that many members, so one
-     * past them is a member it takes. Any other set refuses no member by a value it names, and the
-     * first member is the one.
+     * <p>The first member offered, since the ones no value stands at are none of those. A set naming
+     * the values it is may still hold another and not this one, and what it names is offered below.
      */
     private static FixtureTemplate aMemberOf(TypeView view, RuleReadingContext reading,
                                              FieldDomains.ConstructionLimits limits) {
@@ -3630,45 +3538,29 @@ public final class Partitions {
         if (declared == null || !limits.heldTo().countsOn(declared.carrier())) {
             return null;
         }
-        FieldDomains.ConstructionLimits.ValuesNamed named = limits.valuesNamed();
-        ValueSet admits = named.asASet();
+        ValueSet admits = limits.valuesNamed().asASet();
         // In each run the value may be in, since a member between two of them is one every
         // alternative refuses.
         for (ChosenIn within : limits.runs()) {
-            for (BigInteger each : declared.and(within, limits.heldTo())
-                    .members(reading.today(), named.keptOut() + 1)) {
-                Place at = new Count(new BigDecimal(each));
-                if (declared.carrier().admitted(admits, at)) {
-                    return standing(view, declared.carrier(), at, reading.source());
-                }
+            Place at = declared.and(within, limits.heldTo()).places(reading.today()).apply(0);
+            if (at != null && declared.carrier().admitted(admits, at)) {
+                return standing(view, declared.carrier(), at, reading.source());
             }
         }
         return null;
     }
 
-    /** A second count of a range, or null where the carrier has none to give. */
-    private static Place displaced(ChosenIn chosen, Carrier carrier, Today today) {
-        Place from = inside(chosen, carrier, today);
-        if (from == null) {
-            return null;
-        }
-        Endpoint min = chosen.run().min();
-        Endpoint max = chosen.run().max();
-        if (carrier.spacing() == Granularity.DENSE) {
-            // No smallest step, so the only second count a range names is one inside both its ends —
-            // and the one already on offer is that count where the range is open below.
-            return min == null || max == null || !min.inclusive() ? null
-                    : carrier.somethingInside(Endpoint.exclusive(min.at()), max, Towards.ABOVE,
-                            UsualPlace.NONE);
-        }
-        // The step an element of a collection takes after the first, so a position's second value and
-        // a set's second element are one value.
-        return stepped(chosen.run(), carrier, from, 1, chosen.enteredNear(carrier, today));
-    }
-
-    /** Whether a range holds a count, with no range holding everything. */
-    private static boolean holdsCount(NumericDomain.Bounds range, Place at) {
-        return range == null || range.admits(at);
+    /** A second count of what {@code here} leaves, or null where the carrier has none to give: the
+     *  one an element of a collection takes after the first, so a position's second value and a
+     *  set's second element are one value. */
+    private static Place displaced(DeclaredBounds.Values here, Today today) {
+        Endpoint min = here.chosen().run().min();
+        Endpoint max = here.chosen().run().max();
+        // Where there is no smallest step the only second count a range names is one inside both its
+        // ends — and the one already on offer is that count where the range is open below.
+        return (here.carrier().spacing() == Granularity.DENSE
+                && (min == null || max == null || !min.inclusive())) ? null
+                : here.places(today).apply(1);
     }
 
     /**
@@ -4579,22 +4471,6 @@ public final class Partitions {
                 : new CandidateStrings(within, shortfall);
     }
 
-    /** A count the position holds, or null where it holds none. The ends decide it, so nothing here
-     * reads one of them as a number and loses whether the range reaches it. A value standing for
-     * the range ({@link Carrier#aPlaceInside}), as a date nobody bounded on a side is the date
-     * nearest today. */
-    private static Place inside(ChosenIn within, Carrier carrier, Today today) {
-        Place between = carrier.aPlaceInside(within.run().min(), within.run().max(),
-                within.enteredNear(carrier, today));
-        if (between == null) {
-            return null;
-        }
-        // On the carrier's own grid, and then still inside. A number between two counts it can hold
-        // is not always one of them (see Carrier#onTheGrid).
-        Place held = carrier.onTheGrid(between);
-        return (held != null && within.run().admits(held)) ? held : null;
-    }
-
     /**
      * What a position can offer once everything it ordinarily offers has been refused.
      *
@@ -4632,13 +4508,13 @@ public final class Partitions {
         }
         DeclaredBounds.Values own = DeclaredBounds.ofItsValues(view, reading);
         // Of the ends the rules place: one only the working out puts there is no rule's edge.
-        NumericDomain.Bounds bounds = own == null ? null
-                : own.chosen().meet(within).placedByRules();
+        ChosenIn both = own == null ? null : own.chosen().meet(within);
+        NumericDomain.Bounds bounds = both == null ? null : both.placedByRules();
         // The far end has to be a value the position holds. Where the range stops short of it there
         // is nothing there to hold back, and a dense order has no value beside it to hold back
         // instead — what is inside is already what the first tier offers.
         if (bounds == null || bounds.min() == null || bounds.max() == null
-                || !bounds.max().inclusive()
+                || !both.holds(bounds.max().at())
                 || bounds.max().at().sameAs(bounds.min().at())) {
             return List.of();
         }

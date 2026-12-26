@@ -11,13 +11,17 @@ import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.PlacesApart;
+import souther.compiler.values.Value;
 import souther.compiler.values.ValueSet;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -161,8 +165,15 @@ public sealed interface HeldValues {
                 return true;
             }
             return !(class_ instanceof HeldClass.None) && class_.countsOn(on)
-                    && class_.within(new NumericDomain.Bounds(run.low(), run.high()))
+                    && class_.within(new NumericDomain.Bounds(run.low(), run.high()), keptOut())
                             instanceof HeldClass.NoValue;
+        }
+
+        /** The places of the values the rules keep out, where they name those. */
+        private PlacesApart keptOut() {
+            return named instanceof ValueSet.Cofinite(Set<Value> excluded) ? PlacesApart.of(
+                    excluded.stream().map(on::placeOf).filter(Objects::nonNull).toList())
+                    : PlacesApart.NONE;
         }
 
         private boolean holdsAnything() {

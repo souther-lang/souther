@@ -24,6 +24,7 @@ import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Text;
 import souther.compiler.numeric.Towards;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 import souther.compiler.types.ExpansionLineage;
 import souther.compiler.types.ModelOccurrence;
@@ -37,7 +38,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -72,7 +72,7 @@ class WhatTheDeclarationsHoldAValueToIsOneAnswerTest {
 
     /** A position held to the first of each month. */
     private static final HeldClass FIRST_OF_A_MONTH = new HeldClass.OfDays(
-            new DatePartsLeft(Map.of(TakenAs.DatePart.DAY, onlyAt(1))));
+            DatePartsLeft.leaving(TakenAs.DatePart.DAY, onlyAt(1)));
 
     private static final HeldValues FIRSTS =
             new HeldValues.OfAPosition(DAYS, FIRST_OF_A_MONTH, ValueSet.ANY);
@@ -118,16 +118,16 @@ class WhatTheDeclarationsHoldAValueToIsOneAnswerTest {
         assertEquals(List.of(epochDay("2024-05-01"), epochDay("2024-04-01")),
                 FIRST_OF_A_MONTH.within(new NumericDomain.Bounds(null,
                         Endpoint.inclusive(dayCount("2024-05-15"))), Towards.BELOW, 2).values());
-        HeldClass leapDays = new HeldClass.OfDays(new DatePartsLeft(Map.of(
-                TakenAs.DatePart.DAY, onlyAt(29), TakenAs.DatePart.MONTH, onlyAt(2))));
+        HeldClass leapDays = new HeldClass.OfDays(
+                DatePartsLeft.leaving(TakenAs.DatePart.DAY, onlyAt(29))
+                        .and(DatePartsLeft.leaving(TakenAs.DatePart.MONTH, onlyAt(2))));
         assertEquals(List.of(epochDay("2028-02-29")),
                 leapDays.within(new NumericDomain.Bounds(Endpoint.inclusive(dayCount("2025-01-01")),
                         null), Towards.ABOVE, 1).values());
     }
 
-    private static NumericDomain.Bounds onlyAt(long value) {
-        return new NumericDomain.Bounds(Endpoint.inclusive(Count.of(value)),
-                Endpoint.inclusive(Count.of(value)));
+    private static WholeNumberRuns onlyAt(long value) {
+        return WholeNumberRuns.of(List.of(BigInteger.valueOf(value)));
     }
 
     private static Count dayCount(String iso) {

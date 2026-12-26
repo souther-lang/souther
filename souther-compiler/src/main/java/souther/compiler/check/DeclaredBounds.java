@@ -2,23 +2,34 @@ package souther.compiler.check;
 
 import souther.compiler.core.Core;
 import souther.compiler.inputs.TermPath;
+import souther.compiler.numeric.Count;
 import souther.compiler.numeric.CountDomain;
 import souther.compiler.numeric.Endpoint;
+import souther.compiler.numeric.Granularity;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.OrderedInterval;
+import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.PlacesApart;
 import souther.compiler.numeric.Today;
+import souther.compiler.numeric.UsualPlace;
 import souther.compiler.numeric.ValueTransformation;
 import souther.compiler.semantics.TakenArguments;
 import souther.compiler.semantics.WhereAnOperatorAnswers;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
+import souther.compiler.values.ValueSet;
 
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntFunction;
+import java.util.function.Supplier;
 
 /**
  * What the rules written on a type leave a value of it between, and which of the names it wears
@@ -231,13 +242,17 @@ public final class DeclaredBounds {
      *
      * <p>Not {@link Range}, which is what the rules say and is where their lines are drawn. A value
      * is one the program works the rules out at as well, so this is that range less the values it
-     * stops at, and the class the rules hold the value to.
+     * stops at, the runs the order leaves of it, and the class the rules hold the value to.
+     *
+     * @param ordered the runs the order leaves the value, or null where it leaves no gap between
+     *                the ends of {@code chosen} that a rule was read to say
      */
-    public record Values(ChosenIn chosen, HeldClass heldTo, Carrier carrier) {
+    public record Values(ChosenIn chosen, OrderedRuns ordered, HeldClass heldTo,
+                         Carrier carrier) {
 
         /** The same, of a value something else holds to {@code within} and {@code held}. */
         public Values and(ChosenIn within, HeldClass held) {
-            return new Values(chosen.meet(within), heldTo.and(held), carrier);
+            return new Values(chosen.meet(within), ordered, heldTo.and(held), carrier);
         }
 
         /** Whether the value is held to a class of the numbers {@code carrier} counts. */
@@ -245,11 +260,173 @@ public final class DeclaredBounds {
             return !(heldTo instanceof HeldClass.None) && heldTo.countsOn(carrier);
         }
 
-        /** The members of the class that stand for the run, the first of them first, at most
-         *  {@code most} of them. */
-        public List<BigInteger> members(Today today, int most) {
+        /** Whether nothing here says that a value stands in one place rather than another. */
+        public boolean saysNothing() {
+            return chosen.saysNothing() && ordered == null && !isOfAClass();
+        }
+
+        /** Whether {@code at} is a value that can stand here. */
+        public boolean holds(Place at) {
+            return chosen.holds(at) && (ordered == null || ordered.admits(at))
+                    && (!isOfAClass() || heldTo.holds(at));
+        }
+
+        /**
+         * The places a value is offered at, by index, and null past the last of them.
+         *
+         * <p>The one walk every reader choosing a value here takes: the value standing for the
+         * position is the first of these, a second value is the next, and the elements of a set are
+         * as many as it holds. The first is where the run is entered ({@link
+         * ChosenIn#enteredNear}), and each of the rest is the next one away from there: of the class
+         * where the value is held to one, a step of the order where it has one, and otherwise a
+         * place between the ones before. What no value stands at ({@link ChosenIn#apart}) is stepped
+         * past and never offered, so one of them where the run is entered leaves the next. Of runs
+         * apart, the lowest first, and the next where that one has no more.
+         *
+         * <p>Each index is worked out from the one before, so a caller filling a collection holds on
+         * to what this answers.
+         */
+        public IntFunction<Place> places(Today today) {
+            if (ordered == null) {
+                return placesOfOneRun(today);
+            }
+            List<IntFunction<Place>> runs = ordered.partsOf(chosen.run()).stream()
+                    .map(run -> new Values(chosen.inside(run), null, heldTo, carrier)
+                            .placesOfOneRun(today)).toList();
+            List<Place> found = new ArrayList<>();
+            int[] at = {0, 0};
+            return index -> {
+                while (found.size() <= index && at[0] < runs.size()) {
+                    Place next = runs.get(at[0]).apply(at[1]++);
+                    if (next == null) {
+                        at[0]++;
+                        at[1] = 0;
+                    } else {
+                        found.add(next);
+                    }
+                }
+                return index < found.size() ? found.get(index) : null;
+            };
+        }
+
+        /** {@link #places}, of a value in one run. */
+        private IntFunction<Place> placesOfOneRun(Today today) {
+            List<Place> found = new ArrayList<>();
+            if (isOfAClass()) {
+                // Asked for twice as many each time they run out, since a caller asks index by index,
+                // and not again once fewer came back than were asked for.
+                int[] asked = {0};
+                return index -> {
+                    if (index >= found.size() && found.size() == asked[0]) {
+                        asked[0] = Math.max(index + 1, 2 * asked[0]);
+                        List<Place> more = members(today, asked[0]);
+                        found.clear();
+                        found.addAll(more.subList(0, Math.min(more.size(), asked[0])));
+                    }
+                    return index < found.size() ? found.get(index) : null;
+                };
+            }
+            Place entered = entered(today);
+            if (entered == null) {
+                return index -> null;
+            }
+            Supplier<Place> next = carrier.spacing() == Granularity.DENSE
+                    ? () -> between(entered, found)
+                    : stepsFrom(entered, chosen.enteredNear(carrier, today));
+            return index -> {
+                while (found.size() <= index) {
+                    Place at = next.get();
+                    if (at == null) {
+                        return null;
+                    }
+                    if (!chosen.apart().has(at)) {
+                        found.add(at);
+                    }
+                }
+                return found.get(index);
+            };
+        }
+
+        /** The members of the class that stand for the run, the first of them first: {@code most}
+         *  of them, or as many as there are. */
+        private List<Place> members(Today today, int most) {
             return heldTo.standingIn(chosen.run(), carrier, chosen.enteredNear(carrier, today),
-                    most).values();
+                    most + chosen.apart().count()).notApart(chosen.apart());
+        }
+
+        /** Where the run is entered: a value standing for it ({@link Carrier#aPlaceInside}), as a
+         *  date nobody bounded on a side is the date nearest today, or null where the run holds
+         *  none. */
+        private Place entered(Today today) {
+            Place between = carrier.aPlaceInside(chosen.run().min(), chosen.run().max(),
+                    chosen.enteredNear(carrier, today));
+            if (between == null) {
+                return null;
+            }
+            // On the carrier's own grid, and then still inside. A number between two counts it can
+            // hold is not always one of them (see Carrier#onTheGrid).
+            Place held = carrier.onTheGrid(between);
+            return (held != null && chosen.run().admits(held)) ? held : null;
+        }
+
+        /** The next place on an order with no step: where the run is entered, and past that one
+         *  between the ones taken and the ones no value stands at, above where it is entered before
+         *  below. */
+        private Place between(Place entered, List<Place> taken) {
+            if (taken.isEmpty() && !chosen.apart().has(entered)) {
+                return entered;
+            }
+            PlacesApart tried = chosen.apart().and(PlacesApart.of(taken));
+            Place above = carrier.somewhereInHand(ValueSet.ANY, new OrderedInterval(
+                    Endpoint.exclusive(entered), chosen.run().max()), tried);
+            return above != null ? above : carrier.somewhereInHand(ValueSet.ANY,
+                    new OrderedInterval(chosen.run().min(), chosen.run().max()), tried);
+        }
+
+        /**
+         * The places a step apart from {@code from} on, itself the first of them, away from the one
+         * end the run has, and null past the last the carrier and the run hold. Each is a step from
+         * where the one before was found, so that a caller asking for many walks the run once.
+         *
+         * <p>Away from that end because a run bounded only above is entered at its end, and a step
+         * up from there is a value the rules refuse. On the carrier's grid because a step past the
+         * end of what the carrier holds — the second after the last of the day — is no value.
+         *
+         * <p>And outward from {@code from} where it is where the number is usually near, in a run
+         * left open on a side ({@link Carrier#aPlaceInside}): the one above before the one below at
+         * each step out, as every outward walk here does. Stepped one way from there, a run whose
+         * far end is before today would hold today's nearest date and nothing else.
+         */
+        private Supplier<Place> stepsFrom(Place from, UsualPlace usual) {
+            NumericDomain.Bounds run = chosen.run();
+            Count origin = Count.number(from);
+            boolean outward = usual instanceof UsualPlace.Near near
+                    && near.leftOpenIn(run.min(), run.max());
+            boolean downwards = !outward && run.min() == null && run.max() != null;
+            Deque<Place> waiting = new ArrayDeque<>(List.of(from));
+            long[] away = {0};
+            return () -> {
+                // A run of a discrete carrier holds every place between two it holds, so a step out
+                // that finds none is one past which there is none.
+                if (waiting.isEmpty()) {
+                    away[0]++;
+                    if (!downwards) {
+                        addIfHeld(origin.plus(away[0]), waiting);
+                    }
+                    if (downwards || outward) {
+                        addIfHeld(origin.minus(away[0]), waiting);
+                    }
+                }
+                return waiting.poll();
+            };
+        }
+
+        /** Adds {@code at} to {@code held} where the carrier and the run hold it. */
+        private void addIfHeld(Count at, Deque<Place> held) {
+            Place on = carrier.onTheGrid(at);
+            if (on != null && chosen.run().admits(on)) {
+                held.add(on);
+            }
         }
     }
 
@@ -262,11 +439,12 @@ public final class DeclaredBounds {
         }
         ChosenIn within = ChosenIn.ofTheRules(new NumericDomain.Bounds(stated.min(), stated.max()));
         if (!(view.outermostName() instanceof TypeSymbol.AtModule outermost)) {
-            return new Values(within, HeldClass.NONE, stated.carrier());
+            return new Values(within, null, HeldClass.NONE, stated.carrier());
         }
         FieldDomains.ConstructionLimits itself =
                 FieldDomains.of(outermost, reading).limitsOfTheValue();
-        return new Values(within.meet(itself.chosen()), itself.heldTo(), stated.carrier());
+        return new Values(within.meet(itself.chosen()), itself.ordered(), itself.heldTo(),
+                stated.carrier());
     }
 
     /**

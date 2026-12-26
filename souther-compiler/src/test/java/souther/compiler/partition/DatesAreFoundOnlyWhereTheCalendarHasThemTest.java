@@ -4,12 +4,9 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.check.DatePartsLeft;
 import souther.compiler.numeric.Congruences;
-import souther.compiler.numeric.Count;
 import souther.compiler.numeric.DateTranslation;
-import souther.compiler.numeric.Endpoint;
-import souther.compiler.numeric.ExactRatio;
-import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Rel;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
@@ -107,8 +104,8 @@ class DatesAreFoundOnlyWhereTheCalendarHasThemTest {
                 .equals(left.days().residue())) {
             return false;
         }
-        for (Map.Entry<TakenAs.DatePart, NumericDomain.Bounds> each : left.byPart().entrySet()) {
-            if (!each.getValue().admits(ExactRatio.of(each.getKey().of(date)))) {
+        for (Map.Entry<TakenAs.DatePart, WholeNumberRuns> each : left.byPart().entrySet()) {
+            if (!each.getValue().holds(BigInteger.valueOf(each.getKey().of(date)))) {
                 return false;
             }
         }
@@ -121,8 +118,7 @@ class DatesAreFoundOnlyWhereTheCalendarHasThemTest {
     }
 
     private static DatePartsLeft from(TakenAs.DatePart part, long least) {
-        return new DatePartsLeft(Map.of(part, new NumericDomain.Bounds(
-                Endpoint.inclusive(Count.of(least)), null)));
+        return DatePartsLeft.leaving(part, WholeNumberRuns.one(BigInteger.valueOf(least), null));
     }
 
     private static DatesThatHoldEveryStatement.Answer found(

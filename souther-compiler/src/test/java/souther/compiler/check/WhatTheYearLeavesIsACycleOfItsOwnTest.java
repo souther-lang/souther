@@ -2,15 +2,12 @@ package souther.compiler.check;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.numeric.Count;
-import souther.compiler.numeric.Endpoint;
-import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,11 +27,11 @@ class WhatTheYearLeavesIsACycleOfItsOwnTest {
     }
 
     private static DatePartsLeft ofTheLeapDay(int divisor, int remainder) {
-        Endpoint february = Endpoint.inclusive(Count.of(2));
-        Endpoint twentyNinth = Endpoint.inclusive(Count.of(29));
-        return DatePartsLeft.yearLeaving(divisor, Set.of(remainder)).and(new DatePartsLeft(Map.of(
-                TakenAs.DatePart.MONTH, new NumericDomain.Bounds(february, february),
-                TakenAs.DatePart.DAY, new NumericDomain.Bounds(twentyNinth, twentyNinth))));
+        return DatePartsLeft.yearLeaving(divisor, Set.of(remainder))
+                .and(DatePartsLeft.leaving(TakenAs.DatePart.MONTH,
+                        WholeNumberRuns.of(List.of(BigInteger.TWO))))
+                .and(DatePartsLeft.leaving(TakenAs.DatePart.DAY,
+                        WholeNumberRuns.of(List.of(BigInteger.valueOf(29)))));
     }
 
     @Test

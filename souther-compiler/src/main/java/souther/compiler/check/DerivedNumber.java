@@ -3,10 +3,9 @@ package souther.compiler.check;
 import souther.compiler.inputs.RepresentationBounds;
 import souther.compiler.numeric.Congruences;
 import souther.compiler.numeric.NumericDomain;
-import souther.compiler.numeric.OrderedInterval;
-import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.ValueTransformation;
 import souther.compiler.numeric.WholeForm;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.Arithmetic;
 import souther.compiler.semantics.TakenArguments;
 import souther.compiler.semantics.TakenAs;
@@ -166,14 +165,20 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
      *
      * <p>An atom is a spelling, and the algebra relates two of one number no more than any two: a
      * remainder held to three or more as {@code Int.floorMod(value, 7)} and to three or less as
-     * {@code Int.floorMod(value + 7, 7)} is three. So the number is what its ranges are met under.
+     * {@code Int.floorMod(value + 7, 7)} is three. So the number is what its spellings are met
+     * under.
+     *
+     * <p>As the whole numbers it may be, and not as the ends around them: a value one spelling is
+     * held away from may be the only one another leaves.
      */
-    NumericDomain.Bounds leftBy(NumericDomain<FactSubject> left,
-                                Map<FactSubject, DerivedNumber> spelled) {
-        NumericDomain.Bounds here = NumericDomain.Bounds.OPEN;
+    WholeNumberRuns leftBy(NumericDomain<FactSubject> left,
+                           Map<FactSubject, DerivedNumber> spelled) {
+        WholeNumberRuns here = WholeNumberRuns.EVERY;
         for (Map.Entry<FactSubject, DerivedNumber> each : spelled.entrySet()) {
             if (each.getValue().equals(this)) {
-                here = here.meet(left.boundsOf(each.getKey()));
+                NumericDomain.Bounds ends = left.boundsOf(each.getKey());
+                here = here.and(WholeNumberRuns.between(ends.min(), ends.max())
+                        .without(left.apartAt(each.getKey())));
             }
         }
         return here;
@@ -187,39 +192,32 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
     }
 
     /**
-     * Whether the values {@code range} leaves this number are the values the reading of the
-     * position holds of it ({@link #leaves}), so that a rule leaving it there is carried out whole.
+     * Whether a rule leaving this number at {@code left} is carried out whole by the reading of the
+     * position ({@link #leaves}).
      *
-     * <p>A count of any range is, and so is a part of a date — the days are walked for it. A remainder
-     * is only where the range is one number, since what is held of a value is the one class it leaves
-     * by the divisor: {@code Int.floorMod(value, 7) >= 3} leaves four classes, and held as one of them
-     * or as none it would be a rule read as more or less than it says.
+     * <p>A count of one run is, and so is a part of a date — the days are walked for it. A remainder
+     * is only where one number is left, since what is held of a value is the one class it leaves by
+     * the divisor: {@code Int.floorMod(value, 7) >= 3} leaves four classes, and held as one of them
+     * or as none it would be a rule read as more or less than it says. Several runs are only for a
+     * count whose values are held as the numbers they are: the algebra this is read off holds a
+     * choice between two runs as the ends around them.
      */
-    boolean carriesOut(OrderedInterval range) {
+    boolean carriesOut(WholeNumberRuns left) {
+        if (left.runs().size() != 1) {
+            return !left.isNone() && holdsItsHolesAsRuns();
+        }
         return switch (how()) {
             case TakenAs.HowManyItHolds _, TakenAs.PartOfDate _ -> true;
-            case TakenAs.TheFloorRemainder _ ->
-                    new NumericDomain.Bounds(range.low(), range.high()).holdsOneWholeNumber() != null;
+            case TakenAs.TheFloorRemainder _ -> left.theOneNumber() != null;
             case null, default -> false;
         };
     }
 
-    /**
-     * Whether the values {@code runs} leaves this number are the values the reading of the
-     * position holds of it, so that a rule leaving it there is carried out whole.
-     *
-     * <p>A run is asked as {@link #carriesOut(OrderedInterval)} asks it. Several are carried out
-     * only by a count, whose values are held as the numbers they are: a part of a date and a
-     * remainder are read back as one range or one class.
-     */
-    boolean carriesOut(OrderedRuns runs) {
-        if (runs.holdsNothing()) {
-            return false;
-        }
-        if (runs.isOneRun()) {
-            return carriesOut(runs.hull());
-        }
-        return holdsItsHolesAsRuns();
+    /** Whether the reading of the position holds this number at {@code left} and no wider, where
+     *  that is what the algebra leaves it ({@link #leftBy}): what {@link #carriesOut} says, and a
+     *  part of a date with the numbers it is held away from, which the days are walked for too. */
+    boolean isHeldAt(WholeNumberRuns left) {
+        return carriesOut(left) || (!left.isNone() && partOfTheDate() != null);
     }
 
     /**
@@ -235,15 +233,18 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
     /**
      * The class {@code left} on this number holds the values at {@link #position} to — the same
      * reading {@link #carriesOut} says is whole, beside it so that the two cannot part: a part of the
-     * date left in a range, and a remainder left at one number. None where the range says nothing
-     * or is not one this holds a class for.
+     * date left some of its numbers, and a remainder left one. No value where none is left, and none
+     * where every number is or this holds no class for the ones that are.
      */
-    HeldClass leaves(NumericDomain.Bounds left) {
+    HeldClass leaves(WholeNumberRuns left) {
+        if (left.isNone()) {
+            return HeldClass.NO_VALUE;
+        }
         return switch (how()) {
-            case TakenAs.PartOfDate part when left.min() != null || left.max() != null ->
-                    new HeldClass.OfDays(new DatePartsLeft(Map.of(part.part(), left)));
+            case TakenAs.PartOfDate part when !left.isEvery() ->
+                    new HeldClass.OfDays(DatePartsLeft.leaving(part.part(), left));
             case TakenAs.TheFloorRemainder remainder
-                    when left.holdsOneWholeNumber() instanceof BigInteger residue
+                    when left.theOneNumber() instanceof BigInteger residue
                             && remainder.read(arguments) instanceof BigDecimal divisor
                             && Arithmetic.AFloorRemainder.wholeDivisorOf(divisor)
                                     instanceof BigInteger by ->

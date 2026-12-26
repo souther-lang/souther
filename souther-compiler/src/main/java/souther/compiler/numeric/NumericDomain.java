@@ -127,6 +127,8 @@ public final class NumericDomain<A> {
     private FormReach<A> reach;
     private Systems<A> systems;
     private ProjectionCertification certification;
+    /** The disequalities among the rules ({@link #holes()}); null until asked for. */
+    private List<AffineConstraint.Disequality<A>> holes;
     /** What the equalities of some parts come to together, or empty where there are none to use,
      *  by which parts those are; null until asked for. A table that more than one thread may fill:
      *  what is filled in it is worked out the same by each, and the one that is lost is worked
@@ -1571,6 +1573,71 @@ public final class NumericDomain<A> {
     }
 
     /**
+     * The values the rules hold {@code atom} away from, which {@link #boundsOf(Object)} cannot say:
+     * a range keeps every value between its ends, and one of these between them is a value the atom
+     * never takes.
+     *
+     * <p>Beside the bounds, and asked by whoever asks them for the values themselves — which one to
+     * choose, or whether there is any. A disequality of the atom alone is one of these, and so is
+     * one of several atoms where the rules leave each of the others one number.
+     */
+    public PlacesApart apartAt(A atom) {
+        if (isBottom()) {
+            return PlacesApart.NONE;
+        }
+        List<Place> out = new ArrayList<>();
+        for (AffineConstraint.Disequality<A> hole : holes()) {
+            ExactRatio at = heldAwayFrom(hole, atom);
+            if (at != null && Count.written(at).orNull() instanceof Optional<Count> written
+                    && written.isPresent()) {
+                out.add(written.get());
+            }
+        }
+        return PlacesApart.of(out);
+    }
+
+    /** The disequalities among the rules, picked out the first time they are asked for: a domain is
+     *  asked atom by atom, and most hold none. */
+    private List<AffineConstraint.Disequality<A>> holes() {
+        List<AffineConstraint.Disequality<A>> had = holes;
+        if (had == null) {
+            List<AffineConstraint.Disequality<A>> found = new ArrayList<>();
+            for (AffineConstraint<A> rule : rules()) {
+                if (rule instanceof AffineConstraint.Disequality<A> hole) {
+                    found.add(hole);
+                }
+            }
+            had = List.copyOf(found);
+            holes = had;
+        }
+        return had;
+    }
+
+    /** The number {@code hole} holds {@code atom} away from, or null where it does not weigh the
+     *  atom, where another atom it weighs is left more than one number, and where the number is
+     *  past what the exact arithmetic holds. */
+    private ExactRatio heldAwayFrom(AffineConstraint.Disequality<A> hole, A atom) {
+        Map<A, ExactRatio> weights = hole.form().coefs();
+        ExactRatio weight = weights.get(atom);
+        if (weight == null) {
+            return null;
+        }
+        ExactRatio left = hole.at();
+        for (Map.Entry<A, ExactRatio> each : weights.entrySet()) {
+            if (each.getKey().equals(atom)) {
+                continue;
+            }
+            ExactRatio one = boundsOf(each.getKey()).holdsOneNumber();
+            ExactRatio weighed = one == null ? null : one.times(each.getValue()).orNull();
+            left = weighed == null ? null : left.minus(weighed).orNull();
+            if (left == null) {
+                return null;
+            }
+        }
+        return left.dividedBy(weight).orNull();
+    }
+
+    /**
      * What this domain says about where one atom's values lie, for a reader meeting it with an
      * answer of its own.
      *
@@ -2505,16 +2572,22 @@ public final class NumericDomain<A> {
         }
 
         /**
-         * The one whole number both ends are written at, or null where the range holds more than
-         * one value or an end is no whole number this reads.
+         * The one number both ends are written at, or null where the range holds more than one value
+         * or an end is no number.
          */
-        public BigInteger holdsOneWholeNumber() {
+        public ExactRatio holdsOneNumber() {
             if (min == null || max == null || !min.inclusive() || !max.inclusive()
                     || !(min.at() instanceof Count low) || !(max.at() instanceof Count high)
                     || !low.exactly().equals(high.exactly())) {
                 return null;
             }
-            return low.exactly().wholeOrNull();
+            return low.exactly();
+        }
+
+        /** The one number of {@link #holdsOneNumber} where it is whole, and null otherwise. */
+        public BigInteger holdsOneWholeNumber() {
+            ExactRatio one = holdsOneNumber();
+            return one == null ? null : one.wholeOrNull();
         }
 
         /** The number the lower end stops at, or null where there is no lower end or it stops at

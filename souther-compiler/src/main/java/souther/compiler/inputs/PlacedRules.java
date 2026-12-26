@@ -22,15 +22,20 @@ import souther.compiler.check.Shape;
 import souther.compiler.check.SumCases;
 import souther.compiler.check.Symbols;
 import souther.compiler.check.TypeView;
+import souther.compiler.numeric.Count;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedRuns;
+import souther.compiler.numeric.Place;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.values.AdmissibleSet;
 import souther.compiler.values.StringMachineAnswers;
+import souther.compiler.values.Value;
+import souther.compiler.values.ValueSet;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -372,7 +377,8 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
      *                 shape they are is what says whether there is such a set to be written
      */
     AdmissibleSet admits(TermPath path, souther.compiler.types.Type valuesAt) {
-        AdmissibleSet here = narrowedByWhatItCounts(rules.admits(under(path)), path, valuesAt);
+        AdmissibleSet here = narrowedByWhatItCounts(
+                whereAValueStands(rules.admits(under(path)), path, valuesAt), path, valuesAt);
         TermPath above = alsoAt(path);
         if (above == null) {
             return here;
@@ -394,6 +400,24 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
         return new AdmissibleSet(made.set(), made.gaveUp()
                 ? alsoWidened(read, new AdmissibleSet.Widening.ExactValuesTooCostly())
                 : read);
+    }
+
+    /**
+     * {@code here} without the numbers no value stands at ({@link FieldDomains#apartAt}), where it
+     * says which values are kept out and the position is a number: a value the program stops working
+     * a rule out at is kept out as one a rule names is.
+     */
+    private AdmissibleSet whereAValueStands(AdmissibleSet here, TermPath path, Type valuesAt) {
+        if (!(here.approximation() instanceof ValueSet.Cofinite(Set<Value> excluded))
+                || (valuesAt != Type.Prim.INT && valuesAt != Type.Prim.DECIMAL)) {
+            return here;
+        }
+        Set<Value> keptOut = new LinkedHashSet<>(excluded);
+        for (Place each : rules.bounds().apartAt(under(path)).places()) {
+            keptOut.add(Value.number(Count.number(each).at()));
+        }
+        return keptOut.size() == excluded.size() ? here
+                : new AdmissibleSet(new ValueSet.Cofinite(keptOut), here.completeness());
     }
 
     /**

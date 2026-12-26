@@ -146,19 +146,21 @@ final class DatesThatHoldEveryStatement {
 
     /**
      * What {@code left} leaves each part of the date numbered {@code date}, as statements of the
-     * part: at or above its least whole number and at or below its greatest. An end that names no
-     * whole number a statement holds is left to the class, which every day made is asked of.
+     * part: at or above its least number and at or below its greatest. A number between them the part
+     * is not left, an end no statement holds and a part left no number at all are left to the class,
+     * which every day made is asked of.
      */
     private static List<Statement> statementsOf(DatePartsLeft left, int date) {
         List<Statement> out = new ArrayList<>();
-        left.byPart().forEach((part, bounds) -> {
+        left.byPart().forEach((part, numbers) -> {
+            if (numbers.isNone()) {
+                return;
+            }
             Map<Part, Long> weighed = Map.of(new Part(date, part, DateTranslation.none()), 1L);
-            if (bounds.min() != null && wholeOrNull(bounds.min().wholeAdmitted(true))
-                    instanceof Long least) {
+            if (wholeOrNull(numbers.runs().getFirst().from()) instanceof Long least) {
                 out.add(new Statement(weighed, -least, Rel.GE));
             }
-            if (bounds.max() != null && wholeOrNull(bounds.max().wholeAdmitted(false))
-                    instanceof Long most) {
+            if (wholeOrNull(numbers.runs().getLast().to()) instanceof Long most) {
                 out.add(new Statement(weighed, -most, Rel.LE));
             }
         });

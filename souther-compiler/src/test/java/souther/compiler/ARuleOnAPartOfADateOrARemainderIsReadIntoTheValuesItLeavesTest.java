@@ -150,6 +150,15 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
                 | "below" : (StoppedAtEachThird(1)) -> false
                 | "above" : (StoppedAtEachThird(3)) -> false
 
+            data StoppedAtThree = Int
+                invariant Int.floorMod(0, value - 3) == 0
+
+            behavior onStoppedAtThree : (v: StoppedAtThree) -> Bool
+            let onStoppedAtThree (v) = v.value > 3
+            example onStoppedAtThree
+                | "above" : (StoppedAtThree(4)) -> true
+                | "below" : (StoppedAtThree(2)) -> false
+
             data CapOfThousands = { cap: Int, held: List<Thousands> }
                 invariant List.sum(List.map(.value, held)) == cap
 
@@ -273,6 +282,14 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
                 behavior("onHoledNearNought").partition().rulesWithoutALine().stream()
                         .filter(each -> each.rule() instanceof RuleRef.Invariant)
                         .map(RuleWithoutALine::why).toList());
+    }
+
+    /** One value between others at which the rule cannot be worked out is owed no row, as one a rule
+     *  names is not: the line is drawn at three, and three is the value none stands at. */
+    @Test
+    void noRowIsOwedAtTheOneValueTheRuleCannotBeWorkedOutAt() {
+        assertEquals(Set.of(PointRole.OFF), excludedAt("onStoppedAtThree"));
+        assertEquals(List.of(), behavior("onStoppedAtThree").of(Adequacy.Kind.BOUNDARY_UNMET));
     }
 
     /**
