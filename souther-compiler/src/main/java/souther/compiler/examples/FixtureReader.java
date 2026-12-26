@@ -190,14 +190,10 @@ public final class FixtureReader {
     }
 
     /**
-     * What {@code ended} means for {@code what}, which was being worked out for its value: an abort
-     * of the language is the value not being there. What else generated code is carried as ending
-     * with is the machine failing, and is thrown as that.
+     * What {@code ended} means for {@code what}, which was being worked out for its value: the value
+     * not being there.
      */
     private static FixtureException noValue(InvocationFailure ended, String what) {
-        if (ended.getCause() instanceof Error machine) {
-            throw machine;
-        }
         return new FixtureException(what + " did not produce a value: "
                 + ended.getCause().getMessage());
     }
@@ -1632,13 +1628,13 @@ public final class FixtureReader {
         Decoder<Object, ?> decoder = decoderFor(shape);
         Result<?> result;
         try {
-            result = decoder.decode(raw, net.unit8.raoh.Path.ROOT);
-        } catch (RuntimeException e) {
             // A decoder says what it does not read in its answer, a value of another shape included
             // ({@link #decoderFor}). What it throws is a rule of the type ending while it was worked
             // out, which is read as any generated code ending is.
-            throw noValue(InvocationFailure.ofGeneratedCode(e),
-                    "building a `" + Type.show(type) + "`");
+            result = (Result<?>) InvocationFailure.calling(Type.show(type),
+                    () -> decoder.decode(raw, net.unit8.raoh.Path.ROOT));
+        } catch (InvocationFailure e) {
+            throw noValue(e, "building a `" + Type.show(type) + "`");
         }
         if (result instanceof Ok<?> ok) {
             return ok.value();

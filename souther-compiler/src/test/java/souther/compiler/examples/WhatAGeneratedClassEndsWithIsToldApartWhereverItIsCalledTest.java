@@ -1,0 +1,172 @@
+package souther.compiler.examples;
+
+import net.unit8.raoh.decode.Decoder;
+import org.junit.jupiter.api.Test;
+
+import souther.compiler.ACompiledModel;
+import souther.compiler.Compiler;
+import souther.compiler.ast.Hir;
+import souther.compiler.check.RuleReadings;
+import souther.compiler.check.Sig;
+import souther.compiler.evaluate.RanShort;
+import souther.compiler.execute.BoundaryValues;
+import souther.compiler.execute.ExampleExecution;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
+import souther.compiler.generated.MemoryClassLoader;
+import souther.compiler.jvm.ClassFileImage;
+import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.SoutherJvmAbi;
+import souther.compiler.observe.Shortage;
+import souther.compiler.partition.FixtureTemplate;
+import souther.compiler.query.Compilation;
+import souther.compiler.query.ExampleExecutions;
+import souther.compiler.types.Type;
+import souther.compiler.types.TypeReachName;
+import souther.compiler.types.ValueName;
+import souther.runtime.ConstraintViolation;
+
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.CodeModel;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+/**
+ * A class this compile generated is called to build a value, and to make a value a member of a union
+ * and back. What it ends with there is told apart as it is where a behavior is applied: running short
+ * says nothing of the value, an abort refuses it, and anything else is not about the value at all.
+ *
+ * <p>Held by classes that end so, put in the place of the ones that were generated.
+ */
+class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
+
+    private static final String SOURCE = """
+            module g
+
+            data Code = String
+            data Missing
+
+            behavior load : () -> Code
+            behavior count : () -> Int | Missing
+            """;
+
+    private static final Compilation COMPILED =
+            ACompiledModel.checks(Compilation.ofSource(SOURCE, "Main"));
+
+    private static final ExampleExecution ASKED = ExampleExecutions.of(COMPILED.db(), "g");
+
+    /** Called by the class standing in for the generated codec. Ends as the text it reads names. */
+    public static final class Failing {
+
+        private Failing() {}
+
+        public static Decoder<Object, Object> decoder() {
+            return (raw, _) -> {
+                switch ((String) raw) {
+                    case "the stack" -> throw new StackOverflowError();
+                    case "a rule" -> throw new ConstraintViolation("a rule");
+                    case "the memory" -> throw new OutOfMemoryError();
+                    case "no runtime" -> throw new NoClassDefFoundError("souther/runtime/Sets");
+                    case "an initializer" -> throw new ExceptionInInitializerError(
+                            new NullPointerException());
+                    default -> throw new AssertionError(raw);
+                }
+            };
+        }
+    }
+
+    @Test
+    void aDecoderEndingIsReadAsAnyGeneratedCodeEndingIs() {
+        Type.Ref code = assertInstanceOf(Type.Ref.class, sig("load").outputType());
+        ClassDesc failing = Failing.class.describeConstable().orElseThrow();
+        BoundaryValues values = FixtureReader.constructing(ASKED.forExamples(), ASKED.symbols(),
+                ASKED.sums(), ASKED.kinds(), ASKED.fieldTypes(),
+                with(new GeneratedClass.Codec(new GeneratedClass.Value(code.name())), "decoder",
+                        in -> in.invokestatic(failing, "decoder", MethodTypeDesc.of(
+                                Decoder.class.describeConstable().orElseThrow())).areturn()),
+                getClass().getClassLoader(), ASKED.definitions());
+
+        assertEquals(new BoundaryValues.Built.RanOut(),
+                values.buildAlone(code, reading(code, "the stack")).orElseThrow());
+        assertEquals(new BoundaryValues.Built.RanOut(),
+                values.buildAnswer(sig("load").out(), reading(code, "the stack")));
+        assertInstanceOf(BoundaryValues.Built.Refused.class,
+                values.buildAlone(code, reading(code, "a rule")).orElseThrow());
+        assertThrows(OutOfMemoryError.class,
+                () -> values.buildAlone(code, reading(code, "the memory")));
+        assertThrows(NoClassDefFoundError.class,
+                () -> values.buildAlone(code, reading(code, "no runtime")));
+        assertThrows(GeneratedClassDefect.class,
+                () -> values.buildAlone(code, reading(code, "an initializer")));
+        assertThrows(GeneratedClassDefect.class,
+                () -> values.buildAlone(code, reading(code, "anything else")));
+    }
+
+    /** A stand-in's answer is converted inside a call the evaluated code made, as deep as that is. */
+    @Test
+    void aBridgeCaseTheStackRanOutInIsNotThisCompilersOutputBeingWrong() {
+        ValueName.Behavior count = new ValueName.Behavior("g", "count");
+        Type out = sig("count").outputType();
+        GeneratedClass.BridgeCase bridge = new GeneratedClass.BridgeCase("g",
+                ((Type.Union) out).members().stream()
+                        .filter(each -> !each.name().equals("Missing")).findFirst().orElseThrow());
+
+        assertEquals(Shortage.STACK, assertThrows(RanShort.class,
+                () -> members(with(bridge, ConstantDescs.INIT_NAME, runningOut()))
+                        .asAMember(count, out, 1L)).of());
+        UnionMembers reading = members(with(bridge, "value", runningOut()));
+        Object member = reading.asAMember(count, out, 1L);
+        assertEquals(Shortage.STACK, assertThrows(RanShort.class,
+                () -> reading.asTheValue(count, out, member)).of());
+    }
+
+    private static UnionMembers members(Map<String, ClassFileImage> classes) {
+        return new UnionMembers(new MemoryClassLoader(classes, Failing.class.getClassLoader()),
+                ASKED.kinds(), ASKED.sums());
+    }
+
+    private static Consumer<CodeBuilder> runningOut() {
+        ClassDesc error = StackOverflowError.class.describeConstable().orElseThrow();
+        return in -> in.new_(error).dup()
+                .invokespecial(error, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).athrow();
+    }
+
+    /** The classes of the model, with {@code method} of {@code of} doing {@code instead}. */
+    private static Map<String, ClassFileImage> with(GeneratedClass of, String method,
+                                                    Consumer<CodeBuilder> instead) {
+        Map<String, ClassFileImage> classes = new HashMap<>(Compiler.compile(SOURCE));
+        classes.computeIfPresent(SoutherJvmAbi.nameOf(of).binaryName(), (_, image) -> {
+            ClassFile files = ClassFile.of();
+            return ClassFileImage.of(files.transformClass(files.parse(image.bytes()),
+                    ClassTransform.transformingMethods(
+                            each -> each.methodName().equalsString(method),
+                            (built, part) -> {
+                                if (part instanceof CodeModel) {
+                                    built.withCode(instead);
+                                } else {
+                                    built.with(part);
+                                }
+                            })));
+        });
+        return classes;
+    }
+
+    private static Sig sig(String behavior) {
+        return COMPILED.signatures("g").get(behavior);
+    }
+
+    private static Hir.Expr reading(Type.Ref code, String text) {
+        return FixtureTemplate.newtype(assertInstanceOf(TypeReachName.Written.class,
+                        RuleReadings.of(COMPILED, "g").symbols().scope().reach(code.name())),
+                FixtureTemplate.string(text)).value();
+    }
+}

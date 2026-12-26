@@ -90,12 +90,8 @@ final class UnionMembers {
         String carried = answered.getClass().getName();
         for (String bridge : bridgeNames.computeIfAbsent(behavior, _ -> named(behavior, out))) {
             if (bridge.equals(carried)) {
-                try {
-                    return answered.getClass().getMethod("value").invoke(answered);
-                } catch (ReflectiveOperationException e) {
-                    throw new GeneratedClassDefect("the bridge case " + carried
-                            + " has no `value` to read", e);
-                }
+                return InvocationFailure.calling(carried,
+                        () -> answered.getClass().getMethod("value").invoke(answered));
             }
         }
         return answered;
@@ -161,12 +157,8 @@ final class UnionMembers {
             }
             for (Bridge bridge : bridges) {
                 if (bridge.holds().isInstance(value)) {
-                    try {
-                        return bridge.made().newInstance(value);
-                    } catch (ReflectiveOperationException e) {
-                        throw new GeneratedClassDefect("the bridge case "
-                                + bridge.made().getName() + " did not take the value it holds", e);
-                    }
+                    return InvocationFailure.calling(bridge.made().getName(),
+                            () -> bridge.made().newInstance(value));
                 }
             }
             throw new GeneratedClassDefect(value + " is no member of " + union.getName()

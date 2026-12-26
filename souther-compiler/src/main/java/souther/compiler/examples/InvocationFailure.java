@@ -50,14 +50,20 @@ public final class InvocationFailure extends RuntimeException implements Generat
      * <p>The one place that says the code was this compile's own, which is what makes anything a
      * program cannot end with this compiler's output failing: raised here, as {@link
      * GeneratedCodeEnding#rejectDefect} does, and not carried as something the applied code ended
-     * with. So what is carried from here is an abort of the language or the machine failing.
+     * with. The runtime being absent is raised as the link failure it is, for whoever can go on
+     * without it. So what is carried from here is an abort of the language, or what a stand-in the
+     * code called was already said to have ended with.
      */
     public static InvocationFailure ofGeneratedCode(Throwable cause) {
         GeneratedCodeEnding.rejectDefect(cause);
+        if (cause instanceof LinkageError absent) {
+            EvaluationContext.passOn(absent);
+            throw absent;
+        }
         return new InvocationFailure(cause);
     }
 
-    /** A reflective call of what this compile generated. */
+    /** A call of what this compile generated, reflective or not. */
     @FunctionalInterface
     public interface Call {
 
@@ -67,15 +73,18 @@ public final class InvocationFailure extends RuntimeException implements Generat
     /**
      * What {@code call} answers, where what it calls is {@code generated}, this compile's own.
      *
-     * <p>What it ends with goes out as {@link #ofGeneratedCode} carries it. A call that could not be
-     * made is not the code ending: it was generated to be called this way, so that is this
-     * compiler's output not being what it was made as.
+     * <p>What it ends with goes out as {@link #ofGeneratedCode} carries it, thrown through a
+     * reflective call or as it was. A call that could not be made is not the code ending: it was
+     * generated to be called this way, so that is this compiler's output not being what it was made
+     * as.
      */
     public static Object calling(String generated, Call call) {
         try {
             return call.make();
         } catch (InvocationTargetException ended) {
             throw ofGeneratedCode(ended.getCause());
+        } catch (RuntimeException | Error ended) {
+            throw ofGeneratedCode(ended);
         } catch (ReflectiveOperationException e) {
             throw new GeneratedClassDefect("`" + generated + "` could not be called", e);
         }

@@ -269,13 +269,9 @@ final class GeneratedImplementation implements Answerer {
                               Function<Object[], Object> answers) {
         GeneratedClass.BehaviorInterface baseClass = new GeneratedClass.BehaviorInterface(
                 dependency.module(), dependency.name());
-        try {
-            Class<?> standIn = loader.define(BehaviorStandIns.nameOf(baseClass).binaryName(),
-                    () -> BehaviorStandIns.imageOf(baseClass, base).bytes());
-            return standIn.getConstructor(Function.class).newInstance(answers);
-        } catch (ReflectiveOperationException | IllegalArgumentException e) {
-            throw new GeneratedClassDefect("the subclass standing in for `" + dependency
-                    + "` could not be made", e);
-        }
+        String name = BehaviorStandIns.nameOf(baseClass).binaryName();
+        return InvocationFailure.calling(name, () -> loader
+                .define(name, () -> BehaviorStandIns.imageOf(baseClass, base).bytes())
+                .getConstructor(Function.class).newInstance(answers));
     }
 }

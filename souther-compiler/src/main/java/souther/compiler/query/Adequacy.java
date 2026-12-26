@@ -5055,6 +5055,13 @@ public final class Adequacy {
     private static AnswersForARule answering(Db db, String module, String behavior,
                                              souther.compiler.partition.MeasuredInput subject,
                                              FixturesAtTheBoundary building) {
+        return answering(db, module, behavior, subject,
+                answered -> checkOfAnAnswer(building, answered));
+    }
+
+    /** The same, every value composed being put through what {@code checking} says of its type. */
+    static AnswersForARule answering(Db db, String module, String behavior, MeasuredInput subject,
+                                     Function<BoundaryOutput, Generator.CandidateCheck> checking) {
         RequiredDependencies requires = RequiredDependencies.of(db, module, behavior);
         // What the module states for its dependencies, which is the environment a row is composed
         // inside. Absent where resolution did not reach the blocks, and a row composed as though
@@ -5062,8 +5069,7 @@ public final class Adequacy {
         FakeTables blocks = db.ask(new Names.FakeTables(module)).value();
         return requires == null || blocks == null ? null
                 : new AnswersForARule(requires, standingForEach(db, module, subject, requires),
-                        blocks, mostValuesOfParameters(db, module, requires),
-                        answered -> checkOfAnAnswer(building, answered));
+                        blocks, mostValuesOfParameters(db, module, requires), checking);
     }
 
     /**

@@ -19,7 +19,6 @@ import souther.compiler.examples.RowTrial;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.ExampleExecution;
 import souther.compiler.execute.RowTrials;
-import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.SoutherJvmAbi;
@@ -284,9 +283,8 @@ public final class JvmProgramExecution implements ProgramExecution {
     /** Throws where {@code failure} is a check generated wrongly: one that does not link, or one
      *  that ended with what no program ends with. */
     private static void rejectDefect(Throwable failure) {
-        GeneratedLinkage.rejectDefect(failure);
-        if (failure instanceof InvocationTargetException ended) {
-            GeneratedCodeEnding.rejectDefect(ended.getCause());
+        if (failure instanceof LinkageError || failure instanceof InvocationTargetException) {
+            GeneratedCodeEnding.rejectDefect(failure);
         }
     }
 

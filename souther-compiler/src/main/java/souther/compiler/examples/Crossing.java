@@ -174,7 +174,7 @@ final class Crossing {
             @SuppressWarnings("unchecked")
             Decoder<Object, ?> decoder = (Decoder<Object, ?>) factory;
             read = decoder.decode(neutral, Path.ROOT);
-        } catch (ClassCastException | LinkageError e) {
+        } catch (RuntimeException | Error e) {
             throw new ImplementationNotReached("`" + type.name() + "`'s decoder could not be run in"
                     + " the classes the implementation was built against: " + e, e);
         }

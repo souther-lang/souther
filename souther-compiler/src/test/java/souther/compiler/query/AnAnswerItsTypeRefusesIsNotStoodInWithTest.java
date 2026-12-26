@@ -3,21 +3,19 @@ package souther.compiler.query;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
-import souther.compiler.check.BoundaryOutput;
 import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.AnswersStoodIn;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.StoodInAnswer;
-import souther.compiler.types.LeafScalar;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * What a row stands a dependency in with is a value the dependency could have answered: one its
@@ -87,20 +85,31 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
                     depends on load
                 let find (load) = load()
                 """);
-        List<BoundaryOutput> looked = new ArrayList<>();
-        AnswersForARule answers = new AnswersForARule(RequiredDependencies.of(db, "m", "find"),
-                Map.of(), db.ask(new Names.FakeTables("m")).value(), Map.of(), answered -> {
-                    looked.add(answered);
-                    return Generator.CandidateCheck.refusing((_, _) -> Optional.of("refused"));
-                });
+        List<String> refused = new ArrayList<>();
+        AnswersForARule answers = Adequacy.answering(db, "m", "find",
+                Adequacy.subjectOf(db, "m", "find"),
+                answered -> Generator.CandidateCheck.refusing((_, candidate) -> {
+                    refused.add(answered + " " + candidate.text());
+                    return Optional.of("refused");
+                }));
 
-        for (int point = 0; point < 2; point++) {
-            List<AnswersStoodIn> came = new ArrayList<>();
-            answers.of(AnswersDemanded.NOTHING).forEach(each -> came.add(each.outcome()));
-            assertEquals(List.of(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
-                    .Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY)), came);
-        }
-        assertEquals(List.of(new BoundaryOutput.Scalar(LeafScalar.INT)), looked);
+        assertEquals(NOTHING_FOUND, came(answers));
+        List<String> atTheFirst = List.copyOf(refused);
+        assertFalse(atTheFirst.isEmpty(), "a value was written and refused");
+
+        assertEquals(NOTHING_FOUND, came(answers));
+        assertEquals(atTheFirst, refused, "looked for once");
+    }
+
+    private static final List<AnswersStoodIn> NOTHING_FOUND = List.of(
+            new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination.Reason
+                    .NOTHING_STANDS_IN_FOR_A_DEPENDENCY));
+
+    /** What a row at one point is stood in with, where nothing is asked of the dependencies. */
+    private static List<AnswersStoodIn> came(AnswersForARule answers) {
+        List<AnswersStoodIn> came = new ArrayList<>();
+        answers.of(AnswersDemanded.NOTHING).forEach(each -> came.add(each.outcome()));
+        return came;
     }
 
     private static String written(List<StoodInAnswer> answers) {

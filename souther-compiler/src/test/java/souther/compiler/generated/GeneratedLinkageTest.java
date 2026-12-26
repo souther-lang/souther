@@ -14,6 +14,7 @@ import souther.runtime.OutOfRoom;
 
 import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -74,11 +75,11 @@ class GeneratedLinkageTest {
                 new NoClassDefFoundError("souther/runtime/Sets"))));
     }
 
-    /** An initializer that threw is the evaluated code failing; what it failed with is its cause. */
+    /** An initializer that failed is not the class failing to link, unless its cause is. */
     @Test
     void anInitializerThatThrewIsReadByItsCause() {
         assertDoesNotThrow(() -> GeneratedLinkage.rejectDefect(
-                new ExceptionInInitializerError(new IllegalStateException("a value that does not hold"))));
+                new ExceptionInInitializerError(new IllegalStateException("what it threw"))));
         assertDoesNotThrow(() -> GeneratedLinkage.rejectDefect(new InvocationTargetException(
                 new ExceptionInInitializerError(new StackOverflowError()))));
         assertThrows(GeneratedLinkage.GeneratedClassDefect.class, () -> GeneratedLinkage.rejectDefect(
@@ -127,8 +128,24 @@ class GeneratedLinkageTest {
 
         ConstraintViolation abort = new ConstraintViolation("a rule");
         assertSame(abort, InvocationFailure.ofGeneratedCode(abort).getCause());
-        assertDoesNotThrow(() -> InvocationFailure.ofGeneratedCode(
-                new NoClassDefFoundError("Could not initialize class repro.Values")));
+    }
+
+    /** What no reader of a carrier can make anything of is raised to whoever can, whichever way the
+     *  code was called. */
+    @Test
+    void theHostNotBeingAbleToRunTheCodeIsNotSomethingItEndedWith() {
+        for (Error each : List.of(new OutOfMemoryError(),
+                new NoClassDefFoundError("souther/runtime/Sets"))) {
+            assertSame(each, assertThrows(each.getClass(), () -> InvocationFailure.calling("x", () -> {
+                throw each;
+            })));
+            assertSame(each, assertThrows(each.getClass(), () -> InvocationFailure.calling("x", () -> {
+                throw new InvocationTargetException(each);
+            })));
+        }
+        OutOfMemoryError memory = new OutOfMemoryError();
+        assertSame(memory, assertThrows(OutOfMemoryError.class, () -> new InvocationFailure(memory)),
+                "nor is it something a supplied implementation ended with");
     }
 
     /** A carrier found above a defect is not what hides it: the walk goes outward in. */
@@ -199,16 +216,13 @@ class GeneratedLinkageTest {
     @Test
     void onlyTheRuntimeBeingAbsentLetsACatchGoOn() {
         assertDoesNotThrow(() -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(
-                new InvocationTargetException(new NoClassDefFoundError("souther/runtime/Sets"))));
+                new NoClassDefFoundError("souther/runtime/Sets")));
 
         ExceptionInInitializerError initializer = new ExceptionInInitializerError(
                 new IllegalStateException("a static that did not hold"));
-        IllegalStateException raised = assertThrows(IllegalStateException.class,
-                () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(initializer));
-        assertSame(initializer, raised.getCause(), "what the initializer threw is kept");
-
-        assertThrows(IllegalStateException.class, () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(
-                new NoClassDefFoundError("Could not initialize class repro.Values")));
+        assertSame(initializer, assertThrows(GeneratedLinkage.GeneratedClassDefect.class,
+                () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(initializer)).getCause(),
+                "what the initializer threw is kept");
         assertThrows(GeneratedLinkage.GeneratedClassDefect.class,
                 () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(new VerifyError("x")));
         assertThrows(RanShort.class, () -> EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(
