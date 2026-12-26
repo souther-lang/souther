@@ -2699,9 +2699,9 @@ public final class FieldDomains {
         }
         Map<FactSubject, TakenAs.DatePart> parts = partsTakenOf(place);
         Set<FactSubject> remainders = remaindersTheClassHolds(place);
-        // A remainder of a number made of the date is of every date over the whole numbers, and a
-        // date the program stops at working that number out is no value.
-        if (!remainders.isEmpty() && !workedOutAtEveryValueOf(place)) {
+        // A rule on a number made of the date is held over the whole numbers, and a date the program
+        // stops at working that number out is no value.
+        if (!workedOutAtEveryValueOf(place)) {
             return DateRules.NOT_WHOLE;
         }
         Set<FactSubject> held = rangedOfTheValue();
@@ -2777,12 +2777,13 @@ public final class FieldDomains {
     }
 
     /** Whether every rule is shown to be worked out at each value the rules leave {@code place}:
-     *  all a run needs of the numbers to work one out was read, and what it needs of the place
-     *  holds wherever the rules leave it. */
+     *  all a run needs of the numbers to work one out was read, and what it needs of the place, or
+     *  of a number made of it, holds wherever the rules leave them. */
     private boolean workedOutAtEveryValueOf(FactSubject place) {
         return readings.stream().flatMap(reading -> reading.workedOut().values().stream())
                 .allMatch(needs -> needs.read() && needs.asked().stream()
-                        .filter(each -> each.atoms().contains(place))
+                        .filter(each -> each.atoms().stream().anyMatch(
+                                atom -> mentions(atom.identity(), place.identity())))
                         .allMatch(each -> constraints.numbers()
                                 .provenByTheBoxAndItsDifferences(each.form(), each.rel())));
     }

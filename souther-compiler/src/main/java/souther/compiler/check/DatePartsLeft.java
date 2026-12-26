@@ -270,7 +270,8 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
      * that went a whole cycle of the class beyond the last day it met has met every combination of
      * the parts there is ({@link #cyclesBeforeTheClassRepeats}), so it ends there and says it left
      * none. A class whose cycle is longer than a walk goes ({@link #mostDaysUnmet}) is walked no
-     * further than that, and says it left some, for the days past it are not met.
+     * further than that, and says it left some unless fewer of the rules leave none there
+     * ({@link #someMayBeLeft}), for the days past it are not met.
      *
      * @param from the day the walk starts at, or null for the calendar's end on that side
      * @param to   the day it goes no further than, or null for the calendar's end on that side
@@ -334,11 +335,31 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
             }
             unmet += Math.abs(next - day);
             if (unmet > unmetToTheEnd) {
-                return new Walked(out, !wholeClass);
+                return new Walked(out, !wholeClass
+                        && someMayBeLeft(BigInteger.valueOf(next), BigInteger.valueOf(end), upward));
             }
             day = next;
         }
         return new Walked(out, false);
+    }
+
+    /**
+     * Whether the days from {@code from} to {@code to}, which a walk stopped short of, may hold one
+     * of these: not where the days left by fewer of the rules hold none there. What the parts are
+     * left comes round sooner than what the day or the year is held to divide does, so a walk that
+     * is too short for all of them together may be long enough to show the parts leave nothing.
+     */
+    private boolean someMayBeLeft(BigInteger from, BigInteger to, boolean upward) {
+        DatePartsLeft wider;
+        if (!days.equals(EVERY_DAY)) {
+            wider = new DatePartsLeft(byPart, yearsLeave, EVERY_DAY);
+        } else if (!yearsLeave.isEmpty()) {
+            wider = new DatePartsLeft(byPart, Map.of(), EVERY_DAY);
+        } else {
+            return true;
+        }
+        Walked walked = wider.walk(from, to, upward, 1);
+        return !walked.days().isEmpty() || walked.leftSome();
     }
 
     /** The nearest year an end of {@code years} admits, inside the calendar, or null where the end

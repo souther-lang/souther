@@ -1673,11 +1673,11 @@ final class Terms {
         }
         int divisorAt = divides.getAsInt();
         LinearForm<FactSubject> by = affineOf(args.get(divisorAt), side.at());
-        BigInteger divisor = by == null || !by.coefs().isEmpty() ? null
+        BigInteger divisor = (by == null || !by.coefs().isEmpty()) ? null
                 : by.constant().wholeOrNull();
         LinearForm<FactSubject> over = affineOf(args.get(1 - divisorAt), side.at());
         WholeForm<FactSubject> dividend = over == null ? null : over.overWholeNumbers();
-        return divisor == null || divisor.signum() == 0 || dividend == null ? null
+        return (divisor == null || divisor.signum() == 0 || dividend == null) ? null
                 : new RemainderOfAForm<>(operation, divisorAt, dividend, divisor);
     }
 

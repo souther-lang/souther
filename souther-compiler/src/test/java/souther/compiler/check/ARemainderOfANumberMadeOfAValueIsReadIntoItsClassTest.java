@@ -164,6 +164,33 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
                 "Int.floorMod(" + days + ", 7) >= 1").rulesOfTheDateAt(VALUE));
     }
 
+    /** A year weighed past what an {@code Int} holds stops the program at most dates, whether or
+     *  not a remainder is held beside it; a year weighed inside one stops it at none. */
+    @Test
+    void aPartWeighedPastAnIntIsNotTheWholeOfWhatItsRuleSays() {
+        String sundays = "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 7) == 0";
+        String past = "Date.year(value) * 10000000000000000 >= 0";
+        String inside = "Date.year(value) * 12 >= 0";
+        for (String clause : List.of(past, sundays + " && " + past)) {
+            assertInstanceOf(DateRules.NotWhole.class,
+                    read("Date", clause).rulesOfTheDateAt(VALUE), clause);
+        }
+        for (String clause : List.of(inside, sundays + " && " + inside)) {
+            assertInstanceOf(DateRules.Whole.class,
+                    read("Date", clause).rulesOfTheDateAt(VALUE), clause);
+        }
+    }
+
+    /** A divisor of nought is no divisor: the rule leaves the value no class, and is not said to be
+     *  read whole. */
+    @Test
+    void aDivisorOfNoughtHoldsTheValueToNoClass() {
+        FieldDomains read = read("Date",
+                "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 0) == 0");
+        assertInstanceOf(HeldClass.None.class, read.classAt(VALUE));
+        assertInstanceOf(DateRules.NotWhole.class, read.rulesOfTheDateAt(VALUE));
+    }
+
     /** A remainder of two places leaves each of them every value it had. */
     @Test
     void aRemainderOfTwoPlacesIsOfNeither() {

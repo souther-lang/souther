@@ -97,8 +97,9 @@ public sealed interface ValueTransformation {
      *  says, which is none where it is the value itself. */
     static ValueTransformation ofWholeNumber(BigInteger weight, BigInteger constant,
                                              Counted counted) {
-        return counted == Counted.WHOLE_NUMBER && weight.equals(BigInteger.ONE)
-                && constant.signum() == 0 ? NONE : new WholeNumberMade(weight, constant, counted);
+        boolean theValueItself = counted == Counted.WHOLE_NUMBER && weight.equals(BigInteger.ONE)
+                && constant.signum() == 0;
+        return theValueItself ? NONE : new WholeNumberMade(weight, constant, counted);
     }
 
     /** The translation of a date this is, which is none where the value is taken as it stands. A
