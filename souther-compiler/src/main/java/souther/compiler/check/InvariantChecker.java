@@ -1145,15 +1145,20 @@ public final class InvariantChecker {
         Coordinates numbers = c.coordinatesOf(atoms, keys, held, typeAt,
                 k.numbers().atomsSpokenOf());
         // What the rules leave, with the ends in: a leaf that asks nothing more of it is worked out
-        // at every value there is.
-        Known evaluated = k;
-        for (NumericConstraint end : ends) {
-            evaluated = evaluated.taking(end.form(), end.rel(), Known.Held.OF_THE_VALUE,
-                    c.terms.spacesOf(end.form()));
-        }
-        Known insideTheEnds = evaluated;
+        // at every value there is. Made when the first leaf asks, which only a leaf about a number
+        // an operation answers does.
+        Known asRead = k;
+        Known[] insideTheEnds = {null};
         BiPredicate<Core, Denotations> workedOutWhole = (leaf, reads) -> {
-            WorkingOutNeeds more = c.completion.workedOut(leaf, insideTheEnds, reads);
+            if (insideTheEnds[0] == null) {
+                Known evaluated = asRead;
+                for (NumericConstraint end : ends) {
+                    evaluated = evaluated.taking(end.form(), end.rel(), Known.Held.OF_THE_VALUE,
+                            c.terms.spacesOf(end.form()));
+                }
+                insideTheEnds[0] = evaluated;
+            }
+            WorkingOutNeeds more = c.completion.workedOut(leaf, insideTheEnds[0], reads);
             return more.read() && more.asked().isEmpty();
         };
         // One reader for this value's positions, used over however many clauses reach it, and

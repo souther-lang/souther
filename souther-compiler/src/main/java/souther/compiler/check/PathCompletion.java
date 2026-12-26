@@ -5,6 +5,7 @@ import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
+import souther.compiler.numeric.NumbersReached;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Rel;
 import souther.compiler.reach.WhatMayStopARun;
@@ -18,6 +19,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Whether one evaluation can answer, under what is known where it stands.
@@ -277,7 +280,8 @@ final class PathCompletion {
             case WhereAnOperatorAnswers.Everywhere _ -> true;
             case WhereAnOperatorAnswers.WhereItsExactValueIsHeld(var least, var greatest) ->
                     (e instanceof Core.Binary product && product.op() == BinOp.MUL)
-                            ? heldWherever(product, least, greatest, k, at)
+                            ? heldWherever(product, least, greatest,
+                                    _ -> k.numbers(), at)
                             : operated.form() != null;
             case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ -> operated.form() != null;
             // The answer of a construction, which this is not asked of: what a run past it holds
@@ -289,11 +293,14 @@ final class PathCompletion {
 
     /**
      * Whether {@code product} comes to a number from {@code least} to {@code greatest} wherever
-     * {@code k} holds: a scalar multiple is a form, read by {@link #past} as any form is, and a
-     * product of two values is read where the ends each is held to keep every product inside.
+     * {@code numbers} hold: a scalar multiple is a form, read by {@link #past} as any form is, and
+     * a product of two values is read where the ends each is held to keep every product inside.
+     *
+     * @param numbers what holds of the positions a question is about
      */
     private boolean heldWherever(Core.Binary product, BigInteger least, BigInteger greatest,
-                                 Known k, Denotations at) {
+                                 Function<Set<FactSubject>, NumericDomain<FactSubject>> numbers,
+                                 Denotations at) {
         LinearForm<FactSubject> left = terms.affineOf(product.left(), at);
         LinearForm<FactSubject> right = terms.affineOf(product.right(), at);
         if (left == null || right == null) {
@@ -302,8 +309,8 @@ final class PathCompletion {
         if (left.coefs().isEmpty() || right.coefs().isEmpty()) {
             return true;
         }
-        NumericDomain.Bounds of = k.numbers().boundsOf(left);
-        NumericDomain.Bounds by = k.numbers().boundsOf(right);
+        NumericDomain.Bounds of = numbers.apply(left.coefs().keySet()).boundsOf(left);
+        NumericDomain.Bounds by = numbers.apply(right.coefs().keySet()).boundsOf(right);
         List<ExactRatio> ends = new ArrayList<>();
         for (Endpoint one : new Endpoint[] {of.min(), of.max()}) {
             for (Endpoint other : new Endpoint[] {by.min(), by.max()}) {
@@ -331,13 +338,8 @@ final class PathCompletion {
      * gets past and never under-reads it.
      */
     private Known answering(Operated operated, Known k) {
-        return taking(asked(operated, k), k);
-    }
-
-    /** {@code k} with {@code asked} taken in as holding on the path. */
-    private Known taking(List<NumericConstraint> asked, Known k) {
         Known out = k;
-        for (NumericConstraint one : asked) {
+        for (NumericConstraint one : asked(operated, k.numbers())) {
             out = out.taking(one.form(), one.rel(), Known.Held.ON_THE_PATH,
                     terms.spacesOf(one.form()));
         }
@@ -346,10 +348,11 @@ final class PathCompletion {
 
     /**
      * What {@link #answering} takes in, as relations: the operands where the operator answers, less
-     * what {@code k} already holds. Each is checked against {@code k} and not against the ones
+     * what {@code numbers} already hold. Each is checked against those and not against the ones
      * before it, which are the same operator's other end.
      */
-    private List<NumericConstraint> asked(Operated operated, Known k) {
+    private static List<NumericConstraint> asked(Operated operated,
+                                                 NumericDomain<FactSubject> numbers) {
         LinearForm<FactSubject> form = operated.form();
         if (form == null) {
             return List.of();
@@ -357,7 +360,7 @@ final class PathCompletion {
         // What holds already is not taken again, so a run past an operator that answers wherever
         // it is reached holds what it held — and the same state.
         if (operated.where() instanceof WhereAnOperatorAnswers.WhereTheDivisorIsNotNought) {
-            return k.numbers().entails(form, Rel.NE) ? List.of()
+            return numbers.entails(form, Rel.NE) ? List.of()
                     : List.of(new NumericConstraint(form, Rel.NE));
         }
         if (!(operated.where() instanceof WhereAnOperatorAnswers.WhereItsExactValueIsHeld(
@@ -367,12 +370,12 @@ final class PathCompletion {
         List<NumericConstraint> out = new ArrayList<>();
         if (form.minus(LinearForm.constant(ExactRatio.of(greatest)))
                 instanceof ExactAnswer.Held<LinearForm<FactSubject>>(var above)
-                && !k.numbers().entails(above, Rel.LE)) {
+                && !numbers.entails(above, Rel.LE)) {
             out.add(new NumericConstraint(above, Rel.LE));
         }
         if (form.minus(LinearForm.constant(ExactRatio.of(least)))
                 instanceof ExactAnswer.Held<LinearForm<FactSubject>>(var below)
-                && !k.numbers().entails(below, Rel.GE)) {
+                && !numbers.entails(below, Rel.GE)) {
             out.add(new NumericConstraint(below, Rel.GE));
         }
         return Collections.unmodifiableList(out);
@@ -399,32 +402,31 @@ final class PathCompletion {
     WorkingOutNeeds workedOut(Core leaf, Known k, Denotations at) {
         List<NumericConstraint> asked = new ArrayList<>();
         boolean[] read = {true};
-        workedOut(leaf, k, at, asked, read);
+        workedOut(leaf, new NumbersReached<>(k.numbers()), at, asked, read);
         return new WorkingOutNeeds(asked, read[0]);
     }
 
-    /** The same, adding to {@code asked} and clearing {@code read[0]}, and answering what holds past
-     *  {@code e}. */
-    private Known workedOut(Core e, Known k, Denotations at, List<NumericConstraint> asked,
-                            boolean[] read) {
+    /** The same, adding to {@code asked} and clearing {@code read[0]}, and leaving {@code past}
+     *  what holds past {@code e}. */
+    private void workedOut(Core e, NumbersReached<FactSubject> past, Denotations at,
+                           List<NumericConstraint> asked, boolean[] read) {
         Core bare = Core.withoutStanding(e);
-        Known past = k;
         switch (bare) {
             case Core.Binary binary when binary.op().stopsWhenItsAnswerIsSettled() -> {
                 // The left is worked out first, and the right only on the runs the left lets
                 // through.
-                past = workedOut(binary.left(), past, at, asked, read);
+                workedOut(binary.left(), past, at, asked, read);
                 read[0] &= endsNone(binary.right());
-                return past;
+                return;
             }
             case Core.Binary binary -> {
-                past = workedOut(binary.left(), past, at, asked, read);
-                past = workedOut(binary.right(), past, at, asked, read);
+                workedOut(binary.left(), past, at, asked, read);
+                workedOut(binary.right(), past, at, asked, read);
             }
-            case Core.Neg neg -> past = workedOut(neg.operand(), past, at, asked, read);
+            case Core.Neg neg -> workedOut(neg.operand(), past, at, asked, read);
             case Core.PreservedCall call -> {
                 for (Core argument : call.args()) {
-                    past = workedOut(argument, past, at, asked, read);
+                    workedOut(argument, past, at, asked, read);
                 }
                 // What the operation itself ends a run for is the library's to say: on which
                 // arguments, where it says where its answer has no place; on none here otherwise.
@@ -434,37 +436,37 @@ final class PathCompletion {
                     read[0] &= WhatARunMayEndFor.itselfApartFromTheClosuresWrittenAtIt(call)
                             .endsNone()
                             || isARemainderByANumberOtherThanNought(call, at);
-                    return past;
+                    return;
                 }
             }
             case Core.Call call when whereALibraryCallAnswers(e, at) != null -> {
                 for (Core argument : call.args()) {
-                    past = workedOut(argument, past, at, asked, read);
+                    workedOut(argument, past, at, asked, read);
                 }
             }
             // A choice: what it is worked out on before it chooses is read here, and the arms,
             // worked out only where each is chosen, are not read into. Which is which is
             // ScopeStep's to say.
             case Core.If _, Core.Match _ -> {
-                Known[] before = {past};
                 ScopeStep.forEachChild(bare, (child, step) -> {
                     if (step instanceof ScopeStep.Chosen) {
                         read[0] &= endsNone(child);
                     } else {
-                        before[0] = workedOut(child, before[0], at, asked, read);
+                        workedOut(child, past, at, asked, read);
                     }
                 });
-                return before[0];
+                return;
             }
             // The value is worked out where the binding stands and the body after it, each on every
             // run: a call of a helper is one of these over the helper's body.
             case Core.LetIn binding -> {
-                past = workedOut(binding.value(), past, at, asked, read);
-                return workedOut(binding.body(), past, terms.inside(binding, at), asked, read);
+                workedOut(binding.value(), past, at, asked, read);
+                workedOut(binding.body(), past, terms.inside(binding, at), asked, read);
+                return;
             }
             default -> {
                 read[0] &= endsNone(bare);
-                return past;
+                return;
             }
         }
         Operated operated = operated(e, at);
@@ -473,47 +475,49 @@ final class PathCompletion {
             case WhereAnOperatorAnswers.NotStated _,
                  WhereAnOperatorAnswers.WhereItsNumberLiesWithin _ -> read[0] = false;
             case WhereAnOperatorAnswers.WhereItsExactValueIsHeld(var least, var greatest) -> {
-                past = operandsHeld(bare, least, greatest, past, at);
+                holdOperands(bare, least, greatest, past, at);
                 if (bare instanceof Core.Binary product && product.op() == BinOp.MUL
                         && aProductOfValues(product, at)) {
-                    read[0] &= heldWherever(product, least, greatest, past, at);
-                } else if (operated.form() == null) {
-                    read[0] = false;
+                    read[0] &= heldWherever(product, least, greatest, past::over, at);
                 } else {
-                    List<NumericConstraint> now = asked(operated, past);
-                    asked.addAll(now);
-                    past = taking(now, past);
+                    read[0] &= askedOf(operated, past, asked);
                 }
             }
-            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ -> {
-                if (operated.form() == null) {
-                    read[0] = false;
-                } else {
-                    List<NumericConstraint> now = asked(operated, past);
-                    asked.addAll(now);
-                    past = taking(now, past);
-                }
-            }
+            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ ->
+                    read[0] &= askedOf(operated, past, asked);
         }
-        return past;
+    }
+
+    /** Adds what {@code operated} asks of its operands to {@code asked} and takes it in
+     *  {@code past}, answering whether it could be said. */
+    private boolean askedOf(Operated operated, NumbersReached<FactSubject> past,
+                            List<NumericConstraint> asked) {
+        if (operated.form() == null) {
+            return false;
+        }
+        for (NumericConstraint one
+                : asked(operated, past.over(operated.form().coefs().keySet()))) {
+            asked.add(one);
+            past.take(one.form(), one.rel(), terms.spacesOf(one.form()));
+        }
+        return true;
     }
 
     /**
-     * {@code k} with each operand of the operator {@code e} held to the numbers its type holds,
-     * from {@code least} to {@code greatest}.
+     * Holds each operand of the operator {@code e} to the numbers its type holds, from
+     * {@code least} to {@code greatest}, in {@code past}.
      *
      * <p>An operand is a value of the type the operator takes, so it is there whatever the rules
      * say of it. Without this a sum of two lengths asks that it fit and is told nothing holds that,
      * though neither is above the greatest {@code Int}.
      */
-    private Known operandsHeld(Core e, BigInteger least, BigInteger greatest, Known k,
-                               Denotations at) {
+    private void holdOperands(Core e, BigInteger least, BigInteger greatest,
+                              NumbersReached<FactSubject> past, Denotations at) {
         List<Core> operands = switch (Core.withoutStanding(e)) {
             case Core.Binary binary -> List.of(binary.left(), binary.right());
             case Core.Neg neg -> List.of(neg.operand());
             default -> List.of();
         };
-        Known out = k;
         for (Core operand : operands) {
             LinearForm<FactSubject> form = terms.affineOf(operand, at);
             if (form == null || form.coefs().isEmpty()) {
@@ -521,14 +525,13 @@ final class PathCompletion {
             }
             if (form.minus(LinearForm.constant(ExactRatio.of(greatest)))
                     instanceof ExactAnswer.Held<LinearForm<FactSubject>>(var above)) {
-                out = out.taking(above, Rel.LE, Known.Held.ON_THE_PATH, terms.spacesOf(above));
+                past.take(above, Rel.LE, terms.spacesOf(above));
             }
             if (form.minus(LinearForm.constant(ExactRatio.of(least)))
                     instanceof ExactAnswer.Held<LinearForm<FactSubject>>(var below)) {
-                out = out.taking(below, Rel.GE, Known.Held.ON_THE_PATH, terms.spacesOf(below));
+                past.take(below, Rel.GE, terms.spacesOf(below));
             }
         }
-        return out;
     }
 
     /** Whether {@code call} is a floored remainder by a divisor that is the same number on every run
