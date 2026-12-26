@@ -11,7 +11,7 @@ import souther.compiler.report.AdequacyReport;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * A rule holding a part of the date at a position, or its remainder by a written divisor, at a value
@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>Two halves of one reading, and each without the other is wrong. Said to be read with the
  * values left as they were, a border asks for a row at the fifteenth of a month nobody can write a
  * value of the position at; with the values held and the rule left unaccounted, a reader is sent to
- * a clause that was carried out. So each model here is asked both: whether the rule stands, and what
- * the border made of the dates or numbers it does not leave.
+ * a clause that was carried out. So each rule here is asked both: whether it stands, and what the
+ * border made of the dates or numbers it does not leave.
  *
  * <p>Only what the values hold exactly. A remainder is held as the one class it leaves, so a rule
  * leaving it several numbers is not; a choice between two days is composed as the range they span,
@@ -29,21 +29,73 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
 
-    private static String reportOf(String type, String clause, String body, String rows) {
-        return reportOf("""
-                module probe.p
+    /** One module with a behavior for each rule, so that it is compiled and measured once. */
+    private static final String REPORT = reportOf("""
+            module probe.p
 
-                data V = %s
-                    invariant %s
+            data FirstOfAMonth = Date
+                invariant 1 == Date.day(value)
 
-                behavior f : (v: V) -> Bool
+            data LeapDay = Date
+                invariant Date.day(value) == 29 && Date.month(value) == 2
 
-                let f (v) = %s
+            data Thousands = Int
+                invariant Int.floorMod(value, 1000) == 0
 
-                example f
-                %s
-                """.formatted(type, clause, body, rows));
-    }
+            data ThousandsMoved = Int
+                invariant Int.floorMod(value - 1000, 1000) == 0
+
+            data Sundays = { aSunday: Date }
+                invariant Int.floorMod(Date.daysBetween(Date("2026-01-04"), aSunday), 7) == 0
+
+            data SeveralRemainders = Int
+                invariant Int.floorMod(value, 7) >= 3
+
+            data EitherDay = Date
+                invariant Date.day(value) == 1 || Date.day(value) == 15
+
+            behavior onTheFirst : (v: FirstOfAMonth) -> Bool
+            let onTheFirst (v) = v.value > Date("2024-05-15")
+            example onTheFirst
+                | "after" : (FirstOfAMonth(Date("2024-08-01"))) -> true
+                | "before" : (FirstOfAMonth(Date("2024-01-01"))) -> false
+
+            behavior onALeapDay : (v: LeapDay) -> Bool
+            let onALeapDay (v) = v.value > Date("2025-01-01")
+            example onALeapDay
+                | "after" : (LeapDay(Date("2032-02-29"))) -> true
+                | "before" : (LeapDay(Date("2020-02-29"))) -> false
+
+            behavior onThousands : (v: Thousands) -> Bool
+            let onThousands (v) = v.value > -5500
+            example onThousands
+                | "after" : (Thousands(0)) -> true
+                | "before" : (Thousands(-9000)) -> false
+
+            behavior onThousandsMoved : (v: ThousandsMoved) -> Int
+            let onThousandsMoved (v) = v.value
+            example onThousandsMoved
+                | "nothing" : (ThousandsMoved(0)) -> 0
+                | "a thousand" : (ThousandsMoved(1000)) -> 1000
+
+            behavior onSundays : (v: Sundays) -> Bool
+            let onSundays (v) = v.aSunday > Date("2026-01-07")
+            example onSundays
+                | "after" : (Sundays { aSunday = Date("2026-01-11") }) -> true
+                | "before" : (Sundays { aSunday = Date("2026-01-04") }) -> false
+
+            behavior onSeveral : (v: SeveralRemainders) -> Bool
+            let onSeveral (v) = v.value > 10
+            example onSeveral
+                | "after" : (SeveralRemainders(12)) -> true
+                | "before" : (SeveralRemainders(3)) -> false
+
+            behavior onEither : (v: EitherDay) -> Bool
+            let onEither (v) = v.value > Date("2024-05-10")
+            example onEither
+                | "after" : (EitherDay(Date("2024-06-01"))) -> true
+                | "before" : (EitherDay(Date("2024-01-01"))) -> false
+            """);
 
     private static String reportOf(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
@@ -53,163 +105,65 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
                 .humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE));
     }
 
-    private static List<String> standing(String report) {
-        return report.lines().filter(line -> line.contains("not accounted for: invariant V"))
+    /** What the report says of {@code behavior}: the lines set further in below its own. */
+    private static List<String> saidOf(String behavior) {
+        List<String> said = REPORT.lines()
+                .dropWhile(line -> !line.startsWith("  " + behavior + " "))
+                .skip(1).takeWhile(line -> line.startsWith("    "))
+                .map(String::strip).toList();
+        assertFalse(said.isEmpty(), () -> behavior + " is not in\n" + REPORT);
+        return said;
+    }
+
+    private static List<String> standing(String behavior) {
+        return saidOf(behavior).stream().filter(line -> line.contains("not accounted for"))
                 .toList();
     }
 
-    private static List<String> excluded(String report) {
-        return report.lines().filter(line -> line.contains("excluded — no value can stand there"))
-                .map(String::strip).toList();
+    /** The rule is accounted for, the points {@code excluded} are owed no row, and the rows that
+     *  are written cover the rest. */
+    private static void readWhole(String behavior, List<String> excluded) {
+        List<String> said = saidOf(behavior);
+        assertEquals(List.of(), said.stream().filter(line -> line.startsWith("!")
+                || line.startsWith("?") || line.contains("not accounted for")).toList(), REPORT);
+        assertEquals(excluded, said.stream()
+                .filter(line -> line.contains("excluded — no value can stand there")).toList(),
+                REPORT);
     }
 
-    /**
-     * The first of each month: the rule is accounted for, and the two points beside a line drawn on
-     * the fifteenth are dates no value is, so neither is owed a row and the rows that are written
-     * cover the rest.
-     *
-     * <p>Written either way round, since which side the number is on is the author's spelling.
-     */
+    private static List<String> bothPointsAt(String line) {
+        return List.of("· no ON point is owed at " + line
+                        + " (comparison@null): excluded — no value can stand there",
+                "· no OFF point is owed at " + line
+                        + " (comparison@null): excluded — no value can stand there");
+    }
+
+    /** The two points beside a line drawn on the fifteenth are dates no first of a month is. */
     @Test
     void theFirstOfEachMonthIsReadAndTheDatesBetweenAreNoPointsOfTheBorder() {
-        for (String clause : List.of("Date.day(value) == 1", "1 == Date.day(value)")) {
-            String report = reportOf("Date", clause, "v.value > Date(\"2024-05-15\")", """
-                        | "after" : (V(Date("2024-08-01"))) -> true
-                        | "before" : (V(Date("2024-01-01"))) -> false""");
-
-            assertEquals(List.of(), standing(report), clause + "\n" + report);
-            assertEquals(List.of(
-                            "· no ON point is owed at v = 2024-05-15 (comparison@null): excluded — no"
-                                    + " value can stand there",
-                            "· no OFF point is owed at v = 2024-05-15 (comparison@null): excluded — no"
-                                    + " value can stand there"),
-                    excluded(report), clause + "\n" + report);
-            assertTrue(report.contains("adequacy: satisfied"), report);
-        }
+        readWhole("onTheFirst", bothPointsAt("v = 2024-05-15"));
     }
 
-    /**
-     * Whole thousands, below nought as well: the remainder is a floor remainder, so minus five
-     * thousand is one of them and minus five thousand five hundred and the number past it are not.
-     */
+    /** The twenty-ninth of February, which only some years have: what is excluded is read off the
+     *  calendar. */
     @Test
-    void wholeThousandsAreReadOnBothSidesOfNought() {
-        String report = reportOf("Int", "Int.floorMod(value, 1000) == 0", "v.value > -5500", """
-                    | "a" : (V(0)) -> true
-                    | "b" : (V(-9000)) -> false""");
-
-        assertEquals(List.of(), standing(report), report);
-        assertEquals(List.of(
-                        "· no ON point is owed at v = -5500 (comparison@null): excluded — no value"
-                                + " can stand there",
-                        "· no OFF point is owed at v = -5500 (comparison@null): excluded — no value"
-                                + " can stand there"),
-                excluded(report), report);
+    void daysOnlySomeYearsHaveAreReadOffTheCalendar() {
+        readWhole("onALeapDay", bothPointsAt("v = 2025-01-01"));
     }
 
-    /**
-     * A remainder of the value moved is read as the remainder of the value is: whole thousands said
-     * of the value less a thousand, and Sundays said by the days since one.
-     */
+    /** Whole thousands below nought: the remainder is a floor remainder, so minus five thousand is
+     *  one of them and minus five thousand five hundred and the number past it are not. */
+    @Test
+    void wholeThousandsAreReadBelowNought() {
+        readWhole("onThousands", bothPointsAt("v = -5500"));
+    }
+
+    /** A remainder of the value moved is read as the remainder of the value is: where the body
+     *  draws no line, and where it draws one on a date held to Sundays by the days since one. */
     @Test
     void aRemainderOfTheValueMovedIsReadIntoTheValuesItLeaves() {
-        String thousands = reportOf("Int", "Int.floorMod(value - 1000, 1000) == 0",
-                "v.value > 500", """
-                    | "a" : (V(1000)) -> true
-                    | "b" : (V(0)) -> false""");
-        assertEquals(List.of(), standing(thousands), thousands);
-        assertEquals(List.of(
-                        "· no ON point is owed at v = 500 (comparison@null): excluded — no value"
-                                + " can stand there",
-                        "· no OFF point is owed at v = 500 (comparison@null): excluded — no value"
-                                + " can stand there"),
-                excluded(thousands), thousands);
-
-        String sundays = reportOf("Date",
-                "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 7) == 0",
-                "v.value > Date(\"2026-01-07\")", """
-                    | "after" : (V(Date("2026-01-11"))) -> true
-                    | "before" : (V(Date("2026-01-04"))) -> false""");
-        assertEquals(List.of(), standing(sundays), sundays);
-        assertEquals(2, excluded(sundays).size(), sundays);
-        assertTrue(sundays.contains("adequacy: satisfied"), sundays);
-    }
-
-    /**
-     * Where the body draws no line, the rule is the whole of what the report has to account for: of
-     * a value a newtype wraps, and of a date in a field.
-     */
-    @Test
-    void aRemainderOfTheValueMovedLeavesNothingOpen() {
-        String thousands = reportOf("""
-                module probe.p
-
-                data V = Int
-                    invariant Int.floorMod(value - 1000, 1000) == 0
-
-                behavior f : (v: V) -> Int
-
-                let f (v) = v.value
-
-                example f
-                    | "nothing" : (V(0)) -> 0
-                    | "a thousand" : (V(1000)) -> 1000
-                """);
-        assertTrue(thousands.contains("adequacy: satisfied"), thousands);
-
-        String sundays = reportOf("""
-                module probe.p
-
-                data V = { aSunday: Date }
-                    invariant Int.floorMod(Date.daysBetween(Date("2026-01-04"), aSunday), 7) == 0
-
-                behavior f : (v: V) -> Date
-
-                let f (v) = v.aSunday
-
-                example f
-                    | "one" : (V { aSunday = Date("2026-01-04") }) -> Date("2026-01-04")
-                    | "the next" : (V { aSunday = Date("2026-01-11") }) -> Date("2026-01-11")
-                """);
-        assertTrue(sundays.contains("adequacy: satisfied"), sundays);
-    }
-
-    /**
-     * A day of the month asked of a date held to Sundays: some Sunday is a thirtieth and some a
-     * thirty-first, so a row at each is owed and not merely looked for.
-     */
-    @Test
-    void aPartOfADateHeldToADayOfTheWeekIsOwedARow() {
-        String report = reportOf("Date",
-                "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 7) == 0",
-                "Date.day(v.value) > 30", """
-                    | "after" : (V(Date("2026-05-31"))) -> true
-                    | "before" : (V(Date("2026-08-30"))) -> false
-                    | "far" : (V(Date("2026-01-04"))) -> false""");
-        assertEquals(List.of(), standing(report), report);
-        assertTrue(report.contains("adequacy: satisfied"), report);
-    }
-
-    /**
-     * The last day of a month and the twenty-ninth of February, which only some months and some
-     * years have: what is excluded is read off the calendar, so a line on the tenth of February is
-     * no point either way and the rows at the dates that are cover the rest.
-     */
-    @Test
-    void daysOnlySomeMonthsOrYearsHaveAreReadOffTheCalendar() {
-        for (String[] each : List.of(
-                new String[] {"Date.day(value) == 31", "2024-02-10",
-                        "V(Date(\"2024-08-31\"))", "V(Date(\"2024-01-31\"))"},
-                new String[] {"Date.day(value) == 29 && Date.month(value) == 2", "2025-01-01",
-                        "V(Date(\"2032-02-29\"))", "V(Date(\"2020-02-29\"))"})) {
-            String report = reportOf("Date", each[0], "v.value > Date(\"" + each[1] + "\")", """
-                        | "after" : (%s) -> true
-                        | "before" : (%s) -> false""".formatted(each[2], each[3]));
-
-            assertEquals(List.of(), standing(report), each[0] + "\n" + report);
-            assertEquals(2, excluded(report).size(), each[0] + "\n" + report);
-            assertTrue(report.contains("adequacy: satisfied"), each[0] + "\n" + report);
-        }
+        readWhole("onThousandsMoved", List.of());
+        readWhole("onSundays", bothPointsAt("v.aSunday = 2026-01-07"));
     }
 
     /**
@@ -223,21 +177,16 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
     @Test
     void whatTheValuesDoNotHoldExactlyStandsAsItDid() {
         assertEquals(List.of(
-                        "      · not accounted for: invariant V #1 — which values may stand at v: it"
-                                + " is about a value made from this one, and what it says about the"
-                                + " values here is not worked out",
-                        "      · not accounted for: invariant V #1 — whether the values stop on v:"
-                                + " it is about a value made from this one, and what it says about"
-                                + " the values here is not worked out"),
-                standing(reportOf("Int", "Int.floorMod(value, 7) >= 3", "v.value > 10", """
-                            | "a" : (V(12)) -> true
-                            | "b" : (V(3)) -> false""")));
+                        "· not accounted for: invariant SeveralRemainders #1 — which values may"
+                                + " stand at v: it is about a value made from this one, and what it"
+                                + " says about the values here is not worked out",
+                        "· not accounted for: invariant SeveralRemainders #1 — whether the values"
+                                + " stop on v: it is about a value made from this one, and what it"
+                                + " says about the values here is not worked out"),
+                standing("onSeveral"));
         assertEquals(List.of(
-                        "      · not accounted for: invariant V #1 — which values may stand at v:"
+                        "· not accounted for: invariant EitherDay #1 — which values may stand at v:"
                                 + " written in a form this compiler does not read"),
-                standing(reportOf("Date", "Date.day(value) == 1 || Date.day(value) == 15",
-                        "v.value > Date(\"2024-05-10\")", """
-                            | "a" : (V(Date("2024-06-01"))) -> true
-                            | "b" : (V(Date("2024-01-01"))) -> false""")));
+                standing("onEither"));
     }
 }

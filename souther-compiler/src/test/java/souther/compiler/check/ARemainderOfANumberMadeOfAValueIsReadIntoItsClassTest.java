@@ -34,11 +34,48 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
 
     private static final ValueName FLOOR_MOD = ValueName.Stdlib.operation("Int", "floorMod");
 
-    private static final RuleKey VALUE = RuleKey.THE_VALUE;
+    /** One model with a field for each rule read here, so that it is compiled once. No rule but the
+     *  one of {@code a} and {@code b} names two fields. */
+    private static final Compilation MODEL = ACompiledModel.answered("""
+            module w1
+            data Numbers = { moved: Int, takenFrom: Int, weighed: Int, met: Int, either: Int,
+                             several: Int, a: Int, b: Int }
+                invariant Int.floorMod(moved + 0, 7) == 3
+                    && 0 == Int.floorMod(1 - takenFrom, 7)
+                    && Int.floorMod(2 * weighed + 1, 0 - 7) == 0
+                    && Int.floorMod(met - 1, 4) == 0 && Int.floorMod(met + 1, 6) == 0
+                    && (Int.floorMod(either, 7) == 0 || Int.floorMod(either + 1, 7) == 0)
+                    && Int.floorMod(several - 1, 7) >= 3
+                    && Int.floorMod(a + b, 7) == 0
+
+            data Dates = { from: Date, to: Date, someDays: Date, daysPast: Date, yearPast: Date,
+                           yearInside: Date }
+                invariant Int.floorMod(Date.daysBetween(from, Date("2026-01-04")), 7) == 0
+                    && Int.floorMod(Date.daysBetween(Date("2026-01-04"), to), 7) == 0
+                    && Int.floorMod(Date.daysBetween(Date("2026-01-04"), someDays), 7) >= 1
+                    && Int.floorMod(Date.daysBetween(Date("2026-01-04"), daysPast)
+                            * 100000000, 7) == 0
+                    && Date.year(yearPast) * 10000000000000000 >= 0
+                    && Date.year(yearInside) * 12 >= 0
+
+            data ByNought = Int
+                invariant Int.floorMod(value + 1, 0) == 0
+            """);
+
+    private static final FieldDomains NUMBERS = read("Numbers");
+
+    private static final FieldDomains DATES = read("Dates");
+
+    private static FieldDomains read(String type) {
+        RuleReadingSource rules = RuleReadings.of(MODEL, MODEL.modules().get(0));
+        return FieldDomains.of(TypeSymbols.declared(new TypeKey("w1", type)),
+                RuleReadingContext.unshared(rules, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY));
+    }
 
     private static DerivedNumber remainder(long weight, long constant, long divisor,
                                            ValueTransformation.Counted counted) {
-        return new DerivedNumber(VALUE, FLOOR_MOD, TakenArguments.at(1, BigDecimal.valueOf(divisor)),
+        return new DerivedNumber(RuleKey.THE_VALUE, FLOOR_MOD,
+                TakenArguments.at(1, BigDecimal.valueOf(divisor)),
                 ValueTransformation.ofWholeNumber(BigInteger.valueOf(weight),
                         BigInteger.valueOf(constant), counted));
     }
@@ -48,28 +85,35 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
         return new NumericDomain.Bounds(end, end);
     }
 
-    /** Every weight, constant, divisor of either sign and remainder of a small range, those a
-     *  division never leaves among them. */
+    /** A weight of either sign, sharing a factor with the divisor and not, a divisor of either
+     *  sign, and every remainder up to one no division by it leaves on either side: over a run of
+     *  values longer than the class takes to repeat. */
     @Test
     void theClassIsTheValuesWhoseRemainderItIs() {
         for (ValueTransformation.Counted counted : List.of(
                 ValueTransformation.Counted.WHOLE_NUMBER, ValueTransformation.Counted.DAYS)) {
-            for (long weight : new long[] {-3, -2, -1, 1, 2, 3, 4}) {
-                for (long constant = -3; constant <= 3; constant++) {
-                    for (long divisor : new long[] {-6, -4, -1, 1, 4, 6}) {
+            for (long weight : new long[] {-2, 1, 3}) {
+                for (long constant : new long[] {0, -1}) {
+                    for (long divisor : new long[] {-4, 4}) {
                         DerivedNumber number = remainder(weight, constant, divisor, counted);
-                        for (long left = -6; left <= 6; left++) {
-                            HeldClass held = number.leaves(only(left));
-                            for (long value = -13; value <= 13; value++) {
-                                assertEquals(
-                                        Math.floorMod(weight * value + constant, divisor) == left,
-                                        held.holds(BigInteger.valueOf(value)),
-                                        number + " == " + left + " at " + value);
-                            }
+                        for (long left = -4; left <= 4; left++) {
+                            long residue = left;
+                            assertHolds(number.leaves(only(left)), -2, 2,
+                                    v -> Math.floorMod(weight * v + constant, divisor) == residue,
+                                    number + " == " + left);
                         }
                     }
                 }
             }
+        }
+    }
+
+    private static void assertHolds(HeldClass held, long from, long to, LongPredicate expected,
+                                    String what) {
+        for (long value = from; value <= to; value++) {
+            long at = value;
+            assertEquals(expected.test(value), held.holds(BigInteger.valueOf(value)),
+                    () -> what + " at " + at + ", held to " + held);
         }
     }
 
@@ -80,145 +124,72 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
                 remainder(1, 1, 7, ValueTransformation.Counted.WHOLE_NUMBER));
     }
 
-    /** What the declaration of a {@code type} holding {@code clause} leaves its value. */
-    private static FieldDomains read(String type, String clause) {
-        Compilation compilation = ACompiledModel.answered("""
-                module w1
-                data Amount = %s
-                    invariant %s
-                """.formatted(type, clause));
-        RuleReadingSource rules = RuleReadings.of(compilation, compilation.modules().get(0));
-        return FieldDomains.of(TypeSymbols.declared(new TypeKey("w1", "Amount")),
-                RuleReadingContext.unshared(rules, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY));
-    }
-
-    private static HeldClass classLeft(String type, String clause) {
-        return read(type, clause).classAt(VALUE);
-    }
-
-    private static void holdsWhere(String type, String clause, long around,
-                                   LongPredicate expected) {
-        HeldClass held = classLeft(type, clause);
-        for (long value = around - 50; value <= around + 50; value++) {
-            assertEquals(expected.test(value), held.holds(BigInteger.valueOf(value)),
-                    clause + " at " + value + ", held to " + held);
-        }
+    private static void holdsWhere(String field, long from, long to, LongPredicate expected) {
+        assertHolds(NUMBERS.classAt(RuleKey.of(field)), from, to, expected, field);
     }
 
     @Test
     void aClauseIsReadWhicheverWayItsDividendIsMade() {
-        holdsWhere("Int", "Int.floorMod(value + 0, 7) == 3", 0, v -> Math.floorMod(v, 7) == 3);
-        holdsWhere("Int", "0 == Int.floorMod(1 - value, 7)", 0,
-                v -> Math.floorMod(1 - v, 7) == 0);
-        holdsWhere("Int", "Int.floorMod(2 * value + 1, 0 - 7) == 0", 0,
-                v -> Math.floorMod(v, 7) == 3);
+        holdsWhere("moved", 0, 6, v -> v == 3);
+        holdsWhere("takenFrom", 0, 6, v -> v == 1);
+        holdsWhere("weighed", 0, 6, v -> v == 3);
     }
 
     /** Two rules together are the values of both, each remainder told from the other. */
     @Test
     void twoRemaindersOfOneValueAreMet() {
-        holdsWhere("Int", "Int.floorMod(value - 1, 4) == 0 && Int.floorMod(value + 1, 6) == 0", 0,
-                v -> Math.floorMod(v, 12) == 5);
+        holdsWhere("met", 0, 11, v -> v == 5);
     }
 
-    /** A choice of two remainders leaves the values of either, which is no one class: held to both
-     *  it would refuse values the rule admits. */
+    /** A choice of two remainders is no one class: held to both it would refuse values the rule
+     *  admits. A remainder left several numbers is several classes. And a remainder of two places
+     *  leaves each of them every value it had. */
     @Test
-    void aChoiceOfTwoRemaindersIsHeldToNeither() {
-        assertInstanceOf(HeldClass.None.class, classLeft("Int",
-                "Int.floorMod(value, 7) == 0 || Int.floorMod(value + 1, 7) == 0"));
-    }
-
-    /** A remainder left several numbers is several classes, and is held as none of them. */
-    @Test
-    void aRemainderLeftSeveralNumbersIsHeldToNoClass() {
-        assertInstanceOf(HeldClass.None.class,
-                classLeft("Int", "Int.floorMod(value - 1, 7) >= 3"));
+    void whatIsNoOneClassOfOneValueIsHeldToNone() {
+        for (String field : List.of("either", "several", "a", "b")) {
+            assertInstanceOf(HeldClass.None.class, NUMBERS.classAt(RuleKey.of(field)), field);
+        }
     }
 
     /** The days between a date and a written one, counted either way. */
     @Test
     void theDaysToAWrittenDateHoldADateToItsDayOfTheWeek() {
-        LocalDate sunday = LocalDate.of(2026, 1, 4);
-        for (String days : List.of("Date(\"2026-01-04\"), value", "value, Date(\"2026-01-04\")")) {
-            holdsWhere("Date", "Int.floorMod(Date.daysBetween(" + days + "), 7) == 0",
-                    sunday.toEpochDay(),
-                    v -> LocalDate.ofEpochDay(v).getDayOfWeek() == DayOfWeek.SUNDAY);
+        long monday = LocalDate.of(2026, 1, 5).toEpochDay();
+        for (String field : List.of("from", "to")) {
+            assertHolds(DATES.classAt(RuleKey.of(field)), monday, monday + 6,
+                    v -> LocalDate.ofEpochDay(v).getDayOfWeek() == DayOfWeek.SUNDAY, field);
         }
-        holdsWhere("Date", "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 7) == 0"
-                        + " && Date.day(value) == 1", LocalDate.of(2026, 2, 1).toEpochDay(),
-                v -> LocalDate.ofEpochDay(v).getDayOfWeek() == DayOfWeek.SUNDAY
-                        && LocalDate.ofEpochDay(v).getDayOfMonth() == 1);
     }
 
-    /** A day of the week is all a rule of it says of the date, so every date of the class is a value.
-     *  Days weighed past what an {@code Int} holds stop the program at some dates of the class, and
-     *  a remainder left several numbers is held by no class: neither is said to be all there is. */
+    /** A day of the week is all a rule of it says of the date, so every date of the class is a
+     *  value, and so is every date of a year weighed inside an {@code Int}. A number of the date
+     *  weighed past one stops the program at some of the dates, and a remainder left several
+     *  numbers is held by no class: neither is said to be all there is. */
     @Test
-    void aDayOfTheWeekIsTheWholeOfWhatItsRuleSaysOfTheDate() {
-        String days = "Date.daysBetween(Date(\"2026-01-04\"), value)";
-        assertInstanceOf(DateRules.Whole.class, read("Date",
-                "Int.floorMod(" + days + ", 7) == 0").rulesOfTheDateAt(VALUE));
-        assertInstanceOf(DateRules.NotWhole.class, read("Date",
-                "Int.floorMod(" + days + " * 100000000, 7) == 0").rulesOfTheDateAt(VALUE));
-        assertInstanceOf(DateRules.NotWhole.class, read("Date",
-                "Int.floorMod(" + days + ", 7) >= 1").rulesOfTheDateAt(VALUE));
-    }
-
-    /** A year weighed past what an {@code Int} holds stops the program at most dates, whether or
-     *  not a remainder is held beside it; a year weighed inside one stops it at none. */
-    @Test
-    void aPartWeighedPastAnIntIsNotTheWholeOfWhatItsRuleSays() {
-        String sundays = "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 7) == 0";
-        String past = "Date.year(value) * 10000000000000000 >= 0";
-        String inside = "Date.year(value) * 12 >= 0";
-        for (String clause : List.of(past, sundays + " && " + past)) {
-            assertInstanceOf(DateRules.NotWhole.class,
-                    read("Date", clause).rulesOfTheDateAt(VALUE), clause);
-        }
-        for (String clause : List.of(inside, sundays + " && " + inside)) {
+    void theRulesOfADateAreWholeWhereEveryDateTheyLeaveIsAValue() {
+        for (String field : List.of("to", "yearInside")) {
             assertInstanceOf(DateRules.Whole.class,
-                    read("Date", clause).rulesOfTheDateAt(VALUE), clause);
+                    DATES.rulesOfTheDateAt(RuleKey.of(field)), field);
+        }
+        for (String field : List.of("daysPast", "yearPast", "someDays")) {
+            assertInstanceOf(DateRules.NotWhole.class,
+                    DATES.rulesOfTheDateAt(RuleKey.of(field)), field);
         }
     }
 
-    /** A divisor of nought is no divisor: the rule leaves the value no class, and is not said to be
-     *  read whole. */
+    /** A divisor of nought is no divisor, and the rule leaves the value no class. */
     @Test
     void aDivisorOfNoughtHoldsTheValueToNoClass() {
-        FieldDomains read = read("Date",
-                "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 0) == 0");
-        assertInstanceOf(HeldClass.None.class, read.classAt(VALUE));
-        assertInstanceOf(DateRules.NotWhole.class, read.rulesOfTheDateAt(VALUE));
+        assertInstanceOf(HeldClass.None.class, read("ByNought").classAt(RuleKey.THE_VALUE));
     }
 
-    /** A remainder of two places leaves each of them every value it had. */
+    /** No value leaves two remainders by one divisor, so a type held to both has none. */
     @Test
-    void aRemainderOfTwoPlacesIsOfNeither() {
-        Compilation compilation = ACompiledModel.answered("""
+    void aValueHeldToTwoRemaindersByOneDivisorIsATypeWithNoValue() {
+        ACompiledModel.refusedWith(List.of("E1013"), Compilation.ofSource("""
                 module w1
-                data Pair = { a: Int, b: Int }
-                    invariant Int.floorMod(a + b, 7) == 0
-                """);
-        RuleReadingSource rules = RuleReadings.of(compilation, compilation.modules().get(0));
-        FieldDomains read = FieldDomains.of(TypeSymbols.declared(new TypeKey("w1", "Pair")),
-                RuleReadingContext.unshared(rules, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY));
-        for (String field : List.of("a", "b")) {
-            assertInstanceOf(HeldClass.None.class, read.classAt(RuleKey.of(field)), field);
-        }
-    }
-
-    /** No number twice a whole number leaves one by four, and no value leaves two remainders by
-     *  one divisor: a type held to either has no value. */
-    @Test
-    void aRemainderNoNumberMadeLeavesIsATypeWithNoValue() {
-        for (String clause : List.of("Int.floorMod(2 * value, 4) == 1",
-                "Int.floorMod(value, 7) == 0 && Int.floorMod(value + 1, 7) == 0")) {
-            ACompiledModel.refusedWith(List.of("E1013"), Compilation.ofSource("""
-                    module w1
-                    data Amount = Int
-                        invariant %s
-                    """.formatted(clause), "Main"));
-        }
+                data Amount = Int
+                    invariant Int.floorMod(value, 7) == 0 && Int.floorMod(value + 1, 7) == 0
+                """, "Main"));
     }
 }

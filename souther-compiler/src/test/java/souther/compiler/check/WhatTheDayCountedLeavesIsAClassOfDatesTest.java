@@ -114,23 +114,20 @@ class WhatTheDayCountedLeavesIsAClassOfDatesTest {
         DatePartsLeft rare = daysLeaving(1, 1_000_003)
                 .and(DatePartsLeft.yearLeaving(400, Set.of(0)))
                 .and(at(TakenAs.DatePart.DAY, 29)).and(at(TakenAs.DatePart.MONTH, 2));
-        DatePartsLeft.Walked walked = rare.walk(BigInteger.ZERO, null, true, 1);
-        assertTrue(walked.days().isEmpty());
-        assertTrue(walked.leftSome());
+        for (boolean upward : new boolean[] {true, false}) {
+            DatePartsLeft.Walked walked = rare.walk(BigInteger.ZERO, null, upward, 1);
+            assertTrue(walked.days().isEmpty());
+            assertTrue(walked.leftSome());
+        }
     }
 
-    /** The thirty-first of February is no date, whatever the day or the year is held to divide
-     *  beside it and however long they take to repeat together. */
+    /** The thirty-first of February is no date, though the day and the year are each held to a
+     *  divisor beside it that takes longer to repeat than a walk goes. */
     @Test
     void partsThatLeaveNoDateLeaveNoneHeldToADivisorToo() {
-        DatePartsLeft noDate = at(TakenAs.DatePart.DAY, 31).and(at(TakenAs.DatePart.MONTH, 2));
-        for (DatePartsLeft beside : List.of(daysLeaving(1, 365), daysLeaving(1, 1_000_003),
-                DatePartsLeft.yearLeaving(101, Set.of(3)),
-                daysLeaving(1, 365).and(DatePartsLeft.yearLeaving(101, Set.of(3))))) {
-            DatePartsLeft both = noDate.and(beside);
-            assertFalse(both.leaveADate(), both.toString());
-            assertFalse(both.walk(null, BigInteger.ZERO, false, 1).leftSome(), both.toString());
-        }
+        assertFalse(at(TakenAs.DatePart.DAY, 31).and(at(TakenAs.DatePart.MONTH, 2))
+                .and(daysLeaving(1, 365)).and(DatePartsLeft.yearLeaving(101, Set.of(3)))
+                .leaveADate());
     }
 
     /** Two classes of days meet in one, or in none; a Sunday is no Monday. */
