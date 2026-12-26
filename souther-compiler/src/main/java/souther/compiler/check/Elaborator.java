@@ -71,6 +71,15 @@ public final class Elaborator {
         return elaborate(e, env, ctx, null);
     }
 
+    /** {@code body}, the whole of a definition or a clause, typed, with each function it binds held
+     *  to one type ({@link OneTypeForABinding}). */
+    static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
+        List<Core> leftOut = new ArrayList<>();
+        Core typed = elaborate(body, env, ctx.leavingOut(leftOut), expected);
+        OneTypeForABinding.held(body, typed, leftOut, ctx.kinds(), ctx.sums());
+        return typed;
+    }
+
     /**
      * Types {@code e} and produces the Core node for it, carrying the type this decided (issue #81).
      * The backend emits from what this returns instead of inferring the same types a second time.
@@ -168,6 +177,7 @@ public final class Elaborator {
                 Core body = elaborate(li.body(), bound.inner(), ctx, expected);
                 if (li.value() instanceof Hir.Block
                         && !HelperInliner.references(li.body(), li.binder().id())) {
+                    ctx.leaveOut(bound.value());
                     yield body;   // it stood here to be checked
                 }
                 yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
@@ -270,8 +280,7 @@ public final class Elaborator {
                             && named.denotes() instanceof ValueName.Local local)) {
                         throw notAValue(s, env, ctx);
                     }
-                    spreads.add(new Core.Read(named.denotes().name(), local.id(), env.typeOf(local.id()),
-                            s.pos()));
+                    spreads.add(new Core.Read(s.name(), local.id(), env.typeOf(local.id()), s.pos()));
                 }
                 List<Core.FieldValue> values = DataChecker.checkConstruction(built.written(),
                         nd.inits(), spreads, nd.pos(),
@@ -1121,6 +1130,9 @@ public final class Elaborator {
             }
             Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs()) : read;
             Type arrives = is == null ? null : instantiated(is, ex);
+            if (g.arrivesAs() != null) {
+                arrives = takingWhatItIsHanded(arrives, decided.zonk(declared), ctx);
+            }
             if (arrives != null) {
                 // Both sides are one statement each, so both are read as one. Each was instantiated
                 // once — the receiving declaration when this call was expanded, the arriving one
@@ -1143,11 +1155,31 @@ public final class Elaborator {
             if (takes == null) {
                 continue;   // nothing says what it takes, and its own body does not either
             }
-            constrain(decided, declared, g.value(),
-                    elaborateFunctionValueOfUnknownAnswer(g.value(), takes, env, ctx).type(),
-                    ctx.kinds(), ctx.sums(),
+            Core function = elaborateFunctionValueOfUnknownAnswer(g.value(), takes, env, ctx);
+            ctx.leaveOut(function);
+            constrain(decided, declared, g.value(), function.type(), ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
         }
+    }
+
+    /**
+     * {@code arrives}, a function whose applications are expanded, as one taking what {@code wanted}
+     * says it is handed at each position where it can take that: a function written to take a sum
+     * takes a case. Its applications are read at what is written on it either way.
+     */
+    private static Type takingWhatItIsHanded(Type arrives, Type wanted, CheckContext ctx) {
+        if (!(arrives instanceof Type.FnOf is) || !(wanted instanceof Type.FnOf handed)
+                || is.params().size() != handed.params().size()) {
+            return arrives;
+        }
+        List<Type> takes = new ArrayList<>();
+        for (int i = 0; i < is.params().size(); i++) {
+            Type given = handed.params().get(i);
+            takes.add(states(given)
+                    && TypeOps.assignable(given, is.params().get(i), ctx.kinds(), ctx.sums())
+                    ? given : is.params().get(i));
+        }
+        return new Type.FnOf(takes, is.result());
     }
 
     /**
@@ -1361,7 +1393,7 @@ public final class Elaborator {
 
 
     /** Infers a let-bound function's parameter types from how the body applies it: every
-     * {@code f(args)} in the body must agree on the argument types (spec §blocks). A function that
+     * {@code f(args)} in the body must be at types one of them takes (spec §blocks). A function that
      * is never applied cannot have its type inferred. */
     static List<Type> inferFnParamTypes(Hir.LetIn li, Scope env, CheckContext ctx) {
         Hir.Binder binder = li.binder();
@@ -1384,16 +1416,8 @@ public final class Elaborator {
                     .say(new HelperMessage.TheFunctionsTypeCannotBeRead(binder.name()))
                     .build());
         }
-        List<Type> first = uses.get(0);
-        for (List<Type> u : uses) {
-            if (!u.equals(first)) {
-                throw CompileException.of(Diagnostic.at(body.pos())
-                        .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(binder.name(),
-                                first.toString(), u.toString()))
-                        .build());
-            }
-        }
-        return first;
+        return OneTypeForABinding.covering(binder.name(), uses, i -> body.pos(), ctx.kinds(),
+                ctx.sums());
     }
 
     /**
@@ -1478,6 +1502,11 @@ public final class Elaborator {
             case Hir.Expansion ex -> {
                 ex.bound().forEach(b ->
                         collectApplications(binder, b.value(), env, ctx, out, inner));
+                ValueName.Local applied = OneTypeForABinding.appliedBy(ex);
+                if (applied != null && applied.id().equals(binder.id())
+                        && ex.bound().stream().noneMatch(b -> reaches(b.value(), inner))) {
+                    out.add(ex.bound().stream().map(b -> typeOf(b.value(), env, ctx)).toList());
+                }
                 for (Hir.Given g : ex.given()) {
                     if (isRead(binder, g.value()) && g.declaredType() != null
                             && TypeOps.resolveParamType(g.declaredType()) instanceof Type.FnOf takes

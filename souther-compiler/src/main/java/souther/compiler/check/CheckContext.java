@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.core.Core;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.ConstructOccurrence;
@@ -35,6 +36,9 @@ import java.util.Map;
  * be written is read against them — and a way to ask where code is written is no part of any of
  * those. A reading with a compilation at hand is handed one; a reading that has none says so with
  * {@link ReachedValueLocations#NOT_HELD} where it builds this.
+ *
+ * <p>{@code leftOut} is where the check puts what it typed and left out of its answer, and null
+ * where nobody reads that.
  */
 public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                            ReachedValueLocations reachedLocations,
@@ -44,7 +48,8 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                            Preserved preserved,
                            Map<BindingId, ValueName.Behavior> dependencies,
                            List<BindingOwner> within,
-                           OccurrenceLineage lineage) {
+                           OccurrenceLineage lineage,
+                           List<Core> leftOut) {
 
     public CheckContext {
         if (symbols == null || declarations == null) {
@@ -57,6 +62,17 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                     + " reaches, so it is handed somewhere to ask where that is, or told it holds"
                     + " none");
         }
+    }
+
+    /** A context whose reader wants only what the check comes to. */
+    public CheckContext(Symbols symbols, DeclarationAccess declarations,
+                        ReachedValueLocations reachedLocations, Hir.Data data,
+                        Map<ValueName.Behavior, ReqSig> reqs,
+                        Map<ValueName.Behavior, ReqSig> callees, Preserved preserved,
+                        Map<BindingId, ValueName.Behavior> dependencies,
+                        List<BindingOwner> within, OccurrenceLineage lineage) {
+        this(symbols, declarations, reachedLocations, data, reqs, callees, preserved, dependencies,
+                within, lineage, null);
     }
 
     /** A context with no behavior callable by name — every position where only injected behaviors
@@ -130,6 +146,19 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
         return same().within(within, lineage.builtFor(value, at));
     }
 
+    /** The same, adding to {@code into} each expression typed only to be checked
+     *  ({@link #leaveOut}). */
+    CheckContext leavingOut(List<Core> into) {
+        return same().leavingOut(into);
+    }
+
+    /** Says {@code typed} was typed to be checked and stands nowhere in what the check comes to. */
+    void leaveOut(Core typed) {
+        if (leftOut != null) {
+            leftOut.add(typed);
+        }
+    }
+
     /**
      * Which construct of the model {@code origin} is, here.
      *
@@ -151,7 +180,7 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
      */
     private Same same() {
         return new Same(symbols, declarations, reachedLocations, data, reqs, callees,
-                preserved, dependencies, within, lineage);
+                preserved, dependencies, within, lineage, leftOut);
     }
 
     /** One context being written out of another. */
@@ -163,35 +192,41 @@ public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                         Preserved preserved,
                         Map<BindingId, ValueName.Behavior> dependencies,
                         List<BindingOwner> within,
-                        OccurrenceLineage lineage) {
+                        OccurrenceLineage lineage,
+                        List<Core> leftOut) {
 
         CheckContext data(Hir.Data other) {
-            return built(other, reqs, callees, preserved, dependencies, within, lineage);
+            return built(other, reqs, callees, preserved, dependencies, within, lineage, leftOut);
         }
 
         CheckContext callees(Map<ValueName.Behavior, ReqSig> callable) {
-            return built(data, reqs, callable, preserved, dependencies, within, lineage);
+            return built(data, reqs, callable, preserved, dependencies, within, lineage, leftOut);
         }
 
         CheckContext preserved(Preserved kept) {
-            return built(data, reqs, callees, kept, dependencies, within, lineage);
+            return built(data, reqs, callees, kept, dependencies, within, lineage, leftOut);
         }
 
         CheckContext dependencies(Map<BindingId, ValueName.Behavior> bound) {
-            return built(data, reqs, callees, preserved, bound, within, lineage);
+            return built(data, reqs, callees, preserved, bound, within, lineage, leftOut);
         }
 
         CheckContext within(List<BindingOwner> expansion, OccurrenceLineage copy) {
-            return built(data, reqs, callees, preserved, dependencies, expansion, copy);
+            return built(data, reqs, callees, preserved, dependencies, expansion, copy, leftOut);
+        }
+
+        CheckContext leavingOut(List<Core> into) {
+            return built(data, reqs, callees, preserved, dependencies, within, lineage, into);
         }
 
         private CheckContext built(Hir.Data data, Map<ValueName.Behavior, ReqSig> reqs,
                                    Map<ValueName.Behavior, ReqSig> callees,
                                    Preserved preserved,
                                    Map<BindingId, ValueName.Behavior> deps,
-                                   List<BindingOwner> within, OccurrenceLineage lineage) {
+                                   List<BindingOwner> within, OccurrenceLineage lineage,
+                                   List<Core> leftOut) {
             return new CheckContext(symbols, declarations, reachedLocations, data, reqs, callees,
-                    preserved, deps, within, lineage);
+                    preserved, deps, within, lineage, leftOut);
         }
     }
 

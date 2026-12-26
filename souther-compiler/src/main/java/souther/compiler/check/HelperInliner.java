@@ -214,8 +214,7 @@ public final class HelperInliner {
      *                      {@link #table} because they are apart — a declaration is reached by a name
      *                      — and inside the writing because a lambda is in scope for as long as the
      *                      body holding it is being written and not one call longer
-     * @param applied the bindings whose lambda an application of was expanded, under that name or
-     *                another given to it
+     * @param applied the bindings whose lambda an application of was expanded
      * @param suppliedFrom which callables in scope came from outside the code being written, and
      *                     where they crossed out of it: the copy whoever wrote the callable handed
      *                     it to, and the parameter it filled. Set where a callable this writing did
@@ -369,13 +368,11 @@ public final class HelperInliner {
      * where the author wrote it, and a report about the lambda has nowhere else to point. It says
      * something only when a call site handed the lambda to a function parameter, because the lambda is
      * then registered under a synthetic name — a spelling that must never reach a diagnostic.
+     *
+     * <p>{@code binding} is the binding that holds it. A second name for one is the same function,
+     * so it is the first binding's under every name, and every application of it is of that binding.
      */
-    private record ScopedLambda(Hir.FnDef fn, LambdaOrigin origin) {
-
-        ScopedLambda(Hir.FnDef fn) {
-            this(fn, null);
-        }
-    }
+    private record ScopedLambda(Hir.FnDef fn, LambdaOrigin origin, ValueName.Local binding) {}
 
     /** Where a lambda given to a function parameter was written: what it was handed to, and the
      * lambda's own position. Asked by the
@@ -1793,10 +1790,9 @@ public final class HelperInliner {
                             && v2.denotes() instanceof ValueName.Local held ? held.id() : null;
                     ScopedLambda under =
                             first == null ? null : writing.lambda(first);
-                    writing.scopedLambdas().put(alias,
-                            under != null && under.origin() != null
-                                    ? new ScopedLambda(aliased, under.origin())
-                                    : new ScopedLambda(aliased));
+                    writing.scopedLambdas().put(alias, new ScopedLambda(aliased,
+                            under == null ? null : under.origin(),
+                            under == null ? localOf(li.binder()) : under.binding()));
                     ExpansionSite.Supplied.Handover crossed =
                             first == null ? null : writing.suppliedFrom().get(first);
                     if (crossed != null) {
@@ -1807,9 +1803,6 @@ public final class HelperInliner {
                     Hir.Expr aliasBody = inline(li.body());
                     writing.scopedLambdas().remove(alias);
                     writing.suppliedFrom().remove(alias);
-                    if (first != null && writing.applied().contains(alias)) {
-                        writing.applied().add(first);
-                    }
                     yield (li.annotated() || references(aliasBody, alias))
                             ? new Hir.LetIn(li.binder(), value, li.declaredType(), li.annotated(),
                                     li.opens(), aliasBody, li.pos(), li.region())
@@ -1833,7 +1826,8 @@ public final class HelperInliner {
                 BindingId bound = li.binder().id();
                 if (!li.annotated() || describes(declares, lambda.params().size())) {
                     writing.scopedLambdas().put(bound, new ScopedLambda(declaredAs(declares,
-                            li.name(), lambda.params(), lambda.body(), li.pos())));
+                            li.name(), lambda.params(), lambda.body(), li.pos()), null,
+                            localOf(li.binder())));
                 }
                 // Read off what the author bound, not off what it became: a name reaching a place
                 // that wants a function is wrapped in a block written at that place, and two names
@@ -1999,8 +1993,10 @@ public final class HelperInliner {
         // boundary is this copy.
         ExpansionLineage.Expansion deeper = writing.lineage().copiedInto(callee.denotes(), site);
         ExpansionLineage.Step crossingInto = deeper.step();
-        BindingOwner mine =
-                new BindingOwner.Expansion(writing.enclosing(), callee.denotes(), at);
+        ScopedLambda held = callee.denotes() instanceof ValueName.Local local
+                ? writing.lambda(local.id()) : null;
+        BindingOwner mine = new BindingOwner.Expansion(writing.enclosing(),
+                held == null ? callee.denotes() : held.binding(), at);
         Hir.Binders ours = new Hir.Binders(mine);
         // What the callee's signature leaves open, this call decides. Its variables are
         // instantiated once, here, over the whole signature at once — so a variable it wrote
@@ -2051,8 +2047,8 @@ public final class HelperInliner {
         });
         arguments.unreduced().keySet().forEach(writing.scopedLambdas()::remove);
         LambdaOrigin handedOver = handedOver(callee);
-        if (callee.denotes() instanceof ValueName.Local local) {
-            writing.applied().add(local.id());
+        if (held != null) {
+            writing.applied().add(held.binding().id());
         }
         return new Hir.Expansion(callee.denotes(),
                 handedOver == null ? null : handedOver.handover(), mine, site, bound,
@@ -2252,6 +2248,10 @@ public final class HelperInliner {
             }
         });
         return first[0];
+    }
+
+    private static ValueName.Local localOf(Hir.Binder binder) {
+        return new ValueName.Local(binder.name(), binder.id());
     }
 
     /** Where the block {@code applied} names was handed over, or null where it names no block a
@@ -2470,7 +2470,8 @@ public final class HelperInliner {
                                 declaredAs(declares, fnName.name(),
                                         held.params().stream().map(Hir.FnParam::binder).toList(),
                                         held.writtenBody(), held.pos()),
-                                new LambdaOrigin(handover, arg.pos()));
+                                new LambdaOrigin(handover, arg.pos()),
+                                writing.lambda(lambda).binding());
                         declaredHere.put(lambda, under);
                     }
                 } else {
@@ -2490,7 +2491,7 @@ public final class HelperInliner {
                     writing.scopedLambdas().put(f.id(), new ScopedLambda(
                             declaredAs(declares, f.name(), lambda.params(), lambda.body(),
                                     lambda.pos()),
-                            new LambdaOrigin(handover, lambda.pos())));
+                            new LambdaOrigin(handover, lambda.pos()), localOf(f)));
                     lambdas.add(f.id());
                     given.add(handed);
                     // A block written at this call was written by whoever wrote the call, so what it
@@ -3633,7 +3634,10 @@ public final class HelperInliner {
             return v;
         }
         Hir.Binder binder = readAt(named.reaches());
-        return binder == null ? v : Hir.Var.local(binder, named.pos());
+        // Under the name it is written as, which is the one a report shows: the binding's is
+        // nobody's.
+        return binder == null ? v
+                : Hir.Var.denoting(named.written(), Substituted.of(binder).reachedAs());
     }
 
     /**
@@ -3875,8 +3879,7 @@ public final class HelperInliner {
         /** The binding an expansion made, read as the name the body will read. A binding is reached
          *  where it is bound, so its own name is the whole of it. */
         static Substituted of(Hir.Binder binder) {
-            return new Substituted(binder.name(),
-                    new ReachName.InScope(new ValueName.Local(binder.name(), binder.id())));
+            return new Substituted(binder.name(), new ReachName.InScope(localOf(binder)));
         }
 
     }

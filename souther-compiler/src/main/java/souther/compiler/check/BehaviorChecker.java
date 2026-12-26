@@ -265,9 +265,9 @@ public final class BehaviorChecker {
                                            Symbols symbols,
                                            DeclarationAccess declarations,
                                            ReachedValueLocations reachedLocations) {
-        Core condition = Elaborator.elaborate(Lower.desugarExpr(rule.statement()),
+        Core condition = Elaborator.elaborateWhole(Lower.desugarExpr(rule.statement()),
                 scopeOf(contract, rule).reaching(helpers),
-                CheckContext.executableEnsures(symbols, declarations, reachedLocations));
+                CheckContext.executableEnsures(symbols, declarations, reachedLocations), null);
         if (condition.type() != Type.BOOL) {
             throw CompileException.of(Diagnostic.at(rule.statement().pos())
                     .say(new BehaviorMessage.AnEnsuresExpressionIsNotBool(

@@ -242,7 +242,7 @@ public final class HelperTyping {
                 // cannot reach an injected behavior — put the effect in the behavior that calls it.
                 rejectInjectedCalls(body, h.name(), reqSigs.keySet());
             }
-            Core elaboratedBody = Elaborator.elaborate(body, tenv, typing, declaredReturn);
+            Core elaboratedBody = Elaborator.elaborateWhole(body, tenv, typing, declaredReturn);
             Type bodyType = elaboratedBody.type();
             // A definition standing at a row's position computes what the row writes there, and a
             // position holds a value. One that answers none — `unreachable` on its own — is refused

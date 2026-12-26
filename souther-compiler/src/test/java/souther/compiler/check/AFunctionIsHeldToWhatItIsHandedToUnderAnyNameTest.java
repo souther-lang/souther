@@ -6,7 +6,10 @@ import souther.compiler.WhereItSits;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Primary;
+import souther.compiler.diag.msg.DataMessage;
 import souther.compiler.diag.msg.HelperMessage;
+import souther.compiler.diag.msg.Message;
+import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
 
@@ -66,6 +69,16 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             let ignoresTwo (f: (Int, Int) -> Int, n: Int): Int = n
             let appliesBoth (f: (Int) -> Int, g: (Int) -> String, n: Int): Int =
                 f(n) + String.length(g(n))
+            let ofA (f: (A) -> Int, n: Int): Int = n
+            let ofB (f: (B) -> Int, n: Int): Int = n
+            let toA (f: (Int) -> A, n: Int): Int = n
+            let ofText (f: (String) -> String, s: String): String = f(s)
+            data A
+            data B
+            data S = A | B
+            let ofSum (s: S): Int = match s with
+                | A -> 1
+                | B -> 2
             let run (f: () -> Int, n: Int): Int = f() + n
             let handsOn (f: (Int) -> String, n: Int): Int = ignoresText(f, n)
             let runs (f: () -> Int, n: Int): Int = run(f, n)
@@ -216,6 +229,52 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         assertEquals(rows, said(rows, "", ""));
     }
 
+    /** A binding holding a function has one type, whatever name, call or annotation it is used
+     *  through, and one that takes what every use gives it is one type. */
+    @Test
+    void aFunctionBindingHasOneTypeOverEveryUseOfIt() {
+        String two = "; g(n) + String.length(g(\"a\")) }";
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("x -> x", "if n > 0 then x -> x else x -> x")) {
+            rows.put("{ let g = " + f + two, List.of("E1807"));
+            rows.put("{ let g = " + f + "; g(n) + g(n) }", List.of());
+        }
+        for (String use : List.of("let h = g; g(n) + String.length(h(\"a\"))",
+                "let h: (Int) -> Int = g; let k: (String) -> String = g; h(n) + String.length(k(\"a\"))",
+                "applies(g, n) + String.length(ofText(g, \"a\"))",
+                "ignores(g, n) + String.length(g(\"a\"))",
+                "let h = g; ignores(h, n) + String.length(g(\"a\"))",
+                "let h: (Int) -> Int = g; n + String.length(g(\"a\"))",
+                "ignores(x -> g(x) + 1, n) + String.length(g(\"a\"))",
+                "let k: (Int) -> Int = x -> g(x); n + String.length(g(\"a\"))",
+                "let s = \"a\"; again(g, n) + String.length(g(s))",
+                "List.length(List.map(g, [ n ])) + String.length(g(\"a\"))",
+                "let k = y -> g(y); k(n) + String.length(g(\"a\"))")) {
+            rows.put("{ let g = x -> x; " + use + " }", List.of("E1807"));
+        }
+        // Written to take the sum, it is given where either case is. One of another case, or one
+        // answering the sum where a case is wanted, is not.
+        for (String use : List.of("ofA(g, n) + ofB(g, n)", "List.length(List.map(g, [ A ]))")) {
+            rows.put("{ let g: (S) -> Int = x -> ofSum(x); " + use + " }", List.of());
+        }
+        rows.put("{ let g: (A) -> Int = x -> 1; ofB(g, n) }", List.of("E1317"));
+        rows.put("{ let g: (Int) -> S = x -> A; toA(g, n) }", List.of("E1317"));
+        rows.put("List.length([ n ]) + List.length([ \"a\" ])", List.of());
+        rows.put("{ let g = List.length; g([ n ]) + g([ \"a\" ]) }", List.of("E1807"));
+        rows.put("{ let g = x -> x; let ys = [ n ]; g(n) + List.length(List.map(g, ys)) }",
+                List.of());
+        rows.put("{ let g = x -> List.length(x); g([]) + g([ n ]) }", List.of());
+        for (String f : List.of("x -> ofSum(x)",
+                "if n > 0 then x -> ofSum(x) else x -> ofSum(x)")) {
+            rows.put("{ let s: S = B; let g = " + f + "; g(A) + g(s) }", List.of());
+            rows.put("{ let s: S = B; let g = " + f + "; g(A) + g(B) + g(s) }", List.of());
+            rows.put("{ let g = " + f + "; g(A) + g(B) }", List.of("E1807"));
+        }
+        rows.put("{ let g: (S) -> Int = x -> ofSum(x); g(A) + g(B) }", List.of());
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
     /** A call that gives another number of arguments leaves the bodies beside it to be checked. */
     @Test
     void aBodyThatDoesNotExpandHidesNoOther() {
@@ -248,6 +307,33 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             assertFalse(refused.getMessage().contains("$"), refused.getMessage());
             assertFalse(refused.getMessage().contains("of  "), refused.getMessage());
         }
+    }
+
+    /** A value is called what the source calls it at that place, whatever holds it there. */
+    @Test
+    void aValueIsNamedAsItIsWritten() {
+        Map<String, Message> rows = new LinkedHashMap<>();
+        for (String type : List.of("", ": Int")) {
+            rows.put("{\n    let g" + type + " = seven\n    applies(g, n)\n}",
+                    new HelperMessage.AValueWhereAFunctionIsTaken("f", "applies", "g"));
+        }
+        rows.put("{\n    let g: (Int) -> Int = seven\n    ignores(g, n)\n}",
+                new NameMessage.ItIsNotAFunctionHere("seven"));
+        rows.put("P { ...seven }.k", new DataMessage.SpreadIsNotADataValue("seven"));
+
+        Map<String, Message> said = new LinkedHashMap<>();
+        rows.keySet().forEach(body -> said.put(body,
+                ACompiledModel.diagnosticsOf(Compilation.ofSource("""
+                        module m exposing ( t )
+                        data P = { k: Int }
+                        let seven = 7
+                        let applies (f: (Int) -> Int, n: Int): Int = f(n)
+                        let ignores (f: (Int) -> Int, n: Int): Int = n
+                        behavior t : (n: Int) -> Int
+                        let t (n) = %s
+                        """.formatted(body), "m")).getFirst().said()));
+
+        assertEquals(rows, said);
     }
 
     private static byte[] behaviorOf(String model) {

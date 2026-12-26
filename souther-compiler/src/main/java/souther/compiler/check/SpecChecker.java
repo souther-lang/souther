@@ -339,7 +339,7 @@ public final class SpecChecker {
 
         // push the declared output type into the body so a body that is directly an empty collection
         // (or a construction whose field is one) takes the declared type rather than a bottom
-        Core answered = Elaborator.elaborate(body, tenv, typing, output);
+        Core answered = Elaborator.elaborateWhole(body, tenv, typing, output);
         Type rt = answered.type();
         if (!TypeOps.assignable(rt, output, kinds, sums)) {
             throw CompileException.of(Diagnostic
