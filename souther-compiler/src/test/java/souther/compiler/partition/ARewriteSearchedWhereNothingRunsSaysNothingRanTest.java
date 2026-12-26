@@ -4,11 +4,13 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.ast.Hir;
+import souther.compiler.check.CheckSurface;
 import souther.compiler.check.Prepared;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.InputDomain;
+import souther.compiler.observe.AnswerChange;
 import souther.compiler.observe.AnswerObservation;
 import souther.compiler.observe.Figure;
 import souther.compiler.observe.ObservedValue;
@@ -23,16 +25,19 @@ import souther.compiler.query.Shapes;
 import souther.compiler.reading.CoverageRead;
 import souther.compiler.source.SourceId;
 import souther.compiler.types.SourceConstructOrigin;
+import souther.compiler.types.Type;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A rewrite looked for where nothing can run a row is said to be one nothing ran, however the way
@@ -100,6 +105,40 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
     }
 
     /**
+     * The values the model states are read before any arm or answer is searched for, and every such
+     * search starts from them, so one whose building ran out then is missing from all of them,
+     * whatever building it again would come to.
+     */
+    @Test
+    void aStatedValueWhoseBuildingRanOutIsMissingFromEverySearch() {
+        AtomicBoolean ranOut = new AtomicBoolean();
+        Generator.Trial running = new Generator.Trial() {
+            @Override
+            public Generator.ObservedRun run(RowToRun row) {
+                return new Generator.ObservedRun(new Generator.Watched.NoAccount(),
+                        new AnswerObservation.Answered(new ObservedValue.Integer(0)),
+                        Optional.empty());
+            }
+
+            @Override
+            public AnswerChange change(AnswerObservation was, AnswerObservation now) {
+                return AnswerChange.SAME;
+            }
+        };
+
+        ReplacementDisposition.NoneFound found = assertInstanceOf(
+                ReplacementDisposition.NoneFound.class,
+                searchedWith(DOUBLED + "\nlet usual = 3\n", running,
+                        (_, candidate) -> candidate.text().equals("usual")
+                                && ranOut.compareAndSet(false, true)
+                                ? new Generator.CandidateCheck.Built.RanOut()
+                                : new Generator.CandidateCheck.Built.NothingBuiltIt()));
+
+        assertTrue(found.ended().containsKey(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK),
+                found::toString);
+    }
+
+    /**
      * Where the body ran out on every row composed for an arm, rows were composed and run, and the
      * figure they went past is one a wider run may get past.
      */
@@ -130,7 +169,12 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
 
     private static ReplacementDisposition searchedWith(Generator.Trial trial,
                                                        Generator.CandidateCheck check) {
-        return searchedWith(DOUBLED, trial, check, 8,
+        return searchedWith(DOUBLED, trial, check);
+    }
+
+    private static ReplacementDisposition searchedWith(String source, Generator.Trial trial,
+                                                       Generator.CandidateCheck check) {
+        return searchedWith(source, trial, check, 8,
                 _ -> new ReplacementOwed.ByOneAnswer(new Replacement.ByOneAnswer(
                         new ObservedValue.Integer(0),
                         new RowRef("doubled", new SourceId("m.sou"), new RowIdentity.Unnamed(1))),
@@ -160,10 +204,16 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
         CoverageRead.Read read = CoverageRead.of(spec.name(), checked.run(spec.name()),
                 inputs.reading(rules));
         ReplacementOwed owed = asking.apply(read);
+        CheckSurface surface = compilation.db().ask(new Shapes.CheckSurface(module)).value();
+        assertNotNull(surface);
+        List<Generator.Baseline> stated = surface.typedFixtureValues()
+                .getOrDefault(Type.INT, List.of()).stream()
+                .map(each -> Generator.Baseline.stating(subject.parameters().getFirst(),
+                        new Generator.Baseline.Named(each))).toList();
         FillResult filled = Generator.fill(GenerationPlan.of(subject, List.of(), List.of(),
                         List.of(), List.of(), List.of(owed),
                         new RewriteSearch(RewriteSearch.For.THE_MEASURE, runs)),
-                List.of(), check, read, trial, List.of(),
+                List.of(), check, read, trial, stated,
                 AnswersStoodIn.REQUIRING_NOTHING, HeldOutcome.Of.NOTHING,
                 WhereNothingIsAnswered.of(subject.behavior(), read, subject.axes()),
                 Budgets.generation());

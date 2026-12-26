@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.ACompiledModel;
 import souther.compiler.partition.AnswersDemanded;
 import souther.compiler.partition.AnswersStoodIn;
+import souther.compiler.partition.DecisionReading;
 import souther.compiler.partition.Generator;
 import souther.compiler.partition.StoodInAnswer;
 
@@ -17,6 +18,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
@@ -124,9 +126,43 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
                 _ -> (_, _) -> ranOut.get() ? new Generator.CandidateCheck.Built.RanOut()
                         : new Generator.CandidateCheck.Built.NothingBuiltIt());
 
-        assertEquals(NOTHING_FOUND, came(answers));
+        assertEquals(List.of(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
+                .Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED)), came(answers));
         ranOut.set(false);
-        assertNotEquals(NOTHING_FOUND, came(answers));
+        assertInstanceOf(AnswersStoodIn.Stood.class, came(answers).getFirst());
+    }
+
+    /**
+     * A table is what two calls want where no one value answers both, which is not found out where
+     * building the value for both ran out.
+     */
+    @Test
+    void anAnswerForTwoCallsWhoseBuildingRanOutIsNotSaidToWantATable() {
+        Db db = checked("""
+                module m
+
+                behavior load : (at: Int) -> Int
+
+                behavior find : (at: Int) -> Bool
+                    depends on load
+                let find (at, load) =
+                    if load(1) > 5 then (if load(2) < 100 then true else at > 0) else false
+                """);
+        AnswersDemanded both = db.ask(new Adequacy.DecisionReadings("m")).value().get("find")
+                .found().stream()
+                .map(DecisionReading.Ruled::demands)
+                .filter(each -> each.byAnswer().size() == 2).findFirst().orElseThrow();
+        AtomicBoolean ranOut = new AtomicBoolean();
+        AnswersForARule answers = Adequacy.answering(db, "m", "find",
+                Adequacy.subjectOf(db, "m", "find"),
+                _ -> (_, _) -> ranOut.compareAndSet(false, true)
+                        ? new Generator.CandidateCheck.Built.RanOut()
+                        : new Generator.CandidateCheck.Built.NothingBuiltIt());
+
+        List<AnswersStoodIn> came = new ArrayList<>();
+        answers.of(both).forEach(each -> came.add(each.outcome()));
+        assertEquals(List.of(new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination
+                .Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED)), came);
     }
 
     /** A value found for one case says nothing of the case whose building ran out. */

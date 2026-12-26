@@ -605,6 +605,33 @@ class AFillerThatStopsTheBodyIsExchangedForOneThatGoesOnTest {
                 "kind == Express && List.any(x -> x > 0, xs)")).get("n: x <= 0 at n"));
     }
 
+    /** Past the guard every run goes deeper than one may, so rows were put forward there and none of
+     *  them answered. */
+    @Test
+    void aWayPastWhoseRowsRanOutIsNotSaidToHaveOfferedNone() {
+        RepairShortfall stop = stopsOf("""
+                module example.settle
+
+                data No
+                data Plain
+                data Express
+                data Kind = Plain | Express
+
+                partial let deeper (n: Int): Int = 1 + deeper(n)
+
+                behavior settle : (kind: Kind, n: Int) -> Int | No
+
+                let settle (kind, n) = {
+                    guard n > 0 else No
+                    match kind with
+                        | Plain -> deeper(n)
+                        | Express -> deeper(n)
+                }
+                """).get("Plain at kind");
+
+        assertEquals(List.of("searched: NO_CERTIFIED_WITNESS"), waysOf(stop));
+    }
+
     /** What each way past the guard came to, in a word apiece. */
     private static List<String> waysOf(RepairShortfall stop) {
         assertTrue(stop != null && stop.came() instanceof RepairShortfall.AtTheGuard.NoWayPast,

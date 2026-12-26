@@ -1902,6 +1902,8 @@ public final class Generator {
                 subject.behavior(), new WrittenOut(subject, check));
 
         List<ResolvedOrigin> origins = resolve(axes, baselines, check, references);
+        // A baseline whose build ran out is one every search below goes without.
+        boolean anOriginRanOut = buildsRanOut.get() > 0;
 
         // Every search here runs its rows through {@code trial}, so a row two searches both
         // composed the same values for is applied once — a class's row run to see how far it got
@@ -2667,7 +2669,7 @@ public final class Generator {
                                     purposes, check, answers, growing, lists))));
                 }
             };
-            if (buildsRanOut.get() != ranOutBefore) {
+            if (anOriginRanOut || buildsRanOut.get() != ranOutBefore) {
                 looking.aBuildRanOut();
             }
             replacementAnswers.put(asked, found != null
@@ -5151,8 +5153,7 @@ public final class Generator {
             // reading that produced the candidate; where it landed is what the classifier answers,
             // and a row certified on the first of two pins is a row that fills half a requirement.
             if (!pins.holds(axes, made.row().inputs(), check)) {
-                last = new Attempt(null, UnresolvedCombination.Reason.NO_CERTIFIED_WITNESS, label,
-                        Optional.empty());
+                last = passedOver();
                 return Taken.AND_MORE;
             }
             // And nowhere the body answers nothing, whatever the pins are: a row there reaches an
@@ -5173,10 +5174,20 @@ public final class Generator {
                     foundAgainst = Set.copyOf(given.keySet());
                     yield Taken.AND_DONE;
                 }
-                case PASSED -> Taken.AND_MORE;
+                case PASSED -> {
+                    last = passedOver();
+                    yield Taken.AND_MORE;
+                }
                 // What deciding cost ran out in front of this row, which is the work nobody did.
                 case STOPPED -> Taken.NOT_TAKEN;
             };
+        }
+
+        /** Rows were composed, and none was what they were looked for as: neither that nothing was
+         *  put forward nor what an earlier candidate failed at. */
+        private Attempt passedOver() {
+            return new Attempt(null, UnresolvedCombination.Reason.NO_CERTIFIED_WITNESS, label,
+                    Optional.empty());
         }
 
         /** How many candidates this walk may build, as it stood where the walk ran out of them. */
@@ -5227,6 +5238,7 @@ public final class Generator {
                 // short of, is a row the search may yet have.
                 case RowComposed.PassedOver(SearchShortfall its) -> {
                     foundOut = foundOut.and(its);
+                    last = passedOver();
                     yield Taken.AND_MORE;
                 }
                 case RowComposed.Halted _ -> Taken.NOT_TAKEN;

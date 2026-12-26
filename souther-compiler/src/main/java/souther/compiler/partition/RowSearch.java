@@ -42,7 +42,9 @@ public final class RowSearch {
 
     private RowSearch() {}
 
-    /** What the boundary builds of one input at a parameter, or empty where it refuses it. */
+    /** What the boundary builds of one input at a parameter, or empty where nothing was built: it
+     *  refused the input, or building it ran out. Which is not said, since a search that found no
+     *  row says nothing of what the values it went without are. */
     public interface Building {
         Optional<ObservedValue> build(int parameter, FixtureTemplate fixture);
     }

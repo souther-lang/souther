@@ -74,7 +74,7 @@ public interface RowTrials {
     sealed interface Preparing {
 
         /** It is built, and can be run. */
-        record Ready(Prepared row) implements Preparing {}
+        record Ready(Prepared prepared) implements Preparing {}
 
         /** Nothing applies the behavior to it, however often it is asked. */
         record NothingApplies() implements Preparing {}

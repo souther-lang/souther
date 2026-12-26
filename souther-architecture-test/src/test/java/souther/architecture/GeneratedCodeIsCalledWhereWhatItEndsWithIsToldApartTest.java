@@ -323,7 +323,8 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
      * outside a {@code Call}, by the method itself or by what it calls.
      *
      * <p>What it calls is followed by the method the bytecode names, so what an interface's method
-     * comes to is not.
+     * comes to is not, and neither is a call handed to a method that runs it inside a handler of its
+     * own.
      */
     private static Set<String> handling(List<Read> methods) {
         Set<String> reaching = new HashSet<>();

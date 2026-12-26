@@ -363,10 +363,12 @@ final class AnswersForARule {
         // InjectedAnswer's and stays in the account; it is no reason to compose a value apiece and
         // look for one they share, since two askings with a value each may have none in common
         // and still have a value that meets both. A way that asks nothing wants any one value.
+        boolean ranOut = false;
         if (asked.size() != 1) {
             List<AnswerDemand> every = new ArrayList<>();
             asked.values().forEach(every::addAll);
             Composing together = composed(required, every, pinned);
+            ranOut = together.ranOut();
             if (!together.values().isEmpty()) {
                 List<Alternative> alternatives = new ArrayList<>();
                 List<AnswerDemand> met = new ArrayList<>();
@@ -382,7 +384,8 @@ final class AnswersForARule {
             if (asked.isEmpty()) {
                 // No two calls are asked to answer apart, so a table is not what is missing: this
                 // composed no value of the answer.
-                return nothingStandsIn(Evidence.metNothing(together.written()));
+                return none(ranOut, Generator.UnresolvedCombination.Reason
+                        .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, Evidence.metNothing(together.written()));
             }
         }
         Map<InjectedAnswer, List<Candidate>> values = new LinkedHashMap<>();
@@ -390,6 +393,7 @@ final class AnswersForARule {
         List<AnswerDemand> metBySomething = new ArrayList<>();
         for (Map.Entry<InjectedAnswer, List<AnswerDemand>> each : asked.entrySet()) {
             Composing composed = composed(required, each.getValue(), pinned);
+            ranOut |= composed.ranOut();
             said.addAll(composed.written());
             composed.values().forEach(candidate -> metBySomething.addAll(candidate.met()));
             if (composed.values().isEmpty()) {
@@ -401,7 +405,8 @@ final class AnswersForARule {
                 // what the way stated rather than of what this loop reached.
                 Evidence evidence = new Evidence(metBySomething, said);
                 return stated(required.dependency()) ? byTheModule(required, evidence)
-                        : nothingStandsIn(evidence);
+                        : none(ranOut, Generator.UnresolvedCombination.Reason
+                                .NOTHING_STANDS_IN_FOR_A_DEPENDENCY, evidence);
             }
             values.put(each.getKey(), composed.values());
         }
@@ -431,8 +436,8 @@ final class AnswersForARule {
                         new DemandGap.WhyNotComposed.OneValueAnswersEveryCall()))));
         Evidence wanting = new Evidence(metBySomething, everyAsking);
         return stated(required.dependency()) ? byTheModule(required, wanting)
-                : new StandingIn.None(
-                        Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS, wanting);
+                : none(ranOut, Generator.UnresolvedCombination.Reason.A_TABLE_IS_WHAT_THIS_NEEDS,
+                        wanting);
     }
 
     /**
@@ -473,9 +478,12 @@ final class AnswersForARule {
                 Evidence.metNothing(evidence.said()))), evidence);
     }
 
-    private static StandingIn nothingStandsIn(Evidence evidence) {
-        return new StandingIn.None(
-                Generator.UnresolvedCombination.Reason.NOTHING_STANDS_IN_FOR_A_DEPENDENCY,
+    /** Nothing stands in, which {@code why} says where every value looked for was built or refused.
+     *  Where building one ran out, that one may be what stands in. */
+    private static StandingIn none(boolean ranOut, Generator.UnresolvedCombination.Reason why,
+                                   Evidence evidence) {
+        return new StandingIn.None(ranOut
+                ? Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED : why,
                 evidence);
     }
 
