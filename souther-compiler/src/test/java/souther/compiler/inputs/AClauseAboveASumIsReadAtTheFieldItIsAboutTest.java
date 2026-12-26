@@ -22,6 +22,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -198,6 +199,7 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
                 data Holder = { q: Q, cap: Int }
                     invariant capped = cap <= 10
                     invariant fits = q.limit <= cap
+                    invariant floor = q.limit >= 0
 
                 data Ok
 
@@ -206,7 +208,7 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
 
         Position underA = sum.at(TermPath.of("h").then("q")
                 .refine(caseNamed(sum, "A")).then("limit"));
-        assertEquals("3", String.valueOf(valuesAt(underA).narrowedEnds().bounds().max().at()),
+        assertEquals("3",String.valueOf(valuesAt(underA).narrowedEnds().bounds().max().at()),
                 "`A` stops the field at three and `Holder` at ten");
         assertEquals(List.of("A"), holdingTheCeiling(underA),
                 "so `A` is holding it, and `Holder` moved this end nowhere");
@@ -215,6 +217,17 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
                 .refine(caseNamed(sum, "B")).then("limit"));
         assertEquals(List.of("Holder"), holdingTheCeiling(underB),
                 "and under the case that says nothing about it, the value above is holding it");
+
+        assertEquals(List.of("3", "3", "3"), ceilings(underA));
+        assertEquals(List.of("10", "10", "10"), ceilings(underB),
+                "and each reading of where the field stops asks the value above");
+    }
+
+    /** Where the field stops: with its own end met, as it is left, and as the rules alone say. */
+    private static List<String> ceilings(Position at) {
+        PositionBounds stops = valuesAt(at);
+        return Stream.of(stops.admissible(), stops.rangeLeft(), stops.rangeStated())
+                .map(each -> String.valueOf(each.max().at())).toList();
     }
 
     /** The declarations whose clauses are holding this position's ceiling, named. */

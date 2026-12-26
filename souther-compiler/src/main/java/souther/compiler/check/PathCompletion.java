@@ -456,6 +456,12 @@ final class PathCompletion {
                 });
                 return before[0];
             }
+            // The value is worked out where the binding stands and the body after it, each on every
+            // run: a call of a helper is one of these over the helper's body.
+            case Core.LetIn binding -> {
+                past = workedOut(binding.value(), past, at, asked, read);
+                return workedOut(binding.body(), past, terms.inside(binding, at), asked, read);
+            }
             default -> {
                 read[0] &= endsNone(bare);
                 return past;
