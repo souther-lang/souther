@@ -668,26 +668,33 @@ public final class TypeOps {
     }
 
     /**
-     * The type two branches take when they do not join on their own but the position expects a union
-     * both are members of. A primitive joins nothing by itself — {@code Int} against {@code Decimal}
-     * is a mistake wherever no union was asked for, and that error is worth keeping — so a branch
-     * answering the value and a branch answering the reason there is none are settled by the output
-     * that was written. Two functions that are not of one type are likewise settled by the function
-     * type the position takes. Null when {@code expected} does not admit both.
+     * The type two values answered at one position agree on: what they {@link #join} at, or what the
+     * position states where they join at nothing and it admits both. Null when neither says one, and
+     * the caller reports the disagreement.
+     *
+     * <p>A primitive joins nothing by itself — {@code Int} against {@code Decimal} is a mistake
+     * wherever no union was asked for, and that error is worth keeping — so a branch answering the
+     * value and a branch answering the reason there is none are settled by the output that was
+     * written. Two functions that are not of one type are likewise settled by the function type the
+     * position takes, and so is what holds them.
      */
     static Type joinAt(Type expected, Type a, Type b, DeclarationKinds kinds, SumCases sums) {
-        if (expected instanceof Type.FnOf
-                && !Type.mentions(expected, t -> t instanceof Type.Open)
+        Type joined = join(a, b);
+        if (joined != null || expected == null) {
+            return joined;
+        }
+        if (expected instanceof Type.Union) {
+            if (!subtypeOf(a, expected) || !subtypeOf(b, expected)) {
+                return null;
+            }
+            Set<TypeSymbol> names = new LinkedHashSet<>(namesOf(a));
+            names.addAll(namesOf(b));
+            return caseSetType(names);
+        }
+        boolean takesBoth = !Type.mentions(expected, t -> t instanceof Type.Open)
                 && assignable(a, expected, kinds, sums)
-                && assignable(b, expected, kinds, sums)) {
-            return expected;
-        }
-        if (!(expected instanceof Type.Union) || !subtypeOf(a, expected) || !subtypeOf(b, expected)) {
-            return null;
-        }
-        Set<TypeSymbol> names = new LinkedHashSet<>(namesOf(a));
-        names.addAll(namesOf(b));
-        return caseSetType(names);
+                && assignable(b, expected, kinds, sums);
+        return takesBoth ? expected : null;
     }
 
     /**

@@ -137,7 +137,7 @@ public final class BinaryElaborator {
                                     
                                     .say(new TypeMessage.JoinsTwoListsOrTwoStrings(Type.show(lt, rt), Type.show(rt, lt))).build());
                 }
-                Type element = BottomInfer.unifyElem(lo.element(), ro.element());
+                Type element = TypeOps.join(lo.element(), ro.element());
                 if (element == null) {
                     // Both sides are written operands, one level in from what is compared: the
                     // element types have no source of their own, but the lists holding them do, so

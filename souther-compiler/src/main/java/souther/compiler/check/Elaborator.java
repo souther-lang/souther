@@ -373,10 +373,7 @@ public final class Elaborator {
                         ctx.kinds(), ctx.sums());
                 Type tt = then.type();
                 Type et = els.type();
-                Type joined = TypeOps.join(tt, et);
-                if (joined == null) {
-                    joined = TypeOps.joinAt(expected, tt, et, ctx.kinds(), ctx.sums());
-                }
+                Type joined = TypeOps.joinAt(expected, tt, et, ctx.kinds(), ctx.sums());
                 if (joined != null) {
                     yield new Core.If(cond, Core.standingAs(then, joined),
                             Core.standingAs(els, joined),
@@ -409,7 +406,8 @@ public final class Elaborator {
                     Core body = liftIntoOption(elaborate(arm.body(), env, ctx, expected), expected,
                             ctx.kinds(), ctx.sums());
                     arms.add(new Core.ElseArm(arm.clause(), body));
-                    Type next = TypeOps.join(joined, body.type());
+                    Type next = TypeOps.joinAt(expected, joined, body.type(), ctx.kinds(),
+                            ctx.sums());
                     if (next == null) {
                         // An `else` answering per clause folds its arms, so what this arm conflicts
                         // with is the join of the branches before it and not the `then` branch's
@@ -452,7 +450,7 @@ public final class Elaborator {
                         elem = c.type();
                         continue;
                     }
-                    Type joined = BottomInfer.unifyElem(elem, c.type());
+                    Type joined = TypeOps.joinAt(want, elem, c.type(), ctx.kinds(), ctx.sums());
                     if (joined == null) {
                         // The element is where the join was refused and is pointed at. What it
                         // conflicts with is `elem`, the join of the elements before it — one
@@ -1166,7 +1164,9 @@ public final class Elaborator {
         Substitution decided = new Substitution(ex.application(), env.decisions());
         AppliedArgument[] read = new AppliedArgument[ex.bound().size()];
         ValueName.Local function = settledByItsUses(ex, env, ctx);
-        List<Type> values = new ArrayList<>();
+        // What it is given at each place the call writes, whatever order they are read in.
+        List<Type> gives = function == null ? null : new ArrayList<>(ctx.functions()
+                .takes(function.id(), ex.bound().size() + ex.given().size()));
         for (int i : lambdasLast(ex.bound())) {
             Hir.Bound b = ex.bound().get(i);
             Type says = b.handover() == null ? null
@@ -1190,10 +1190,9 @@ public final class Elaborator {
                     bindType = carriedType(required, value.type(), ctx.kinds(), ctx.sums());
                 }
             }
-            // What takes a function takes what it is declared to, so its uses settle nothing of it.
             if (function != null && b.handover() == null) {
-                bindType = ctx.functions().given(function.id(), values.size(), bindType);
-                values.add(bindType);
+                bindType = ctx.functions().given(function.id(), b.argument(), bindType);
+                gives.set(b.argument(), bindType);
             }
             read[i] = new AppliedArgument(CoreBinders.of(b.binder()), bindType,
                     Core.standingAs(value, bindType));
@@ -1209,7 +1208,18 @@ public final class Elaborator {
             inner = inner.binding(b.binder(), read[i].bindType(), b.value(), env.values());
         }
         if (function != null) {
-            ctx.functions().applied(function, ex.application(), values, ctx.within());
+            Map<Integer, Hir.RetType> handed = new HashMap<>();
+            ex.given().forEach(g -> handed.put(g.argument(), g.declaredType()));
+            ex.bound().stream().filter(b -> b.handover() != null)
+                    .forEach(b -> handed.put(b.argument(), b.declaredType()));
+            handed.forEach((argument, declared) -> {
+                // Given a function there, it takes one of the type declared and not of that one's.
+                Type takes = decided.zonk(TypeOps.resolveParamType(declared));
+                if (states(takes)) {
+                    gives.set(argument, ctx.functions().given(function.id(), argument, takes));
+                }
+            });
+            ctx.functions().applied(function, ex.application(), gives, ctx.within());
         }
         givenFunctions(ex, decided, env, ctx);
         return new Applied(decided, arguments, inner);

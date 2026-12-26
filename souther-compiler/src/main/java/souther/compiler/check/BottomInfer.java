@@ -173,16 +173,4 @@ public final class BottomInfer {
     static Type bottomAsEmptyList(Type t) {
         return isBottom(t) ? Type.EMPTY_LIST : t;
     }
-
-    /** The common element type of two list positions — {@link TypeOps#join}: identical types
-     * collapse, two data-like types widen to the union of their cases (so {@code [High] ++ [LowRole]}
-     * is a list of both), and a list of each widens the same way one level in. Null where they do not
-     * join.
-     *
-     * <p>It answers rather than reports. What a refusal has to say differs by where the two types
-     * came from — a list literal joins an element against an accumulator, {@code ++} joins two
-     * written operands' element types — and neither is readable here. */
-    static Type unifyElem(Type a, Type b) {
-        return TypeOps.join(a, b);
-    }
 }

@@ -4235,6 +4235,8 @@ The condition is a `+Bool+`, with one exception: a construction followed by `+as
 
 The widening reaches inside a collection as well, since a collection is element-covariant (<<collections>>): branches giving lists of different cases give a list of both, the same direction `{plus}{plus}` takes on its elements (<<stdlib-list>>). It descends `+List+`, `+Set+`, `+Map+`, `+Option+` and tuples, so an empty collection whose element type nothing has fixed yet takes it from the other branch at any depth, not only at the top. Where the context did fix it — a declared return or field type reaches both branches (<<collections>>) — the two branches merge by the widening like any other pair. `+match+` arms merge by this rule too.
 
+[[a-position-decides-where-branches-agree-on-none]]Where what the branches of an `+if+`, the arms of a `+match+` or the elements of a list produce agree on no type by themselves, and the position they stand in states one each of them can be given as, that is the type they have: a function answering a case and one answering another are both functions answering the sum, where one of those is taken.
+
 [,text]
 ----
 if total >= 100000 then [HighValueTravel { threshold = threshold }] else [ClientCost]   // List<HighValueTravel | ClientCost>

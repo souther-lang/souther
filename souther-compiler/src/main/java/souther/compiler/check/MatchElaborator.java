@@ -503,10 +503,7 @@ public final class MatchElaborator {
         // arms merge by the join `if` branches use — equal types collapse, data-like ones widen to
         // their union, and both hold under a collection or a tuple as well (spec §if). An arm
         // answering a primitive joins only where the output written for this behavior says so.
-        Type joined = TypeOps.join(branchType, bt);
-        if (joined == null) {
-            joined = TypeOps.joinAt(expected, branchType, bt, ctx.kinds(), ctx.sums());
-        }
+        Type joined = TypeOps.joinAt(expected, branchType, bt, ctx.kinds(), ctx.sums());
         if (joined != null) {
             return joined;
         }

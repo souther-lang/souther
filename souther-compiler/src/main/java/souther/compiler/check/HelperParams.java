@@ -215,9 +215,7 @@ final class HelperParams {
             Type t = found.get(i);
             params.add(t == null ? p
                     : new Hir.FnParam(p.binder(),
-                            Hir.RetType.of(
-                                    List.of(Hir.TypeRef.of(generalize(t, generalized), p.pos())),
-                                    p.pos()),
+                            Hir.RetType.of(generalize(t, generalized), p.pos()),
                             Hir.ParameterTypeFrom.INFERRED));
         }
         return new Hir.FnDef(h.written(), h.declaredIn(), params, h.declaredReturn(), h.body(),

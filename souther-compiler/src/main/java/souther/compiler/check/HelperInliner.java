@@ -1143,27 +1143,6 @@ public final class HelperInliner {
                 List.of(new Hir.FnType(params, is.declaredReturn(), is.pos())), is.pos());
     }
 
-    /** What a function parameter's declared type says, with what this application decided written
-     * into it — or null where the parameter's type is not a lone function type. */
-    private static Hir.FnType declaredFn(Hir.RetType declared, Map<String, Type> applied) {
-        if (declared == null
-                || !(TypeOps.substitute(TypeOps.resolveParamType(declared), applied)
-                        instanceof Type.FnOf fn)) {
-            return null;
-        }
-        List<Hir.RetType> params = new ArrayList<>();
-        for (Type p : fn.params()) {
-            params.add(stating(p, declared.pos()));
-        }
-        return new Hir.FnType(params, stating(fn.result(), declared.pos()), declared.pos());
-    }
-
-    /** {@code t} as a written type with no surface text: what it denotes is decided, and no source
-     * stands for it. */
-    private static Hir.RetType stating(Type t, SourcePos pos) {
-        return Hir.RetType.of(List.of(Hir.TypeRef.of(t, pos)), pos);
-    }
-
     /** {@code declared} with what this application decided written into it, or as it stands where it
      * left nothing open. The type is written as a reference with no surface text: what it denotes is
      * decided, and no source stands for it. */
@@ -1171,8 +1150,8 @@ public final class HelperInliner {
         if (declared == null || applied.isEmpty() || !mentionsRetTypeVar(declared)) {
             return declared;
         }
-        Type at = TypeOps.substitute(TypeOps.resolveParamType(declared), applied);
-        return Hir.RetType.of(List.of(Hir.TypeRef.of(at, declared.pos())), declared.pos());
+        return Hir.RetType.of(TypeOps.substitute(TypeOps.resolveParamType(declared), applied),
+                declared.pos());
     }
 
     /** Whether a declared type has a type variable inside it. A generic declared return ({@code
@@ -2407,7 +2386,7 @@ public final class HelperInliner {
                 Hir.Given handed = new Hir.Given(handover, instantiated(p.type(), applied),
                         asTheValueItNames(arg),
                         references(helper.writtenBody(), p.binder().id()), arrivesAs(arg), i);
-                Hir.FnType declares = declaredFn(p.type(), applied);
+                Hir.FnType declares = handed.declaredType().asFn();
                 // Which rule this call handed to this parameter, said where the call site is
                 // still here to say it. What the expansion holds afterwards is the rule's own body
                 // standing where the parameter was, and nothing in that says whether the caller

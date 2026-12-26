@@ -42,6 +42,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
     private static final String MODEL = """
             module m exposing ( Out )
             data Out = Int
+                invariant value > 0
             behavior inj : (n: Int) -> Int
             behavior clock : () -> Int
             behavior fixed : () -> Int
@@ -87,6 +88,8 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             let aToA (f: (A) -> A, n: Int): Int = onlyA(f(A))
             let handsSumOn (f: (S) -> Int, n: Int): Int = ofA(f, n)
             let run (f: () -> Int, n: Int): Int = f() + n
+            let handsFirst (f: ((Int) -> Int, Int) -> Int, n: Int): Int = f(inc, n)
+            let handsTwo (f: ((A) -> S, Int) -> Int, n: Int): Int = f(x -> A, n) + f(same, n)
             let handsOn (f: (Int) -> String, n: Int): Int = ignoresText(f, n)
             let runs (f: () -> Int, n: Int): Int = run(f, n)
             partial let again (f: (Int) -> Int, n: Int): Int =
@@ -95,10 +98,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
 
     private static final List<String> VALUES =
             List.of("ofHelper", "ofCall", "ofLibrary", "ofChoice", "ofValue", "typed",
-                    "ofTyped", "ofMatch");
-
-    /** Values holding a function no block stands for where they are named. */
-    private static final List<String> STANDING = List.of("ofBlock");
+                    "ofTyped", "ofMatch", "ofBlock");
 
     @Test
     void whatAgreesIsTakenAndWhatDoesNotIsRefusedWhereItIsHandedOver() {
@@ -107,6 +107,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("applies(" + f + ", n)", List.of());
             rows.put("ignoresText(" + f + ", n)", List.of("E1317"));
         }
+        rows.put("List.length([ appliesText(ofBlock, n) ])", List.of("E1317"));
         rows.put("ignores(ofCall, n)", List.of());
         rows.put("List.length(List.map(ofCall, [ n ]))", List.of());
         rows.put("{ let g = ofCall; let h = g; ignores(h, n) }", List.of());
@@ -124,15 +125,35 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         assertEquals(rows, said(rows, "", ""));
     }
 
+    /** What a use gives stands where the call writes it, whatever is written beside it, and where
+     *  the function is handed over it is what the declaration there says. */
     @Test
-    void aValueStandingAsANameIsHeldToWhatItTakesAndAnswers() {
+    void whatAUseGivesIsReadAtThePlaceItIsWritten() {
+        String open = "{ let f: (Int) -> Int = if n > 0 then inc else x -> x; let g = ";
         Map<String, List<String>> rows = new LinkedHashMap<>();
-        for (String f : STANDING) {
-            rows.put("applies(" + f + ", n)", List.of());
-            rows.put("List.length([ appliesText(" + f + ", n) ])", List.of("E1317"));
-            rows.put("{ let g = " + f + "; List.length([ appliesText(g, n) ]) }",
-                    List.of("E1317"));
+        for (String second : List.of("g(f, n)", "handsFirst(g, n)")) {
+            rows.put(open + "(h, x) -> h(x); g(inc, n) + " + second + " }", List.of());
+            rows.put(open + "(x, h) -> 1; g(n, inc) + " + second + " }", List.of("E1807"));
         }
+        rows.put(open + "(h, x) -> 1; g(String.length, n) + handsFirst(g, n) }", List.of("E1807"));
+        rows.put("handsTwo((h, x) -> ofSum(h(A)) + x, n)", List.of());
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** Functions no one of which stands for the others are of the type the position they are
+     *  written in states, wherever several are written in one. */
+    @Test
+    void functionsWrittenInOnePositionAreOfTheTypeItStates() {
+        String open = "{ let a: (Int) -> A = x -> A; let b: (Int) -> B = x -> B; let v: ";
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String chosen : List.of("if n > 0 then a else %s",
+                "if Out(n) as ok then a else %s", "match same(A) with; | A -> a; | B -> %s")) {
+            rows.put(open + "(Int) -> S = " + chosen.formatted("b") + "; n }", List.of());
+        }
+        rows.put(open + "List<(Int) -> S> = [ a, b ]; n }", List.of());
+        rows.put(open + "List<(Int) -> S> = if n > 0 then [ a ] else [ b ]; n }", List.of());
+        rows.put(open + "List<(Int) -> S> = [ a, inc ]; n }", List.of("E1318"));
 
         assertEquals(rows, said(rows, "", ""));
     }
@@ -439,6 +460,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
                     let s: S = if n > 0 then B else A
                     let chosen: (S) -> Int = if n > 0 then x -> number(x) else x -> 7
                     let kept: List<(A) -> Int> = [ chosen ]
+                    let held: Option<(A) -> Int> = Some(x -> 0)
                     let named: (A) -> Int = chosen
                     let g = x -> match x with
                         | A -> 10

@@ -438,7 +438,7 @@ final class BodyGen {
                         store(code, s, c.type());
                         g.bind(c.binding(), c.name(), s, c.type());
                     }
-                    box(code, g.emitValue(body, null));
+                    box(code, g.genExpr(body, null));
                     code.areturn();
                 });
             });
@@ -467,7 +467,7 @@ final class BodyGen {
             // a node that answers with one of its parts never has its value in one place: each part
             // returns on its own. So it is worked out as a value and returned.
             if (answers(e)) {
-                Type rt = emitValue(e, expected);
+                Type rt = genExpr(e, expected);
                 box(code, rt);
                 returnValue();
                 return;
@@ -475,7 +475,7 @@ final class BodyGen {
             switch (e) {
                 case Core.LetIn li -> {
                     Type vt = li.value().type();
-                    emitValue(li.value(), vt);
+                    genExpr(li.value(), vt);
                     storeLet(li, vt);
                     emitLine(li);   // re-pin: a bound value may have moved the line off the call
                     emitTail(li.body(), cdB, requiredNames, expected);
@@ -527,7 +527,7 @@ final class BodyGen {
                      Core.PreservedCall _, Core.Apply _, Core.Block _, Core.ListLit _,
                      Core.OptionSome _, Core.OptionNone _, Core.Tuple _, Core.TupleGet _,
                      Core.Construct _, Core.Unreachable _ -> {
-                    Type rt = emitValue(e, expected);
+                    Type rt = genExpr(e, expected);
                     box(code, rt);
                     returnValue();
                 }
@@ -599,7 +599,7 @@ final class BodyGen {
             code.invokespecial(CD_ArrayList, "<init>", MTD_void);
             for (Core el : lit.elements()) {
                 code.dup();
-                box(code, emitValue(el, null));
+                box(code, genExpr(el, null));
                 code.invokevirtual(CD_ArrayList, "add", MTD_ArrayList_add);
                 code.pop();
             }
@@ -616,8 +616,8 @@ final class BodyGen {
                 // the arity every fold-carried tuple has: built outright, with no array between
                 code.new_(CD_TuplePair);
                 code.dup();
-                box(code, emitValue(t.elements().get(0), null));
-                box(code, emitValue(t.elements().get(1), null));
+                box(code, genExpr(t.elements().get(0), null));
+                box(code, genExpr(t.elements().get(1), null));
                 code.invokespecial(CD_TuplePair, "<init>", MTD_TuplePair_init);
                 return;
             }
@@ -626,7 +626,7 @@ final class BodyGen {
             for (int i = 0; i < t.elements().size(); i++) {
                 code.dup();
                 pushInt(code, i);
-                box(code, emitValue(t.elements().get(i), null));
+                box(code, genExpr(t.elements().get(i), null));
                 code.aastore();
             }
             code.invokestatic(CD_Tuple, "ofOwned", MTD_Tuple_ofOwned, true);
@@ -878,8 +878,20 @@ final class BodyGen {
          * <p>{@code expected} mirrors the checker's bidirectional pass (issue #70): it is pushed into
          * a fold call so codegen materialises the step closure at the same accumulator type the
          * checker validated. Only the passthrough arms (if/let/match/call) forward it.
+         *
+         * <p>What is of a function type is left as an {@code Fn}, a block under it a class of its
+         * own, whichever position asks: the type says so and no caller does.
          */
         Type genExpr(Core e, Type expected) {
+            if (e.type() instanceof Type.FnOf fn) {
+                emitFunctionValue(e, fn.params());
+                return e.type();
+            }
+            return emitStep(e, expected);
+        }
+
+        /** Emits {@code e} itself, and where a run that ends at it is said to have ended. */
+        private Type emitStep(Core e, Type expected) {
             WhatARunMayEndFor.Endings ends = whatMayEndARunAt(e);
             if (ends.endsNone()) {
                 return emitted(e, expected);
@@ -1014,8 +1026,7 @@ final class BodyGen {
                 case Core.OptionSome s -> {
                     // `Option.some` takes the value as an Object, so a primitive element boxes here
                     // the way a list element does.
-                    genExpr(s.value());
-                    JvmTypes.box(code, s.value().type());
+                    box(code, genExpr(s.value(), null));
                     code.invokestatic(CD_Option, "some",
                             MethodTypeDesc.of(CD_Option, ConstantDescs.CD_Object), true);
                 }
@@ -1049,14 +1060,13 @@ final class BodyGen {
                 case Core.LetIn li -> {
                     // a `let` outside tail position: bind, then value the body
                     Type vt = li.value().type();
-                    emitValue(li.value(), vt);
+                    genExpr(li.value(), vt);
                     storeLet(li, vt);
                     emitLine(li);   // re-pin: a bound value may have moved the line off the call
                     genExpr(li.body(), expected);
                 }
-                // A block is expanded where it is applied, and a position that keeps one asks for it
-                // through emitValue; one reaching here was handed to a position that does neither.
-                case Core.Block _ -> throw new IllegalStateException("a block is not a value");
+                // A block is of a function type, so it is emitted as one and never comes here.
+                case Core.Block _ -> throw new IllegalStateException("a block is a function value");
             }
             answerProbe(e);
             // `unreachable` is typed Never, and what is on the stack is the shape the position asked
@@ -1687,7 +1697,7 @@ final class BodyGen {
             }
             switch (call.functionArgument(index, ctx.symbols.theWalk())) {
                 case NEVER_APPLIED -> code.getstatic(CD_Fn, "NEVER", CD_Fn);
-                case HANDED_OVER -> emitValue(arg, null);
+                case HANDED_OVER -> genExpr(arg, null);
                 // Run where it stands, the call is not emitted as a call at all.
                 case RUNS_WHERE_IT_STANDS -> throw new IllegalStateException(
                         "the step of `" + call.name() + "` runs where it stands and is not"
@@ -1726,7 +1736,7 @@ final class BodyGen {
             Core added = call.args().get(1);
             if (Core.withoutStanding(added) instanceof Core.ListLit lit
                     && lit.elements().size() == 1) {
-                box(code, emitValue(lit.elements().get(0), null));
+                box(code, genExpr(lit.elements().get(0), null));
                 code.invokestatic(CD_Lists, "grow", MTD_Lists_grow);
             } else {
                 genExpr(added);
@@ -1776,7 +1786,7 @@ final class BodyGen {
             }
             Core seed = call.args().get(1);
             return walked(call, call.args().get(0), call.args().get(2), () -> {
-                Type produced = emitValue(seed, null);
+                Type produced = genExpr(seed, null);
                 asAccumulator(produced, accumulatorOf(call.args().get(0)));
             }, () -> { }, false);
         }
@@ -1831,7 +1841,7 @@ final class BodyGen {
             int handedOver = -1;
             if (step == null) {
                 handedOver = slot(Type.STRING);   // a reference slot; the type is not read back
-                emitValue(stepValue, null);
+                genExpr(stepValue, null);
                 code.astore(handedOver);
             }
 
@@ -1922,7 +1932,7 @@ final class BodyGen {
                 code.labelBinding(asCarried);
             }
             if (step != null) {
-                Type stepped = emitValue(step.body(), null);   // the accumulator the step answers with
+                Type stepped = genExpr(step.body(), null);   // the accumulator the step answers with
                 asAccumulator(stepped, accType);
             } else {
                 code.aload(handedOver);
@@ -1962,7 +1972,7 @@ final class BodyGen {
         private void putIntoMap(Core.Call call) {
             genExpr(call.args().get(0));
             box(code, genExpr(call.args().get(1)));
-            box(code, emitValue(call.args().get(2), null));
+            box(code, genExpr(call.args().get(2), null));
             code.invokestatic(CD_Maps, "put", MTD_Maps_put);
         }
 
@@ -2263,7 +2273,7 @@ final class BodyGen {
                         // (souther.list's map/filter), so it runs once per element. Push the element
                         // itself: building a one-element list for `concat` to immediately take apart
                         // costs an ArrayList, a copyOf, and an iterator on the hot path.
-                        box(code, emitValue(lit.elements().get(0), null));
+                        box(code, genExpr(lit.elements().get(0), null));
                         ctx.callRuntime(code, CD_Lists, "append", MTD_Lists_append, Work.CHECKPOINTED);
                     } else {
                         genExpr(bin.right());
@@ -2651,25 +2661,6 @@ final class BodyGen {
             return bound().reaching(ctx.standingCalls);
         }
 
-        /**
-         * Emits {@code e} where the position keeps what it answers as a JVM value of its own: bound,
-         * returned, held in a list, a tuple or a map, or handed to a function value or to a kernel
-         * that may keep it.
-         *
-         * <p>A block is second-class and {@link #genExpr} refuses one, because an operand or a call
-         * it is expanded into never needs it as a value. A position that keeps the answer does, so a
-         * function answer is made an {@code Fn} here, and a block under it becomes a class of its
-         * own. The checker lets a block reach only a position whose type is a function, which is what
-         * decides it here too. Any other answer is what {@link #genExpr} leaves.
-         */
-        Type emitValue(Core e, Type expected) {
-            if (e.type() instanceof Type.FnOf fn) {
-                emitFunctionValue(e, fn.params());
-                return e.type();
-            }
-            return genExpr(e, expected);
-        }
-
         /** Emits a function value from its elaborated node: the parameter and result types are the
          * ones the checker decided, so nothing is inferred here. A node that answers with one of its
          * parts emits its own control flow and hands each part back here. */
@@ -2682,7 +2673,7 @@ final class BodyGen {
                 case Core.LetIn li -> {
                     // a capture binding around the function: bind it here so the lambda captures it
                     Type vt = li.value().type();
-                    emitValue(li.value(), vt);
+                    genExpr(li.value(), vt);
                     storeLet(li, vt);
                     emitFunctionValue(li.body(), paramTypes);
                 }
@@ -2696,14 +2687,14 @@ final class BodyGen {
                         genExpr(w.value(), w.type());
                     }
                 }
-                // None of these answers with one of its parts, so the function it answers is the
-                // value genExpr leaves.
+                // None of these answers with one of its parts, so the function it answers is what
+                // emitting it leaves.
                 case Core.Int _, Core.Decimal _, Core.Str _, Core.Bool _, Core.Temporal _,
                      Core.Read _, Core.UnitValue _, Core.MaterialisedValue _, Core.Neg _,
                      Core.FieldAccess _, Core.FieldProjection _, Core.Binary _, Core.Call _,
                      Core.PreservedCall _, Core.Apply _, Core.ListLit _, Core.OptionSome _,
                      Core.OptionNone _, Core.Tuple _, Core.TupleGet _, Core.Construct _,
-                     Core.Unreachable _ -> genExpr(value);
+                     Core.Unreachable _ -> emitStep(value, null);
             }
         }
 
@@ -2751,7 +2742,7 @@ final class BodyGen {
             for (int i = 0; i < args.size(); i++) {
                 code.dup();
                 pushInt(code, i);
-                box(code, emitValue(args.get(i), null));
+                box(code, genExpr(args.get(i), null));
                 code.aastore();
             }
             code.invokeinterface(CD_Fn, "apply", MTD_Fn_apply);

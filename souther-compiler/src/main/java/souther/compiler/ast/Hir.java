@@ -1084,6 +1084,15 @@ public interface Hir {
             return new RetType(cases, pos);
         }
 
+        /** {@code type}, which nobody wrote, as a written type. A function type is written as one
+         *  at every depth, so that {@link #asFn} answers of it as of one the source writes. */
+        public static RetType of(Type type, SourcePos pos) {
+            return new RetType(List.of(type instanceof Type.FnOf fn
+                    ? new FnType(fn.params().stream().map(each -> of(each, pos)).toList(),
+                            of(fn.result(), pos), pos)
+                    : TypeRef.of(type, pos)), pos);
+        }
+
         /** The terms as they were written. */
         public List<TypeTerm> cases() {
             return cases;
