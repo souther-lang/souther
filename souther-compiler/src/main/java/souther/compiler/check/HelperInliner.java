@@ -1458,8 +1458,9 @@ public final class HelperInliner {
         if (lambda == null) {
             return given;
         }
-        boolean read = references(body, lambda)
-                || (!handed.twice() && expandedIn(body, lambda));
+        // The expansion first: it is there nearly always, and finding it ends the walk.
+        boolean read = (!handed.twice() && expandedIn(body, lambda))
+                || references(body, lambda);
         boolean unread = !read && given.arrivesAs() == null;
         Hir.Expr value = given.value();
         if (unread && value instanceof Hir.Var.Denoting v) {
@@ -1866,8 +1867,8 @@ public final class HelperInliner {
                 // it escapes, which needs a runtime closure. Keep the binding so the check that
                 // reports an escaping block sees it. One a type is written on is kept too where no
                 // application stands to hold it to that type.
-                yield (references(body, bound)
-                        || (li.annotated() && (declares == null || !expandedIn(body, bound))))
+                yield ((li.annotated() && (declares == null || !expandedIn(body, bound)))
+                        || references(body, bound))
                         ? new Hir.LetIn(li.binder(), lambda, li.declaredType(), li.annotated(),
                                 li.opens(), body, li.pos(), li.region())
                         : body;
@@ -4269,7 +4270,7 @@ public final class HelperInliner {
      * is another binding and answers no. Nothing here tracks scope, because the tree already carries
      * the answer scope decided: that is what resolution is for.
      */
-    private static boolean references(Hir.Expr e, BindingId binding) {
+    static boolean references(Hir.Expr e, BindingId binding) {
         ValueName denotes = switch (e) {
             case Hir.Var.Denoting v -> v.denotes();
             case Hir.Apply c when c.answered() != null -> c.answered().denotes();
@@ -4279,7 +4280,7 @@ public final class HelperInliner {
             return true;
         }
         boolean[] found = {false};
-        forEachChild(e, child -> found[0] |= references(child, binding));
+        forEachChild(e, child -> found[0] = found[0] || references(child, binding));
         return found[0];
     }
 

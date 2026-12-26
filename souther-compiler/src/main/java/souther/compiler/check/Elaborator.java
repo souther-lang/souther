@@ -166,6 +166,10 @@ public final class Elaborator {
             case Hir.LetIn li -> {
                 Bound bound = bound(li, env, ctx);
                 Core body = elaborate(li.body(), bound.inner(), ctx, expected);
+                if (li.annotated() && li.value() instanceof Hir.Block
+                        && !HelperInliner.references(li.body(), li.binder().id())) {
+                    yield body;   // it stood here to be held to what is written on it
+                }
                 yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
                         Core.standingAs(bound.value(), bound.type()), body, body.type(), li.pos());
             }

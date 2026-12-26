@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -135,6 +136,26 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put("{ let g: () -> String = seven; run(g, n) }", List.of("E1317"));
 
         assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A function kept only to be held to its type is no part of what runs. */
+    @Test
+    void aFunctionNothingAppliesIsCheckedAndNotEmitted() {
+        String model = """
+                module m exposing ( t )
+                behavior t : (n: Int) -> Int
+                let t (n) = {
+                    %s
+                    n
+                }
+                """;
+
+        assertArrayEquals(behaviorOf(model.formatted("let g = x -> x")),
+                behaviorOf(model.formatted("let g: (Int) -> Int = x -> x")));
+    }
+
+    private static byte[] behaviorOf(String model) {
+        return Compiler.compile(model).get("m.$Behavior$T$Impl").bytes();
     }
 
     /** A lambda answering a case answers it as the sum its written type says. */
