@@ -99,6 +99,8 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put("runs(clock, n)", List.of());
         rows.put("run(fixed, clock())", List.of());
         rows.put("run(seven, clock())", List.of());
+        rows.put("{ let g = seven; let h = g; run(h, clock()) }", List.of());
+        rows.put("{ let g = seven; g() + clock() }", List.of());
         rows.put("{ let g = clock; run(g, g()) }", List.of());
 
         assertEquals(rows, said(rows, " depends on clock", ", clock"));

@@ -1397,7 +1397,7 @@ public final class HelperInliner {
     /**
      * The arguments of a call, with a value handed over where a function of nothing is taken written
      * as the block that answers it. A definition with no parameters is what stands there, and its
-     * name says a value everywhere else.
+     * name says a value everywhere else, as a local name of it does.
      */
     private List<Hir.Expr> functionsOfNothingWrittenOut(Hir.FnDef callee, List<Hir.Expr> args) {
         if (callee == null) {
@@ -1409,12 +1409,21 @@ public final class HelperInliner {
             Hir.FnType want = declared == null ? null : declared.asFn();
             if (want != null && want.params().isEmpty()
                     && out.get(i) instanceof Hir.Var.Denoting v
-                    && v.denotes() instanceof ValueName.Helper
-                    && declarationArity(v).isEmpty() && expands(v) != null) {
+                    && declarationArity(v).isEmpty()
+                    && expands(v) instanceof Hir.FnDef named && named.declaredIn() != null) {
                 out.set(i, etaExpand(v, 0, _ -> v.name()));
             }
         }
         return Collections.unmodifiableList(out);
+    }
+
+    /** {@code arg} as the value a module declares, where it is a local name of one: nothing binds
+     *  such a name, and what it is of has a type of its own to be read at. */
+    private Hir.Expr asTheValueItNames(Hir.Expr arg) {
+        return arg instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local
+                && expands(v) instanceof Hir.FnDef named && named.declaredIn() != null
+                && reaches(v) instanceof ReachName.Declaration value
+                ? Hir.Var.respelled(v.name(), value, v.origin(), v.pos(), v.region()) : arg;
     }
 
     /** The binding of the lambda {@code e} names, or null where it names none. A name of a value a
@@ -1782,14 +1791,8 @@ public final class HelperInliner {
                 Hir.Expr value = inline(li.value());
                 // A binding that holds a function, read into another binding: the second names the
                 // same function, so it is registered under it. Nothing is copied — what a name means
-                // is what it was given, and here it was given a binding. A module's value declared as
-                // no function is a value, bound as any other is.
+                // is what it was given, and here it was given a binding.
                 Hir.FnDef aliased = value instanceof Hir.Var.Denoting v ? expands(v) : null;
-                if (aliased != null && aliased.declaredIn() != null && aliased.params().isEmpty()
-                        && (aliased.declaredReturn() == null
-                                || aliased.declaredReturn().asFn() == null)) {
-                    aliased = null;
-                }
                 if (aliased != null) {
                     BindingId alias = li.binder().id();
                     // A second name for a callable is the same callable, so what the first crossed
@@ -2408,7 +2411,8 @@ public final class HelperInliner {
                 // to the lambda's body, so the expansion holds no reference either way.
                 Hir.FunctionHandover handover =
                         new Hir.FunctionHandover(p.name(), rawCall.written());
-                Hir.Given handed = new Hir.Given(handover, instantiated(p.type(), applied), arg,
+                Hir.Given handed = new Hir.Given(handover, instantiated(p.type(), applied),
+                        asTheValueItNames(arg),
                         references(helper.writtenBody(), p.binder().id()), arrivesAs(arg), i);
                 Hir.FnType declares = declaredFn(p.type(), applied);
                 // Which rule this call handed to this parameter, said where the call site is
