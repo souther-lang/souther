@@ -842,7 +842,9 @@ public final class Elaborator {
             checkLetAnnotation(li, annotation, elaborated.type(), ctx.kinds(), ctx.sums());
             type = annotation;
         } else {
-            elaborated = elaborate(value, env, ctx);
+            // a function takes what it is carried as, which its own text does not say
+            elaborated = elaborate(value, env, ctx, li.declaredType() == null ? null
+                    : settledFunction(TypeOps.resolveParamType(li.declaredType())));
             type = carriedType(li, elaborated.type(), ctx.kinds(), ctx.sums());
         }
         if (li.opens() != null) {
@@ -1102,13 +1104,17 @@ public final class Elaborator {
             // A name is read as the value it names, whatever the callee does with it: a declaration
             // taking arguments is written out as a block before a call is given it, so what a name
             // still standing here names is a function only where the scope holds it as one. Asked
-            // before what it arrives as, which for a value is the value's own declared type and
+            // before what it is declared as, which for a value is the value's own declared type and
             // would be refused as a mismatch of types rather than as what it is.
-            if (g.value() instanceof Hir.Var.Denoting v && inSight(v, env, ctx)
-                    && !(elaborate(v, env, ctx).type() instanceof Type.FnOf)) {
-                throw aValueWhereAFunctionIsTaken(g.handover(), v);
+            Type read = null;
+            if (g.value() instanceof Hir.Var.Denoting v && inSight(v, env, ctx)) {
+                read = elaborate(v, env, ctx).type();
+                if (!(read instanceof Type.FnOf)) {
+                    throw aValueWhereAFunctionIsTaken(g.handover(), v);
+                }
             }
-            Type arrives = arrivesAs(g, ex, env);
+            Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs()) : read;
+            Type arrives = is == null ? null : instantiated(is, ex);
             if (arrives != null) {
                 // Both sides are one statement each, so both are read as one. Each was instantiated
                 // once — the receiving declaration when this call was expanded, the arriving one
@@ -1136,21 +1142,6 @@ public final class Elaborator {
                     ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
         }
-    }
-
-    /**
-     * What the function this call was given is declared as, or null where nothing declares it.
-     *
-     * <p>Asked rather than worked out. A function reaching a parameter under a name is declared
-     * where it is bound — a helper's own parameter, a binding, a function an enclosing call
-     * supplied — and reading that declaration is what a boundary does. Only a lambda written at the
-     * call has no declaration of its own, and it is read at the application that decides it.
-     */
-    private static Type arrivesAs(Hir.Given g, Hir.Expansion ex, Scope env) {
-        Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs())
-                : g.value() instanceof Hir.Var.Denoting v
-                        && env.of(v.denotes(), v.reaches()) instanceof Type.FnOf fn ? fn : null;
-        return is == null ? null : instantiated(is, ex);
     }
 
     /**
@@ -1648,6 +1639,12 @@ public final class Elaborator {
                     inner = inner.with(b.params().get(i), paramTypes.get(i));
                 }
                 Core body = elaborate(b.body(), inner, ctx, answers);
+                // A case is answered as the sum the function is written to answer, as it is where a
+                // binding is written at one.
+                if (answers != null
+                        && TypeOps.assignable(body.type(), answers, ctx.kinds(), ctx.sums())) {
+                    body = Core.standingAs(body, answers);
+                }
                 yield new Core.Block(CoreBinders.all(b.params()), paramTypes, body, b.pos());
             }
             case Hir.If iff -> {
@@ -1671,7 +1668,11 @@ public final class Elaborator {
             case Hir.Expansion ex -> {
                 Applied applied = arguments(ex, env, ctx);
                 // Everything the copy holds stands in this expansion, here as in {@link #expansion}.
-                Core body = functionValue(ex.body(), paramTypes, result, applied.inner(),
+                // What it is declared to answer is what it is read as, whatever is asked of it here.
+                Type.FnOf declared = declaredFunction(ex);
+                Core body = functionValue(ex.body(),
+                        declared == null ? paramTypes : declared.params(),
+                        declared == null ? result : declared.result(), applied.inner(),
                         ctx.inside(ex.application(), ex.callee(), ex.at()));
                 yield applied.wrap(body, body.type(), ex.pos());
             }
@@ -1705,9 +1706,20 @@ public final class Elaborator {
                 yield then != null && then.equals(declaredTakes(iff.els(), env, ctx)) ? then : null;
             }
             case Hir.LetIn li -> declaredTakes(li.body(), env, ctx);
-            case Hir.Expansion ex -> declaredTakes(ex.body(), env, ctx);
+            case Hir.Expansion ex -> declaredFunction(ex) instanceof Type.FnOf declared
+                    ? declared.params() : declaredTakes(ex.body(), env, ctx);
             default -> null;
         };
+    }
+
+    /** The function type {@code ex} is declared to answer, or null where it declares none or
+     *  leaves one of its positions open. */
+    private static Type.FnOf declaredFunction(Hir.Expansion ex) {
+        return settledFunction(declaredResult(ex));
+    }
+
+    private static Type.FnOf settledFunction(Type type) {
+        return (type instanceof Type.FnOf fn && settled(fn)) ? fn : null;
     }
 
     /** What {@code named} takes, asked of what stands for that kind of function here: a binding

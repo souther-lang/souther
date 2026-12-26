@@ -2993,6 +2993,8 @@ Where an application takes a function, that position states the function type of
 
 [[an-annotation-on-a-function-binding-is-a-function-type]]An annotation on a binding that holds a function MUST be a function type. An ordinary type does not describe a function, so it settles nothing and disagrees with the value in the same breath. For a binding inside a block, leaving the annotation off is the other way to write the binding, and then the applications in the body it is in force over settle it.
 
+[[a-type-written-on-a-function-is-held]]The function type written on a function — on the binding or the value holding it, or as the declared return of the helper answering it — is held to what the function takes and answers wherever the function is applied or handed over, and where nothing does either. The same holds of an annotation on any other binding: whether the name is read decides nothing about it. A lambda whose body is a case of a sum answers the sum, where the type written on it says so.
+
 A `+let+` is the implementation of a behavior. A behavior is the specification (<<behavior>>), and a `+let+` is what satisfies it.
 
 [#fn-declaration]

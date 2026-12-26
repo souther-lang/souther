@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ACompiledModel;
+import souther.compiler.Compiler;
 import souther.compiler.WhereItSits;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Primary;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -41,6 +43,16 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             let ofLibrary = Int.abs
             let ofChoice = if 1 > 0 then inc else adder(2)
             let ofValue = ofCall
+            let typed: (Int) -> Int = x -> x
+            let ofTyped = typed
+            let ofBlock = {
+                let h = inc
+                h
+            }
+            let ofMatch = match List.get(0, [ 1 ]) with
+                | Some y -> inc
+                | None -> inc
+            let answering (n: Int): (Int) -> Int = x -> x
             let seven = 7
             let applies (f: (Int) -> Int, n: Int): Int = f(n)
             let ignores (f: (Int) -> Int, n: Int): Int = n
@@ -55,7 +67,11 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             """;
 
     private static final List<String> VALUES =
-            List.of("ofHelper", "ofCall", "ofLibrary", "ofChoice", "ofValue");
+            List.of("ofHelper", "ofCall", "ofLibrary", "ofChoice", "ofValue", "typed",
+                    "ofTyped");
+
+    /** Values holding a function no block stands for where they are named. */
+    private static final List<String> STANDING = List.of("ofBlock", "ofMatch");
 
     @Test
     void whatAgreesIsTakenAndWhatDoesNotIsRefusedWhereItIsHandedOver() {
@@ -79,6 +95,93 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put("{ let g = seven; let h = g; ignores(h, n) }", List.of("E1803"));
 
         assertEquals(rows, said(rows, "", ""));
+    }
+
+    @Test
+    void aValueStandingAsANameIsHeldToWhatItTakesAndAnswers() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : STANDING) {
+            rows.put("applies(" + f + ", n)", List.of());
+            rows.put("List.length([ appliesText(" + f + ", n) ])", List.of("E1317"));
+            rows.put("{ let g = " + f + "; List.length([ appliesText(g, n) ]) }",
+                    List.of("E1317"));
+        }
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** What is written on a function is held where it is applied and where nothing applies it. */
+    @Test
+    void theTypeWrittenOnAFunctionIsHeldWhateverIsDoneWithIt() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("inc", "ofTyped", "x -> x")) {
+            rows.put("{ let g: (Int) -> Int = " + f + "; applies(g, g(n)) }", List.of());
+            rows.put("{ let g: (Int) -> String = " + f + "; n }", List.of("E1317"));
+            rows.put("{ let g: (Int) -> String = " + f + "; List.length([ g(n) ]) }",
+                    List.of("E1317"));
+            rows.put("{ let g: (Int) -> String = " + f + "; let k = x -> g(x); n }",
+                    List.of("E1317"));
+            rows.put("{ let g: (Int) -> Int = " + f + "; let h: (Int) -> String = g; "
+                    + "List.length([ h(n) ]) }", List.of("E1317"));
+        }
+        rows.put("{ let g: (Int) -> Int = x -> x; List.length([ g(\"a\") ]) }", List.of("E1317"));
+        rows.put("List.length([ typed(\"a\") ])", List.of("E1317"));
+        rows.put("List.length([ answering(1)(\"a\") ])", List.of("E1317"));
+        rows.put("{ let g: String = inc; n }", List.of("E1810"));
+        rows.put("{ let g: Int = seven; run(g, g) }", List.of());
+        rows.put("{ let g: () -> Int = seven; run(g, n) }", List.of());
+        rows.put("{ let g: String = seven; n }", List.of("E1317"));
+        rows.put("{ let g: String = seven; run(g, n) }", List.of("E1317"));
+        rows.put("{ let g: () -> String = seven; run(g, n) }", List.of("E1317"));
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A lambda answering a case answers it as the sum its written type says. */
+    @Test
+    void aCaseIsAnsweredAsTheSumTheFunctionIsWrittenToAnswer() {
+        assertDoesNotThrow(() -> Compiler.compile("""
+                module m exposing ( t )
+                data A
+                data B
+                data S = A | B
+                let ofValue: (Int) -> S = x -> A
+                let ofHelper (n: Int): (Int) -> S = x -> B
+                let number (s: S): Int = match s with
+                    | A -> 1
+                    | B -> 2
+                behavior t : (n: Int) -> Int
+                let t (n) = {
+                    let g: (Int) -> S = x -> A
+                    let unused: (Int) -> S = x -> A
+                    let shown = match g(n) with
+                        | A -> 1
+                        | B -> 2
+                    shown + number(ofValue(n)) + number(ofHelper(1)(n))
+                }
+                example t
+                    | "all three" : (1) -> 4
+                """));
+    }
+
+    /** A value of another module is held under the type written on it, whatever value names it. */
+    @Test
+    void aValueNamingAnotherModulesFunctionHoldsItUnderTheTypeWrittenOnIt() {
+        Compilation c = Compilation.ofSources(List.of("""
+                module lib exposing ( bump )
+                let bump: (Int) -> Int = x -> x
+                """, """
+                module app exposing ( t )
+                import lib ( bump )
+                let ofImported = bump
+                let held = [ bump ]
+                behavior t : (n: Int) -> Int
+                let t (n) = ofImported(n) + List.length(held)
+                example t
+                    | "both" : (2) -> 3
+                """), ModulePath.EMPTY);
+
+        assertEquals(List.of(), ACompiledModel.diagnosticsOf(c));
     }
 
     @Test
