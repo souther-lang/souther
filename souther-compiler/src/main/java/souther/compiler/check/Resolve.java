@@ -1106,8 +1106,9 @@ public final class Resolve {
      * the ones a spread brings in, which are as much this declaration's fields as the written ones
      * (and are what a spread-in invariant was written against).
      *
-     * <p>A declaration with no clause of its own reads none of them, so its fields come into force
-     * nowhere and are names of what it holds and nothing more.
+     * <p>Every field is in force over every clause, whichever of them a clause goes on to read. A
+     * declaration with no clause of its own has nowhere for its fields to be in force, and they are
+     * names of what it holds and nothing more.
      */
     private InForce boundFields(Ast.Data d, TypeSymbol.AtModule declared) {
         InForce bound = InForce.of(Reading.THE_MODELS_OWN);
@@ -1632,12 +1633,45 @@ public final class Resolve {
     /** What a name used as a value denotes, or null where nothing does — reported here. */
     private ValueName valueName(WrittenName written, InForce bound) {
         return switch (lookup(written, bound)) {
-            case Reach.Reaches(ValueName named) -> named;
+            case Reach.Reaches(ValueName named) -> {
+                CompileException onlyApplied = onlyMeansSomethingApplied(written, named);
+                if (onlyApplied == null) {
+                    yield named;
+                }
+                // What it names is known, and an editor asking is told.
+                answered(written, named);
+                yield nothing(onlyApplied);
+            }
             // Already accounted for, on the import line that could not bring it in or where the
             // model may not write it. Counted, so the module is not emitted, and said nothing more
             // about.
             case Reach.StandsForNothing _ -> unanswered();
             case Reach.NotInScope _ -> nothing(unknownIdentifier(written, bound));
+        };
+    }
+
+    /**
+     * The report for a name that means something where it is applied, or as the front of a longer
+     * name, and nothing on its own; null for every other name.
+     *
+     * <p>Said here because where a name is written is a fact of the source. Handed to a function
+     * parameter, a name is written over that parameter when the call is expanded, and one of these
+     * left to be read afterwards stands there applied, as though the author had written that.
+     */
+    private static CompileException onlyMeansSomethingApplied(WrittenName written,
+                                                              ValueName named) {
+        return switch (named) {
+            case ValueName.Builtin given when given.name().equals("Some") ->
+                    CompileException.of(Diagnostic.at(written.reportedAt())
+                            .say(new DeclarationMessage.SomeIsWrittenWithTheValueItHolds())
+                            .hint(new DeclarationMessage.HandOverAFunctionThatWritesIt())
+                            .build());
+            case ValueName.Stdlib.Namespace _ ->
+                    CompileException.of(Diagnostic.at(written.reportedAt())
+                            .say(new DeclarationMessage.ItCannotBeHeldAsAValueHere(
+                                    written.quoted(), "a qualifier of the standard library"))
+                            .build());
+            default -> null;
         };
     }
 

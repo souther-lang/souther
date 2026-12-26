@@ -1800,6 +1800,10 @@ public final class HelperInliner {
         if (args.size() != helper.params().size()) {
             throw wrongArity(call, helper, args.size());
         }
+        Hir.Var.Unanswered nothing = aFunctionThatRestsOnNothing(helper, args);
+        if (nothing != null) {
+            return nothing;
+        }
         // The body is copied here and the call is gone, so this is the last place that knows which
         // declaration the copy is of — followed through the names that hold it, since a helper
         // handed over and applied under a parameter's name is copied all the same.
@@ -2065,6 +2069,44 @@ public final class HelperInliner {
                 .say(new HelperMessage.CalledWithAnotherNumberOfArguments(call.written(),
                         String.valueOf(helper.params().size()), String.valueOf(given)))
                 .build());
+    }
+
+    /**
+     * The name that denotes nothing which a function among {@code args} rests on, or null where every
+     * one of them can be read.
+     *
+     * <p>What such an argument is, is not known, so neither is whether it is a function, and a call
+     * expanded over it would have to say. The call means nothing either: it is answered with the
+     * name, which was reported where it is written, and what reads it abandons the definition as it
+     * does for the name anywhere else.
+     */
+    private static Hir.Var.Unanswered aFunctionThatRestsOnNothing(Hir.FnDef helper,
+                                                                  List<Hir.Expr> args) {
+        for (int i = 0; i < args.size(); i++) {
+            Hir.RetType takes = helper.params().get(i).type();
+            Hir.Expr arg = args.get(i);
+            if (takes != null && takes.asFn() != null
+                    && !(arg instanceof Hir.Var.Denoting) && !(arg instanceof Hir.Block)) {
+                Hir.Var.Unanswered nothing = theFirstUnansweredIn(arg);
+                if (nothing != null) {
+                    return nothing;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Hir.Var.Unanswered theFirstUnansweredIn(Hir.Expr e) {
+        if (e instanceof Hir.Var.Unanswered nothing) {
+            return nothing;
+        }
+        Hir.Var.Unanswered[] first = {null};
+        Hir.forEachChild(e, child -> {
+            if (first[0] == null) {
+                first[0] = theFirstUnansweredIn(child);
+            }
+        });
+        return first[0];
     }
 
     /** Where the block {@code applied} names was handed over, or null where it names no block a

@@ -1091,6 +1091,10 @@ public final class Elaborator {
                     && !(held instanceof Type.FnOf)) {
                 throw aValueWhereAFunctionIsTaken(g.handover(), v);
             }
+            if (g.value() instanceof Hir.Var.Denoting v && standsForAValue(v, ctx)) {
+                elaborate(v, env, ctx);   // refuses the name itself where it is not even a value
+                throw aValueWhereAFunctionIsTaken(g.handover(), v);
+            }
             Type arrives = arrivesAs(g, ex, env);
             if (arrives != null) {
                 // Both sides are one statement each, so both are read as one. Each was instantiated
@@ -1119,6 +1123,23 @@ public final class Elaborator {
                     ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
         }
+    }
+
+    /**
+     * Whether {@code v} is a name no binding answers for and no application gives a meaning to: a
+     * type written as a value, one of the names the language gives, or a value of the library.
+     *
+     * <p>A declaration that takes arguments is written out as a block before a call is given it, so a
+     * name still standing for one of these is no function, and that is so whether or not the callee
+     * applies it. A behavior is left out. One this body may not name is refused where it is applied,
+     * in the words of what naming it takes.
+     */
+    private static boolean standsForAValue(Hir.Var.Denoting v, CheckContext ctx) {
+        return switch (v.denotes()) {
+            case ValueName.OfType _, ValueName.Builtin _ -> true;
+            case ValueName.Stdlib _ -> CallElaborator.libraryValue(v, ctx, null) != null;
+            case ValueName.Local _, ValueName.Helper _, ValueName.Behavior _ -> false;
+        };
     }
 
     /**
@@ -1915,19 +1936,12 @@ public final class Elaborator {
 
     /**
      * A name written where a value goes that is not one: an unknown name, a type that is not a unit
-     * data, a function named without being applied, or {@code Some} without the value it holds.
+     * data, or a function named without being applied.
      */
     private static RuntimeException notAValue(Hir.Var v, Scope env) {
         if (v instanceof Hir.Var.Unanswered) {
             // reported where the name was written; this definition has no meaning to work out
             return new Unanswerable(v.pos());
-        }
-        if (v.answered().denotes() instanceof ValueName.Builtin given
-                && given.name().equals("Some")) {
-            return CompileException.of(Diagnostic.at(v.written().reportedAt())
-                    .say(new DeclarationMessage.SomeIsWrittenWithTheValueItHolds())
-                    .hint(new DeclarationMessage.HandOverAFunctionThatWritesIt())
-                    .build());
         }
         // A name that was answered is not an unknown one, and saying it is sends the reader looking
         // for a spelling mistake. What it denotes is what cannot stand here, so that is the report.

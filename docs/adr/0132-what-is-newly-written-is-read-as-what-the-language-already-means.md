@@ -95,8 +95,9 @@ Four things that compiled are refused.
   `List<Int>` (E1317). The type the caller needs is what the parameter has to state.
 - `Some` as the name of a binding, a `let` or a behavior. It was free, since a body could not write it.
 - `None` as the name of a `let` or a behavior, of the `as` of an attempt, of a parameter of a behavior's
-  signature or of a lambda in a clause, and of a field an `invariant` of its own declaration reads. The
-  rule was there and these forms were not held to it.
+  signature or of a lambda in a clause, and of a field of a data that declares an `invariant`, whether
+  or not the invariant reads that field: every field is in force over it. The rule was there and these
+  forms were not held to it.
 
 A fold over an empty seed whose step says what the seed holds needs no annotation, since the helpers a
 step is written with now answer at the types their parameters state. Every other model compiles to what

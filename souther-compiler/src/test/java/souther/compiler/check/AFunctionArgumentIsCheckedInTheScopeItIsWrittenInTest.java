@@ -1,5 +1,6 @@
 package souther.compiler.check;
 
+import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.WhereItSits;
 import souther.compiler.diag.CompileException;
@@ -11,8 +12,13 @@ import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.msg.MatchMessage;
 import souther.compiler.diag.msg.Message;
 import souther.compiler.diag.msg.TypeMessage;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -562,6 +568,61 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
         assertEquals(WROTE,
                 assertInstanceOf(HelperMessage.CalledWithAnotherNumberOfArguments.class, said)
                         .call());
+    }
+
+    /** A name that means nothing where it stands is refused for that, and nothing is said of the
+     *  call it was handed to. */
+    @Test
+    void aNameThatMeansNothingOnItsOwnIsRefusedWhereItIsHandedOver() {
+        eachIsRefusedWhereItIsHandedOver(Map.of(
+                "Some", "E1303",
+                "Decimal", "E1024",
+                "nowhere", "E1023",
+                "nowhere(1)", "E1023"));
+    }
+
+    /** And so is one that names a value, or a type that is not one. */
+    @Test
+    void aNameOfAValueIsRefusedWhereItIsHandedOver() {
+        eachIsRefusedWhereItIsHandedOver(Map.of(
+                "None", "E1803",
+                "Lost", "E1803",
+                "Map.empty", "E1803",
+                "Amount", "E1023"));
+    }
+
+    /**
+     * Each of {@code refusedAs} handed to a callee that applies it and to one that never does, held
+     * to be refused once at the line it is written on. Each is a behavior of its own, so one model
+     * reports them all.
+     */
+    private static void eachIsRefusedWhereItIsHandedOver(Map<String, String> refusedAs) {
+        StringBuilder model = new StringBuilder("""
+                module m
+                data Amount = Int
+                data Lost
+                let applies (f: (Int) -> Int, n: Int): Int = f(n)
+                let ignores (f: (Int) -> Int, n: Int): Int = n
+                """);
+        List<String> expected = new ArrayList<>();
+        refusedAs.forEach((name, code) -> {
+            for (String callee : List.of("applies", "ignores")) {
+                String call = "%s(%s, n)".formatted(callee, name);
+                model.append("behavior row%1$d : (n: Int) -> Int\nlet row%1$d (n) = %2$s\n"
+                        .formatted(expected.size(), call));
+                expected.add(call + " " + code);
+            }
+        });
+        String source = model.toString();
+        List<String> lines = source.lines().toList();
+        assertEquals(expected.stream().sorted().toList(),
+                ACompiledModel.diagnosticsOf(Compilation.ofSource(source, "m")).stream()
+                        .map(said -> {
+                            PhysicalPos at = WhereItSits.in(source,
+                                    ((Primary.InSource) said.primary()).place().region()).start();
+                            String line = lines.get(at.line() - 1);
+                            return line.substring(line.indexOf("= ") + 2) + " " + said.code();
+                        }).sorted().toList());
     }
 
     /** The report, held to be the one about a value handed to a function parameter and to start

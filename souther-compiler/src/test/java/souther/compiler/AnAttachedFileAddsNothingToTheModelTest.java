@@ -130,12 +130,13 @@ class AnAttachedFileAddsNothingToTheModelTest {
     }
 
     /**
-     * Called from a behavior, from a helper a behavior calls, or named as a value: what is said is
-     * that the model may not write the name, once where each is written, and nothing after it.
+     * Called from a behavior, from a helper a behavior calls, named as a value, or handed over as a
+     * function: what is said is that the model may not write the name, once where each is written,
+     * and nothing after it.
      */
     @Test
     void theModelMayNotNameOne() {
-        ACompiledModel.refusedWith(List.of("E1626", "E1626", "E1626"), reported(MODEL + """
+        ACompiledModel.refusedWith(List.of("E1626", "E1626", "E1626", "E1626"), reported(MODEL + """
 
                 let through (n: Int): Int = up(n)
 
@@ -144,6 +145,9 @@ class AnAttachedFileAddsNothingToTheModelTest {
 
                 behavior naming : (n: Int) -> Int
                 let naming (n) = n + four
+
+                behavior handing : (n: Int) -> List<Int>
+                let handing (n) = List.map(up, [ n ])
                 """, """
                 examples for beside.rows
 

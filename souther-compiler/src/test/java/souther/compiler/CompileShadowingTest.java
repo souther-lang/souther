@@ -22,11 +22,11 @@ class CompileShadowingTest {
      *  {@code Some(e)} written under it applies the binding. */
     @Test
     void nothingThatBindsANameTakesABuiltIn() {
-        ACompiledModel.refusedWith(Collections.nCopies(9, "E1019"), Compilation.ofSource("""
+        ACompiledModel.refusedWith(Collections.nCopies(10, "E1019"), Compilation.ofSource("""
                 module demo
                 data Id = Int
                     invariant value > 0
-                data Read = { None: Int }
+                data Read = { None: Int, Some: Int }
                     invariant None > 0
                 data Held = { xs: List<Int> }
                     invariant List.all(Some -> Some > 0, xs)
@@ -41,10 +41,10 @@ class CompileShadowingTest {
                 """, "demo"));
     }
 
-    /** A field is a name a binding is made for where a clause reads it, and is what a value holds
+    /** A field is a name in force over the clauses of its declaration, and is what a value holds
      *  everywhere else. */
     @Test
-    void aFieldNoClauseReadsBindsNothing() {
+    void aFieldOfADataWithNoClauseBindsNothing() {
         assertDoesNotThrow(() -> Compiler.compile("""
                 module demo
                 data Tally = { None: Int, Some: Int }
