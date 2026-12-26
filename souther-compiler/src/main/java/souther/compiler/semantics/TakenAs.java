@@ -424,6 +424,8 @@ public sealed interface TakenAs {
             return switch (from) {
                 case ValueTransformation.Identity _ -> true;
                 case ValueTransformation.DateShift _ -> true;
+                // A whole number has no part of a date.
+                case ValueTransformation.WholeNumberMade _ -> false;
             };
         }
 
@@ -503,11 +505,7 @@ public sealed interface TakenAs {
          * {@code values} is no number of days.
          */
         private static long[] movedDays(ValueTransformation from, NumericDomain.Bounds values) {
-            DateTranslation chain = switch (from) {
-                case ValueTransformation.Identity _ -> DateTranslation.none();
-                case ValueTransformation.DateShift shift -> shift.translation();
-            };
-            DateTranslation within = chain.definedOnlyWithin(values);
+            DateTranslation within = from.translation().definedOnlyWithin(values);
             return within == null ? null : new long[] {within.first() + within.offsetDays(),
                     within.last() + within.offsetDays()};
         }

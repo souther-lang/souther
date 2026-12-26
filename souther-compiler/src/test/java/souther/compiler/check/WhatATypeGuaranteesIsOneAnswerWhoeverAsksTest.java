@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -236,7 +237,7 @@ class WhatATypeGuaranteesIsOneAnswerWhoeverAsksTest {
 
         GuaranteeWalk.Scope without =
                 new GuaranteeWalk.Scope(new GuaranteeWalk.Extent.AsFarAs(2), _ -> false,
-                        RulesLeftOut.writtenOn(named("Bounded")::equals), PartsLeftOut.NONE);
+                        new RulesLeftOut(Set.of(named("Bounded"))), PartsLeftOut.NONE);
 
         assertEquals(List.of("cap"),
                 List.copyOf(guaranteedUnder("Bounded", without).keySet()),

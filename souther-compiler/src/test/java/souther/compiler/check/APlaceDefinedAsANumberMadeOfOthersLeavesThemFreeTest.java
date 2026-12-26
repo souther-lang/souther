@@ -356,8 +356,10 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
 
         FieldDomains.Composing composing = read.composing(FieldDomains.atValues(fixed));
 
-        assertEquals(0, new BigDecimal(12).compareTo(pointOf(composing.at(RuleKey.of("c")).values())));
-        assertEquals(0, new BigDecimal(48).compareTo(pointOf(composing.at(RuleKey.of("d")).values())));
+        assertEquals(0, new BigDecimal(12).compareTo(
+                pointOf(composing.at(RuleKey.of("c")).chosen().run())));
+        assertEquals(0, new BigDecimal(48).compareTo(
+                pointOf(composing.at(RuleKey.of("d")).chosen().run())));
     }
 
     /**
@@ -378,13 +380,14 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
         beyond.put(RuleKey.of("a"), new Count(new BigDecimal(Long.MAX_VALUE)));
         beyond.put(RuleKey.of("b"), new Count(BigDecimal.ONE));
         assertNull(pointOf(read.composing(FieldDomains.atValues(beyond)).at(RuleKey.of("c"))
-                .values()), "the first step leaves the width, so c is not settled at nought");
+                .chosen().run()), "the first step leaves the width, so c is not settled at nought");
 
         Map<RuleKey, Count> within = new LinkedHashMap<>();
         within.put(RuleKey.of("a"), new Count(new BigDecimal(2)));
         within.put(RuleKey.of("b"), new Count(new BigDecimal(5)));
         assertEquals(0, new BigDecimal(12).compareTo(pointOf(
-                read.composing(FieldDomains.atValues(within)).at(RuleKey.of("c")).values())));
+                read.composing(FieldDomains.atValues(within)).at(RuleKey.of("c"))
+                        .chosen().run())));
     }
 
     @Test
@@ -428,7 +431,7 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
     void theDefinedPlaceIsLeftWhereItWasWhileAFactorIsFree() {
         NumericDomain.Bounds beside = fieldsOf(ROUNDED_PRODUCT).composing(FieldDomains.atValues(
                 Map.of(RuleKey.of("x"), new Count(new BigDecimal("0.5")))))
-                .at(RuleKey.of("c")).values();
+                .at(RuleKey.of("c")).chosen().run();
 
         assertNull(pointOf(beside), "with y still free there is no one number c comes to");
     }
@@ -439,7 +442,7 @@ class APlaceDefinedAsANumberMadeOfOthersLeavesThemFreeTest {
                 fixed.put(RuleKey.of(name), new Count(new BigDecimal(number))));
 
         NumericDomain.Bounds bounds = fieldsOf(ROUNDED_PRODUCT).composing(FieldDomains.atValues(fixed))
-                .at(RuleKey.of("c")).values();
+                .at(RuleKey.of("c")).chosen().run();
 
         BigDecimal at = pointOf(bounds);
         assertNotNull(at, () -> "c stands at one number under " + factors + " and not at " + bounds);

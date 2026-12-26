@@ -1,8 +1,8 @@
 package souther.compiler.check;
 
+import souther.compiler.numeric.Congruences;
 import souther.compiler.numeric.DateTranslation;
-import souther.compiler.numeric.ExactRatio;
-import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
@@ -17,7 +17,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Where the rules of a value leave each part of the date standing at one of its positions.
+ * Where the rules of a value leave each part of the date standing at one of its positions, and which
+ * of the days counted they leave it.
  *
  * <p>What a range on the date cannot say. {@code Date.day(value) == 1} leaves the first of every
  * month, and the dates between two of them are dates of the order that no value of the position is.
@@ -32,13 +33,23 @@ import java.util.TreeSet;
  * day the calendar has, so no date is offered that the calendar does not have, and none it has is
  * missed for want of a part nobody spoke of.
  *
- * @param byPart the range each part the rules spoke of is left in. A part they said nothing of is
+ * <p>Nothing said is every date ({@link #EVERY_DATE}), so what is left once any rule is set aside is
+ * one of these too, and meeting it with another leaves the other.
+ *
+ * @param byPart the numbers each part the rules spoke of is left. A part they said nothing of is
  *               absent, and runs as far as the calendar has it
  * @param yearsLeave what the year leaves by each divisor the rules spoke of: the remainders it may
  *                   leave. A divisor they said nothing of is absent
+ * @param days the days the date may be by what its count of days leaves by a divisor, whatever its
+ *             parts: a day of the week is one of these by seven. The class by one, which is every
+ *             day, where the rules said nothing of it
  */
-public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
-                            Map<Integer, Set<Integer>> yearsLeave) {
+public record DatePartsLeft(Map<TakenAs.DatePart, WholeNumberRuns> byPart,
+                            Map<Integer, Set<Integer>> yearsLeave, Congruences days) {
+
+    /** Every day there is. */
+    private static final Congruences EVERY_DAY =
+            new Congruences(BigInteger.ZERO, BigInteger.ONE);
 
     /** The days of one cycle of the Gregorian calendar, which repeats every four hundred years: a
      *  walk of the parts of a date that went this far has met every combination of them there is.
@@ -59,10 +70,6 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
     public static final long LAST_DAY = LocalDate.MAX.toEpochDay();
 
     public DatePartsLeft {
-        if (byPart.isEmpty() && yearsLeave.isEmpty()) {
-            throw new IllegalArgumentException("a date nothing was said of the parts of leaves"
-                    + " every date, which is no class of them");
-        }
         byPart = Collections.unmodifiableMap(new EnumMap<>(
                 byPart.isEmpty() ? new EnumMap<>(TakenAs.DatePart.class) : byPart));
         Map<Integer, Set<Integer>> copied = new TreeMap<>();
@@ -76,15 +83,19 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         yearsLeave = Collections.unmodifiableMap(copied);
     }
 
-    /** What the rules leave of the parts of a date, where they said nothing of the year's
-     *  remainders. */
-    public DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart) {
-        this(byPart, Map.of());
+    /** The date whose {@code part} is one of {@code left}. */
+    public static DatePartsLeft leaving(TakenAs.DatePart part, WholeNumberRuns left) {
+        return new DatePartsLeft(Map.of(part, left), Map.of(), EVERY_DAY);
     }
 
     /** The date whose year leaves one of {@code remainders} by {@code divisor}. */
     public static DatePartsLeft yearLeaving(int divisor, Set<Integer> remainders) {
-        return new DatePartsLeft(Map.of(), Map.of(divisor, remainders));
+        return new DatePartsLeft(Map.of(), Map.of(divisor, remainders), EVERY_DAY);
+    }
+
+    /** The date whose count of days is of {@code days}. */
+    public static DatePartsLeft onDaysOf(Congruences days) {
+        return new DatePartsLeft(Map.of(), Map.of(), days);
     }
 
     /**
@@ -98,24 +109,29 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         }
     }
 
-    /** The parts both of these leave: each part met with what the other leaves it. */
+    /** The dates both of these leave: each part, and the day, met with what the other leaves it —
+     *  or null where no day is of both of the days' classes. */
     public DatePartsLeft and(DatePartsLeft other) {
-        Map<TakenAs.DatePart, NumericDomain.Bounds> both = new EnumMap<>(TakenAs.DatePart.class);
+        Congruences shared = days.meet(other.days);
+        if (shared == null) {
+            return null;
+        }
+        Map<TakenAs.DatePart, WholeNumberRuns> both = new EnumMap<>(TakenAs.DatePart.class);
         both.putAll(byPart);
-        other.byPart.forEach((part, bounds) -> both.merge(part, bounds, NumericDomain.Bounds::meet));
+        other.byPart.forEach((part, left) -> both.merge(part, left, WholeNumberRuns::and));
         Map<Integer, Set<Integer>> remainders = new TreeMap<>(yearsLeave);
         other.yearsLeave.forEach((divisor, left) -> remainders.merge(divisor, left, (one, two) -> {
-            Set<Integer> shared = new TreeSet<>(one);
-            shared.retainAll(two);
-            return shared;
+            Set<Integer> ofBoth = new TreeSet<>(one);
+            ofBoth.retainAll(two);
+            return ofBoth;
         }));
-        return new DatePartsLeft(both, remainders);
+        return new DatePartsLeft(both, remainders, shared);
     }
 
     /** Whether {@code part} is left at {@code value}. */
     public boolean leaves(TakenAs.DatePart part, int value) {
-        NumericDomain.Bounds left = byPart.get(part);
-        if (left != null && !left.admits(ExactRatio.of(value))) {
+        WholeNumberRuns left = byPart.get(part);
+        if (left != null && !left.holds(BigInteger.valueOf(value))) {
             return false;
         }
         if (part != TakenAs.DatePart.YEAR) {
@@ -131,7 +147,7 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
 
     /** What the rules leave of a date they say nothing of: every date the calendar has. */
     public static final DatePartsLeft EVERY_DATE =
-            new DatePartsLeft(Map.of(TakenAs.DatePart.YEAR, NumericDomain.Bounds.OPEN));
+            new DatePartsLeft(Map.of(), Map.of(), EVERY_DAY);
 
     /** How many of the days these leave are met before a search for a date with a part, once
      *  moved, gives up: more than a leap cycle of years, and a date a day leaves that the move
@@ -183,9 +199,9 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         return null;
     }
 
-    /** Whether the date {@code day} counts to has parts these leave. */
+    /** Whether the date {@code day} counts to is one these leave. */
     public boolean holds(long day) {
-        if (day < FIRST_DAY || day > LAST_DAY) {
+        if (day < FIRST_DAY || day > LAST_DAY || !days.holds(BigInteger.valueOf(day))) {
             return false;
         }
         LocalDate date = LocalDate.ofEpochDay(day);
@@ -195,9 +211,10 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
     }
 
     /**
-     * How many cycles of the calendar the parts these leave repeat in: the years the calendar
-     * repeats in and each divisor the year is held to divide a whole number of them, and the days
-     * these leave at one day they leave at the day that many cycles on.
+     * How many cycles of the calendar the dates these leave repeat in: the years the calendar
+     * repeats in and each divisor the year is held to divide a whole number of them, the divisor
+     * the day is held to divides their days, and the days these leave at one day they leave at the
+     * day that many cycles on.
      */
     BigInteger cyclesBeforeTheClassRepeats() {
         BigInteger years = BigInteger.valueOf(YEARS_OF_A_CYCLE);
@@ -205,10 +222,30 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
             BigInteger by = BigInteger.valueOf(divisor);
             years = years.multiply(by).divide(years.gcd(by));
         }
-        return years.divide(BigInteger.valueOf(YEARS_OF_A_CYCLE));
+        BigInteger cycles = years.divide(BigInteger.valueOf(YEARS_OF_A_CYCLE));
+        BigInteger ofDays = cycles.multiply(BigInteger.valueOf(DAYS_OF_A_CYCLE));
+        return cycles.multiply(days.modulus().divide(days.modulus().gcd(ofDays)));
     }
 
-    /** Whether some date the calendar has may have parts these leave: not where a walk over them
+    /**
+     * The most days a walk goes on without meeting one before it says it stopped short:
+     * {@link #MOST_CYCLES_WALKED} cycles of the calendar, or as many steps of the days' class where
+     * a step of that is longer than a cycle.
+     */
+    private BigInteger mostDaysUnmet() {
+        return BigInteger.valueOf(DAYS_OF_A_CYCLE).max(days.modulus())
+                .multiply(BigInteger.valueOf(MOST_CYCLES_WALKED));
+    }
+
+    /** The first day of the days' class met going from {@code day} on, {@code day} included, and one
+     *  past {@code end} where that is further. */
+    private long firstOfTheClass(long day, boolean upward, long end) {
+        BigInteger from = BigInteger.valueOf(day);
+        return (upward ? days.leastAtOrAbove(from).min(BigInteger.valueOf(end + 1))
+                : days.greatestAtOrBelow(from).max(BigInteger.valueOf(end - 1))).longValueExact();
+    }
+
+    /** Whether some date the calendar has may be one these leave: not where a walk over them
      *  met none and went as far as there is. */
     public boolean leaveADate() {
         if (yearsLeave.values().stream().anyMatch(Set::isEmpty)) {
@@ -220,7 +257,8 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
 
     /**
      * The days these hold met walking from {@code from} towards {@code to}, at most {@code most} of
-     * them: a day at a time, and a month at a time past a month or a year these do not leave.
+     * them: over days of the days' class and no other, from one of them to the next, or to the first
+     * one past a month or a year these do not leave.
      *
      * <p>Over the days the run, the calendar and the years these leave have in common, and nothing
      * where they have none. A run reaching past the calendar holds no day there, and cut to the
@@ -228,8 +266,9 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
      * The years first, since a year is the one part that does not come round again. Past that, a walk
      * that went a whole cycle of the class beyond the last day it met has met every combination of
      * the parts there is ({@link #cyclesBeforeTheClassRepeats}), so it ends there and says it left
-     * none. A class whose cycle is more than {@link #MOST_CYCLES_WALKED} cycles of the calendar is
-     * walked no further than that, and says it left some, for the days past it are not met.
+     * none. A class whose cycle is longer than a walk goes ({@link #mostDaysUnmet}) is walked no
+     * further than that, and says it left some unless fewer of the rules leave none there
+     * ({@link #someMayBeLeft}), for the days past it are not met.
      *
      * @param from the day the walk starts at, or null for the calendar's end on that side
      * @param to   the day it goes no further than, or null for the calendar's end on that side
@@ -239,26 +278,33 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         BigInteger high = upward ? to : from;
         BigInteger firstHeld = BigInteger.valueOf(FIRST_DAY);
         BigInteger lastHeld = BigInteger.valueOf(LAST_DAY);
-        NumericDomain.Bounds years = byPart.get(TakenAs.DatePart.YEAR);
-        if (years != null && years.min() != null && wholeYear(years, true) instanceof Long first) {
-            firstHeld = BigInteger.valueOf(LocalDate.of(first.intValue(), 1, 1).toEpochDay());
+        List<Long> out = new ArrayList<>();
+        if (byPart.values().stream().anyMatch(WholeNumberRuns::isNone)) {
+            return new Walked(out, false);
         }
-        if (years != null && years.max() != null && wholeYear(years, false) instanceof Long last) {
-            lastHeld = BigInteger.valueOf(LocalDate.of(last.intValue(), 12, 31).toEpochDay());
+        WholeNumberRuns years = byPart.getOrDefault(TakenAs.DatePart.YEAR, WholeNumberRuns.EVERY);
+        if (years.runs().getFirst().from() instanceof BigInteger first) {
+            firstHeld = BigInteger.valueOf(LocalDate.of(inTheCalendar(first), 1, 1).toEpochDay());
+        }
+        if (years.runs().getLast().to() instanceof BigInteger last) {
+            lastHeld = BigInteger.valueOf(LocalDate.of(inTheCalendar(last), 12, 31).toEpochDay());
         }
         BigInteger lowest = low == null ? firstHeld : low.max(firstHeld);
         BigInteger highest = high == null ? lastHeld : high.min(lastHeld);
-        List<Long> out = new ArrayList<>();
         if (lowest.compareTo(highest) > 0) {
             return new Walked(out, false);
         }
-        BigInteger cycles = cyclesBeforeTheClassRepeats();
-        boolean wholeClass = cycles.compareTo(BigInteger.valueOf(MOST_CYCLES_WALKED)) <= 0;
-        long unmetToTheEnd = DAYS_OF_A_CYCLE * (wholeClass ? cycles.longValueExact()
-                : MOST_CYCLES_WALKED);
+        BigInteger cycle = cyclesBeforeTheClassRepeats()
+                .multiply(BigInteger.valueOf(DAYS_OF_A_CYCLE));
+        BigInteger furthest = mostDaysUnmet();
+        boolean wholeClass = cycle.compareTo(furthest) <= 0;
+        // A walk is over the calendar, whose days a whole number of this type counts, so a figure
+        // past that is never reached.
+        long unmetToTheEnd = (wholeClass ? cycle : furthest)
+                .min(BigInteger.valueOf(Long.MAX_VALUE)).longValueExact();
         long end = (upward ? highest : lowest).longValueExact();
         long unmet = 0;
-        long day = (upward ? lowest : highest).longValueExact();
+        long day = firstOfTheClass((upward ? lowest : highest).longValueExact(), upward, end);
         while (upward ? day <= end : day >= end) {
             if (out.size() >= most) {
                 return new Walked(out, true);
@@ -286,23 +332,39 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
                 }
                 next = upward ? day + 1 : day - 1;
             }
+            next = firstOfTheClass(next, upward, end);
             unmet += Math.abs(next - day);
             if (unmet > unmetToTheEnd) {
-                return new Walked(out, !wholeClass);
+                return new Walked(out, !wholeClass
+                        && someMayBeLeft(BigInteger.valueOf(next), BigInteger.valueOf(end), upward));
             }
             day = next;
         }
         return new Walked(out, false);
     }
 
-    /** The nearest year an end of {@code years} admits, inside the calendar, or null where the end
-     *  names no number this reads. */
-    private static Long wholeYear(NumericDomain.Bounds years, boolean lower) {
-        BigInteger whole = (lower ? years.min() : years.max()).wholeAdmitted(lower);
-        if (whole == null) {
-            return null;
+    /**
+     * Whether the days from {@code from} to {@code to}, which a walk stopped short of, may hold one
+     * of these: not where the days left by fewer of the rules hold none there. What the parts are
+     * left comes round sooner than what the day or the year is held to divide does, so a walk that
+     * is too short for all of them together may be long enough to show the parts leave nothing.
+     */
+    private boolean someMayBeLeft(BigInteger from, BigInteger to, boolean upward) {
+        DatePartsLeft wider;
+        if (!days.equals(EVERY_DAY)) {
+            wider = new DatePartsLeft(byPart, yearsLeave, EVERY_DAY);
+        } else if (!yearsLeave.isEmpty()) {
+            wider = new DatePartsLeft(byPart, Map.of(), EVERY_DAY);
+        } else {
+            return true;
         }
-        return whole.max(BigInteger.valueOf(LocalDate.MIN.getYear()))
-                .min(BigInteger.valueOf(LocalDate.MAX.getYear())).longValueExact();
+        Walked walked = wider.walk(from, to, upward, 1);
+        return !walked.days().isEmpty() || walked.leftSome();
+    }
+
+    /** {@code year}, or the end of the calendar it lies past. */
+    private static int inTheCalendar(BigInteger year) {
+        return year.max(BigInteger.valueOf(LocalDate.MIN.getYear()))
+                .min(BigInteger.valueOf(LocalDate.MAX.getYear())).intValueExact();
     }
 }

@@ -30,7 +30,8 @@ import java.util.Set;
  */
 record ReadPosition(TermPath path, TypeView view, List<PositionBounds> bounds,
                     boolean nothingExists,
-                    ProjectionEvidence projection, List<Case> declared, ReadingResult reading,
+                    ProjectionEvidence projection, boolean everyValueLeftIsHeld,
+                    List<Case> declared, ReadingResult reading,
                     ObligationDomain obligations, AdmissibleSet admitted, OrderedRuns orderedRegion,
                     List<RuleWithoutALine> rulesWithoutALine,
                     List<EndLeftOpen> endsLeftOpen,

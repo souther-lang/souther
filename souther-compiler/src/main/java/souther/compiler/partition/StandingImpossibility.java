@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.check.Carrier;
+import souther.compiler.check.HeldClass;
 import souther.compiler.inputs.NumericTerm;
 import souther.compiler.inputs.SearchRegion;
 import souther.compiler.numeric.Count;
@@ -9,6 +10,7 @@ import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Rel;
 
 /**
@@ -118,7 +120,29 @@ final class StandingImpossibility {
             narrowed = narrowedTo(narrowed, asked.quantity(), part.high(),
                     part.high().inclusive() ? Rel.LE : Rel.LT);
         }
-        return narrowed != null && narrowed.emptiness().isPresent();
+        return narrowed != null && (narrowed.emptiness().isPresent()
+                || leavesAValueNothing(narrowed, asked.quantity()));
+    }
+
+    /**
+     * Whether the region leaves one of the values {@code quantity} weighs nowhere to stand between
+     * the runs its declarations left it, or in the class they hold it to.
+     *
+     * <p>Neither is a constraint the region's arithmetic holds, so what was taken in narrows a value
+     * to a gap, or to a run with no member of its class, without that arithmetic finding anything
+     * wrong: a value of ten and down or a hundred and up, equal to one from fifty to sixty. Where
+     * the value runs is met with both ({@link SearchRegion#projectionOf}), so it is asked there —
+     * and only of a value held to either, since of any other the arithmetic has answered.
+     */
+    private static boolean leavesAValueNothing(SearchRegion narrowed,
+                                               LinearForm<NumericTerm> quantity) {
+        return quantity.coefs().keySet().stream().anyMatch(term ->
+                term instanceof NumericTerm.ValueOf value
+                        && ((narrowed.orderedRegionAt(value) instanceof OrderedRuns runs
+                                        && !runs.isOneRun())
+                                || !(narrowed.classAt(value) instanceof HeldClass.None))
+                        && narrowed.projectionOf(term)
+                                instanceof NumericDomain.FormProjection.NothingIsLeft);
     }
 
     /** The region with {@code quantity rel end} taken in, or null where it could not be. */

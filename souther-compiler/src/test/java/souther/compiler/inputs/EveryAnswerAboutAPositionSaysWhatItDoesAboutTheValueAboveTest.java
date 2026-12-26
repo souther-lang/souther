@@ -58,6 +58,14 @@ class EveryAnswerAboutAPositionSaysWhatItDoesAboutTheValueAboveTest {
                         + ".aCaseThatStopsTheFieldShorterThanTheValueAboveHoldsThatEndAlone"));
         table.put("leftAt", new Decided(Above.ASKED, "what both leave, met",
                 "AClauseAboveASumIsReadAtTheFieldItIsAboutTest.theEndStandsUnderEachCase"));
+        table.put("statedAt", new Decided(Above.ASKED,
+                "as `at`, of the rules alone: what both state, met",
+                "AClauseAboveASumIsReadAtTheFieldItIsAboutTest"
+                        + ".aCaseThatStopsTheFieldShorterThanTheValueAboveHoldsThatEndAlone"));
+        table.put("statedLeftAt", new Decided(Above.ASKED,
+                "as `leftAt`, of the rules alone: what both state, met",
+                "AClauseAboveASumIsReadAtTheFieldItIsAboutTest"
+                        + ".aCaseThatStopsTheFieldShorterThanTheValueAboveHoldsThatEndAlone"));
         table.put("runsLeftAt", new Decided(Above.ASKED,
                 "what both leave, met: the runs of lengths either takes out are runs the position "
                         + "has, as the ends either places are ends it has",
@@ -91,7 +99,12 @@ class EveryAnswerAboutAPositionSaysWhatItDoesAboutTheValueAboveTest {
                 "neither certificate is one for the pair, so the pair is not certified",
                 "AClauseAboveASumIsReadAtTheFieldItIsAboutTest"
                         + ".theProofThatBoundsSayEverythingIsNotOneValuesAlone"));
-        table.put("guaranteedOfEveryElementAt", new Decided(Above.ASKED,
+        table.put("everyValueLeftIsHeld", new Decided(Above.ASKED,
+                "as `projection`, and where that is short, the one value that states a rule: two "
+                        + "that do are not shown together",
+                "AClauseAboveASumIsReadAtTheFieldItIsAboutTest"
+                        + ".whatAClassHoldsOfTheFieldIsNotShownOfTwoValuesTogether"));
+        table.put("guaranteedOfEveryElementAt",new Decided(Above.ASKED,
                 "both: what a clause above the sum states of every element of a container the cases "
                         + "share is a fact about each element under each case",
                 "ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest"

@@ -190,11 +190,11 @@ final class PathCompletion {
     }
 
     /**
-     * The operator {@code e} is and where it answers, with the form its region is said over —
+     * The operation {@code e} is and where it answers, with the form its region is said over —
      * read once for every question asked of the evaluation.
      *
      * @param e     the evaluation, any standing set aside
-     * @param where where its operator answers, or null where it is no operator
+     * @param where where its operation answers, or null where no owner says
      * @param form  what {@code where} is said over, where the arithmetic composes it: the value
      *              itself where it answers on a run of exact values, the divisor where it answers
      *              on a divisor that is not nought, and null otherwise
@@ -203,19 +203,18 @@ final class PathCompletion {
 
     private Operated operated(Core standing, Denotations at) {
         Core e = Core.withoutStanding(standing);
+        Core divisor = WhatARunMayEndFor.theDivisorItAloneStopsOn(e);
+        if (divisor != null) {
+            return new Operated(e, new WhereAnOperatorAnswers.WhereTheDivisorIsNotNought(),
+                    terms.affineOf(divisor, at));
+        }
         WhereAnOperatorAnswers where = whereItAnswers(e);
         if (where == null) {
             where = whereALibraryCallAnswers(standing, at);
         }
-        LinearForm<FactSubject> form = switch (where) {
-            case WhereAnOperatorAnswers.WhereItsExactValueIsHeld _ ->
-                    terms.affineOf(standing, at);
-            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ ->
-                    e instanceof Core.Binary quotient ? terms.affineOf(quotient.right(), at)
-                            : null;
-            case null, default -> null;
-        };
-        return new Operated(e, where, form);
+        return new Operated(e, where,
+                where instanceof WhereAnOperatorAnswers.WhereItsExactValueIsHeld
+                        ? terms.affineOf(standing, at) : null);
     }
 
     /**
@@ -425,12 +424,6 @@ final class PathCompletion {
                 for (Core argument : call.args()) {
                     past = workedOut(argument, past, at, asked, read);
                 }
-                // What the operation itself ends a run for is the library's to say: on which
-                // arguments, where it says where its answer has no place; on none here otherwise.
-                if (whereALibraryCallAnswers(e, at) == null) {
-                    read[0] &= WhatARunMayEndFor.itself(call).endsNone();
-                    return past;
-                }
             }
             case Core.Call call when whereALibraryCallAnswers(e, at) != null -> {
                 for (Core argument : call.args()) {
@@ -451,6 +444,12 @@ final class PathCompletion {
                 });
                 return before[0];
             }
+            // The value is worked out where the binding stands and the body after it, each on every
+            // run: a call of a helper is one of these over the helper's body.
+            case Core.LetIn binding -> {
+                past = workedOut(binding.value(), past, at, asked, read);
+                return workedOut(binding.body(), past, terms.inside(binding, at), asked, read);
+            }
             default -> {
                 read[0] &= endsNone(bare);
                 return past;
@@ -458,33 +457,37 @@ final class PathCompletion {
         }
         Operated operated = operated(e, at);
         switch (operated.where()) {
-            case WhereAnOperatorAnswers.Everywhere _ -> { }
+            // A call whose owner says no more than what it ends a run for, apart from a closure
+            // written at it, which is an argument and is read as one above.
+            case null -> {
+                read[0] &= WhatARunMayEndFor.itselfApartFromTheClosuresWrittenAtIt(bare).endsNone();
+                return past;
+            }
+            case WhereAnOperatorAnswers.Everywhere _ -> {
+                return past;
+            }
             case WhereAnOperatorAnswers.NotStated _,
-                 WhereAnOperatorAnswers.WhereItsNumberLiesWithin _ -> read[0] = false;
+                 WhereAnOperatorAnswers.WhereItsNumberLiesWithin _ -> {
+                read[0] = false;
+                return past;
+            }
             case WhereAnOperatorAnswers.WhereItsExactValueIsHeld(var least, var greatest) -> {
                 past = operandsHeld(bare, least, greatest, past, at);
                 if (bare instanceof Core.Binary product && product.op() == BinOp.MUL
                         && aProductOfValues(product, at)) {
                     read[0] &= heldWherever(product, least, greatest, past, at);
-                } else if (operated.form() == null) {
-                    read[0] = false;
-                } else {
-                    List<NumericConstraint> now = asked(operated, past);
-                    asked.addAll(now);
-                    past = taking(now, past);
+                    return past;
                 }
             }
-            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ -> {
-                if (operated.form() == null) {
-                    read[0] = false;
-                } else {
-                    List<NumericConstraint> now = asked(operated, past);
-                    asked.addAll(now);
-                    past = taking(now, past);
-                }
-            }
+            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ -> { }
         }
-        return past;
+        if (operated.form() == null) {
+            read[0] = false;
+            return past;
+        }
+        List<NumericConstraint> now = asked(operated, past);
+        asked.addAll(now);
+        return taking(now, past);
     }
 
     /**
@@ -528,9 +531,10 @@ final class PathCompletion {
                 && !right.coefs().isEmpty();
     }
 
-    /** Whether working {@code e} out, and everything under it, is known to end no run. */
+    /** Whether working {@code e} out, and everything under it, is known to end no run, a closure
+     *  written at a call asked as part of what is under it. */
     private static boolean endsNone(Core e) {
-        return WhatARunMayEndFor.of(e).endsNone();
+        return WhatARunMayEndFor.of(e).endsNone() || WhatARunMayEndFor.endsNoneBeneath(e);
     }
 
     /**

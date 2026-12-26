@@ -206,7 +206,7 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
                     "names the multiplication a product the library multiplies out exactly is"
                             + " held to its type as, for every reader of where such a product"
                             + " answers"),
-            new Held("souther.compiler.partition.Pullback.theDivisorItAloneStopsOn",
+            new Held("souther.compiler.check.WhatARunMayEndFor.theDivisorItAloneStopsOn",
                     "which operand of a quotient it stops a run on, the one it divides by and not"
                             + " the one it divides, where the operator's account says its divisor"
                             + " alone"),

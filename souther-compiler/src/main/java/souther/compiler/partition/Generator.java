@@ -15477,7 +15477,6 @@ public final class Generator {
                 continue;   // an axis decides here
             }
             FieldDomains.ConstructionLimits limits = left.limitsAt(slot.at());
-            NumericDomain.Bounds here = limits.values();
             // A position the rules leave no value at, under the narrowings this plan was made with
             // and what the caller settled: no value is offered, and that is said as itself.
             if (limits.leavesNothing()) {
@@ -15503,7 +15502,8 @@ public final class Generator {
             }
             paths.add(slot.at());
             values.add(stands.values());
-            reserves.add(Partitions.inReserve(slot.type(), reading, here, stands.values()));
+            reserves.add(Partitions.inReserve(slot.type(), reading, limits.chosen(),
+                    stands.values()));
             displacing.add(new Displacing(slot.type(), limits));
         }
         return new Choices(plan, paths, values, reserves, null, null, Set.of(), displacing, met);

@@ -77,7 +77,8 @@ class ASettlingBelowAFieldIsTakenOnLikeAnyOtherTest {
                 for (RuleKey asked : List.of(below, RuleKey.of("interval").then("endsAt"),
                         RuleKey.of("cap"), RuleKey.of("interval"))) {
                     NumericDomain.Bounds values = readUnder.at(asked).bounds();
-                    assertEquals(values, takenOn.at(asked).values(),
+                    assertEquals(values == null ? NumericDomain.Bounds.OPEN : values,
+                            takenOn.at(asked).chosen().run(),
                             () -> "with `" + settledAt + "` settled at " + at + ", `" + asked
                                     + "` stops where the same settling taken onto one reading "
                                     + "says it stops");
@@ -105,9 +106,10 @@ class ASettlingBelowAFieldIsTakenOnLikeAnyOtherTest {
         RuleKey below = RuleKey.of("interval").then("startsAt");
         Map<RuleKey, Count> settling = Map.of(below, new Count(BigDecimal.valueOf(5)));
 
-        NumericDomain.Bounds before = base.composing(Map.of()).at(RuleKey.of("cap")).values();
-        NumericDomain.Bounds after =
-                base.composing(FieldDomains.atValues(settling)).at(RuleKey.of("cap")).values();
+        NumericDomain.Bounds before =
+                base.composing(Map.of()).at(RuleKey.of("cap")).chosen().run();
+        NumericDomain.Bounds after = base.composing(FieldDomains.atValues(settling))
+                .at(RuleKey.of("cap")).chosen().run();
 
         assertNotEquals(before, after,
                 "settling `" + below + "` leaves `cap` where it was, so the clause relating them "

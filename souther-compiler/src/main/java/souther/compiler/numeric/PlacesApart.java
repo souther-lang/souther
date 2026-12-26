@@ -38,6 +38,16 @@ public record PlacesApart(List<Place> places) {
         return places.isEmpty() ? NONE : new PlacesApart(List.copyOf(places));
     }
 
+    /** These and {@code other}'s. */
+    public PlacesApart and(PlacesApart other) {
+        if (isEmpty() || other.isEmpty()) {
+            return isEmpty() ? other : this;
+        }
+        List<Place> both = new ArrayList<>(places);
+        both.addAll(other.places);
+        return new PlacesApart(both);
+    }
+
     /** Whether {@code at} is one of these, which is a question about the order. */
     public boolean has(Place at) {
         return at != null && places.stream().anyMatch(at::sameAs);

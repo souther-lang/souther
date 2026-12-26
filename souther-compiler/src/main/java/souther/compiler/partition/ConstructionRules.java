@@ -11,7 +11,6 @@ import souther.compiler.check.TypeView;
 import souther.compiler.inputs.RuleRoots;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.numeric.Count;
-import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
@@ -44,7 +43,7 @@ import java.util.Map;
  * reading here is asked to.
  *
  * <p>What is fixed is taken onto the rules read with nothing settled, whoever fixed it: the caller
- * before anything was chosen ({@link #valuesAt}, {@link #heldAt}) or a search one position at a
+ * before anything was chosen ({@link #heldAt}) or a search one position at a
  * time ({@link #limitsAt}). Taking a number onto a reading states the same equality the reading
  * states when it is handed one ({@link FieldDomains#composing}), so the declaration is read once
  * whatever values a search goes on to fix, and not once for each of them.
@@ -77,14 +76,6 @@ final class ConstructionRules {
      */
     static ConstructionRules of(MeasuredInput subject, Map<TermPath, Place> settled) {
         return new ConstructionRules(subject, settled);
-    }
-
-    /**
-     * Where the value at {@code path} stops, met over every value whose rules name it, or null where
-     * none of them stops it.
-     */
-    NumericDomain.Bounds valuesAt(TermPath path) {
-        return limitsAt(path).values();
     }
 
     /**

@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.check.ChosenIn;
 import souther.compiler.check.FieldDomains;
 import souther.compiler.diag.msg.SearchMessage;
 import souther.compiler.check.RuleKey;
@@ -219,7 +220,8 @@ final class PartitionClasses {
         Type element = optional.element();
         // Under what is already being built: what stands for `Some` is what stands at the element,
         // and the walk that got here is the walk that is building it.
-        Proposals some = Partitions.representativesOf(element, reading, null, expanding);
+        Proposals some = Partitions.representativesOf(element, reading, ChosenIn.ANYWHERE,
+                expanding);
         Recognition is = Recognition.Under.of(worn, new Recognition.Held(true));
         return some.isEmpty()
                 ? nothingFor("Some", "Some", is, some.met(),
@@ -299,7 +301,7 @@ final class PartitionClasses {
             // what comes back already wears the case's own name. Under the position's names as well,
             // since a case of a `data DecisionN = Decision` is written inside that name too.
             Proposals values = Partitions.representativesOf(
-                    Type.ref(declared), reading, null, expanding);
+                    Type.ref(declared), reading, ChosenIn.ANYWHERE, expanding);
             return values.isEmpty()
                     ? nothingFor(idOfCase(leaf), leaf.name(), is, values.met(),
                             new SearchMessage.NothingComposedAValueOfTheCase(leaf.name()))

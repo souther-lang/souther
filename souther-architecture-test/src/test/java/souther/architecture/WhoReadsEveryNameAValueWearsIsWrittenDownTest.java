@@ -67,7 +67,7 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
 
     private static final String SOURCE = "L" + CHECK + "RuleReadingSource;";
 
-    private static final String BOUNDS = "Lsouther/compiler/numeric/NumericDomain$Bounds;";
+    private static final String CHOSEN = "L" + CHECK + "ChosenIn;";
 
     private static final String HELD = "L" + CHECK + "FieldDomains$Held;";
 
@@ -284,7 +284,7 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + PROPOSALS,
                     THE_POSITION),
             row(PARTITION + "Partitions", "inReserve",
-                    "(" + TYPE + CONTEXT + BOUNDS + "Ljava/util/List;)Ljava/util/List;",
+                    "(" + TYPE + CONTEXT + CHOSEN + "Ljava/util/List;)Ljava/util/List;",
                     THE_POSITION),
             row(PARTITION + "Partitions", "leftTheFieldsOfAnElement",
                     "(Lsouther/compiler/types/TypeSymbol$AtModule;L" + INPUTS + "TermPath;L"
@@ -308,7 +308,7 @@ class WhoReadsEveryNameAValueWearsIsWrittenDownTest {
                             + "Partitions$RulesAround;)" + PROPOSALS,
                     THE_POSITION),
             row(PARTITION + "Partitions", "representativesOf",
-                    "(" + TYPE + CONTEXT + BOUNDS + "Ljava/util/Set;)" + PROPOSALS,
+                    "(" + TYPE + CONTEXT + CHOSEN + "Ljava/util/Set;)" + PROPOSALS,
                     THE_POSITION),
             row(PARTITION + "Partitions", "valueHolding",
                     "(" + TYPE + "Ljava/util/Map;" + CONTEXT + ")L" + PARTITION

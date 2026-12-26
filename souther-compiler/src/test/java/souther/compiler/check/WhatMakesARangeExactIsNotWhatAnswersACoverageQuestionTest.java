@@ -140,12 +140,12 @@ class WhatMakesARangeExactIsNotWhatAnswersACoverageQuestionTest {
     }
 
     /**
-     * The same with nothing to hold the product to the numbers an {@code Int} holds: the product
-     * stops at the greatest {@code Int}, so the range up to it is not what the rule leaves.
+     * The same with no rule to hold the product to the numbers an {@code Int} holds: the program
+     * stops where the product does, and the range ends there.
      */
     @Test
-    void aScaledBoundWithNoCeilingIsNotExact() {
-        assertEquals(ANSWERED_AND_LOSSY, Answers.of("invariant said = value * 2 >= 4"));
+    void aScaledBoundWithNoCeilingIsExactUpToWhereTheProductStops() {
+        assertEquals(EXACT_AND_ANSWERED, Answers.of("invariant said = value * 2 >= 4"));
     }
 
     /**

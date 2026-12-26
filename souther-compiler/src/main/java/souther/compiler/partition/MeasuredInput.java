@@ -1,11 +1,11 @@
 package souther.compiler.partition;
 
+import souther.compiler.check.ChosenIn;
 import souther.compiler.check.ClauseRead;
 import souther.compiler.check.DeclarationReadings;
 import souther.compiler.check.EntryHeld;
 import souther.compiler.check.FieldDomains;
 import souther.compiler.check.PlacesTheRulesRead;
-import souther.compiler.check.HeldClass;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Symbols;
@@ -17,8 +17,6 @@ import souther.compiler.inputs.Requirements;
 import souther.compiler.inputs.RuleRoots;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.Proposition;
-import souther.compiler.numeric.NumericDomain;
-import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Today;
 import souther.compiler.types.Type;
 
@@ -167,16 +165,12 @@ public final class MeasuredInput {
      */
     private final ContentsAsked membersNeeded;
 
-    /** A position as what it is offered turns on: where the value stops and the runs it is in, how
-     *  much it holds, the class it is held to and the values its rules name — and not the rest of
-     *  what the rules admit, which nothing offered here reads. */
-    private record Offered(Type type, NumericDomain.Bounds values, OrderedRuns ordered,
-                           FieldDomains.Held held, HeldClass heldTo,
-                           FieldDomains.ConstructionLimits.ValuesNamed named) {
+    /** A position as what it is offered turns on: the values one is chosen out of and how much it
+     *  holds — and not which values the rules admit, which nothing offered here reads. */
+    private record Offered(Type type, ChosenIn chosen, FieldDomains.Held held) {
 
         Offered(Type type, FieldDomains.ConstructionLimits limits) {
-            this(type, limits.values(), limits.ordered(), limits.held(), limits.heldTo(),
-                    limits.valuesNamed());
+            this(type, limits.chosen(), limits.held());
         }
     }
 

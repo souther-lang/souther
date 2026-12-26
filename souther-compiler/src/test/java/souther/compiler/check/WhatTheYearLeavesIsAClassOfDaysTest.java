@@ -2,15 +2,12 @@ package souther.compiler.check;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.numeric.NumericDomain;
-import souther.compiler.numeric.Endpoint;
-import souther.compiler.numeric.Count;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,9 +27,8 @@ class WhatTheYearLeavesIsAClassOfDaysTest {
 
     @Test
     void aDayIsOfTheClassWhereItsYearLeavesOneOfTheRemaindersAndItsMonthIsWhereTheRulesLeaveIt() {
-        Endpoint february = Endpoint.inclusive(Count.of(2));
-        DatePartsLeft leap = DatePartsLeft.yearLeaving(4, Set.of(0)).and(new DatePartsLeft(
-                Map.of(TakenAs.DatePart.MONTH, new NumericDomain.Bounds(february, february))));
+        DatePartsLeft leap = DatePartsLeft.yearLeaving(4, Set.of(0)).and(DatePartsLeft.leaving(
+                TakenAs.DatePart.MONTH, WholeNumberRuns.of(List.of(BigInteger.TWO))));
         assertTrue(leap.holds(day(2024, 2, 29)));
         assertFalse(leap.holds(day(2025, 2, 10)), "a year leaving one by four");
         assertFalse(leap.holds(day(2024, 3, 1)), "a month the rules do not leave");

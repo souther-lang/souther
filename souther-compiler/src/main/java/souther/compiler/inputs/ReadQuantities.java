@@ -2836,12 +2836,12 @@ final class ReadQuantities implements Quantities {
         if (only == null) {
             return new NumericDomain.FormProjection.Within(projected);
         }
-        // And the ends of what is left held to the class the term is held to. What the rules say of
-        // the term is a range, and a bound a caller took in sits at a number that need not be of the
-        // class — so the ends are cut inward to the members, the same as the ends of the term's own
-        // run are, and a search that names an end names a number of the class. Where the class has
-        // no member in what is left there is nothing left.
-        NumericDomain.Bounds held = withinTheClassOf(only,
+        // And the ends of what is left held to the values the term may be. What the rules say of
+        // the term is a range, and a bound a caller took in sits at a number that need not be one of
+        // them — so the ends are cut inward to where one is, the same as the ends of the term's own
+        // run are, and a search that names an end names a number the rules leave. Where what is left
+        // holds none of them there is nothing left.
+        NumericDomain.Bounds held = betweenValuesOf(only,
                 meeting(projected, whereOneTermRuns(only, andTheDeclared)), andTheDeclared);
         return held.holdsAValue() ? new NumericDomain.FormProjection.Within(held)
                 : new NumericDomain.FormProjection.NothingIsLeft();
@@ -3032,13 +3032,16 @@ final class ReadQuantities implements Quantities {
     }
 
     /**
-     * Whether {@code at} is of the class the value at {@code value} is held to ({@link #classAt}). A
-     * place that is no whole number is no member of a class and is not asked.
+     * Whether {@code at} is in a run the order leaves the value at {@code value} ({@link
+     * #orderedRegionAt}) and of the class it is held to ({@link #classAt}). A place that is no whole
+     * number is no member of a class and is not asked of one.
      */
-    private boolean ofItsClass(NumericTerm.ValueOf value, Place at) {
-        return !(at instanceof Count count) || !count.exactly().isWhole()
-                || !(count.exactly().floor() instanceof ExactAnswer.Held<BigInteger> whole)
-                || classAt(value).holds(whole.value());
+    private boolean mayStandAt(NumericTerm.ValueOf value, Place at) {
+        OrderedRuns apart = orderedRegionAt(value);
+        return (apart == null || apart.admits(at))
+                && (!(at instanceof Count count) || !count.exactly().isWhole()
+                        || !(count.exactly().floor() instanceof ExactAnswer.Held<BigInteger> whole)
+                        || classAt(value).holds(whole.value()));
     }
 
     /**
@@ -3103,14 +3106,15 @@ final class ReadQuantities implements Quantities {
                     it.why().at(), it.why().one(), it.why().other()));
         }
         StructuralContext under = ((StructuralContext.Merge.Together) merged).context();
-        // And a value fixed outside the class its position is held to, which is a place a rule on
-        // the way holds it away from as a hole is. The class is read beside the arithmetic and not
-        // in it — a remainder and a part of a date are numbers of their own there, and nothing ties
-        // them back to the value — so the rules said together below would leave the fifteenth of a
-        // month to a value held to the first of each.
+        // And a value fixed outside the class its position is held to, or between two runs the order
+        // leaves it, which is a place a rule on the way holds it away from as a hole is. Both are
+        // read beside the arithmetic and not in it — a remainder and a part of a date are numbers of
+        // their own there, and nothing ties them back to the value, and a choice between two ranges
+        // is there the range around them — so the rules said together below would leave the fifteenth
+        // of a month to a value held to the first of each.
         for (Map.Entry<NumericTerm, Fixed> each : inOrder) {
             if (each.getKey() instanceof NumericTerm.ValueOf value && each.getValue().isOne()
-                    && !ofItsClass(value, each.getValue().least())) {
+                    && !mayStandAt(value, each.getValue().least())) {
                 return Optional.of(new EmptyInput.WhereARuleHoldsThePositionApart(value,
                         each.getValue().least()));
             }
@@ -3441,13 +3445,19 @@ final class ReadQuantities implements Quantities {
         // Where two values were fixed there, between them: the rules leave nothing at all, which
         // {@link #emptiness} says, and a range that crossed itself is not something to hand a
         // caller that has not asked.
-        return withinTheClassOf(term, fixedAt == null ? runs
+        return betweenValuesOf(term, fixedAt == null ? runs
                 : meeting(runs, new NumericDomain.Bounds(Endpoint.inclusive(fixedAt.least()),
                         Endpoint.inclusive(fixedAt.most()))), andTheDeclared);
     }
 
     /**
-     * {@code runs}, of a number of a position, once the class the number is held to is met with it.
+     * {@code runs}, of a number of a position, with each end moved inward to where the number may
+     * be: into a run the order leaves the position's value, and onto a member of the class the
+     * number is held to.
+     *
+     * <p>A choice of ranges leaves the value runs apart, and an end a caller took in may fall
+     * between two of them: past nought, a value held to nought or to a thousand and up starts at a
+     * thousand.
      *
      * <p>A remainder fixed at a residue leaves the value the numbers of that class and no others,
      * which is no run — so what is said of the value is the run between the first of them and the
@@ -3459,10 +3469,17 @@ final class ReadQuantities implements Quantities {
      * class by that divisor and so is held to the residue the two divisors can agree on: one number
      * leaves one remainder by each, and a remainder chosen without asking is one no value leaves
      * beside the first.
+     *
+     * <p>The runs apart are the declarations' as the declared class is, so {@code andTheDeclared}
+     * says of both whether a line may still be drawn at the end that was written.
      */
-    private NumericDomain.Bounds withinTheClassOf(NumericTerm term, NumericDomain.Bounds runs,
-                                                  boolean andTheDeclared) {
-        return classFixedAt(term, andTheDeclared).hull(runs);
+    private NumericDomain.Bounds betweenValuesOf(NumericTerm term, NumericDomain.Bounds runs,
+                                                 boolean andTheDeclared) {
+        HeldClass held = classFixedAt(term, andTheDeclared);
+        OrderedRuns apart = andTheDeclared && term instanceof NumericTerm.ValueOf value
+                ? orderedRegionAt(value) : null;
+        return apart == null ? held.hull(runs)
+                : held.hull(runs == null ? apart : apart.meet(OrderedRuns.of(runs)));
     }
 
     /**
@@ -3603,9 +3620,8 @@ final class ReadQuantities implements Quantities {
             if (own == null && other.takenAs() instanceof TakenAs.PartOfDate part
                     && other.transformation().translation().offsetDays() == 0
                     && (together instanceof HeldClass.None || together instanceof HeldClass.OfDays)) {
-                Endpoint at = Endpoint.inclusive(Count.of(each.getValue().longValueExact()));
-                together = together.and(new HeldClass.OfDays(new DatePartsLeft(
-                        Map.of(part.part(), new NumericDomain.Bounds(at, at)))));
+                together = together.and(new HeldClass.OfDays(DatePartsLeft.leaving(part.part(),
+                        WholeNumberRuns.of(List.of(each.getValue())))));
                 continue;
             }
             BigInteger left = each.getValue();

@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -202,7 +203,7 @@ class ASumStatesWhatItsCasesShareAndLeavesTheCasesToAMatchTest {
     /** Reading everything but the rules {@code declaration} wrote. */
     private static GuaranteeWalk.Scope without(String declaration) {
         return new GuaranteeWalk.Scope(new GuaranteeWalk.Extent.EveryName(), _ -> false,
-                RulesLeftOut.writtenOn(each -> each.name().equals(declaration)),
+                new RulesLeftOut(Set.of(TypeSymbols.declared(new TypeKey("demo", declaration)))),
                 PartsLeftOut.NONE);
     }
 

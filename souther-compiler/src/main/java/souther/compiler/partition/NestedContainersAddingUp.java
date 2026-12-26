@@ -324,7 +324,7 @@ final class NestedContainersAddingUp {
         // A count asks nothing of what the leaves are, so where their values run is no part of it.
         // Where no leaf, or no element of some level, can be written, the outermost container of
         // none, which holds none of them, is the one left.
-        ContainersAddingUp.Ends ends = null;
+        WhereElementsStand standing = null;
         if (!counting) {
             if (!(within.projectionOf(new NumericTerm.ValueOf(run))
                     instanceof NumericDomain.FormProjection.Within(NumericDomain.Bounds runs))) {
@@ -332,9 +332,8 @@ final class NestedContainersAddingUp {
                         orders, within, reading, alsoHolding, List.of(), inside,
                         none(Generator.UnresolvedCombination.Reason.NO_VALUE_CAN_STAND_THERE));
             }
-            ends = ContainersAddingUp.Ends.of(runs == null ? NumericDomain.Bounds.OPEN : runs,
-                    elements);
-            if (ends == null) {
+            standing = WhereElementsStand.of(new NumericTerm.ValueOf(run), runs, within, elements);
+            if (standing == null) {
                 return ContainersAddingUp.orTheContainerOfNone(answer, container, keptApart,
                         orders, within, reading, alsoHolding, List.of(), inside,
                         none(Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE));
@@ -348,7 +347,7 @@ final class NestedContainersAddingUp {
         }
         List<Level> levels = made.levels();
         ContainersAddingUp.WhatIsOffered offered = new ContainersAddingUp.WhatIsOffered();
-        Walk walk = new Walk(total.at(), ends, levels, elements, alsoHolding, reading, offered,
+        Walk walk = new Walk(total.at(), standing, levels, elements, alsoHolding, reading, offered,
                 left);
         List<DeclaredBounds.CountRange> counts = levels.stream().map(Level::howMany).toList();
         long fewest = leaves(counts, 0, false);
@@ -715,7 +714,7 @@ final class NestedContainersAddingUp {
     private static final class Walk implements ContainersAddingUp.Spending<Integer> {
 
         private final BigDecimal total;
-        private final ContainersAddingUp.Ends ends;
+        private final WhereElementsStand standing;
         private final List<Level> levels;
         private final List<DeclaredBounds.CountRange> counts;
         private final Carrier elements;
@@ -724,11 +723,11 @@ final class NestedContainersAddingUp {
         private final ContainersAddingUp.WhatIsOffered offered;
         private final ContainersAddingUp.WhatWasLeft left;
 
-        Walk(BigDecimal total, ContainersAddingUp.Ends ends, List<Level> levels, Carrier elements,
+        Walk(BigDecimal total, WhereElementsStand standing, List<Level> levels, Carrier elements,
              ContainersAddingUp.HowManyIsAskedFor alsoHolding, RuleReadingContext reading,
              ContainersAddingUp.WhatIsOffered offered, ContainersAddingUp.WhatWasLeft left) {
             this.total = total;
-            this.ends = ends;
+            this.standing = standing;
             this.levels = levels;
             this.counts = levels.stream().map(Level::howMany).toList();
             this.elements = elements;
@@ -761,7 +760,7 @@ final class NestedContainersAddingUp {
             // The groupings are some of the many, always.
             left.notAllOf(CompositionRepertoire.WAYS_A_TOTAL_IS_SPREAD);
             // A count asks only how many leaves there are, so no values are spread over them.
-            if (ends == null) {
+            if (standing == null) {
                 for (Layout layout : layouts) {
                     if (ContainersAddingUp.asFarAs(containers(List.of(), layout), offered, left)
                             == Traversal.STOPPED) {
@@ -775,8 +774,7 @@ final class NestedContainersAddingUp {
             // containers holding leaves of their own are apart as wholes.
             boolean numbersApart = levels.stream().anyMatch(each -> each.apart().numbersApart());
             for (ContainersAddingUp.Spread how : ContainersAddingUp.Spread.values()) {
-                switch (ContainersAddingUp.splitting(total, count, ends, how, elements,
-                        numbersApart)) {
+                switch (standing.splitting(total, count, how, numbersApart)) {
                     case ContainersAddingUp.Split.None _ -> { }
                     case ContainersAddingUp.Split.NotWorkedOut(var why) ->
                             left.unheld(new CompositionCapacity(
@@ -822,7 +820,7 @@ final class NestedContainersAddingUp {
                     (level, filling, innermost) -> {
                         // Counted, the innermost container holds its share of leaves whatever
                         // they are.
-                        if (ends == null) {
+                        if (standing == null) {
                             return Witnesses.ofSize(level.view(), innermost.leaves(),
                                     level.held(), reading, Set.of());
                         }

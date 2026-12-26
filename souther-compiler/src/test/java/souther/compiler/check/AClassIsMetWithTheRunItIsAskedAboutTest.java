@@ -6,12 +6,17 @@ import souther.compiler.numeric.Congruences;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.OrderedInterval;
+import souther.compiler.numeric.OrderedRuns;
+import souther.compiler.numeric.PlacesApart;
 import souther.compiler.numeric.Towards;
+import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.semantics.TakenAs;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -47,7 +52,8 @@ class AClassIsMetWithTheRunItIsAskedAboutTest {
                 assertEquals(List.of(), members.values(), outside + " " + away);
                 assertFalse(members.stoppedShort(), outside + " " + away);
             }
-            assertSame(HeldClass.NO_VALUE, THIRTY_FIRSTS.within(outside), outside.toString());
+            assertSame(HeldClass.NO_VALUE, THIRTY_FIRSTS.within(OrderedRuns.of(outside),
+                    PlacesApart.NONE), outside.toString());
         }
     }
 
@@ -82,20 +88,49 @@ class AClassIsMetWithTheRunItIsAskedAboutTest {
     /** A run the class has no member in is no value of it, and one with a member keeps the class. */
     @Test
     void aRunWithNoMemberLeavesNoValue() {
-        assertSame(HeldClass.NO_VALUE, EVENS.within(between(1, 1)));
-        assertSame(EVENS, EVENS.within(between(1, 2)));
-        assertInstanceOf(HeldClass.OfDays.class,
-                THIRTY_FIRSTS.within(between(day("2024-01-01"), day("2024-01-31"))));
-        assertSame(HeldClass.NO_VALUE,
-                THIRTY_FIRSTS.within(between(day("2024-02-01"), day("2024-02-29"))));
+        assertSame(HeldClass.NO_VALUE, left(EVENS, PlacesApart.NONE, between(1, 1)));
+        assertSame(EVENS, left(EVENS, PlacesApart.NONE, between(1, 2)));
+        assertInstanceOf(HeldClass.OfDays.class, left(THIRTY_FIRSTS, PlacesApart.NONE,
+                between(day("2024-01-01"), day("2024-01-31"))));
+        assertSame(HeldClass.NO_VALUE, left(THIRTY_FIRSTS, PlacesApart.NONE,
+                between(day("2024-02-01"), day("2024-02-29"))));
     }
 
-    private static HeldClass days(Map<TakenAs.DatePart, NumericDomain.Bounds> parts) {
-        return new HeldClass.OfDays(new DatePartsLeft(parts));
+    /** Runs apart are asked one by one: February and April hold no thirty-first between them, and
+     *  the days from the one to the other do. */
+    @Test
+    void runsApartWithNoMemberInAnyLeaveNoValue() {
+        NumericDomain.Bounds february = between(day("2024-02-01"), day("2024-02-29"));
+        assertSame(HeldClass.NO_VALUE, left(THIRTY_FIRSTS, PlacesApart.NONE, february,
+                between(day("2024-04-01"), day("2024-04-30"))));
+        assertSame(THIRTY_FIRSTS, left(THIRTY_FIRSTS, PlacesApart.NONE, february,
+                between(day("2024-05-01"), day("2024-05-31"))));
     }
 
-    private static NumericDomain.Bounds only(long value) {
-        return between(value, value);
+
+    /** A member no value stands at is none the run leaves: a run of two members leaves the class
+     *  one where one of them is held apart, and no value where both are. */
+    @Test
+    void aRunWhoseEveryMemberIsHeldApartLeavesNoValue() {
+        PlacesApart two = PlacesApart.of(List.of(Count.of(2)));
+        assertSame(EVENS, left(EVENS, two, between(1, 4)));
+        assertSame(HeldClass.NO_VALUE, left(EVENS, two.and(PlacesApart.of(List.of(Count.of(4)))),
+                between(1, 4)));
+    }
+
+    private static HeldClass left(HeldClass held, PlacesApart apart,
+                                  NumericDomain.Bounds... runs) {
+        return held.within(OrderedRuns.of(Arrays.stream(runs)
+                .map(run -> new OrderedInterval(run.min(), run.max())).toList()), apart);
+    }
+
+    private static HeldClass days(Map<TakenAs.DatePart, WholeNumberRuns> parts) {
+        return new HeldClass.OfDays(new DatePartsLeft(parts, Map.of(),
+                DatePartsLeft.EVERY_DATE.days()));
+    }
+
+    private static WholeNumberRuns only(long value) {
+        return WholeNumberRuns.of(List.of(BigInteger.valueOf(value)));
     }
 
     private static NumericDomain.Bounds between(long low, long high) {
