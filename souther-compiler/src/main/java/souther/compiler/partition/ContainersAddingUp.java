@@ -2117,39 +2117,27 @@ final class ContainersAddingUp {
     }
 
     /**
-     * The same, with no two of the numbers alike where {@code apart} says the elements are kept
-     * apart by what they hold there ({@link KeptApart#numbersApart}).
-     */
-    static Split splitting(BigDecimal total, int many, Ends ends, Spread how, Carrier elements,
-                           boolean apart) {
-        return apart ? splittingApart(total, many, ends, how, elements)
-                : splitting(total, many, ends, how, elements);
-    }
-
-    /**
-     * {@code many} numbers coming to {@code total} by one {@link Spread}, no two of them alike.
+     * {@code many} numbers coming to {@code total} by one {@link Spread}, no two of them nearer than
+     * {@code step}.
      *
      * <p>Spread as numbers that may repeat and then set a step apart. Numbers in ascending order no
      * two of which are alike are, with the one at each place lowered by that many steps, numbers in
      * order that may repeat — and the other way round. So the total less what the steps add, spread
      * over ends whose top is lowered by the steps the highest number is raised by, comes back as
-     * numbers that may repeat, and raising each by its place in their order puts them apart. The
-     * step is the carrier's: one count where it steps, and the finest place the sharing is written
-     * to where it does not ({@link #splitting}).
+     * numbers that may repeat, and raising each by its place in their order puts them apart. Which
+     * step leaves the numbers room is the caller's to decide ({@link ATotalOverTwoRuns}), who has
+     * worked out with it whether they come to the total at all.
      *
      * <p>Put back to the rules afterwards, as {@link #splitting} puts its own: a value the rules
      * hold away from inside the run is one a raised number may land on, and the shape then reaches
      * no decomposition. Worked in ratios throughout, and a number the exact arithmetic could not
      * hold is said as {@link Split.NotWorkedOut}, as there.
      */
-    private static Split splittingApart(BigDecimal total, int many, Ends ends, Spread how,
-                                        Carrier elements) {
+    static Split splittingApart(BigDecimal total, int many, Ends ends, Spread how, Carrier elements,
+                                ExactRatio step) {
         if (many <= 1) {
             return splitting(total, many, ends, how, elements);
         }
-        ExactRatio step = elements.spacing() == Granularity.DISCRETE ? ExactRatio.of(1)
-                : ExactRatio.of(BigDecimal.valueOf(1,
-                        Math.max(Math.max(total.scale(), ends.from().at().scale()), 1)));
         Raised lowered = raisedBy(ExactRatio.of(total),
                 step.times(ExactRatio.of((long) many * (many - 1) / 2)), -1);
         Raised top = ends.upTo() == null ? null

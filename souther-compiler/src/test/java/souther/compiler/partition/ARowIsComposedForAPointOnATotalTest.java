@@ -306,7 +306,7 @@ class ARowIsComposedForAPointOnATotalTest {
         // Shared between two elements rather than carried by one: of the rows at the point, the one
         // chosen is the one that also tells the sum's fold apart, which a row of one element does
         // not.
-        assertEquals(List.of("([Money(0.3m), Money(0.2m)])"),
+        assertEquals(List.of("([Money(0.1m), Money(0.4m)])"),
                 rowsAt("overADenseRunHeldAwayFromNought", " ON"),
                 "nothing names the first decimal above nought, and the total is a decimal above it");
     }

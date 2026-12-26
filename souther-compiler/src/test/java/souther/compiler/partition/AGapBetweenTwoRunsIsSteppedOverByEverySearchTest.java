@@ -61,10 +61,23 @@ class AGapBetweenTwoRunsIsSteppedOverByEverySearchTest {
             data Member = Int
                 invariant value >= 0 && value <= 100 && Int.floorMod(value, 7) == 3
 
+            data Amount = Decimal
+                invariant (value >= 0m && value <= 0.2m) || (value >= 10m && value <= 10.2m)
+
+            data Inside = Decimal
+                invariant (value > 0m && value < 0.2m) || (value > 10m && value < 10.2m)
+
             data Ok
 
-            behavior read : (x: Apart, y: Apart, between: Between, member: Member) -> Ok
+            behavior read : (x: Apart, y: Apart, between: Between, member: Member,
+                             amount: Amount, inside: Inside) -> Ok
             """);
+
+    private static final NumericTerm.ValueOf AMOUNT = term("amount");
+
+    private static final NumericTerm.ValueOf INSIDE = term("inside");
+
+    private static final Carrier DENSE = new Carrier.Dense();
 
     private static final NumericTerm.ValueOf MEMBER = term("member");
 
@@ -142,6 +155,45 @@ class AGapBetweenTwoRunsIsSteppedOverByEverySearchTest {
         assertFalse(standing(MEMBER).reaches(BigDecimal.valueOf(31), 3));
     }
 
+    /**
+     * Decimals no two of which are alike are as near one another as the total needs them: a tenth
+     * apart in either run or one in each, and nearer where five of them have two tenths to share or
+     * where the ends are no values.
+     */
+    @Test
+    void aTotalIsSpreadOverDecimalsApartByAsLittleAsTheyHaveRoomFor() {
+        assertSpreadApart(AMOUNT, "0.1", 2);
+        assertSpreadApart(AMOUNT, "10.1", 2);
+        assertSpreadApart(AMOUNT, "20.1", 2);
+        assertSpreadApart(AMOUNT, "0.4", 5);
+        assertSpreadApart(INSIDE, "0.1", 2);
+        assertSpreadApart(INSIDE, "10.35", 2);
+    }
+
+    /** At the end of a run there is room for one value and not for two, however near. */
+    @Test
+    void aTotalOnlyElementsAlikeComeToIsNotSpreadOverElementsApart() {
+        for (ContainersAddingUp.Spread how : ContainersAddingUp.Spread.values()) {
+            assertInstanceOf(ContainersAddingUp.Split.None.class,
+                    standing(AMOUNT, DENSE).splitting(BigDecimal.ZERO, 2, how, true));
+        }
+    }
+
+    private static void assertSpreadApart(NumericTerm.ValueOf element, String total, int many) {
+        for (ContainersAddingUp.Spread how : ContainersAddingUp.Spread.values()) {
+            List<BigDecimal> values = assertInstanceOf(ContainersAddingUp.Split.Some.class,
+                    standing(element, DENSE).splitting(new BigDecimal(total), many, how, true),
+                    total).values();
+
+            assertEquals(0, new BigDecimal(total).compareTo(
+                    values.stream().reduce(BigDecimal.ZERO, BigDecimal::add)), values::toString);
+            assertEquals(many, values.stream().map(BigDecimal::stripTrailingZeros).distinct()
+                    .count(), values::toString);
+            assertTrue(values.stream().allMatch(each ->
+                    REGION.orderedRegionAt(element).admits(Count.of(each))), values::toString);
+        }
+    }
+
     private static List<BigDecimal> splitting(NumericTerm.ValueOf element, long total, int many,
                                               ContainersAddingUp.Spread how) {
         return assertInstanceOf(ContainersAddingUp.Split.Some.class,
@@ -149,7 +201,11 @@ class AGapBetweenTwoRunsIsSteppedOverByEverySearchTest {
     }
 
     private static WhereElementsStand standing(NumericTerm.ValueOf element) {
-        return WhereElementsStand.of(element, null, REGION, Carrier.WHOLE);
+        return standing(element, Carrier.WHOLE);
+    }
+
+    private static WhereElementsStand standing(NumericTerm.ValueOf element, Carrier carrier) {
+        return WhereElementsStand.of(element, null, REGION, carrier);
     }
 
     private static Realization distance(NumericTerm.ValueOf on, NumericTerm.ValueOf against,
