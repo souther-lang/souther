@@ -34,6 +34,7 @@ import souther.compiler.values.Value;
 import souther.compiler.values.ValueSet;
 
 import souther.compiler.numeric.Count;
+import souther.compiler.numeric.Place;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactCut;
 import souther.compiler.numeric.ExactRatio;
@@ -108,6 +109,7 @@ public final class FieldDomains {
                     Map.of(), Map.of(), Map.of(), new ReadingEvidence(), Map.of(),
                     Map.of(RuleKey.THE_VALUE, Set.of(new RulesMissed.NoReadingWasMade())), Set.of(),
                     NOTHING_NAMED,
+                    ConstraintState.top(FactSubject.inOneOrder()),
                     ConstraintState.top(FactSubject.inOneOrder()), null, null, Map.of(),
                     Set.of(RuleKey.THE_VALUE),
                     Map.of(), Map.of(), List.of(), Map.of(), List.of(), StringFacts.NONE,
@@ -228,6 +230,10 @@ public final class FieldDomains {
      * question about all of it and is asked of it; the numbers are read out of it where a bound is
      * what a caller is after. */
     private final ConstraintState<FactSubject> constraints;
+    /** The clauses alone, without the ends working them out puts on the numbers, which
+     * {@link #constraints} holds too. Where a value stands is asked of that and where a rule draws
+     * a line is asked of this: a program that stops past a number is no rule stopping there. */
+    private final ConstraintState<FactSubject> asStated;
     /** What this was read from, so that it can be read again without one declaration's clauses —
      *  the declaration the reading is of, which a lent reading may have of a name beneath the one
      *  asked about. Null where the value stands under no declaration — a string or a number a
@@ -408,7 +414,8 @@ public final class FieldDomains {
                          Map<RuleKey, List<TypeSymbol.AtModule>> narrowers,
                          Map<RuleKey, Set<RulesMissed>> notGathered, Set<RuleKey> handedOn,
                          SequencedMap<FactSubject, RuleKey> namedBy,
-                         ConstraintState<FactSubject> constraints, TypeSymbol.AtModule named,
+                         ConstraintState<FactSubject> constraints,
+                         ConstraintState<FactSubject> asStated, TypeSymbol.AtModule named,
                          RuleReadingContext readIn,
                          Map<NumberAt<RuleKey>, Count> settled,
                          Set<RuleKey> unreadOfEveryValue,
@@ -464,6 +471,7 @@ public final class FieldDomains {
         this.handedOn = handedOn;
         this.namedBy = namedBy;
         this.constraints = constraints;
+        this.asStated = asStated;
         this.named = named;
         this.settled = settled;
         this.unreadOfEveryValue = unreadOfEveryValue;
@@ -727,7 +735,7 @@ public final class FieldDomains {
                 seeded.reading().standing(), seeded.reading().naming(), seeded.took(),
                 seeded.reading().narrowers(),
                 seeded.notGathered(), seeded.handedOn(), placeOf,
-                seeded.constraints(), named, reading, settled,
+                seeded.constraints(), seeded.asStated(), named, reading, settled,
                 seeded.unreadOfEveryValue(), seeded.atoms(), seeded.held(),
                 seeded.readings(), seeded.spaces(), seeded.computed(), seeded.stringMachines(),
                 // What the revision has worked out, which is what a counterfactual of this reading
@@ -1034,15 +1042,18 @@ public final class FieldDomains {
      * differences and clauses can reach an end only together — and {@link EndNarrowing} says which
      * of its questions an answer came out of, including the one where none of them told the
      * candidates apart.
+     *
+     * <p>None where {@code left}, the end asked about, is not where the clauses alone stop it: a
+     * coordinate the program stops at working a clause out is moved by no declaration's relation.
      */
-    private List<TypeSymbol.AtModule> narrowedBy(RuleKey path, boolean lower) {
+    private List<TypeSymbol.AtModule> narrowedBy(RuleKey path, Endpoint left, boolean lower) {
         List<TypeSymbol.AtModule> candidates = narrowers.get(path);
         if (candidates == null || candidates.isEmpty()) {
             return List.of();
         }
-        NumericDomain.Bounds here = byName.get(path);
+        NumericDomain.Bounds here = statedOn(path);
         Endpoint end = here == null ? null : lower ? here.min() : here.max();
-        if (end == null) {
+        if (end == null || !end.equals(left)) {
             return List.of();
         }
         return EndNarrowing.read(end, candidates,
@@ -1058,7 +1069,7 @@ public final class FieldDomains {
      * standing one up is a second place for that comparison to be written a different way round.
      */
     private Endpoint endWithout(Set<TypeSymbol.AtModule> removed, RuleKey path, boolean lower) {
-        NumericDomain.Bounds bounds = withoutClausesOf(removed).byName.get(path);
+        NumericDomain.Bounds bounds = withoutClausesOf(removed).statedOn(path);
         return bounds == null ? null : lower ? bounds.min() : bounds.max();
     }
 
@@ -1184,8 +1195,10 @@ public final class FieldDomains {
      * asked for the other.
      */
     public Composing composing(Map<NumberAt<RuleKey>, Count> fixed) {
-        return new Composing(settling(fixed), atomAt, countAt, this::keptApartAt, this::admits,
-                this::classAt, this::orderedRegionAt);
+        ConstraintState<FactSubject> settledIn = settling(constraints, fixed);
+        return new Composing(settledIn,
+                asStated == constraints ? settledIn : settling(asStated, fixed), atomAt, countAt,
+                this::keptApartAt, this::admits, this::classAt, this::orderedRegionAt);
     }
 
     /**
@@ -1292,9 +1305,10 @@ public final class FieldDomains {
         }
     }
 
-    /** These constraints with an equality on each settled coordinate taken onto them. */
-    private ConstraintState<FactSubject> settling(Map<NumberAt<RuleKey>, Count> fixed) {
-        ConstraintState<FactSubject> taken = constraints;
+    /** {@code state} with an equality on each settled coordinate taken onto it. */
+    private ConstraintState<FactSubject> settling(ConstraintState<FactSubject> state,
+                                                  Map<NumberAt<RuleKey>, Count> fixed) {
+        ConstraintState<FactSubject> taken = state;
         for (Map.Entry<NumberAt<RuleKey>, Count> each : fixed.entrySet()) {
             NumberAt<RuleKey> where = each.getKey();
             FactSubject atom = subjectAt(where.position(), where.of());
@@ -1319,6 +1333,8 @@ public final class FieldDomains {
     public static final class Composing {
 
         private final ConstraintState<FactSubject> constraints;
+        /** The clauses alone under the same settling ({@link FieldDomains#asStated}). */
+        private final ConstraintState<FactSubject> asStated;
         private final Map<RuleKey, FactSubject> atomAt;
         private final Map<RuleKey, Counted> countAt;
 
@@ -1341,12 +1357,14 @@ public final class FieldDomains {
         private final Function<RuleKey, OrderedRuns> orderedAt;
 
         private Composing(ConstraintState<FactSubject> constraints,
+                          ConstraintState<FactSubject> asStated,
                           Map<RuleKey, FactSubject> atomAt, Map<RuleKey, Counted> countAt,
                           Function<RuleKey, List<List<String>>> keptApartAt,
                           Function<RuleKey, AdmissibleSet> admits,
                           Function<RuleKey, HeldClass> classAt,
                           Function<RuleKey, OrderedRuns> orderedAt) {
             this.constraints = constraints;
+            this.asStated = asStated;
             this.atomAt = atomAt;
             this.countAt = countAt;
             this.keptApartAt = keptApartAt;
@@ -1398,12 +1416,28 @@ public final class FieldDomains {
                     holds, admits.apply(path), classAt.apply(path));
         }
 
-        /** Where these constraints stop one subject, or null where they stop it nowhere. */
+        /**
+         * Where a value of one subject is chosen between, or null where nothing stops it.
+         *
+         * <p>Where the clauses stop it, wherever the value chosen there is one they are worked out
+         * at. A value is chosen at an end, and one at the end of what an {@code Int} holds is a
+         * value no reader of the row learns the rule from: {@code a + 100 < b} leaves {@code a}
+         * open, and nought is what is written there. Where that value is one the program stops at,
+         * the ends the working out puts there are what is left to choose between.
+         */
         private NumericDomain.Bounds boundsOn(FactSubject atom) {
             if (atom == null) {
                 return null;
             }
-            NumericDomain.Bounds bounds = constraints.numbers().boundsOf(atom);
+            NumericDomain.Bounds bounds = asStated.numbers().boundsOf(atom);
+            if (asStated != constraints) {
+                NumericDomain.Bounds workedOut = constraints.numbers().boundsOf(atom);
+                Place chosen = bounds.min() != null ? bounds.min().at()
+                        : bounds.max() != null ? bounds.max().at() : Count.of(0);
+                if (!workedOut.admits(chosen)) {
+                    bounds = workedOut;
+                }
+            }
             return bounds.saysNothing() ? null : bounds;
         }
     }
@@ -1901,7 +1935,7 @@ public final class FieldDomains {
                 if (!needsAttributing(candidates)) {
                     return;
                 }
-                NumericDomain.Bounds with = leftAt(at.position(), at.of());
+                NumericDomain.Bounds with = leftBy(asStated, at.position(), at.of());
                 if (with == null) {
                     return;
                 }
@@ -1985,7 +2019,8 @@ public final class FieldDomains {
     /** Where the coordinate stops on one side with these conjuncts taken away. */
     private Endpoint sideWithout(Set<AboutOneCoordinate> removed, NumberAt<RuleKey> at,
                                  boolean lower) {
-        NumericDomain.Bounds without = withoutConjuncts(removed).leftAt(at.position(), at.of());
+        FieldDomains read = withoutConjuncts(removed);
+        NumericDomain.Bounds without = read.leftBy(read.asStated, at.position(), at.of());
         return without == null ? null : lower ? without.min() : without.max();
     }
 
@@ -2501,7 +2536,26 @@ public final class FieldDomains {
      *
      */
     public NarrowedBounds at(RuleKey path) {
-        NumericDomain.Bounds here = byName.get(path);
+        return namedAt(path, byName.get(path));
+    }
+
+    /**
+     * The same, of the clauses alone: where a line is drawn, which is no matter of where the
+     * program stops working one of them out.
+     */
+    public NarrowedBounds statedAt(RuleKey path) {
+        return namedAt(path, statedOn(path));
+    }
+
+    /** Where the clauses alone stop the coordinate at {@code path}, or null where they do not. */
+    private NumericDomain.Bounds statedOn(RuleKey path) {
+        FactSubject atom = path.isTheValueItself() ? null : atomAt.get(path);
+        NumericDomain.Bounds stated = atom == null ? null : asStated.numbers().boundsOf(atom);
+        return (stated == null || stated.saysNothing()) ? null : stated;
+    }
+
+    /** {@code here} as what the coordinate at {@code path} is left, with who holds each end. */
+    private NarrowedBounds namedAt(RuleKey path, NumericDomain.Bounds here) {
         // The ends now and the names when they are asked for. Answering who holds an end reads this
         // declaration again without the clauses of every declaration that wrote a relation about
         // the coordinate, and again per candidate where taking them away moved the end, and the
@@ -2509,7 +2563,8 @@ public final class FieldDomains {
         // ends.
         return here == null ? NarrowedBounds.NOTHING
                 : NarrowedBounds.deferred(here,
-                        () -> narrowedBy(path, true), () -> narrowedBy(path, false));
+                        () -> narrowedBy(path, here.min(), true),
+                        () -> narrowedBy(path, here.max(), false));
     }
 
     /**
@@ -2656,11 +2711,29 @@ public final class FieldDomains {
      */
     private HeldClass classTakenOf(FactSubject place) {
         HeldClass held = HeldClass.NONE;
-        for (Map.Entry<FactSubject, DerivedNumber> each : readBackOf(place).entrySet()) {
-            held = held.and(each.getValue().leaves(
-                    constraints.numbers().boundsOf(each.getKey())));
+        for (DerivedNumber number : new LinkedHashSet<>(readBackOf(place).values())) {
+            NumericDomain.Bounds left = leftOf(place, number);
+            held = held.and(left.holdsAValue() ? number.leaves(left) : HeldClass.NO_VALUE);
         }
         return held;
+    }
+
+    /**
+     * Where the rules leave {@code number} of {@code place}: what they leave it under every atom it
+     * is spoken of by, together.
+     *
+     * <p>An atom is a spelling, and the algebra relates two of one number no more than any two: a
+     * remainder held to three or more as {@code Int.floorMod(value, 7)} and to three or less as
+     * {@code Int.floorMod(value + 7, 7)} is three. So the number is what its ranges are met under.
+     */
+    private NumericDomain.Bounds leftOf(FactSubject place, DerivedNumber number) {
+        NumericDomain.Bounds left = NumericDomain.Bounds.OPEN;
+        for (Map.Entry<FactSubject, DerivedNumber> each : readBackOf(place).entrySet()) {
+            if (each.getValue().equals(number)) {
+                left = left.meet(constraints.numbers().boundsOf(each.getKey()));
+            }
+        }
+        return left;
     }
 
     /**
@@ -2767,7 +2840,7 @@ public final class FieldDomains {
     private Set<FactSubject> remaindersTheClassHolds(FactSubject place) {
         Set<FactSubject> remainders = new HashSet<>();
         readBackOf(place).forEach((atom, number) -> {
-            NumericDomain.Bounds left = constraints.numbers().boundsOf(atom);
+            NumericDomain.Bounds left = leftOf(place, number);
             if (number.partOfTheDate() == null
                     && number.carriesOut(new OrderedInterval(left.min(), left.max()))) {
                 remainders.add(atom);
@@ -2879,6 +2952,17 @@ public final class FieldDomains {
      * value is 1, and the end as written is not where it starts.
      */
     public NumericDomain.Bounds leftAt(RuleKey path, NumberAt.OfWhatNumber kind) {
+        return leftBy(constraints, path, kind);
+    }
+
+    /** The same, of the clauses alone, which is what a line is drawn at ({@link #statedAt}). */
+    public NumericDomain.Bounds statedLeftAt(RuleKey path, NumberAt.OfWhatNumber kind) {
+        return leftBy(asStated, path, kind);
+    }
+
+    /** {@link #leftAt}, of the numbers {@code state} holds. */
+    private NumericDomain.Bounds leftBy(ConstraintState<FactSubject> state, RuleKey path,
+                                        NumberAt.OfWhatNumber kind) {
         // The axis the caller is on, and not whichever of the two this name happens to have. A
         // `String` is measured two ways — its own order, and the length of it — and answering with
         // the wrong one clamps a line drawn on one axis by the range of the other.
@@ -2897,7 +2981,7 @@ public final class FieldDomains {
             return kind instanceof NumberAt.OfWhatNumber.OfItsOwnValue && settled != null
                     ? new NumericDomain.Bounds(settled.low(), settled.high()) : null;
         }
-        NumericDomain.Bounds held = constraints.numbers().boundsOf(atom);
+        NumericDomain.Bounds held = state.numbers().boundsOf(atom);
         // And what the choices leave it, which the algebra has no way to: it reads a clause as
         // written and never enters an alternative, so a number bounded in both branches of a
         // choice comes back from it unbounded. Met rather than preferred — the two are readings of

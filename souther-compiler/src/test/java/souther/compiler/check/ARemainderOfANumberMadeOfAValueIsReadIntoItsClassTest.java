@@ -39,7 +39,7 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
     private static final Compilation MODEL = ACompiledModel.answered("""
             module w1
             data Numbers = { moved: Int, takenFrom: Int, weighed: Int, met: Int, either: Int,
-                             several: Int, a: Int, b: Int }
+                             several: Int, a: Int, b: Int, spelt: Int }
                 invariant Int.floorMod(moved + 0, 7) == 3
                     && 0 == Int.floorMod(1 - takenFrom, 7)
                     && Int.floorMod(2 * weighed + 1, 0 - 7) == 0
@@ -47,9 +47,10 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
                     && (Int.floorMod(either, 7) == 0 || Int.floorMod(either + 1, 7) == 0)
                     && Int.floorMod(several - 1, 7) >= 3
                     && Int.floorMod(a + b, 7) == 0
+                    && Int.floorMod(spelt, 7) >= 3 && Int.floorMod(8 * spelt - 7, 7) <= 3
 
             data Dates = { from: Date, to: Date, someDays: Date, daysPast: Date, yearPast: Date,
-                           yearInside: Date }
+                           yearInside: Date, partsPast: Date }
                 invariant Int.floorMod(Date.daysBetween(from, Date("2026-01-04")), 7) == 0
                     && Int.floorMod(Date.daysBetween(Date("2026-01-04"), to), 7) == 0
                     && Int.floorMod(Date.daysBetween(Date("2026-01-04"), someDays), 7) >= 1
@@ -57,6 +58,7 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
                             * 100000000, 7) == 0
                     && Date.year(yearPast) * 10000000000000000 >= 0
                     && Date.year(yearInside) * 12 >= 0
+                    && (Date.year(partsPast) + Date.month(partsPast)) * 10000000000000000 >= 0
 
             data ByNought = Int
                 invariant Int.floorMod(value + 1, 0) == 0
@@ -141,6 +143,13 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
         holdsWhere("met", 0, 11, v -> v == 5);
     }
 
+    /** One remainder under two spellings is left what both rules leave it, though neither leaves it
+     *  one number. */
+    @Test
+    void theRangesOfOneRemainderAreMetHoweverItIsSpelt() {
+        holdsWhere("spelt", 0, 6, v -> v == 3);
+    }
+
     /** A choice of two remainders is no one class: held to both it would refuse values the rule
      *  admits. A remainder left several numbers is several classes. And a remainder of two places
      *  leaves each of them every value it had. */
@@ -163,15 +172,22 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
 
     /** A day of the week is all a rule of it says of the date, so every date of the class is a
      *  value, and so is every date of a year weighed inside an {@code Int}. A number of the date
-     *  weighed past one stops the program at some of the dates, and a remainder left several
-     *  numbers is held by no class: neither is said to be all there is. */
+     *  weighed past one stops the program at some of the dates: where the number is one, the dates
+     *  end where it does, and where it is made of two no end of either says which dates those are.
+     *  A remainder left several numbers is held by no class. Neither of the last two is said to be
+     *  all there is. */
     @Test
     void theRulesOfADateAreWholeWhereEveryDateTheyLeaveIsAValue() {
-        for (String field : List.of("to", "yearInside")) {
+        for (String field : List.of("to", "yearInside", "yearPast")) {
             assertInstanceOf(DateRules.Whole.class,
                     DATES.rulesOfTheDateAt(RuleKey.of(field)), field);
         }
-        for (String field : List.of("daysPast", "yearPast", "someDays")) {
+        long from = LocalDate.of(2026, 1, 4).toEpochDay();
+        DateRules.Whole daysPast = assertInstanceOf(DateRules.Whole.class,
+                DATES.rulesOfTheDateAt(RuleKey.of("daysPast")));
+        assertEquals(from + Long.MIN_VALUE / 100_000_000, daysPast.least());
+        assertEquals(from + Long.MAX_VALUE / 100_000_000, daysPast.most());
+        for (String field : List.of("partsPast", "someDays")) {
             assertInstanceOf(DateRules.NotWhole.class,
                     DATES.rulesOfTheDateAt(RuleKey.of(field)), field);
         }

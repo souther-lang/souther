@@ -25,8 +25,11 @@ import souther.compiler.numeric.OrderedRuns;
  * @param admissible  which values of the number may stand, or null where nothing bounds them
  * @param ownEnds     where the position's own type says the number stops, with the declarations
  *                    that said so, or null where none does
- * @param narrowedEnds what the value the position sits in projects onto this number, and which
- *                    declarations hold each end of that
+ * @param narrowedEnds what the rules of the value the position sits in project onto this number, and
+ *                    which declarations hold each end of that
+ * @param rangeStated where the rules alone start and stop the number, which is what a line is taken
+ *                    in to: {@code rangeLeft} is also held to where the program can work the rules
+ *                    out, and that is no line of any of them
  * @param rangeLeft   where the number starts and stops once every rule reaching the value this sits
  *                    in has been taken in, which is not what {@link #ownEnds} says: a clause placing
  *                    an end at a value another clause takes away leaves the number stopping
@@ -43,6 +46,7 @@ public record PositionBounds(NumericTerm.FromOnePosition term,
                              NumericDomain.Bounds admissible,
                              DeclaredBounds.Bounds ownEnds,
                              NarrowedBounds narrowedEnds,
+                             NumericDomain.Bounds rangeStated,
                              NumericDomain.Bounds rangeLeft,
                              OrderedRuns runsLeft) {
 

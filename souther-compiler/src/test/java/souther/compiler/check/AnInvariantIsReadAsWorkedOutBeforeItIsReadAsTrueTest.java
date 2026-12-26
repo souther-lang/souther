@@ -10,6 +10,7 @@ import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 
+import java.math.BigInteger;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -90,13 +91,26 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         assertTrue(read.holdsNothing().isPresent(), rule + " is worked out by no value");
     }
 
-    /** Where some value gets through, the bounds are not the whole of what the rule leaves. */
+    /** Where some value gets through, the bounds end where the sum stops. */
     @Test
-    void aSumThatStopsSomeValuesLeavesTheBoundsShortOfTheRule() {
+    void aSumThatStopsSomeValuesEndsTheBounds() {
         FieldDomains read = domainsOf("value + " + MAX + " > 0");
         assertTrue(read.holdsNothing().isEmpty(), "nought gets through the sum");
-        assertInstanceOf(ProjectionEvidence.NotCertified.class, read.projection(),
-                "the sum stops every value above nought, which the bounds do not say");
+        assertEquals(BigInteger.ZERO, mostOf(read), "the sum stops every value above nought");
+        assertInstanceOf(ProjectionEvidence.CertifiedExact.class, read.projection());
+    }
+
+    /** A sum of two values is stopped at by neither on its own, which the bounds do not say. */
+    @Test
+    void aSumOfTwoValuesThatStopsSomeLeavesTheBoundsShortOfTheRule() {
+        assertInstanceOf(ProjectionEvidence.NotCertified.class,
+                domainsOf("{ a: Int, b: Int }", "a + b > 0").projection());
+    }
+
+    /** The greatest value the rules leave the subject. */
+    private static BigInteger mostOf(FieldDomains read) {
+        return read.leftAt(RuleKey.THE_VALUE, NumberAt.OfWhatNumber.OWN_VALUE)
+                .greatestWhole();
     }
 
     /** And where no value stops, nothing is asked of the bounds. */
@@ -110,8 +124,8 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
     /**
      * What a choice is worked out on before it chooses is read as worked out, whichever way the
      * choice is written: the condition of an {@code if} and what a {@code match} matches on alike.
-     * A sum there that stops no value asks nothing of the bounds, and one that may stop one asks
-     * a relation they do not hold.
+     * A sum there that stops no value asks nothing of the bounds, and one that stops some ends
+     * them.
      */
     @Test
     void whatAChoiceIsWorkedOutOnIsReadAsWorkedOutWhicheverWayItIsWritten() {
@@ -119,19 +133,24 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         String match = "match List.get(value + %s, [1, 2]) with | Some x -> x > 0"
                 + " | None -> value >= 0";
         for (String added : new String[] {"1", MAX}) {
-            Set<Class<?>> ofTheFork = causes(fork.formatted(added));
-            assertEquals(ofTheFork, causes(match.formatted(added)), added);
-            assertEquals(added.equals(MAX), ofTheFork.contains(ProjectionEvidence.Cause.Lossy.class),
-                    added);
+            FieldDomains ofTheFork = inAHundred(fork.formatted(added));
+            FieldDomains ofTheMatch = inAHundred(match.formatted(added));
+            assertEquals(causes(ofTheFork), causes(ofTheMatch), added);
+            BigInteger most = BigInteger.valueOf(added.equals(MAX) ? 0 : 100);
+            assertEquals(most, mostOf(ofTheFork), added);
+            assertEquals(most, mostOf(ofTheMatch), added);
         }
     }
 
-    /** The kinds of cause the bounds of {@code chosen}, over a value from nought to a hundred,
-     *  are short of the rule for. */
-    private static Set<Class<?>> causes(String chosen) {
+    /** The bounds of {@code chosen} over a value from nought to a hundred. */
+    private static FieldDomains inAHundred(String chosen) {
+        return domainsOf("value >= 0 && value <= 100 && (" + chosen + ")");
+    }
+
+    /** The kinds of cause {@code read} is short of the rule for. */
+    private static Set<Class<?>> causes(FieldDomains read) {
         Set<Class<?>> out = new HashSet<>();
-        domainsOf("value >= 0 && value <= 100 && (" + chosen + ")").projection().causes()
-                .forEach(cause -> out.add(cause.getClass()));
+        read.projection().causes().forEach(cause -> out.add(cause.getClass()));
         return out;
     }
 

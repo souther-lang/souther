@@ -121,6 +121,20 @@ class WhatTheDayCountedLeavesIsAClassOfDatesTest {
         }
     }
 
+    /** Held by the year's remainders alone, a walk that stopped short asks what is left once they
+     *  are set aside, which is every date. */
+    @Test
+    void aWalkHeldByOneRuleAloneAsksOfEveryDateOnceItIsSetAside() {
+        DatePartsLeft rare = DatePartsLeft.yearLeaving(101, Set.of(0))
+                .and(DatePartsLeft.yearLeaving(103, Set.of(0)))
+                .and(DatePartsLeft.yearLeaving(107, Set.of(0)));
+        DatePartsLeft.Walked walked =
+                rare.walk(BigInteger.valueOf(A_SUNDAY.toEpochDay()), null, true, 1);
+        assertTrue(walked.days().isEmpty());
+        assertTrue(walked.leftSome());
+        assertEquals(rare, DatePartsLeft.EVERY_DATE.and(rare));
+    }
+
     /** The thirty-first of February is no date, though the day and the year are each held to a
      *  divisor beside it that takes longer to repeat than a walk goes. */
     @Test

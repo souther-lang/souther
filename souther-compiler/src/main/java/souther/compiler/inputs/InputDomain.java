@@ -1953,6 +1953,10 @@ public final class InputDomain {
                  NumericTerm.CodePointValueSum _, NumericTerm.CodePointAt _,
                  NumericTerm.WholeUnitsOf _ -> NarrowedBounds.NOTHING;
         };
+        // Where a line is taken in to is asked of the rules alone: a program that stops working a
+        // rule out past a number draws no line at it.
+        NarrowedBounds statedEnds = term instanceof NumericTerm.ValueOf ? placed.statedAt(path)
+                : NarrowedBounds.NOTHING;
         return new PositionBounds(term,
                 // Two questions of one pair of readings, and they do not have one answer. What the
                 // term's values can be is every rule about it intersected; where it is divided is
@@ -1961,10 +1965,10 @@ public final class InputDomain {
                 nothingExists ? null
                         : TypeBounds.admissible(own == null ? null : own.range(),
                                 projected.bounds(), term, heldBy(kind, type, source, counted)),
-                own, projected,
+                own, statedEnds, placed.statedLeftAt(path, kind),
                 // Where the number actually stops, which the ends as written do not say: a clause
                 // placing one at 0 beside a clause that takes the 0 away leaves a number whose
-                // first value is 1, and a line drawn at the 0 is drawn at no value of it.
+                // first value is 1. A line is drawn where the rules alone stop it, just above.
                 placed.leftAt(path, kind), placed.runsLeftAt(path, kind));
     }
 

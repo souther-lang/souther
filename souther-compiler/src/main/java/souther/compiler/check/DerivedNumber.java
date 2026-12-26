@@ -125,6 +125,12 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
      *
      * <p>Of one place and never of several projected onto one: what a remainder of {@code a + b}
      * leaves {@code a} is every value it had.
+     *
+     * <p>And one number however the dividend is written. What is left of {@code value} and of
+     * {@code value + 7} by seven is the same at every value, so the weight and the constant are held
+     * as the numbers nearest nought that leave what they leave by the divisor. Which values the
+     * dividend as written is worked out at is no part of the number, and is read where the clause
+     * is ({@link PathCompletion#workedOut}).
      */
     private static DerivedNumber ofARemainder(RemainderOfAForm<FactSubject> remainder,
                                               Function<FactSubject, RuleKey> positionOf,
@@ -143,11 +149,22 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
         if (counted == null) {
             return null;
         }
+        BigInteger by = remainder.divisor().abs();
+        BigInteger weight = nearestNought(weighed.getValue(), by);
         DerivedNumber number = new DerivedNumber(path, remainder.operation(),
                 TakenArguments.at(remainder.divisorAt(), new BigDecimal(remainder.divisor())),
-                ValueTransformation.ofWholeNumber(weighed.getValue(), dividend.constant(),
-                        counted));
+                // A weight the divisor divides leaves one remainder at every value, and is still a
+                // number made of the value: nought weighs it out of the number.
+                ValueTransformation.ofWholeNumber(weight.signum() == 0 ? by : weight,
+                        nearestNought(dividend.constant(), by), counted));
         return number.holdsTheValuesOf() ? number : null;
+    }
+
+    /** The number nearest nought that leaves by {@code divisor} what {@code whole} leaves, the one
+     *  above nought where two are as near. */
+    private static BigInteger nearestNought(BigInteger whole, BigInteger divisor) {
+        BigInteger left = whole.mod(divisor);
+        return left.shiftLeft(1).compareTo(divisor) > 0 ? left.subtract(divisor) : left;
     }
 
     /**

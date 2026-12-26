@@ -34,6 +34,9 @@ import java.util.TreeSet;
  * day the calendar has, so no date is offered that the calendar does not have, and none it has is
  * missed for want of a part nobody spoke of.
  *
+ * <p>Nothing said is every date ({@link #EVERY_DATE}), so what is left once any rule is set aside is
+ * one of these too, and meeting it with another leaves the other.
+ *
  * @param byPart the range each part the rules spoke of is left in. A part they said nothing of is
  *               absent, and runs as far as the calendar has it
  * @param yearsLeave what the year leaves by each divisor the rules spoke of: the remainders it may
@@ -68,10 +71,6 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
     public static final long LAST_DAY = LocalDate.MAX.toEpochDay();
 
     public DatePartsLeft {
-        if (byPart.isEmpty() && yearsLeave.isEmpty() && days.equals(EVERY_DAY)) {
-            throw new IllegalArgumentException("a date nothing was said of the parts or the day of"
-                    + " leaves every date, which is no class of them");
-        }
         byPart = Collections.unmodifiableMap(new EnumMap<>(
                 byPart.isEmpty() ? new EnumMap<>(TakenAs.DatePart.class) : byPart));
         Map<Integer, Set<Integer>> copied = new TreeMap<>();
@@ -96,7 +95,7 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
         return new DatePartsLeft(Map.of(), Map.of(divisor, remainders), EVERY_DAY);
     }
 
-    /** The date whose count of days is of {@code days}, which is not every day. */
+    /** The date whose count of days is of {@code days}. */
     public static DatePartsLeft onDaysOf(Congruences days) {
         return new DatePartsLeft(Map.of(), Map.of(), days);
     }
@@ -150,7 +149,7 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
 
     /** What the rules leave of a date they say nothing of: every date the calendar has. */
     public static final DatePartsLeft EVERY_DATE =
-            new DatePartsLeft(Map.of(TakenAs.DatePart.YEAR, NumericDomain.Bounds.OPEN));
+            new DatePartsLeft(Map.of(), Map.of(), EVERY_DAY);
 
     /** How many of the days these leave are met before a search for a date with a part, once
      *  moved, gives up: more than a leap cycle of years, and a date a day leaves that the move

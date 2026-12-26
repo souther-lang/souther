@@ -519,11 +519,14 @@ public final class InvariantChecker {
      *                 answering them. Carried by the reading because the reading is what came to
      *                 them: asked of the lender afterwards, what comes back is what was there to
      *                 borrow before this reading built anything
+     * @param asStated {@code constraints} without the ends working the clauses out puts on the
+     *                 numbers, for a reader asking where a rule draws a line and not where a value is
      * @param readBack the numbers the values at a place are read back out of
      *                 ({@link DerivedNumber#readBack}), under the atom each stands under. Carried
      *                 because the terms that say what an atom is made of are this reading's
      */
-    record Seeded(ConstraintState<FactSubject> constraints, Map<RuleKey, FactSubject> atoms,
+    record Seeded(ConstraintState<FactSubject> constraints, ConstraintState<FactSubject> asStated,
+                  Map<RuleKey, FactSubject> atoms,
                   Map<RuleKey, FactSubject> keys,
                   Map<RuleKey, FieldDomains.Counted> held, Reading reading, ReadingEvidence took,
                   boolean everyClauseRead, Map<RuleKey, Set<RulesMissed>> notGathered,
@@ -899,9 +902,11 @@ public final class InvariantChecker {
                                  List<Clauses.StatedPart> parts,
                                  Map<PartId<RuleRef.Invariant>,
                                          Map<ClauseOccurrence, PartAsRead>> constrained,
-                                 Set<FactSubject> spokenFor) {
-                written.add(Written.of(new ReadingId(written.size()), clause, parts,
-                        reach.withoutParts(), constrained));
+                                 Set<FactSubject> spokenFor, Denotations readAt) {
+                Written here = Written.of(new ReadingId(written.size()), clause, parts,
+                        reach.withoutParts(), constrained);
+                worked.add(new WorkedClause(written.size(), here.view(), readAt));
+                written.add(here);
                 spokenFor.forEach(spoken -> took.record(from, spoken));
             }
 
@@ -1013,7 +1018,7 @@ public final class InvariantChecker {
                 owed = owed == null ? said : owed.and(said);
                 c.predicates.quantifiedBy(part, at, true, stating);
             }
-            worked.add(new WorkedClause(written.size(), view));
+            worked.add(new WorkedClause(written.size(), view, at));
             written.add(new Written(new ReadingId(written.size()), stated, view, constrained,
                     Map.of(), Map.of()));
             if (owed == null) {
@@ -1056,16 +1061,22 @@ public final class InvariantChecker {
         // A value is one the clauses are worked out of and come to true, which the forms they came
         // to do not say: they are the clauses over the whole numbers. What a run needs of the
         // numbers to work each part out is kept with the reading, for the projection and for what
-        // is shown to exist. And it limits the values themselves only where it leaves none: a sum
-        // that fits wherever the clause holds draws no line of its own. Asked once the fields' own
-        // types are in, so that what a type already holds is not asked of a clause again.
+        // is shown to exist. Asked once the fields' own types are in, so that what a type already
+        // holds is not asked of a clause again.
+        //
+        // It limits the values too, and what weighs one number is an end of that number, which the
+        // values are held to once the clauses are read ({@code ends}): a value the program stops at
+        // is no value of the declaration. It is no rule the author wrote, so no reading of the
+        // clauses is given it and it draws no line. What weighs several is a relation, and is left
+        // to the projection to say it does not hold.
         ClauseWorkingOut working = new ClauseWorkingOut(c.completion, c.predicates, k,
                 c.terms::inside);
         Known workedOut = k;
+        List<NumericConstraint> ends = new ArrayList<>();
         for (WorkedClause each : worked) {
             Map<PartId<RuleRef.Invariant>, WorkingOutNeeds> needs = new LinkedHashMap<>();
             for (Clauses.StatedPart part : each.view().present()) {
-                WorkingOutNeeds asked = working.of(part.of(), at);
+                WorkingOutNeeds asked = working.of(part.of(), each.at());
                 needs.put(part.id(), asked);
                 if (!asked.bindingsRead()) {
                     took.notOnlyDefinitions(part.id().rule());
@@ -1073,6 +1084,9 @@ public final class InvariantChecker {
                 for (NumericConstraint one : asked.asked()) {
                     workedOut = workedOut.taking(one.form(), one.rel(), Known.Held.OF_THE_VALUE,
                             c.terms.spacesOf(one.form()));
+                    if (one.atoms().size() == 1 && one.rel() != Rel.NE && c.endsShortOfTheOrder(one)) {
+                        ends.add(one);
+                    }
                 }
             }
             written.set(each.reading(), written.get(each.reading()).alsoWorkedOut(needs));
@@ -1130,6 +1144,18 @@ public final class InvariantChecker {
         // below and the walk that classifies a comparison are given this one table.
         Coordinates numbers = c.coordinatesOf(atoms, keys, held, typeAt,
                 k.numbers().atomsSpokenOf());
+        // What the rules leave, with the ends in: a leaf that asks nothing more of it is worked out
+        // at every value there is.
+        Known evaluated = k;
+        for (NumericConstraint end : ends) {
+            evaluated = evaluated.taking(end.form(), end.rel(), Known.Held.OF_THE_VALUE,
+                    c.terms.spacesOf(end.form()));
+        }
+        Known insideTheEnds = evaluated;
+        BiPredicate<Core, Denotations> workedOutWhole = (leaf, reads) -> {
+            WorkingOutNeeds more = c.completion.workedOut(leaf, insideTheEnds, reads);
+            return more.read() && more.asked().isEmpty();
+        };
         // One reader for this value's positions, used over however many clauses reach it, and
         // the one that decides the choices in what they came to.
         //
@@ -1139,7 +1165,8 @@ public final class InvariantChecker {
                 : keptApartAt(named, atoms, keys, typeAt, world.source());
         StatedByClauses.Reading reader = StatedByClauses
                 .readingOf(c.terms, positions, symbols, alternatives, allowed, c.answers,
-                        c.linesStatedAgainst(numbers), boundariesOf(c.terms, numbers),
+                        c.linesStatedAgainst(numbers),
+                        boundariesOf(c.terms, numbers, workedOutWhole),
                         keptApart, named == null
                                 ? new StatedByClauses.BuiltFor(Map.of(), Set.of(), Set.of())
                                 : builtFor(named, atoms, keys, keptApart, world));
@@ -1361,6 +1388,18 @@ public final class InvariantChecker {
         }
         List<ComputedNumbers.Computed> computed = ComputedNumbers.in(constraints, orders);
         constraints = ComputedNumbers.settled(constraints, computed);
+        // And the ends working the clauses out puts on the numbers. Kept beside what the clauses
+        // leave and not in place of it: where a value is takes both, and where a line is drawn is
+        // the clauses' alone.
+        ConstraintState<FactSubject> asStated = constraints;
+        for (NumericConstraint end : ends) {
+            constraints = constraints.taking(end.form(), end.rel(), c.terms.spacesOf(end.form()));
+        }
+        if (constraints != asStated) {
+            reading = reading.alsoWithoutALine(
+                    linesNoValueReaches(reading.directs(), accounted, numbers, asStated.numbers(),
+                            constraints.numbers()));
+        }
         // And what stands at each name the reading wrote, which is the last of this answer and is
         // built here because here is where the purse is. A name is filed under a subject the
         // interval algebra knows it by and a subject everything else knows it by, and what it
@@ -1416,7 +1455,7 @@ public final class InvariantChecker {
             }
         }
         Map<RuleKey, List<FactSubject>> aliases = aliasesOf(atoms, keys);
-        return new Seeded(constraints, atoms, keys, held, reading, took, read,
+        return new Seeded(constraints, asStated, atoms, keys, held, reading, took, read,
                 notGathered, unreadOfEveryValue, Set.copyOf(handedOn),
                 accounted, Map.copyOf(spaces), computed, admitted, unreadAt, notSeparated,
                 c.answers.facts(),
@@ -1436,6 +1475,65 @@ public final class InvariantChecker {
                 // envelope's ends hold the gaps between runs.
                 Map.copyOf(answered.whole().confinement().orderedRegionsOver(aliases)),
                 guaranteesAt(stating, k, atoms, keys), numbers.readBack());
+    }
+
+    /**
+     * Whether {@code one}, which weighs one number, stops it before the order it is counted on
+     * does. One that does not says nothing of a value there is: every date is nearer a written one
+     * than an {@code Int} can count.
+     */
+    private boolean endsShortOfTheOrder(NumericConstraint one) {
+        FactSubject atom = one.atoms().iterator().next();
+        Carrier order = terms.carrierOf(atom);
+        if (order == null) {
+            return true;
+        }
+        NumericDomain.Bounds stops = order.whereItStops();
+        NumericDomain.Bounds held = ConstraintState.top(FactSubject.inOneOrder())
+                .taking(one.form(), one.rel(), terms.spacesOf(one.form())).numbers()
+                .boundsOf(atom).meet(stops);
+        return !sameEnd(held.min(), stops.min()) || !sameEnd(held.max(), stops.max());
+    }
+
+    /** Whether two ends stop a run at one place, no end being one of them. */
+    private static boolean sameEnd(Endpoint one, Endpoint other) {
+        return one == null ? other == null : one.sameAs(other);
+    }
+
+    /**
+     * The ends {@code placed} that no value gets to, each said as a line outside what its number
+     * ever holds: those on a side where {@code left}, held to where the program works the rules
+     * out, stops short of {@code stated}, where the rules alone do.
+     */
+    private static List<FieldDomains.NoLine> linesNoValueReaches(
+            List<Direct> placed, List<Written> written, Coordinates numbers,
+            NumericDomain<FactSubject> stated, NumericDomain<FactSubject> left) {
+        Map<NumberAt<RuleKey>, FactSubject> atomOf = new LinkedHashMap<>();
+        numbers.forEach((name, coordinate) -> {
+            if (stated.atomsSpokenOf().contains(name)) {
+                atomOf.putIfAbsent(coordinate.at(), name);
+            }
+        });
+        Map<PartId<RuleRef.Invariant>, Core> parts = new HashMap<>();
+        written.forEach(each -> each.view().present()
+                .forEach(part -> parts.put(part.id(), part.of().written())));
+        Set<FieldDomains.NoLine> out = new LinkedHashSet<>();
+        for (Direct each : placed) {
+            FactSubject atom = atomOf.get(each.at());
+            if (atom == null) {
+                continue;
+            }
+            NumericDomain.Bounds alone = stated.boundsOf(atom);
+            NumericDomain.Bounds held = left.boundsOf(atom);
+            boolean reached = each.bound().lower() ? sameEnd(alone.min(), held.min())
+                    : sameEnd(alone.max(), held.max());
+            PartId<RuleRef.Invariant> part = each.statement().part();
+            if (!reached) {
+                out.add(new FieldDomains.NoLine(each.at(), part, parts.get(part),
+                        UnreadComparison.outsideWhatTheQuantityHolds()));
+            }
+        }
+        return List.copyOf(out);
     }
 
     /**
@@ -2254,11 +2352,12 @@ public final class InvariantChecker {
          *                  afterwards: what a reading adopted is the reading's to say, and a caller
          *                  deciding it from the clause's shape is guessing at another reader's
          *                  semantics
+         * @param readAt    the bindings the clause was read under
          */
         void gathered(RuleRef.Invariant from, Core clause, List<Clauses.StatedPart> parts,
                       Map<PartId<RuleRef.Invariant>, Map<ClauseOccurrence, PartAsRead>>
                               constrained,
-                      Set<FactSubject> spokenFor);
+                      Set<FactSubject> spokenFor, Denotations readAt);
 
         /**
          * A rule of this value that reached no reading, either because it could not be stated or
@@ -2429,13 +2528,16 @@ public final class InvariantChecker {
     }
 
     /**
-     * One clause of a declaration as it was read, kept until the fields' types are in and what a
-     * run needs of the numbers to work it out can be told from what those already hold.
+     * One clause reaching a value as it was read, kept until the fields' types are in and what a
+     * run needs of the numbers to work it out can be told from what those already hold. A clause of
+     * the declaration, or of the type of a value inside it: each is worked out wherever a value of
+     * the declaration is made, and stops the making of it alike.
      *
      * @param reading which of the readings it is, where what that comes to is filed
      * @param view    the parts it was written in
+     * @param at      the bindings it was read under
      */
-    private record WorkedClause(int reading, ClauseView view) {}
+    private record WorkedClause(int reading, ClauseView view, Denotations at) {}
 
     /**
      * One occurrence of a part as that reading read it: the shape it is, and what the reading made
@@ -2570,7 +2672,19 @@ public final class InvariantChecker {
                    Map<RuleRef.Invariant, Required> raised,
                    Map<ReadingPlace, Required> raisedByPart,
                    Map<FieldDomains.BoundaryQuestion, FieldDomains.BoundaryStanding> standing,
-                   Map<RuleKey, Set<PartReading>> naming) {}
+                   Map<RuleKey, Set<PartReading>> naming) {
+
+        /** The same, with {@code more} said of rules whose lines no value reaches. */
+        Reading alsoWithoutALine(List<FieldDomains.NoLine> more) {
+            if (more.isEmpty()) {
+                return this;
+            }
+            List<FieldDomains.NoLine> both = new ArrayList<>(noLines);
+            both.addAll(more);
+            return new Reading(directs, Collections.unmodifiableList(both), withoutAnEnd,
+                    aboutOneCoordinate, narrowers, raised, raisedByPart, standing, naming);
+        }
+    }
 
     /**
      * The numbers the clauses of one value can be about, each under the name they write for it.
@@ -3247,8 +3361,8 @@ public final class InvariantChecker {
      * settled there, and a number that cannot be made into one of these cannot reach this reading
      * ({@link DerivedNumber}).
      */
-    private static BoundaryReading boundariesOf(Terms terms,
-                                                Coordinates byName) {
+    private static BoundaryReading boundariesOf(Terms terms, Coordinates byName,
+                                                BiPredicate<Core, Denotations> workedOut) {
         Map<FactSubject, DerivedNumber> numbers = new LinkedHashMap<>();
         Map<DerivedNumber, Carrier> carriers = new LinkedHashMap<>();
         Map<RuleKey, Set<FactSubject>> positions = new LinkedHashMap<>();
@@ -3276,7 +3390,7 @@ public final class InvariantChecker {
                 return own;
             });
         });
-        return BoundaryReading.of(terms, numbers, carriers, positions);
+        return BoundaryReading.of(terms, numbers, carriers, positions, workedOut);
     }
 
     /**

@@ -428,9 +428,11 @@ final class PathCompletion {
                 }
                 // What the operation itself ends a run for is the library's to say: on which
                 // arguments, where it says where its answer has no place; on none here otherwise.
-                // A floored remainder ends one on a divisor of nought and on nothing else.
+                // A floored remainder ends one on a divisor of nought and on nothing else. Apart from
+                // a closure written at it, which is an argument and is read as one above.
                 if (whereALibraryCallAnswers(e, at) == null) {
-                    read[0] &= WhatARunMayEndFor.itself(call).endsNone()
+                    read[0] &= WhatARunMayEndFor.itselfApartFromTheClosuresWrittenAtIt(call)
+                            .endsNone()
                             || isARemainderByANumberOtherThanNought(call, at);
                     return past;
                 }
@@ -544,9 +546,10 @@ final class PathCompletion {
                 && !right.coefs().isEmpty();
     }
 
-    /** Whether working {@code e} out, and everything under it, is known to end no run. */
+    /** Whether working {@code e} out, and everything under it, is known to end no run, a closure
+     *  written at a call asked as part of what is under it. */
     private static boolean endsNone(Core e) {
-        return WhatARunMayEndFor.of(e).endsNone();
+        return WhatARunMayEndFor.of(e).endsNone() || WhatARunMayEndFor.endsNoneBeneath(e);
     }
 
     /**

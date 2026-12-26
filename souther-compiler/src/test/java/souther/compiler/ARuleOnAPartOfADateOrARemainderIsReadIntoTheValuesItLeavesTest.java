@@ -1,17 +1,25 @@
 package souther.compiler;
 
-import souther.compiler.diag.SourceLayouts;
-import souther.compiler.diag.SourceRendering;
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.check.CoverageObligation;
+import souther.compiler.check.RuleRef;
+import souther.compiler.inputs.BlockReason;
+import souther.compiler.inputs.RuleWithoutALine;
+import souther.compiler.partition.NotOwedReason;
+import souther.compiler.partition.PointRole;
 import souther.compiler.query.Adequacy;
-import souther.compiler.query.Compilation;
+import souther.compiler.query.BorderAssessment;
+import souther.compiler.query.ItemAssessment;
 import souther.compiler.report.AdequacyReport;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A rule holding a part of the date at a position, or its remainder by a written divisor, at a value
@@ -30,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
 
     /** One module with a behavior for each rule, so that it is compiled and measured once. */
-    private static final String REPORT = reportOf("""
+    private static final AdequacyReport.ModuleReport MEASURED = measured("""
             module probe.p
 
             data FirstOfAMonth = Date
@@ -50,6 +58,14 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
 
             data SeveralRemainders = Int
                 invariant Int.floorMod(value, 7) >= 3
+
+            data WorkedOutNearNought = Int
+                invariant Int.floorMod(value * 1000000000000000000, 7) == 0
+
+            data HoledNearNought = Int
+                invariant value * 1000000000000000000 /= 5 && value <= 500
+
+            data HoldingOne = { held: WorkedOutNearNought }
 
             data EitherDay = Date
                 invariant Date.day(value) == 1 || Date.day(value) == 15
@@ -90,6 +106,24 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
                 | "after" : (SeveralRemainders(12)) -> true
                 | "before" : (SeveralRemainders(3)) -> false
 
+            behavior onWorkedOutNearNought : (v: WorkedOutNearNought) -> Bool
+            let onWorkedOutNearNought (v) = v.value > 7
+            example onWorkedOutNearNought
+                | "seven" : (WorkedOutNearNought(7)) -> false
+                | "nought" : (WorkedOutNearNought(0)) -> false
+
+            behavior onHoldingOne : (v: HoldingOne) -> Bool
+            let onHoldingOne (v) = v.held.value > 7
+            example onHoldingOne
+                | "seven" : (HoldingOne { held = WorkedOutNearNought(7) }) -> false
+                | "nought" : (HoldingOne { held = WorkedOutNearNought(0) }) -> false
+
+            behavior onHoledNearNought : (v: HoledNearNought) -> Bool
+            let onHoledNearNought (v) = v.value > 9
+            example onHoledNearNought
+                | "nine" : (HoledNearNought(9)) -> false
+                | "nought" : (HoledNearNought(0)) -> false
+
             behavior onEither : (v: EitherDay) -> Bool
             let onEither (v) = v.value > Date("2024-05-10")
             example onEither
@@ -97,78 +131,107 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
                 | "before" : (EitherDay(Date("2024-01-01"))) -> false
             """);
 
-    private static String reportOf(String source) {
-        Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
-        return AdequacyReport.of(compilation)
-                .humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE));
+    /** The two points at a line itself, one on each side of it. */
+    private static final Set<PointRole> BOTH_AT_THE_LINE = Set.of(PointRole.ON, PointRole.OFF);
+
+    private static AdequacyReport.ModuleReport measured(String source) {
+        return AdequacyReport.of(ACompiledModel.compiles(
+                ACompiledModel.measured(source, Adequacy.Asked.fullReport())))
+                .modules().getFirst();
     }
 
-    /** What the report says of {@code behavior}: the lines set further in below its own. */
-    private static List<String> saidOf(String behavior) {
-        List<String> said = REPORT.lines()
-                .dropWhile(line -> !line.startsWith("  " + behavior + " "))
-                .skip(1).takeWhile(line -> line.startsWith("    "))
-                .map(String::strip).toList();
-        assertFalse(said.isEmpty(), () -> behavior + " is not in\n" + REPORT);
-        return said;
+    private static AdequacyReport.BehaviorReport behavior(String name) {
+        return MEASURED.behaviors().stream().filter(each -> each.name().equals(name))
+                .findFirst().orElseThrow();
     }
 
-    private static List<String> standing(String behavior) {
-        return saidOf(behavior).stream().filter(line -> line.contains("not accounted for"))
-                .toList();
+    /** One question a rule left standing: which measures it holds open, and what stopped the
+     *  reading of it. */
+    private record Standing(Set<CoverageObligation.Measure> open,
+                            List<BlockReason.QuestionStandingReason> on) {}
+
+    private static List<Standing> standing(String behavior) {
+        return behavior(behavior).partition().unanswered().stream()
+                .map(each -> new Standing(Arrays.stream(CoverageObligation.Measure.values())
+                        .filter(each::holdsOpen).collect(Collectors.toSet()),
+                        each.stopped().all())).toList();
+    }
+
+    /** The points of the lines the body of {@code behavior} draws that no value can stand at. */
+    private static Set<PointRole> excludedAt(String behavior) {
+        return behavior(behavior).lines().stream().flatMap(line -> line.points().stream())
+                .filter(each -> each.item().equals(new ItemAssessment.NotOwed(
+                        NotOwedReason.NO_VALUE_CAN_STAND_THERE)))
+                .map(BorderAssessment.Point::role).collect(Collectors.toSet());
     }
 
     /** The rule is accounted for, the points {@code excluded} are owed no row, and the rows that
-     *  are written cover the rest. */
-    private static void readWhole(String behavior, List<String> excluded) {
-        List<String> said = saidOf(behavior);
-        assertEquals(List.of(), said.stream().filter(line -> line.startsWith("!")
-                || line.startsWith("?") || line.contains("not accounted for")).toList(), REPORT);
-        assertEquals(excluded, said.stream()
-                .filter(line -> line.contains("excluded — no value can stand there")).toList(),
-                REPORT);
+     *  are written cover the rest. A body drawing no line leaves a position undivided, which asks
+     *  no row. */
+    private static void readWhole(String behavior, Set<PointRole> excluded) {
+        assertEquals(List.of(), standing(behavior));
+        assertEquals(List.of(), behavior(behavior).findings().stream()
+                .filter(each -> each.kind() != Adequacy.Kind.PARTITION_NOT_DERIVABLE).toList());
+        assertEquals(excluded, excludedAt(behavior));
     }
 
-    private static List<String> bothPointsAt(String line) {
-        return List.of("· no ON point is owed at " + line
-                        + " (comparison@null): excluded — no value can stand there",
-                "· no OFF point is owed at " + line
-                        + " (comparison@null): excluded — no value can stand there");
+    /** Whether {@code owners} holds the declaration {@code name}. */
+    private static boolean isOf(List<Adequacy.DeclaredDebt.Owner> owners, String name) {
+        return owners.stream().anyMatch(each -> each.declaration().name().equals(name));
     }
 
     /** The two points beside a line drawn on the fifteenth are dates no first of a month is. */
     @Test
     void theFirstOfEachMonthIsReadAndTheDatesBetweenAreNoPointsOfTheBorder() {
-        readWhole("onTheFirst", bothPointsAt("v = 2024-05-15"));
+        readWhole("onTheFirst", BOTH_AT_THE_LINE);
     }
 
     /** The twenty-ninth of February, which only some years have: what is excluded is read off the
      *  calendar. */
     @Test
     void daysOnlySomeYearsHaveAreReadOffTheCalendar() {
-        readWhole("onALeapDay", bothPointsAt("v = 2025-01-01"));
+        readWhole("onALeapDay", BOTH_AT_THE_LINE);
     }
 
     /** Whole thousands below nought: the remainder is a floor remainder, so minus five thousand is
      *  one of them and minus five thousand five hundred and the number past it are not. */
     @Test
     void wholeThousandsAreReadBelowNought() {
-        readWhole("onThousands", bothPointsAt("v = -5500"));
+        readWhole("onThousands", BOTH_AT_THE_LINE);
     }
 
     /** A remainder of the value moved is read as the remainder of the value is: where the body
      *  draws no line, and where it draws one on a date held to Sundays by the days since one. */
     @Test
     void aRemainderOfTheValueMovedIsReadIntoTheValuesItLeaves() {
-        readWhole("onThousandsMoved", List.of());
-        readWhole("onSundays", bothPointsAt("v.aSunday = 2026-01-07"));
+        readWhole("onThousandsMoved", Set.of());
+        readWhole("onSundays", BOTH_AT_THE_LINE);
     }
 
     /**
-     * A remainder left several numbers, and a choice between two days, stand as they did, in the
-     * words they were told.
+     * A rule the program stops at working out past nine holds the values to those it is worked out
+     * at, a remainder or not, and those of a value holding one: no row is owed past them. And the
+     * nine is no line of the rule's, so none is owed at it either; the line the rule does draw, at
+     * five hundred, is one no value gets to, and is said to be.
+     */
+    @Test
+    void noRowIsOwedWhereTheRuleCannotBeWorkedOut() {
+        for (String behavior
+                : List.of("onWorkedOutNearNought", "onHoldingOne", "onHoledNearNought")) {
+            assertEquals(List.of(), behavior(behavior).of(Adequacy.Kind.AXIS_CLASS_UNCOVERED));
+            assertEquals(List.of(), behavior(behavior).of(Adequacy.Kind.BOUNDARY_UNMET));
+        }
+        assertTrue(MEASURED.owedByDeclarations().owed().lines().stream()
+                .noneMatch(line -> isOf(line.owners(), "HoledNearNought")));
+        assertEquals(List.of(new BlockReason.ComparisonCuttingOutsideDomain()),
+                behavior("onHoledNearNought").partition().rulesWithoutALine().stream()
+                        .filter(each -> each.rule() instanceof RuleRef.Invariant)
+                        .map(RuleWithoutALine::why).toList());
+    }
+
+    /**
+     * A remainder left several numbers, and a choice between two days, stand as they did, for the
+     * reasons they did.
      *
      * <p>The control on the ones above. Each is read by the same reading of the numbers an
      * operation answers, and what it leaves the values is more than one class or a range holding
@@ -177,16 +240,13 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
     @Test
     void whatTheValuesDoNotHoldExactlyStandsAsItDid() {
         assertEquals(List.of(
-                        "· not accounted for: invariant SeveralRemainders #1 — which values may"
-                                + " stand at v: it is about a value made from this one, and what it"
-                                + " says about the values here is not worked out",
-                        "· not accounted for: invariant SeveralRemainders #1 — whether the values"
-                                + " stop on v: it is about a value made from this one, and what it"
-                                + " says about the values here is not worked out"),
+                        new Standing(Set.of(CoverageObligation.Measure.PARTITION),
+                                List.of(new BlockReason.RuleAboutADerivedValue())),
+                        new Standing(Set.of(CoverageObligation.Measure.BOUNDARY),
+                                List.of(new BlockReason.RuleAboutADerivedValue()))),
                 standing("onSeveral"));
-        assertEquals(List.of(
-                        "· not accounted for: invariant EitherDay #1 — which values may stand at v:"
-                                + " written in a form this compiler does not read"),
+        assertEquals(List.of(new Standing(Set.of(CoverageObligation.Measure.PARTITION),
+                        List.of(new BlockReason.UnreadValueRule()))),
                 standing("onEither"));
     }
 }
