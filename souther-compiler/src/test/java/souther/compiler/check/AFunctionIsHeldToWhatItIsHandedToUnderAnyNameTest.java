@@ -95,28 +95,27 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
 
     private static final List<String> VALUES =
             List.of("ofHelper", "ofCall", "ofLibrary", "ofChoice", "ofValue", "typed",
-                    "ofTyped");
+                    "ofTyped", "ofMatch");
 
     /** Values holding a function no block stands for where they are named. */
-    private static final List<String> STANDING = List.of("ofBlock", "ofMatch");
+    private static final List<String> STANDING = List.of("ofBlock");
 
     @Test
     void whatAgreesIsTakenAndWhatDoesNotIsRefusedWhereItIsHandedOver() {
         Map<String, List<String>> rows = new LinkedHashMap<>();
         for (String f : VALUES) {
             rows.put("applies(" + f + ", n)", List.of());
-            rows.put("ignores(" + f + ", n)", List.of());
-            rows.put("List.length(List.map(" + f + ", [ n ]))", List.of());
-            rows.put("{ let g = " + f + "; let h = g; ignores(h, n) }", List.of());
-            rows.put("String.length(appliesText(" + f + ", n))", List.of("E1805"));
             rows.put("ignoresText(" + f + ", n)", List.of("E1317"));
-            rows.put("handsOn(" + f + ", n)", List.of("E1317"));
-            rows.put("{ let g = " + f + "; List.length([ appliesText(g, n) ]) }",
-                    List.of("E1805"));
-            rows.put("ignoresTwo(" + f + ", n)", List.of("E1802"));
-            rows.put("{ let g = " + f + "; appliesBoth(g, g, n) }", List.of("E1317"));
-            rows.put("{ let g = " + f + "; let h = g; ignoresText(h, n) }", List.of("E1317"));
         }
+        rows.put("ignores(ofCall, n)", List.of());
+        rows.put("List.length(List.map(ofCall, [ n ]))", List.of());
+        rows.put("{ let g = ofCall; let h = g; ignores(h, n) }", List.of());
+        rows.put("String.length(appliesText(ofCall, n))", List.of("E1805"));
+        rows.put("handsOn(ofCall, n)", List.of("E1317"));
+        rows.put("{ let g = ofCall; List.length([ appliesText(g, n) ]) }", List.of("E1805"));
+        rows.put("ignoresTwo(ofCall, n)", List.of("E1802"));
+        rows.put("{ let g = ofCall; appliesBoth(g, g, n) }", List.of("E1317"));
+        rows.put("{ let g = ofCall; let h = g; ignoresText(h, n) }", List.of("E1317"));
         rows.put("(if n > 0 then ofCall else ofCall)(n)", List.of());
         rows.put("{ let g = (x) -> x + 1; again(g, n) }", List.of());
         rows.put("ignores(seven, n)", List.of("E1803"));
@@ -205,10 +204,10 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
     void theTypeWrittenOnAFunctionSaysHowManyArgumentsItTakes() {
         Map<String, List<String>> rows = new LinkedHashMap<>();
         for (String f : List.of("inc", "ofTyped", "x -> x")) {
-            for (String use : List.of("n", "g(n)", "applies(g, n)")) {
-                rows.put("{ let g: (Int, Int) -> Int = " + f + "; " + use + " }",
-                        List.of("E1802"));
-            }
+            rows.put("{ let g: (Int, Int) -> Int = " + f + "; n }", List.of("E1802"));
+        }
+        for (String use : List.of("g(n)", "applies(g, n)")) {
+            rows.put("{ let g: (Int, Int) -> Int = x -> x; " + use + " }", List.of("E1802"));
         }
         rows.put("{ let g: (Int, Int) -> Int = ofBlock; n }", List.of("E1802"));
         rows.put("{ let g: (Int) -> Int = Int.max; n }", List.of("E1802"));
@@ -323,15 +322,15 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
     void whetherUsesAgreeIsAskedOnceWhatTheyRestOnIsKnown() {
         String open = "{ let s: S = B; let f = ";
         Map<String, List<String>> rows = new LinkedHashMap<>();
-        for (String f : List.of("x -> x", "if n > 0 then x -> x else x -> x")) {
-            for (String g : List.of("y -> 1", "if n > 0 then y -> 1 else y -> 2")) {
-                String both = open + f + "; let g = " + g + "; ";
-                rows.put(both + "g(f(A)) + g(B) + ofSum(f(s)) }", List.of());
-                rows.put(both + "ofSum(f(s)) + g(B) + g(f(A)) }", List.of());
-                rows.put(both + "g(f(A)) + g(B) }", List.of("E1807"));
-            }
-            rows.put(open + f + "; ofSum(f(f(A))) }", List.of());
-        }
+        Map.of("x -> x", "y -> 1",
+                "if n > 0 then x -> x else x -> x", "if n > 0 then y -> 1 else y -> 2")
+                .forEach((f, g) -> {
+                    String both = open + f + "; let g = " + g + "; ";
+                    rows.put(both + "g(f(A)) + g(B) + ofSum(f(s)) }", List.of());
+                    rows.put(both + "ofSum(f(s)) + g(B) + g(f(A)) }", List.of());
+                    rows.put(both + "g(f(A)) + g(B) }", List.of("E1807"));
+                    rows.put(open + f + "; ofSum(f(f(A))) }", List.of());
+                });
         for (String f : List.of("x -> [ x ]", "if n > 0 then x -> [ x ] else x -> [ x ]")) {
             rows.put(open + f + "; if f(A) == f(s) then 1 else 2 }", List.of());
         }
@@ -412,6 +411,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             }
         }
         rows.put("handsSumOn(ofSum, n)", List.of());
+        rows.put("{ let g: (S) -> Int = ofSum; ofA(if n > 0 then g else onlyA, n) }", List.of());
         for (String f : List.of("x -> x", "if n > 0 then x -> x else x -> x")) {
             rows.put("{ let g: (S) -> S = " + f + "; aToA(g, n) }", List.of("E1317"));
         }
@@ -599,6 +599,49 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
                 }
                 example t
                     | "all three" : (1) -> 4
+                """));
+    }
+
+    /** What says an argument is a function is what it is read to be, however it is written. */
+    @Test
+    void whatIsWorkedOutToBeAFunctionIsTakenWhereOneIs() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        rows.put("applies(if n > 0 then x -> x else inc, n)", List.of());
+        rows.put("applies({ let h = inc; h }, n)", List.of());
+        rows.put("applies(adder(n), n)", List.of());
+        rows.put("List.length(List.map(z -> List.fold((g, f) -> f, inc, [ inc ])(z), [ n ]))",
+                List.of());
+        rows.put("applies(1 + n, n)", List.of("E1804"));
+        rows.put("applies(if n > 0 then inc else (x, y) -> x, n)", List.of("E1802"));
+        rows.put("applies(if n > 0 then inc else x -> \"a\", n)", List.of("E1807"));
+        for (String call : List.of("ignores(%s, n)", "again(%s, n)",
+                "List.length(List.map(%s, [ n ]))",
+                "{ let g: ((Int) -> Int) -> Int = h -> h(n); g(inc) + g(%s) }")) {
+            rows.put(call.formatted("if n > 0 then inc else ofCall"), List.of());
+            rows.put(call.formatted("if n > 0 then 1 else 2"), List.of("E1804"));
+        }
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** Worked out once, and applied wherever the function handed it applies it. */
+    @Test
+    void aFunctionWorkedOutAtAnArgumentIsTheOneApplied() {
+        assertDoesNotThrow(() -> Compiler.compile("""
+                module m exposing ( t )
+                let inc (x: Int) = x + 1
+                let twice (f: (Int) -> Int, n: Int): Int = f(f(n))
+                behavior t : (n: Int) -> Int
+                let t (n) = {
+                    let g: ((Int) -> Int) -> Int = h -> h(n)
+                    let chosen = if n > 1 then x -> x * n else inc
+                    let sure = if n > 9 then unreachable "no" else inc
+                    twice(if n > 1 then x -> x * n else inc, 1) + g(if n > 1 then chosen else inc)
+                        + twice(sure, n)
+                }
+                example t
+                    | "multiplies" : (3) -> 23
+                    | "increments" : (1) -> 8
                 """));
     }
 

@@ -231,7 +231,7 @@ public final class MatchElaborator {
                 throw inner.takenFromTheMatchAround(space, ctx.kinds(), ctx.sums());
             }
             arms.add(new Core.Case(pattern, binding, body, c.pos()));
-            branchType = mergeBranch(m, branchType, body.type(), c, expected);
+            branchType = mergeBranch(m, branchType, body.type(), c, expected, ctx);
         }
         List<TypeSymbol> unanswered = partition.unanswered();
         if (!unanswered.isEmpty()) {
@@ -279,7 +279,7 @@ public final class MatchElaborator {
                             expected),
                     expected, ctx.kinds(), ctx.sums());
             arms.add(new Core.Case(pattern, binding, body, c.pos()));
-            branchType = mergeBranch(m, branchType, body.type(), c, expected);
+            branchType = mergeBranch(m, branchType, body.type(), c, expected, ctx);
         }
         List<String> missing = new ArrayList<>();
         for (TypeSymbol caseName : space.names()) {
@@ -495,7 +495,8 @@ public final class MatchElaborator {
         return out;
     }
 
-    static Type mergeBranch(Hir.Match m, Type branchType, Type bt, Hir.Case c, Type expected) {
+    static Type mergeBranch(Hir.Match m, Type branchType, Type bt, Hir.Case c, Type expected,
+                            CheckContext ctx) {
         if (branchType == null) {
             return bt;
         }
@@ -504,7 +505,7 @@ public final class MatchElaborator {
         // answering a primitive joins only where the output written for this behavior says so.
         Type joined = TypeOps.join(branchType, bt);
         if (joined == null) {
-            joined = TypeOps.joinAt(expected, branchType, bt);
+            joined = TypeOps.joinAt(expected, branchType, bt, ctx.kinds(), ctx.sums());
         }
         if (joined != null) {
             return joined;

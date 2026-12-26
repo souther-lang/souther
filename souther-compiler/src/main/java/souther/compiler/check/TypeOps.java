@@ -672,9 +672,16 @@ public final class TypeOps {
      * both are members of. A primitive joins nothing by itself — {@code Int} against {@code Decimal}
      * is a mistake wherever no union was asked for, and that error is worth keeping — so a branch
      * answering the value and a branch answering the reason there is none are settled by the output
-     * that was written. Null when {@code expected} does not admit both.
+     * that was written. Two functions that are not of one type are likewise settled by the function
+     * type the position takes. Null when {@code expected} does not admit both.
      */
-    static Type joinAt(Type expected, Type a, Type b) {
+    static Type joinAt(Type expected, Type a, Type b, DeclarationKinds kinds, SumCases sums) {
+        if (expected instanceof Type.FnOf
+                && !Type.mentions(expected, t -> t instanceof Type.Open)
+                && assignable(a, expected, kinds, sums)
+                && assignable(b, expected, kinds, sums)) {
+            return expected;
+        }
         if (!(expected instanceof Type.Union) || !subtypeOf(a, expected) || !subtypeOf(b, expected)) {
             return null;
         }

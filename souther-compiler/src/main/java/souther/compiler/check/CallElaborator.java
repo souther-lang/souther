@@ -835,7 +835,8 @@ public final class CallElaborator {
     private static Hir.FunctionHandover handedTo(Hir.Apply call, StandingSignature declared,
                                                  int i) {
         return declared == null ? null
-                : new Hir.FunctionHandover(declared.parameters().get(i), call.written());
+                : new Hir.FunctionHandover(declared.parameters().get(i), call.written(), i,
+                        declared.parameters());
     }
 
     /**

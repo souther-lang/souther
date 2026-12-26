@@ -77,6 +77,8 @@ public final class HelperTable {
     /** What {@link #hiding} made unreachable: references {@code byReference} holds and a call here
      *  does not reach. Empty for a table as it was built. */
     private final Set<ReachName.Declaration> hidden;
+    /** The modules whose definitions could not be read ({@link ClosedImports#unread}). */
+    private final Set<String> unread;
     /** {@code byReference} less {@code hidden}, made the first time {@link #reachable} is asked of a
      *  table that hides something. */
     private volatile SequencedMap<ReachName.Declaration, HelperEntry> narrowed;
@@ -90,7 +92,8 @@ public final class HelperTable {
                         Map<DefinitionName, HelperEntry> declared,
                         Map<DefinitionName, HelperEntry> emits,
                         Set<ReachName.Declaration> heldAs,
-                        Set<ReachName.Declaration> hidden, Stdlib stdlib) {
+                        Set<ReachName.Declaration> hidden, Set<String> unread,
+                        Stdlib stdlib) {
         this.stdlib = stdlib;
         this.module = module;
         this.policy = policy;
@@ -100,13 +103,15 @@ public final class HelperTable {
         this.emits = emits;
         this.heldAs = heldAs;
         this.hidden = hidden;
+        this.unread = unread;
     }
 
     /** A table hiding nothing, with its indexes read off {@code byReference} and {@code emits}. */
     private static HelperTable built(String module, InliningPolicy policy,
                                      SequencedMap<ReachName.Declaration, HelperEntry> byReference,
                                      Map<DefinitionName, HelperEntry> declared,
-                                     Map<DefinitionName, HelperEntry> emits, Stdlib stdlib) {
+                                     Map<DefinitionName, HelperEntry> emits,
+                                     Set<String> unread, Stdlib stdlib) {
         Map<DefinitionName, HelperEntry> at = new LinkedHashMap<>();
         for (HelperEntry entry : byReference.values()) {
             at.put(entry.address(), entry);
@@ -116,7 +121,7 @@ public final class HelperTable {
             as.add(entry.reachedAs());
         }
         return new HelperTable(module, policy, byReference, Collections.unmodifiableMap(at),
-                declared, emits, Collections.unmodifiableSet(as), Set.of(), stdlib);
+                declared, emits, Collections.unmodifiableSet(as), Set.of(), unread, stdlib);
     }
 
     /**
@@ -181,7 +186,8 @@ public final class HelperTable {
             reached.put(entry.reachedAs(), entry);
         }
         return built(module, policy, Collections.unmodifiableSequencedMap(reached),
-                Collections.unmodifiableMap(own), Collections.unmodifiableMap(emits), stdlib);
+                Collections.unmodifiableMap(own), Collections.unmodifiableMap(emits),
+                imported.unread(), stdlib);
     }
 
     /**
@@ -244,7 +250,7 @@ public final class HelperTable {
             }
         }
         return more == null ? this : new HelperTable(module, policy, byReference, byAddress,
-                declared, emits, heldAs, Collections.unmodifiableSet(more), stdlib);
+                declared, emits, heldAs, Collections.unmodifiableSet(more), unread, stdlib);
     }
 
     /**
@@ -266,7 +272,7 @@ public final class HelperTable {
         Map<DefinitionName, HelperEntry> held = new LinkedHashMap<>(emits);
         held.values().removeIf(entry -> !isTheModels(entry));
         return built(module, policy, Collections.unmodifiableSequencedMap(reached),
-                Collections.unmodifiableMap(own), Collections.unmodifiableMap(held), stdlib);
+                Collections.unmodifiableMap(own), Collections.unmodifiableMap(held), unread, stdlib);
     }
 
     private static boolean isTheModels(HelperEntry entry) {
@@ -276,6 +282,12 @@ public final class HelperTable {
     /** The entry {@code reference} reaches here, or null where it reaches none or is hidden. */
     private HelperEntry entryFor(ReachName.Declaration reference) {
         return hidden.contains(reference) ? null : byReference.get(reference);
+    }
+
+    /** Whether {@code name} is another module's definition that could not be read. What is wrong is
+     *  reported in that module, and here the name has no meaning to work out. */
+    boolean unread(ValueName name) {
+        return name instanceof ValueName.Helper helper && unread.contains(helper.module());
     }
 
     /** The library the table was built over. */
@@ -402,13 +414,14 @@ public final class HelperTable {
                 && module.equals(t.module) && policy == t.policy
                 && sameOrder(byReference, t.byReference) && byAddress.equals(t.byAddress)
                 && declared.equals(t.declared)
-                && emits.equals(t.emits) && hidden.equals(t.hidden) && stdlib.equals(t.stdlib);
+                && emits.equals(t.emits) && hidden.equals(t.hidden)
+                && unread.equals(t.unread) && stdlib.equals(t.stdlib);
     }
 
     @Override
     public int hashCode() {
         return java.util.Objects.hash(module, policy, List.copyOf(byReference.entrySet()),
-                byAddress, declared, emits, hidden, stdlib);
+                byAddress, declared, emits, hidden, unread, stdlib);
     }
 
     /** Whether {@code a} and {@code b} hold the same entries in the same order. */

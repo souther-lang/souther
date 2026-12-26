@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
@@ -47,10 +48,33 @@ class ABodyIsReadAgainOnlyWhereAFunctionWasReadAtLessTest {
         assertFalse(functions.anyReadAtLess());
     }
 
-    /** What the function is read at where application {@code at} gives it {@code given}. */
+    /** Each function is given what the one after it answers, which is what that one takes. */
+    @Test
+    void aChainUsedFromItsEndTakesAReadingALink() {
+        int links = 3;
+        List<ValueName.Local> chain = IntStream.range(0, links).mapToObj(i ->
+                new ValueName.Local("f" + i, new BindingId(OWNER, i))).toList();
+        int readings = 0;
+        do {
+            functions.read(false);
+            for (int i = links - 1; i >= 0; i--) {
+                use(chain.get(i), i, i == 0 ? MORE
+                        : use(chain.get(i - 1), links + i, LESS));
+            }
+            readings++;
+        } while (functions.anyReadAtLess());
+
+        assertEquals(links, readings);
+    }
+
     private Type use(int at, Type given) {
-        Type read = functions.given(FUNCTION.id(), 0, given);
-        functions.applied(FUNCTION, new BindingOwner.OfValue("demo", "use" + at), List.of(read),
+        return use(FUNCTION, at, given);
+    }
+
+    /** What {@code function} is read at where application {@code at} gives it {@code given}. */
+    private Type use(ValueName.Local function, int at, Type given) {
+        Type read = functions.given(function.id(), 0, given);
+        functions.applied(function, new BindingOwner.OfValue("demo", "use" + at), List.of(read),
                 List.of());
         return read;
     }

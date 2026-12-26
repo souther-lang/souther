@@ -2687,9 +2687,15 @@ final class BodyGen {
                     emitFunctionValue(li.body(), paramTypes);
                 }
                 // A function standing as one that answers more, or takes less, is the function it
-                // is, emitted at the parameter types it was checked at.
-                case Core.Widen w -> emitFunctionValue(w.value(),
-                        ((Type.FnOf) w.value().type()).params());
+                // is, emitted at the parameter types it was checked at. One that answers no value
+                // stands as a function without being one.
+                case Core.Widen w -> {
+                    if (w.value().type() instanceof Type.FnOf fn) {
+                        emitFunctionValue(w.value(), fn.params());
+                    } else {
+                        genExpr(w.value(), w.type());
+                    }
+                }
                 // None of these answers with one of its parts, so the function it answers is the
                 // value genExpr leaves.
                 case Core.Int _, Core.Decimal _, Core.Str _, Core.Bool _, Core.Temporal _,

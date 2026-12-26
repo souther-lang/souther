@@ -1222,6 +1222,10 @@ public final class HelperInliner {
         return helper == null ? null : helper.params();
     }
 
+    private static List<String> namesOf(List<Hir.FnParam> params) {
+        return params == null ? null : params.stream().map(Hir.FnParam::name).toList();
+    }
+
     /**
      * Rejects a lambda written on a parameter that takes a value. The standard library takes its
      * function first and its collection last (spec §pipe), so the arguments given the other way round
@@ -1232,7 +1236,8 @@ public final class HelperInliner {
      *
      * <p>Checked against the name as written, before {@code List.fold} desugars to {@code foldFrom}:
      * the report names the caller's own call, not what the sugar expands to. A block with no
-     * parameters is a braced block, not a lambda, and is left to the checker.
+     * parameters is a braced block, not a lambda, and is left to the checker; so is one standing for
+     * a name, which is a value where its parameter takes any.
      */
     private void checkFunctionArgumentPlacement(Hir.Apply call) {
         List<Hir.FnParam> params = declaredParams(call);
@@ -1249,7 +1254,8 @@ public final class HelperInliner {
         for (int i = 0; i < params.size(); i++) {
             Hir.RetType declared = params.get(i).type();
             if (declared == null || declared.asFn() != null
-                    || !(call.args().get(i) instanceof Hir.Block lambda) || lambda.params().isEmpty()) {
+                    || !(call.args().get(i) instanceof Hir.Block lambda)
+                    || lambda.params().isEmpty() || lambda.named() != null) {
                 continue;
             }
             String param = params.get(i).name();
@@ -1924,6 +1930,9 @@ public final class HelperInliner {
                 asked.add(reaches);
             }
         }
+        if (helper == null && callee != null && table.unread(callee.denotes())) {
+            return callee.unanswered();
+        }
         if (helper == null || standing) {
             // builtin, injected behavior, a function-typed parameter, or a recursive helper —
             // a recursive helper is lowered to a method, so its call stays a Call (spec §fn-declaration);
@@ -1950,20 +1959,6 @@ public final class HelperInliner {
         }
         if (args.size() != helper.params().size()) {
             throw wrongArity(call, helper, args.size());
-        }
-        for (int i = 0; i < args.size(); i++) {
-            Hir.FnParam p = helper.params().get(i);
-            Hir.Expr arg = args.get(i);
-            if (p.type() != null && p.type().asFn() != null
-                    && !(arg instanceof Hir.Var.Denoting) && !(arg instanceof Hir.Block)) {
-                // What rests on a name that denotes nothing is not known to be no function. The call
-                // means nothing either, and is answered with that name, which is reported already.
-                Hir.Var.Unanswered nothing = theFirstUnansweredIn(arg);
-                if (nothing != null) {
-                    return nothing;
-                }
-                throw notAFunction(rawCall, p, i, arg);
-            }
         }
         // The body is copied here and the call is gone, so this is the last place that knows which
         // declaration the copy is of — followed through the names that hold it, since a helper
@@ -2397,7 +2392,11 @@ public final class HelperInliner {
         for (int i = 0; i < helper.params().size(); i++) {
             Hir.FnParam p = helper.params().get(i);
             Hir.Expr arg = args.get(i);
-            if (p.type() != null && p.type().asFn() != null) {
+            Hir.FunctionHandover handover = (p.type() == null || p.type().asFn() == null) ? null
+                    : new Hir.FunctionHandover(p.name(), rawCall.written(), i,
+                            namesOf(declaredParams(rawCall)));
+            if (handover != null
+                    && (arg instanceof Hir.Var.Denoting || arg instanceof Hir.Block)) {
                 // a function argument is held as given rather than bound to a let. A named
                 // function is substituted directly (f(x) becomes inc(x)); a lambda is
                 // registered under a fresh name as a scoped helper, so each application of the
@@ -2405,8 +2404,6 @@ public final class HelperInliner {
                 // Asked of the callee as written, not of what it expanded to: applying a
                 // function parameter is what removes it, because the application β-reduces
                 // to the lambda's body, so the expansion holds no reference either way.
-                Hir.FunctionHandover handover =
-                        new Hir.FunctionHandover(p.name(), rawCall.written());
                 Hir.Given handed = new Hir.Given(handover, instantiated(p.type(), applied),
                         asTheValueItNames(arg),
                         references(helper.writtenBody(), p.binder().id()), arrivesAs(arg), i);
@@ -2479,8 +2476,7 @@ public final class HelperInliner {
                                 writing.lambda(lambda).named());
                         declaredHere.put(lambda, under);
                     }
-                } else {
-                    Hir.Block lambda = (Hir.Block) arg;   // held to be one before the call is expanded
+                } else if (arg instanceof Hir.Block lambda) {
                     Hir.Binder f = ours.binder(suppliedAs(p.name()), lambda.pos());
                     subst.put(p.binder().id(), Substituted.of(f));
                     // The lambda is registered under what the callee declared of the
@@ -2507,7 +2503,8 @@ public final class HelperInliner {
                     handedHere.put(f.id(), crossedInto(null, crossingInto, i));
                     stands(f.id(), ruleOf(lambda));
                     unreduced.put(f.id(),
-                            new Hir.Bound(f, instantiated(p.type(), applied), lambda, i));
+                            new Hir.Bound(f, instantiated(p.type(), applied), lambda, i,
+                                    handover));
                     if (handsEveryElement != null && i == handsEveryElement.closureArg()) {
                         theHandedLambda = f.id();
                     }
@@ -2530,7 +2527,7 @@ public final class HelperInliner {
                 // carry the parameter's declared type onto the binding, so a value known to
                 // be a sum (an annotated `s: S`) is not narrowed to the argument's specific
                 // case when the body is re-checked inline — a `match s` inside still sees S.
-                bound.add(new Hir.Bound(f, instantiated(p.type(), applied), arg, i));
+                bound.add(new Hir.Bound(f, instantiated(p.type(), applied), arg, i, handover));
                 // Where the argument is itself the expansion of an operation over a collection,
                 // what this binding holds came from that operation's own container — and by the
                 // time anything reads the tree, the operation is gone. Recorded here, which is the
@@ -2632,25 +2629,6 @@ public final class HelperInliner {
         return call.answered() == null ? null : call.answered().denotes();
     }
 
-    /**
-     * A value written where a function goes — the argument-order mistake made with a named helper
-     * rather than a lambda. Named against the call as written, with the declared order.
-     */
-    private CompileException notAFunction(Hir.Apply rawCall, Hir.FnParam p, int index, Hir.Expr arg) {
-        List<Hir.FnParam> written = declaredParams(rawCall);
-        String shape = written == null ? null : written.stream()
-                .map(Hir.FnParam::name)
-                .collect(java.util.stream.Collectors.joining(", "));
-        Diagnostic.Builder d = Diagnostic.at(arg.pos())
-                .say(new HelperMessage.ThisArgumentTakesAFunction(rawCall.written(),
-                        String.valueOf(index + 1), p.name()));
-        if (shape != null) {
-            d.hint(new HelperMessage.WriteTheCallThisWay(rawCall.written(), shape));
-        }
-        return CompileException.of(d.build());
-    }
-
-    /**
     /**
      * What made the block a name used as a value stands for necessary.
      *
@@ -2858,6 +2836,9 @@ public final class HelperInliner {
         // spelling agrees with that key only where a pass has already written it out qualified.
         ReachName.Declaration reaches = named.reachesADeclaration();
         Hir.FnDef value = reaches == null ? null : table.reached(reaches);
+        if (value == null && table.unread(named.denotes())) {
+            return v.unanswered();
+        }
         if (value == null || value.body() == null || graph.recurses(reaches)) {
             return v;
         }

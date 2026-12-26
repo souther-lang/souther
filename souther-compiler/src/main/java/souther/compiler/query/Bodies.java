@@ -1821,16 +1821,18 @@ public final class Bodies {
         leaves(db, module).values().forEach(leave -> byModule
                 .computeIfAbsent(leave.module(), k -> new ArrayList<>()).add(leave));
         Map<String, Hir.FnDef> out = new LinkedHashMap<>();
+        Set<String> unread = new HashSet<>();
         for (Map.Entry<String, List<PublishedHelper>> declaring : byModule.entrySet()) {
             Answer<Hir.Module> from = db.ask(new Settled(declaring.getKey()));
             Answer<Expanding.Of> against = db.ask(new Expanding(declaring.getKey(), policy));
             if (!from.present() || !against.present()) {
+                unread.add(declaring.getKey());
                 continue;
             }
             carriedClosure(from.value(), bodiesOf(from.value(), declaring.getValue()),
                     against.value()).forEach(out::putIfAbsent);
         }
-        return new ClosedImports(policy, out);
+        return new ClosedImports(policy, out, unread);
     }
 
     /**
@@ -1937,6 +1939,7 @@ public final class Bodies {
             Set<String> modules = new LinkedHashSet<>(byModule.keySet());
             modules.addAll(standingIn.keySet());
             Map<String, Hir.FnDef> out = new LinkedHashMap<>();
+            Set<String> unread = new HashSet<>();
             for (String module : modules) {
                 Answer<Hir.Module> from = db.ask(new Settled(module));
                 // Closed against the table that module's own bodies are expanded against, which is
@@ -1950,6 +1953,7 @@ public final class Bodies {
                 // module's guess about another module's declarations.
                 Answer<Expanding.Of> against = db.ask(new Expanding(module, policy));
                 if (!from.present() || !against.present()) {
+                    unread.add(module);
                     continue;
                 }
                 List<Hir.FnDef> roots = new ArrayList<>(
@@ -1961,7 +1965,7 @@ public final class Bodies {
                 // entry rather than a second copy of the method.
                 carriedClosure(from.value(), roots, against.value()).forEach(out::putIfAbsent);
             }
-            return Answer.of(new ClosedImports(policy, out));
+            return Answer.of(new ClosedImports(policy, out, unread));
         }
     }
 
@@ -3978,6 +3982,7 @@ public final class Bodies {
         private final Map<String, AnalysisBody> analysed;
         private final CoverageSites.Plan plan;
         private final Set<String> emits;
+        private final Set<String> leavesOut;
 
         private Elaborated(ModuleBodies of,
                            Map<String, EmittedDefinition> emittedDefinitions,
@@ -3987,7 +3992,8 @@ public final class Bodies {
                            SuppliedRules supplied,
                            Map<String, AnalysisBody> analysed,
                            CoverageSites.Plan plan,
-                           Set<String> emits) {
+                           Set<String> emits,
+                           Set<String> leavesOut) {
             this.of = of;
             this.supplied = supplied;
             this.emittedDefinitions = emittedDefinitions;
@@ -3997,6 +4003,7 @@ public final class Bodies {
             this.analysed = Map.copyOf(analysed);
             this.plan = plan;
             this.emits = Ordered.set(new LinkedHashSet<>(emits));
+            this.leavesOut = Ordered.set(new LinkedHashSet<>(leavesOut));
         }
 
         /**
@@ -4014,6 +4021,15 @@ public final class Bodies {
          */
         public Set<String> emits() {
             return emits;
+        }
+
+        /**
+         * The behaviors the module writes a body for that this elaboration is not of. One whose
+         * body could not be expanded has no definition in the lowered module, and is told by this
+         * from one that has none for no reason.
+         */
+        public Set<String> leavesOut() {
+            return leavesOut;
         }
 
         /**
@@ -4052,13 +4068,14 @@ public final class Bodies {
                     // elaborations holding one set of bodies and entitling different classes are
                     // two programs, and a check that came to the second would be taken for the
                     // first.
-                    && emits.equals(that.emits);
+                    && emits.equals(that.emits)
+                    && leavesOut.equals(that.leavesOut);
         }
 
         @Override
         public int hashCode() {
             return java.util.Objects.hash(of, emittedDefinitions, claims, elements,
-                    decisions, supplied, emits);
+                    decisions, supplied, emits, leavesOut);
         }
 
         /** Whose module these are the bodies of. */
@@ -4750,9 +4767,11 @@ public final class Bodies {
         CoverageSites.Plan plan =
                 CoverageSites.of(of, read, handed, Shapes.declarationNewtypes(db),
                         db.ask(new Front.Library()).value().walk());
+        Set<String> leavesOut = new LinkedHashSet<>(bodiesCheckedIn(db, name));
+        elaborating.forEach(leavesOut::remove);
         return new Elaborated(of, module.emittedDefinitions(),
                 judged(db, of, analysed, elements, settled, plan), elements,
-                read, handed, analysed, plan, emits);
+                read, handed, analysed, plan, emits, leavesOut);
     }
 
     /**
