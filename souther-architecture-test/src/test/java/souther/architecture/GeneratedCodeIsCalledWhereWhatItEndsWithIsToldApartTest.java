@@ -71,11 +71,8 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
 
     @Test
     void everyCallThatMayReachGeneratedCodeIsInsideOneOrWrittenDown() {
-        assertEquals(new TreeSet<>(OUTSIDE), outside(
-                CompiledOutputs.ofWhatThisRepositoryPublishes().all().stream()
-                        .filter(each -> !each.thisClass().asInternalName()
-                                .startsWith("souther/runtime/"))
-                        .toList()),
+        assertEquals(new TreeSet<>(OUTSIDE), outside(PUBLISHED.stream()
+                        .filter(each -> !each.in().startsWith("souther/runtime/")).toList()),
                 "a call that may reach generated code belongs in InvocationFailure.calling, or in"
                         + " ValueOwnership.read where whose class it is turns on the value");
     }
@@ -84,14 +81,9 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
     @Test
     void aCallIsMadeOnlyByTheTwoThatTellItsEndApart() {
         Set<String> makers = new TreeSet<>();
-        for (ClassModel model : CompiledOutputs.ofWhatThisRepositoryPublishes().all()) {
-            for (MethodModel method : model.methods()) {
-                for (Use use : usesIn(method)) {
-                    if (use.owner().equals(CALL)) {
-                        makers.add(model.thisClass().asInternalName() + "#"
-                                + method.methodName().stringValue());
-                    }
-                }
+        for (Read method : PUBLISHED) {
+            if (method.uses().stream().anyMatch(use -> use.owner().equals(CALL))) {
+                makers.add(method.in() + "#" + method.name());
             }
         }
         assertEquals(Set.of(COMPILER + "examples/InvocationFailure#calling",
@@ -103,7 +95,7 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
         String here = Subjects.class.getName().replace('.', '/');
 
         assertEquals(Set.of(here + "#straight", here + "#handedElsewhere", here + "#fromBoth"),
-                outside(List.of(CompiledOutputs.ofEverythingCompiledHere().read(here))));
+                outside(methodsOf(List.of(CompiledOutputs.ofEverythingCompiledHere().read(here)))));
     }
 
     /** Calls written each of the ways {@link #outside} has to tell apart. */
@@ -171,26 +163,48 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
     /** Where a method is called from, and whether as a {@code Call}. */
     private record From(String caller, boolean asACall) {}
 
-    /** The methods of {@code models} that may reach generated code outside a {@code Call}, a lambda
+    /**
+     * One method as its bytecode has it.
+     *
+     * @param in            the class it is in
+     * @param callersNamed  whether every caller of it is named in the bytecode, as those of a
+     *                      static or a private method are
+     */
+    private record Read(String in, String name, String key, boolean callersNamed, List<Use> uses) {}
+
+    /** The methods this repository publishes, read once for the rules asked of them. */
+    private static final List<Read> PUBLISHED =
+            methodsOf(CompiledOutputs.ofWhatThisRepositoryPublishes().all());
+
+    private static List<Read> methodsOf(List<ClassModel> models) {
+        List<Read> read = new ArrayList<>();
+        for (ClassModel model : models) {
+            for (MethodModel method : model.methods()) {
+                AccessFlags flags = method.flags();
+                read.add(new Read(model.thisClass().asInternalName(),
+                        method.methodName().stringValue(), AMethod.of(model, method),
+                        flags.has(AccessFlag.STATIC) || flags.has(AccessFlag.PRIVATE),
+                        usesIn(method)));
+            }
+        }
+        return read;
+    }
+
+    /** The ones of {@code methods} that may reach generated code outside a {@code Call}, a lambda
      *  being the method it is written in. */
-    private static Set<String> outside(List<ClassModel> models) {
+    private static Set<String> outside(List<Read> methods) {
         Map<String, List<From>> callers = new HashMap<>();
         Map<String, String> reaching = new HashMap<>();
         Set<String> inside = new HashSet<>();
-        for (ClassModel model : models) {
-            for (MethodModel method : model.methods()) {
-                String key = AMethod.of(model, method);
-                AccessFlags flags = method.flags();
-                if (flags.has(AccessFlag.STATIC) || flags.has(AccessFlag.PRIVATE)) {
-                    inside.add(key);
-                }
-                for (Use use : usesIn(method)) {
-                    callers.computeIfAbsent(use.key(), _ -> new ArrayList<>())
-                            .add(new From(key, use.asACall()));
-                    if (mayReach(use) && !use.asACall()) {
-                        reaching.put(key, model.thisClass().asInternalName() + "#"
-                                + writtenIn(method.methodName().stringValue()));
-                    }
+        for (Read method : methods) {
+            if (method.callersNamed()) {
+                inside.add(method.key());
+            }
+            for (Use use : method.uses()) {
+                callers.computeIfAbsent(use.key(), _ -> new ArrayList<>())
+                        .add(new From(method.key(), use.asACall()));
+                if (mayReach(use) && !use.asACall()) {
+                    reaching.put(method.key(), method.in() + "#" + writtenIn(method.name()));
                 }
             }
         }
