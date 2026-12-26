@@ -1,5 +1,7 @@
 package souther.compiler.examples;
 
+import souther.compiler.generated.GeneratedLinkage;
+
 /**
  * A fake table had no output for an input the behavior asked for, and no {@code _} row to fall
  * through to.
@@ -9,8 +11,11 @@ package souther.compiler.examples;
  * the behavior the way anything it ends with does, and whoever applied it is the one that says what
  * happened — a row being verified is told which input went unanswered, and a row a search is
  * running is one that stopped where it stopped.
+ *
+ * <p>Raised inside generated code and not by it, so whose it is is settled here: it is the table's,
+ * and no reader of what that code ended with takes it for the code being wrong.
  */
-final class FakeMissException extends RuntimeException {
+final class FakeMissException extends RuntimeException implements GeneratedLinkage.Attributed {
 
     private static final long serialVersionUID = 1L;
 

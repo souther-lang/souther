@@ -542,7 +542,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             Map.entry("souther.compiler.partition.AnAnswerComposed#of("
                             + "Lsouther/compiler/partition/MeasuredInput;"
                             + "Lsouther/compiler/partition/StatementsOfAnInput;"
-                            + "Ljava/util/Map;Ljava/util/List;)"
+                            + "Ljava/util/Map;Ljava/util/List;"
+                            + "Lsouther/compiler/partition/Generator$CandidateCheck;)"
                             + "Lsouther/compiler/partition/AnAnswerComposed$Attempt;",
                     "past the figure does not look along the ways of a statement, and says that"
                             + " nothing was composed against it"),
@@ -774,7 +775,8 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             Map.entry("souther.compiler.partition.LookingForARow#<init>(I)V",
                     "how many rows a walk hands a preference and how many assignments on the way"
                             + " are composed for, held for every attempt for the row"),
-            Map.entry("souther.compiler.partition.LookingForARow$Mark#leftAt()Ljava/util/Set;",
+            Map.entry("souther.compiler.partition.LookingForARow$Mark#leftAt()"
+                            + "Lsouther/compiler/partition/LeftUndone;",
                     "hands over the figures the looking left something undone at since the mark,"
                             + " for whatever put the stretch together to say beside what it chose"),
             Map.entry("souther.compiler.partition.FillResult#noneComposedAt("

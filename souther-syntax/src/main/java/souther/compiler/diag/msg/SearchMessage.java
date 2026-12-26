@@ -304,6 +304,10 @@ public sealed interface SearchMessage extends Message {
 
     record NotTheConstructionThePositionDeclares() implements SearchMessage, Prose {}
 
+    /** Building a value ran out of the stack, or of the room to write a number, before the decoder
+     *  answered. */
+    record BuildingTheValueRanOut() implements SearchMessage, Prose {}
+
     record NothingBuiltTheValueToSayWhichElements(String container)
             implements SearchMessage, Prose {}
 

@@ -4,6 +4,7 @@ import souther.cli.CliProcess.Ran;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.examples.Deadline;
 import souther.compiler.execute.jvm.JvmDeadlines;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 
 import org.junit.jupiter.api.Test;
 
@@ -111,17 +112,22 @@ class AListWithAUniquenessBeforeASizeIsMeasuredWithoutAnInternalErrorTest {
         assertTrue(said.contains("VerifyError"), said);
     }
 
-    /** What is not the compiler's output is the behavior not running, and says so as it does. */
+    /** What is not the compiler's output is the behavior not running, and says so as it does. A
+     *  class whose initializer threw is the compiler's output: nothing of the model runs there. */
     @Test
-    void aBehaviorClassWhoseInitializerThrewIsTheBehaviorFailing() {
+    void onlyWhatIsNotTheCompilersOutputIsTheBehaviorFailing() {
         Runner.RunException failed = assertThrows(Runner.RunException.class,
-                () -> Runner.invoke(failingToLoad(new ExceptionInInitializerError(
-                        new IllegalStateException("a static that did not hold"))),
+                () -> Runner.invoke(failingToLoad(new NoClassDefFoundError("souther/runtime/Sets")),
                         "repro", "points", new Object[0]));
 
         String said = failed.localized(Locale.ENGLISH);
         assertTrue(said.contains("`points` failed"), said);
-        assertTrue(said.contains("a static that did not hold"), "what it threw is kept: " + said);
+        assertTrue(said.contains("souther/runtime/Sets"), "what it threw is kept: " + said);
+
+        assertThrows(GeneratedClassDefect.class,
+                () -> Runner.invoke(failingToLoad(new ExceptionInInitializerError(
+                        new IllegalStateException("a static that did not hold"))),
+                        "repro", "points", new Object[0]));
     }
 
     private static ClassLoader failingToLoad(LinkageError failure) {

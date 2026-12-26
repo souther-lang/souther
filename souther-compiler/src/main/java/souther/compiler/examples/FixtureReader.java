@@ -33,7 +33,8 @@ import souther.compiler.types.ApplicationOrigin;
 import souther.compiler.types.BindingId;
 import souther.compiler.check.BoundaryInput;
 import souther.compiler.evaluate.EvaluationContext;
-import souther.compiler.generated.GeneratedLinkage;
+import souther.compiler.evaluate.RanShort;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.types.LeafScalar;
 import souther.compiler.types.Type;
@@ -51,6 +52,8 @@ import net.unit8.raoh.Ok;
 import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
 import net.unit8.raoh.decode.ObjectDecoders;
+import net.unit8.raoh.decode.map.MapDecoders;
+import net.unit8.raoh.encode.Encoder;
 
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
@@ -60,7 +63,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Reads a written fixture as the value it states, against the type of the position it is written in.
@@ -73,7 +78,7 @@ import java.util.Set;
  * write to — {@link #bindings}, {@link #expanding} — is read by the reading after it.
  *
  * <p>What a reading cannot build, and what did not finish, are a {@link FixtureException} and a
- * {@link StackExhaustedException}. Which diagnostic either becomes, and what a budget is, are not
+ * {@link RanShort}. Which diagnostic either becomes, and what a budget is, are not
  * here: this class has no {@code Diagnostic}, no place of its own, and no worker of its own. The
  * row evaluation ({@link ExampleVerifier}) and the reading of a module's written statements each say
  * what a failure means where they are, and they say different things about the same one.
@@ -153,7 +158,13 @@ public final class FixtureReader {
             }
 
             @Override
-            public BoundaryValues.OnItsOwn buildAlone(Type type, Hir.Expr fixture) {
+            public BoundaryValues.Built buildAnswer(BoundaryOutput answered, Hir.Expr fixture) {
+                return new FixtureReader(module, symbols, sums, kinds, fields, values, loader)
+                        .buildingAnswer(answered, fixture);
+            }
+
+            @Override
+            public Optional<BoundaryValues.Built> buildAlone(Type type, Hir.Expr fixture) {
                 return new FixtureReader(module, symbols, sums, kinds, fields, values, loader)
                         .buildingAlone(type, fixture);
             }
@@ -174,8 +185,17 @@ public final class FixtureReader {
         try {
             return operands.run(emittedAs);
         } catch (InvocationFailure f) {
-            throw RowFailures.of(f, what);
+            throw noValue(f, what);
         }
+    }
+
+    /**
+     * What {@code ended} means for {@code what}, which was being worked out for its value: the value
+     * not being there.
+     */
+    private static FixtureException noValue(InvocationFailure ended, String what) {
+        return new FixtureException(what + " did not produce a value: "
+                + ended.getCause().getMessage());
     }
 
     /** {@link #ran(String, String)}, for a row's own operand. */
@@ -508,8 +528,8 @@ public final class FixtureReader {
         // Every expectation that computes a value has a method — the correspondence is constructed
         // where the methods are emitted — and one written as a bare case name is read by caseOnly
         // before anything asks here. A miss is the correspondence broken, not a case to fall back on.
-        throw new IllegalStateException("no method was emitted for the expected value at "
-                + expected.pos());
+        throw new GeneratedClassDefect("no method was emitted for the expected value at "
+                + expected.pos(), null);
     }
 
     /**
@@ -777,15 +797,14 @@ public final class FixtureReader {
         return type == null ? null : encoded(result, new GeneratedClass.Value(type));
     }
 
+    @SuppressWarnings("unchecked")
     private Object encoded(Object result, GeneratedClass.Value of) {
+        Encoder<Object, ?> encoder =
+                (Encoder<Object, ?>) codec(of, SoutherJvmAbi.CodecFactory.ENCODER);
         try {
-            Object encoder = GeneratedClasses.codec(loader, of,
-                    SoutherJvmAbi.CodecFactory.ENCODER);
-            return net.unit8.raoh.encode.Encoder.class.getMethod("encode", Object.class)
-                    .invoke(encoder, result);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            // The encoder is reached reflectively, so a stop inside it arrives wrapped.
-            EvaluationContext.rethrowUnlessAboutTheValue(e);   // the evaluation ran out, not this value
+            return ownership.read(result, () -> encoder.encode(result));
+        } catch (ValueOwnership.NotRead _) {
+            // The value may be of another build's classes, which this compile's encoder does not take.
             return null;
         }
     }
@@ -945,9 +964,10 @@ public final class FixtureReader {
             // RowFixtures.emitted mints for it, and a named value's as the entry FixtureValueEntries
             // mints — both generated code, neither this interpreter. A binary reaching here is that
             // correspondence broken, not an author's fixture to refuse.
-            case Hir.Binary _ -> throw new IllegalStateException(
+            case Hir.Binary _ -> throw new GeneratedClassDefect(
                     "a binary reached FixtureReader.raw; a fixture reads a computed value by"
-                            + " running its generated code, never by interpreting an operator here");
+                            + " running its generated code, never by interpreting an operator here",
+                    null);
             // A field taken off another value is one of the forms this does not read, and it is
             // refused here as they all are. Reading it would be a second reading of what a `.`
             // names, answering beside the one the language is checked by: a row's operand is
@@ -1241,8 +1261,8 @@ public final class FixtureReader {
     private Object namedValue(ValueName.Helper helper, Position at) {
         String method = module.fixtureValueMethods().get(helper);
         if (method == null) {
-            throw new IllegalStateException("`" + helper.name() + "` has no fixture entry, and every"
-                    + " value a fixture can name bare is minted one at assembly time");
+            throw new GeneratedClassDefect("`" + helper.name() + "` has no fixture entry, and every"
+                    + " value a fixture can name bare is minted one at assembly time", null);
         }
         String what = "the value `" + helper.name() + "`";
         return neutral.of(ran(method, what), at, what);
@@ -1607,14 +1627,13 @@ public final class FixtureReader {
         Decoder<Object, ?> decoder = decoderFor(shape);
         Result<?> result;
         try {
-            result = decoder.decode(raw, net.unit8.raoh.Path.ROOT);
-        } catch (RuntimeException e) {
-            EvaluationContext.rethrowUnlessAboutTheValue(e);   // the evaluation ran out, not this fixture failing to fit
-            // The decoder is generated for the declared type and casts on the way in, so a fixture of
-            // another shape — a string where the parameter is a product, a number where it is a
-            // string-backed newtype — fails inside it rather than returning an Err. That is the
-            // fixture's problem, and it reads as one (E1903) instead of aborting the compile.
-            throw new FixtureException("a " + shapeOf(raw) + " does not fit " + Type.show(type));
+            // A decoder says what it does not read in its answer, a value of another shape included
+            // ({@link #decoderFor}). What it throws is a rule of the type ending while it was worked
+            // out, which is read as any generated code ending is.
+            result = (Result<?>) InvocationFailure.calling(Type.show(type),
+                    () -> decoder.decode(raw, net.unit8.raoh.Path.ROOT));
+        } catch (InvocationFailure e) {
+            throw noValue(e, "building a `" + Type.show(type) + "`");
         }
         if (result instanceof Ok<?> ok) {
             return ok.value();
@@ -1631,21 +1650,6 @@ public final class FixtureReader {
         throw new FixtureException(detail);
     }
 
-    /** What a fixture value looks like from the decode boundary, for the message above: the raw kinds
-     *  a fixture can produce, named as the author wrote them rather than by their JVM class. */
-    private static String shapeOf(Object raw) {
-        return switch (raw) {
-            case null -> "missing value";
-            case String _ -> "string";
-            case Long _, Integer _ -> "number";
-            case java.math.BigDecimal _ -> "decimal";
-            case Boolean _ -> "boolean";
-            case java.util.Map<?, ?> _ -> "record";
-            case java.util.List<?> _ -> "list";
-            default -> raw.getClass().getSimpleName();
-        };
-    }
-
     @SuppressWarnings("unchecked")
     private Decoder<Object, ?> decoderFor(FixtureShape shape) {
         return switch (shape) {
@@ -1657,16 +1661,16 @@ public final class FixtureReader {
             // this compiler disagreeing with itself and not a fixture that cannot be read — which is
             // what reporting it as one used to make of it, in the reader's own words, about a
             // program the author would find nothing wrong with.
+            //
+            // A decoder that reads an object takes one and nothing else, so a value of another shape
+            // is refused before it: handed on, it would fail inside, where it cannot be told from
+            // the decoder being wrong. The same bridge a derived decoder puts at a field.
             case FixtureShape.Nominal n -> {
-                try {
-                    yield (Decoder<Object, ?>) GeneratedClasses.codec(loader,
-                            new GeneratedClass.Value(n.name()), SoutherJvmAbi.CodecFactory.DECODER);
-                } catch (ReflectiveOperationException e) {
-                    EvaluationContext.rethrowUnlessAboutTheValue(e);
-                    throw new IllegalStateException("`" + SoutherJvmAbi.nameOf(new GeneratedClass.Value(n.name())).binaryName()
-                            + "` was admitted as a"
-                            + " type a fixture builds through its derived decoder, and it has none", e);
-                }
+                Object decoder = codec(new GeneratedClass.Value(n.name()),
+                        SoutherJvmAbi.CodecFactory.DECODER);
+                yield neutral.readsAnObject(n.name())
+                        ? MapDecoders.nested((Decoder<Map<String, Object>, Object>) decoder)
+                        : (Decoder<Object, ?>) decoder;
             }
             // A collection is decoded the way a data's collection field is, built from the same
             // pieces the derived decoder is (spec §decoder-derivation): a list over its element decoder, a set as a
@@ -1676,6 +1680,13 @@ public final class FixtureReader {
                     .map(elements -> Sets.fromList(new ArrayList<Object>(elements), EvaluationContext.checkpoint()));
             case FixtureShape.MapOf m -> mapDecoder(m.key(), m.value());
         };
+    }
+
+    /** The codec {@code which} this compile derived for {@code of}. */
+    private Object codec(GeneratedClass.Value of, SoutherJvmAbi.CodecFactory which) {
+        return InvocationFailure.calling(
+                SoutherJvmAbi.nameOf(of).binaryName() + "." + which.method(),
+                () -> GeneratedClasses.codec(loader, of, which));
     }
 
     /** The leaf decoder for a scalar. A fixture hands over the value it wrote — a temporal arrives
@@ -1741,28 +1752,15 @@ public final class FixtureReader {
         };
     }
 
-    /** One decoded input, in the form the compiler owns. Never throws: a value that cannot be read is
-     * an unreadable value, and a row that carries one still carries everything else. */
-    ObservedValue observed(Object decoded) {
-        try {
-            return ObservedValues.of(decoded, symbols, neutral, Limits.DEFAULT);
-        } catch (RuntimeException | LinkageError e) {
-            return unreadable(e);
-        }
-    }
-
     /**
-     * A value that could not be read, for a walk that reflects on a live value.
+     * One decoded input, in the form the compiler owns.
      *
-     * <p>Whose class failed is decided where a member is read ({@link ValueOwnership}), which has
-     * the value in hand; what reaches here is a failure of the walk as a whole, which has no single
-     * class to ask. A stop, and a defect something below already found, still go on: the first says
-     * the evaluation ran out, and the second is not a value that cannot be read.
+     * <p>A member that cannot be read is an unreadable value there, and a row that carries one still
+     * carries everything else. That is decided where the member is read ({@link ValueOwnership}),
+     * which has the value in hand; the walk ending any other way is not about the value.
      */
-    private ObservedValue unreadable(Throwable e) {
-        EvaluationContext.rethrowIfOverspent(e);
-        GeneratedLinkage.rethrowClassified(e);
-        return new ObservedValue.Unknown(e.getClass().getSimpleName());
+    ObservedValue observed(Object decoded) {
+        return ObservedValues.of(decoded, symbols, neutral, Limits.DEFAULT);
     }
 
     /**
@@ -1776,11 +1774,7 @@ public final class FixtureReader {
             Integer.MAX_VALUE);
 
     ObservedValue structured(Object value) {
-        try {
-            return ObservedValues.of(value, symbols, neutral, WHOLE);
-        } catch (RuntimeException | LinkageError e) {
-            return unreadable(e);
-        }
+        return ObservedValues.of(value, symbols, neutral, WHOLE);
     }
 
     /**
@@ -1891,17 +1885,30 @@ public final class FixtureReader {
     }
 
     BoundaryValues.Built building(BoundaryInput at, Hir.Expr fixture) {
-        try {
-            // What it came to, and not only that it came to something. Read through the same walk
-            // a row's own inputs are read through, so where a candidate lands is answered the way
-            // where a written row lands is.
-            return new BoundaryValues.Built.Value(observed(built(fixture, at)));
-        } catch (FixtureException e) {
-            return new BoundaryValues.Built.Refused(e.getMessage());
-        } catch (RuntimeException e) {
-            EvaluationContext.rethrowUnlessAboutTheValue(e);   // the evaluation ran out; whether the fixture is refused is still unread
-            return new BoundaryValues.Built.Refused(String.valueOf(e.getMessage()));
-        }
+        return cameTo(() -> built(fixture, at));
+    }
+
+    /**
+     * {@link #building}, of a value a row stands a dependency in with.
+     *
+     * <p>Through {@link #buildFixture}, which is what a run builds a stand-in with: read any other
+     * way, a value could be admitted here and refused where the row carrying it is run.
+     */
+    BoundaryValues.Built buildingAnswer(BoundaryOutput answered, Hir.Expr fixture) {
+        return cameTo(() -> buildFixture(fixture, answered).value());
+    }
+
+    private BoundaryValues.Built cameTo(Supplier<Object> building) {
+        return RanShort.answering(() -> {
+            try {
+                // What it came to, and not only that it came to something. Read through the same
+                // walk a row's own inputs are read through, so where a candidate lands is answered
+                // the way where a written row lands is.
+                return new BoundaryValues.Built.Value(observed(building.get()));
+            } catch (FixtureException e) {
+                return new BoundaryValues.Built.Refused(e.getMessage());
+            }
+        }, _ -> new BoundaryValues.Built.RanOut());
     }
 
     /**
@@ -1916,22 +1923,16 @@ public final class FixtureReader {
      * compiler disagreeing with itself — a type variable reaching a fixture — and it is thrown on
      * rather than read as a type nothing decodes.
      */
-    BoundaryValues.OnItsOwn buildingAlone(Type type, Hir.Expr fixture) {
+    Optional<BoundaryValues.Built> buildingAlone(Type type, Hir.Expr fixture) {
         FixtureShape shape;
         try {
             shape = FixtureShape.of(type, symbols);
-        } catch (FixtureException e) {
-            return new BoundaryValues.OnItsOwn.NoDecoderOfItsOwn();
+        } catch (FixtureException _) {
+            return Optional.empty();
         }
-        try {
+        return Optional.of(cameTo(() -> {
             String method = emittedFor(fixture);
-            Object decoded = method != null ? ran(method) : built(fixture, shape);
-            return new BoundaryValues.OnItsOwn.Built(observed(decoded));
-        } catch (FixtureException e) {
-            return new BoundaryValues.OnItsOwn.Refused();
-        } catch (RuntimeException e) {
-            EvaluationContext.rethrowUnlessAboutTheValue(e);   // the evaluation ran out; whether the fixture is refused is still unread
-            return new BoundaryValues.OnItsOwn.Refused();
-        }
+            return method != null ? ran(method) : built(fixture, shape);
+        }));
     }
 }

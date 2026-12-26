@@ -6,6 +6,7 @@ import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.meta.ModuleMetadata;
 import souther.lsp.analysis.Analyzer;
 import souther.lsp.analysis.DocumentStore;
+import souther.lsp.analysis.Faults;
 import souther.lsp.analysis.ModuleGraph;
 import souther.lsp.analysis.Workspace;
 import souther.compiler.query.Abandoned;
@@ -297,15 +298,14 @@ public final class LspServer {
         stopWhen = message.cancellation()::asked;
         Outcome outcome;
         try {
-            outcome = dispatch(message.body());
-        } catch (Abandoned _) {
-            outcome = new Outcome.Cancelled();
-        } catch (RuntimeException | StackOverflowError e) {
             // One request the server cannot answer must cost that request, not the session. The
             // analysis layer catches what it can so it can publish a marker instead, but that is a
             // promise made inside it; this is the one that holds whatever it does.
-            outcome = new Outcome.Failed(INTERNAL_ERROR,
-                    "the request could not be completed (" + e.getClass().getSimpleName() + ")");
+            outcome = Faults.answering(() -> dispatch(message.body()),
+                    e -> new Outcome.Failed(INTERNAL_ERROR, "the request could not be completed ("
+                            + e.getClass().getSimpleName() + ")"));
+        } catch (Abandoned _) {
+            outcome = new Outcome.Cancelled();
         }
         if (outcome instanceof Outcome.Answered && message.cancellation().asked()) {
             outcome = new Outcome.Cancelled();
@@ -1009,11 +1009,12 @@ public final class LspServer {
         diagnosticsAreStale = false;
         stopWhen = inbox::anyWaiting;
         try {
-            publishAll();
+            Faults.answering(() -> {
+                publishAll();
+                return null;
+            }, _ -> null);   // nothing to publish and nobody to tell: a diagnose is not a request
         } catch (Abandoned _) {
             diagnosticsAreStale = true;
-        } catch (RuntimeException | StackOverflowError _) {
-            // nothing to publish and nobody to tell: a diagnose is not a request
         }
     }
 

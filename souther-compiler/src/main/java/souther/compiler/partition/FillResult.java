@@ -350,10 +350,14 @@ public record FillResult(SequencedMap<RowId, FilledRow> composed,
                         new ClassDisposition.Unresolved(CameToNothing.metNothing(
                                 new Generator.UnresolvedCombination(List.of(), why)))));
                 // Nothing was composed, which a search for a rewrite ends in as surely as one
-                // for an arm: the reasons say why nothing was.
+                // for an arm: the reasons say why nothing was. Where something was left untried
+                // it is what a dependency answers, whose building ran out.
                 case GenerationObligation.Replacement q -> answers.add(
                         new GenerationAnswer.Replacement(q, new ReplacementDisposition.NoneFound(
-                                ReplacementDisposition.Ended.NOTHING_WAS_COMPOSED)));
+                                why == Generator.UnresolvedCombination.Reason
+                                                .THE_SEARCH_LEFT_SOMETHING_UNTRIED
+                                        ? ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK
+                                        : ReplacementDisposition.Ended.NOTHING_WAS_COMPOSED)));
             }
         }
         return new FillResult(new LinkedHashMap<>(), List.of(), reasons,
@@ -361,15 +365,17 @@ public record FillResult(SequencedMap<RowId, FilledRow> composed,
     }
 
     /**
-     * This answer, as one that also met {@code figures} on the way: where the runs it joins were
-     * not every run there was to make, and a figure is why the rest were not made.
+     * This answer, as one that also met {@code left} on the way: where the runs it joins were
+     * not every run there was to make, and a figure is why the rest were not made, or that what
+     * they would have stood a dependency in with was not built for want of room.
      *
      * <p>Said as what was met and never as a word of its own. A run that was not made has nothing
      * to say about the model, so it is no run beside the ones that were — a word of its own beside
      * theirs would be two answers about one class, which is what the runs of a plan are held to not
      * giving ({@link ClassDisposition#acrossRuns}). What a figure stopped is what every run's
      * answer adds up as it goes, and the answer's word is then the figure's
-     * ({@link CameToNothing#alsoMet}).
+     * ({@link CameToNothing#alsoMet}), or the one for something left untried where no figure is why
+     * ({@link CameToNothing#leavingSomeUnbuilt}).
      *
      * <p><b>Except where the runs made settled the obligation.</b> A row answers it, and the runs
      * not made could only have found another. And a class's answer is the one every run gives —
@@ -382,24 +388,23 @@ public record FillResult(SequencedMap<RowId, FilledRow> composed,
      * not made looked nowhere. What the plan's obligations came to is the discharge, which this
      * changes.
      */
-    public FillResult alsoMet(Set<CompositionBudget> figures) {
-        if (figures.isEmpty()) {
+    public FillResult alsoMet(LeftUndone left) {
+        if (left.nothing()) {
             return this;
         }
-        CompositionShortfall met = CompositionShortfall.of(figures);
         List<GenerationAnswer> answers = new ArrayList<>();
         for (GenerationAnswer answer : discharge.answers().values()) {
             answers.add(switch (answer) {
                 case GenerationAnswer.Class(var q, var disposition) ->
-                        new GenerationAnswer.Class(q, alsoMet(disposition, met));
+                        new GenerationAnswer.Class(q, alsoMet(disposition, left));
                 case GenerationAnswer.Pair(var q, var disposition) ->
-                        new GenerationAnswer.Pair(q, alsoMet(disposition, met));
+                        new GenerationAnswer.Pair(q, alsoMet(disposition, left));
                 case GenerationAnswer.Meeting(var q, var disposition) ->
-                        new GenerationAnswer.Meeting(q, alsoMet(disposition, met));
+                        new GenerationAnswer.Meeting(q, alsoMet(disposition, left));
                 case GenerationAnswer.Arm(var q, var disposition) ->
                         new GenerationAnswer.Arm(q, switch (disposition) {
                             case ArmDisposition.Unresolved(var why) -> new ArmDisposition.Unresolved(
-                                    why.stream().map(each -> each.alsoMet(met)).toList());
+                                    why.stream().map(each -> alsoMet(each, left)).toList());
                             // A row, or what the reading says of the ways into the arm, which no
                             // run made or not made changes.
                             case ArmDisposition.Built _, ArmDisposition.NoWayIn _ -> disposition;
@@ -408,7 +413,7 @@ public record FillResult(SequencedMap<RowId, FilledRow> composed,
                         new GenerationAnswer.Replacement(q,
                                 disposition instanceof ReplacementDisposition.NoneFound
                                         ? ReplacementDisposition.together(disposition,
-                                                noneComposedAt(met))
+                                                endedAt(left))
                                         : disposition);
             });
         }
@@ -417,10 +422,27 @@ public record FillResult(SequencedMap<RowId, FilledRow> composed,
     }
 
     private static ClassDisposition alsoMet(ClassDisposition disposition,
-                                            CompositionShortfall met) {
+                                            LeftUndone left) {
         return disposition instanceof ClassDisposition.Unresolved(var came)
                 && !came.proves()
-                ? new ClassDisposition.Unresolved(came.alsoMet(met)) : disposition;
+                ? new ClassDisposition.Unresolved(alsoMet(came, left)) : disposition;
+    }
+
+    private static CameToNothing alsoMet(CameToNothing came, LeftUndone left) {
+        CameToNothing met = came.alsoMet(CompositionShortfall.of(left.figures()));
+        return left.aBuildRanOut() ? met.leavingSomeUnbuilt() : met;
+    }
+
+    /** The ways a search for a rewrite ended in that {@code left} is, which is some of them. */
+    private static ReplacementDisposition endedAt(LeftUndone left) {
+        ReplacementDisposition ranOut = new ReplacementDisposition.NoneFound(
+                ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK);
+        if (left.figures().isEmpty()) {
+            return ranOut;
+        }
+        ReplacementDisposition stopped =
+                noneComposedAt(CompositionShortfall.of(left.figures()));
+        return left.aBuildRanOut() ? ReplacementDisposition.together(stopped, ranOut) : stopped;
     }
 
     /**

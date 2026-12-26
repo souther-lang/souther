@@ -36,7 +36,8 @@ final class HandedOn {
         /** What stands at each position handed on, and what each container read holds. */
         record Values(ValuesHandedOn at) implements Came {}
 
-        /** The value stands, and what is to be handed on out of it is nothing this can write. */
+        /** The value was not refused, and what is to be handed on out of it is nothing this can
+         *  write: building it ran out, or it stands and what is there has no writing. */
         record NotWritable(SearchMessage why) implements Came {}
     }
 
@@ -53,6 +54,8 @@ final class HandedOn {
                    RuleReadingContext reading) {
         return switch (built) {
             case Generator.CandidateCheck.Built.Refused(SearchMessage why) -> new Came.Refused(why);
+            case Generator.CandidateCheck.Built.RanOut _ ->
+                    new Came.NotWritable(new SearchMessage.BuildingTheValueRanOut());
             case Generator.CandidateCheck.Built.Value(var observed) ->
                     switch (ObservedFixtures.handedOn(inputs, observed, read, written, reading)) {
                         case ObservedFixtures.Writing.Written<ValuesHandedOn>(var at) ->

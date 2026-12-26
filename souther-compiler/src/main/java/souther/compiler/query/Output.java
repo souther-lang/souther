@@ -7,7 +7,9 @@ import souther.compiler.observe.Expectation;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.RowOutcome;
 import souther.compiler.observe.RowStatement;
+import souther.compiler.observe.Shortage;
 import souther.compiler.observe.StoodIn;
+import souther.compiler.observe.WaitShown;
 import souther.compiler.observe.WrittenStatements;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.ArmObservation;
@@ -63,6 +65,7 @@ import souther.compiler.types.ValueName;
 import souther.exact.ExactDecimals;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1071,29 +1074,32 @@ public final class Output {
 
         /** One fake that could not be read: the caret on the behavior it names, and what stopped. */
         private static Diagnostic unread(WrittenStatements.UnreadFake f) {
-            // Which of the three it was travels into the message, because what to do about them
-            // differs — and one of them is not about the model at all.
-            WrittenStatements.Unread why = f.why();
-            Diagnostic.Builder said = Diagnostic.at(f.at())
-                    .say(why.isDepth()
-                            ? new ExampleMessage.NotComparedTheTableReachedItsDepthLimit(
-                                    f.target(), why.limitShown())
-                            : why.isSteps()
-                                    ? new ExampleMessage.NotComparedTheTableSpentItsSteps(
-                                            f.target(), why.limitShown())
-                                    : why.isStack()
-                                            ? new ExampleMessage.NotComparedTheTableRanOutOfStack(
-                                                    f.target(), why.limitShown())
-                                            : new ExampleMessage.NotComparedTheTableDidNotAnswer(
-                                                    f.target(), why.limitShown()));
-            return (why.isDepth()
-                    ? said.hint(new ExampleMessage.TheTableComparedRecursesTooDeeply(f.target()))
-                    : why.isSteps()
-                    ? said.hint(new ExampleMessage.TheTableComparedGoesRoundTooManyTimes(f.target()))
-                    : why.isStack()
-                    ? said.hint(new ExampleMessage.TheStackGotThereFirstWhenComparing(f.target()))
-                    : said.hint(new ExampleMessage.NotAnsweringIsNotTwoAnswers(f.target())))
-                    .build();
+            // Which it was travels into the message, because what to do about them differs — and one
+            // of them is not about the model at all.
+            Diagnostic.Builder said = Diagnostic.at(f.at());
+            String target = f.target();
+            return (switch (f.why()) {
+                case WrittenStatements.Unread.DidNotAnswer(Duration within) -> said
+                        .say(new ExampleMessage.NotComparedTheTableDidNotAnswer(target,
+                                WaitShown.of(within)))
+                        .hint(new ExampleMessage.NotAnsweringIsNotTwoAnswers(target));
+                case WrittenStatements.Unread.CameShort(Shortage of, String shown) -> switch (of) {
+                    case STEPS -> said
+                            .say(new ExampleMessage.NotComparedTheTableSpentItsSteps(target, shown))
+                            .hint(new ExampleMessage.TheTableComparedGoesRoundTooManyTimes(target));
+                    case DEPTH -> said
+                            .say(new ExampleMessage.NotComparedTheTableReachedItsDepthLimit(target,
+                                    shown))
+                            .hint(new ExampleMessage.TheTableComparedRecursesTooDeeply(target));
+                    case STACK -> said
+                            .say(new ExampleMessage.NotComparedTheTableRanOutOfStack(target, shown))
+                            .hint(new ExampleMessage.TheStackGotThereFirstWhenComparing(target));
+                    case ROOM -> said
+                            .say(new ExampleMessage.NotComparedTheTableHadNoRoomForANumber(target,
+                                    shown))
+                            .hint(new ExampleMessage.TheTableNeedsANumberThatFits());
+                };
+            }).build();
         }
 
         /** One disagreement: the caret on the recorded row, a second region on the stand-in in

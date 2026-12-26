@@ -6,6 +6,7 @@ import souther.compiler.check.ResolvedSymbols;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.Symbols;
 import souther.compiler.check.TheCompilationsSources;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.partition.Allowances;
 import souther.compiler.revision.StoreWork;
 import souther.compiler.source.SourceId;
@@ -531,6 +532,8 @@ public final class Db implements StoreWork {
             answer = key.compute(this);
         } catch (RuntimeException failed) {
             throw thrownThrough(failed, key);
+        } catch (GeneratedClassDefect failed) {
+            throw thrownThrough(failed, key);
         } finally {
             told.finished(key);
             // In the order they were read, so a caller walking the graph for reports meets them in
@@ -760,7 +763,7 @@ public final class Db implements StoreWork {
      * <p>Out of the walk that answers, which every question goes through: what only a failure needs
      * is kept from the size of what every answer runs.
      */
-    private RuntimeException thrownThrough(RuntimeException failed, Key<?> key) {
+    private <F extends Throwable> F thrownThrough(F failed, Key<?> key) throws F {
         if (failed instanceof CompileException) {
             return failed;
         }

@@ -425,12 +425,10 @@ public final class ReachWitnesses {
         }
         for (List<RowSearch.Built> row : RowSearch.rowsOf(each, stopped)) {
             List<FixtureTemplate> fixtures = row.stream().map(RowSearch.Built::fixture).toList();
-            RowSearch.Run ran = running.run(fixtures);
-            if (ran.getsThere()) {
+            if (running.run(fixtures).getsThere(stopped, runs)) {
                 return new Sought(Optional.of(new Witness(fixtures,
                         row.stream().map(RowSearch.Built::value).toList())), Set.of(), Set.of());
             }
-            ran.stopped().ifPresent(runs::add);
         }
         return new Sought(Optional.empty(), stopped, runs);
     }

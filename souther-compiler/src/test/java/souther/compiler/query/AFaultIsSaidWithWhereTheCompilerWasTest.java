@@ -10,6 +10,7 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Placement;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.ModuleMessage;
+import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.inputs.AnInputRead;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.reading.WhatABodyStates;
@@ -118,6 +119,21 @@ class AFaultIsSaidWithWhereTheCompilerWasTest {
             return "";
         }));
         assertTrue(said.contains("a fault; in the body written at demo.sou:4:"), said);
+    }
+
+    /** What this compile generated being wrong is a fault of the compiler as any other is, for all
+     *  that it is no {@link RuntimeException}: both the work and the question say where it was. */
+    @Test
+    void generatedCodeBeingWrongIsSaidWhereItWasToo() {
+        GeneratedClassDefect fault = new GeneratedClassDefect("a class", null);
+        Reading reading = new Reading(analysis().writtenAt(), "defect", _ -> {
+            throw fault;
+        });
+        assertSame(fault, assertThrows(GeneratedClassDefect.class, () -> COMPILED.db().ask(
+                new Asking("demo", null, "defect",
+                        db -> db.readings().revision().settled(reading)))));
+        String said = Why.whole(fault);
+        assertTrue(said.contains("; in the body written at demo.sou:4:"), said);
     }
 
     /** The innermost place is kept, whichever kind each place is. */

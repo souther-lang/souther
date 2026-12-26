@@ -1,7 +1,9 @@
 package souther.compiler.examples;
 
 import souther.compiler.evaluate.EvaluationContext;
-import souther.compiler.generated.GeneratedLinkage;
+import souther.compiler.evaluate.GeneratedCodeEnding;
+
+import java.lang.reflect.InvocationTargetException;
 
 /**
  * Whose classes a live value is of, which decides what it means when reading one of its members
@@ -29,19 +31,38 @@ final class ValueOwnership {
     }
 
     /**
-     * Returns where the failure of reading a member of {@code live} says only that the member could
-     * not be read, and otherwise raises what it says.
+     * What {@code member} reads of {@code live}.
      *
-     * <p>A stop is raised, since the value was fine and the evaluation ran out. So is a defect that
-     * something below already found, wherever it was wrapped. And so is a link failure in a value
-     * of this compile's own classes. A link failure in a value of any other class returns, which is
-     * a member that cannot be read.
+     * <p>The one way generated code is called where whose it is turns on the value. Code known to be
+     * this compile's own is called through {@link InvocationFailure#calling}.
+     *
+     * <p>What it ends with that is about neither the value nor its classes is raised ({@link
+     * EvaluationContext#passOn}). And in a value of this compile's own classes so is a member that is
+     * not there or cannot be called, and one that ended with anything a program cannot end with.
+     *
+     * @throws NotRead where all the failure says is that this member of this value cannot be read
      */
-    void readFailed(Object live, Throwable failure) {
-        EvaluationContext.rethrowIfOverspent(failure);
-        GeneratedLinkage.rethrowClassified(failure);
-        if (own != null && live.getClass().getClassLoader() == own) {
-            GeneratedLinkage.rejectDefect(failure);
+    Object read(Object live, InvocationFailure.Call member) throws NotRead {
+        try {
+            return member.make();
+        } catch (ReflectiveOperationException | RuntimeException | Error failure) {
+            EvaluationContext.passOn(failure);
+            if (own != null && live.getClass().getClassLoader() == own) {
+                GeneratedCodeEnding.rejectDefect(failure);
+            }
+            throw new NotRead((failure instanceof InvocationTargetException call
+                    && call.getCause() != null) ? call.getCause() : failure);
+        }
+    }
+
+    /** A member of a value could not be read. Its cause is why: that the member is not there, or
+     *  what it ended with. */
+    static final class NotRead extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        private NotRead(Throwable why) {
+            super(why);
         }
     }
 }

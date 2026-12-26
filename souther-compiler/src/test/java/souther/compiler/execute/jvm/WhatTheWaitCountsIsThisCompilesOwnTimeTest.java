@@ -22,6 +22,7 @@ import java.util.concurrent.locks.Condition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The wait a run is held to is spent by this compile and by nothing else.
@@ -315,10 +316,7 @@ class WhatTheWaitCountsIsThisCompilesOwnTimeTest {
     void aRowsWorkerDoesNotStartASecondRun() {
         Deadline deadline = JvmDeadlines.of(Duration.ofSeconds(30));
 
-        Deadline.Outcome<Object> came = deadline.given(WORK,
-                () -> deadline.given(WORK, () -> "a run within a run"));
-
-        assertInstanceOf(IllegalStateException.class,
-                assertInstanceOf(Deadline.Outcome.Threw.class, came).cause());
+        assertThrows(IllegalStateException.class, () -> deadline.given(WORK,
+                () -> deadline.given(WORK, () -> "a run within a run")));
     }
 }

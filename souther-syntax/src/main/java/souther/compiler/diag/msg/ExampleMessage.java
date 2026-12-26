@@ -270,8 +270,7 @@ public sealed interface ExampleMessage extends Message {
 
     /** The JVM stack ran out before the depth limit did. */
     @Code(DiagnosticCode.E1924)
-    record TheStackRanOutBeforeTheDepthLimit(String stack, String limit)
-            implements ExampleMessage, Reported {}
+    record TheStackRanOutBeforeTheDepthLimit(String limit) implements ExampleMessage, Reported {}
 
     /** What to do about it. */
     record TheDepthLimitIsWhatShouldStopIt() implements ExampleMessage, Supporting {}
@@ -738,6 +737,10 @@ public sealed interface ExampleMessage extends Message {
     @Code(DiagnosticCode.E1921)
     record TheTableRanOutOfStack(String fake, String limit) implements ExampleMessage, Reported {}
 
+    /** Building the fake's table came to a number there was no room to write. */
+    @Code(DiagnosticCode.E1921)
+    record TheTableHadNoRoomForANumber(String fake, String what) implements ExampleMessage, Reported {}
+
     /** Building the fake's table did not answer in time. */
     @Code(DiagnosticCode.E1921)
     record TheTableDidNotAnswer(String fake, String within) implements ExampleMessage, Reported {}
@@ -750,6 +753,9 @@ public sealed interface ExampleMessage extends Message {
 
     /** What a table that overran the stack says. */
     record TheStackGotThereFirst(String fake) implements ExampleMessage, Supporting {}
+
+    /** What to write in a table there was no room for, wherever it was being built. */
+    record TheTableNeedsANumberThatFits() implements ExampleMessage, Supporting {}
 
     /** What a table that did not answer says. */
     record TheTableNotAnsweringIsNotTheTableBeingWrong(String fake) implements ExampleMessage, Supporting {}
@@ -767,6 +773,11 @@ public sealed interface ExampleMessage extends Message {
     /** The same, out of stack. */
     @Code(DiagnosticCode.E1920)
     record NotComparedTheTableRanOutOfStack(String behavior, String limit)
+            implements ExampleMessage, Reported {}
+
+    /** The same, at a number there was no room to write. */
+    @Code(DiagnosticCode.E1920)
+    record NotComparedTheTableHadNoRoomForANumber(String behavior, String what)
             implements ExampleMessage, Reported {}
 
     /** The same, unanswered. */

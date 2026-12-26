@@ -17,7 +17,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -43,7 +42,9 @@ public final class RowSearch {
 
     private RowSearch() {}
 
-    /** What the boundary builds of one input at a parameter, or empty where it refuses it. */
+    /** What the boundary builds of one input at a parameter, or empty where nothing was built: it
+     *  refused the input, or building it ran out. Which is not said, since a search that found no
+     *  row says nothing of what the values it went without are. */
     public interface Building {
         Optional<ObservedValue> build(int parameter, FixtureTemplate fixture);
     }
@@ -57,24 +58,37 @@ public final class RowSearch {
     /**
      * What one run came to.
      *
-     * <p>Two facts and not one, since a run that answered somewhere else and a run that stopped are
-     * both no witness, and only the second is an input the model has not decided about.
-     *
-     * @param getsThere whether it answered, going through the comparison
-     * @param stopped   where it stopped without answering, where it did; none where it answered
+     * <p>Only one that answered going through the comparison is a witness. The others are told apart
+     * for what a search that found none says: one that stopped is an input the model has not decided
+     * about, and one that ran out at a figure may be the witness where the figure is raised.
      */
-    public record Run(boolean getsThere, Optional<WhereARunStopped> stopped) {
+    public sealed interface Run {
 
-        /** A run that answered, or one nothing ran, which stopped nowhere. */
-        public static Run stoppedNowhere(boolean getsThere) {
-            return new Run(getsThere, Optional.empty());
-        }
+        /** It answered, going through the comparison or not. */
+        record Answered(boolean getsThere) implements Run {}
 
-        public Run {
-            Objects.requireNonNull(stopped, "a run stopped somewhere or nowhere");
-            if (getsThere && stopped.isPresent()) {
-                throw new IllegalArgumentException("a run that answered did not stop: " + stopped);
-            }
+        /** It did not answer, and where it stopped; nowhere where nothing ran it. */
+        record Stopped(Optional<WhereARunStopped> at) implements Run {}
+
+        /** It ran out, at the figure it went past where there is one. */
+        record RanOut(Optional<Figure> at) implements Run {}
+
+        /**
+         * Whether this is a witness, with what kept it from being one said to {@code figures} and
+         * {@code stops}.
+         */
+        default boolean getsThere(Set<Figure> figures, Set<WhereARunStopped> stops) {
+            return switch (this) {
+                case Answered(boolean there) -> there;
+                case Stopped(var at) -> {
+                    at.ifPresent(stops::add);
+                    yield false;
+                }
+                case RanOut(var at) -> {
+                    at.ifPresent(figures::add);
+                    yield false;
+                }
+            };
         }
     }
 

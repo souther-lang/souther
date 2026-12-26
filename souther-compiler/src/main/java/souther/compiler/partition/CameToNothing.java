@@ -82,6 +82,19 @@ public record CameToNothing(Generator.UnresolvedCombination why, CompositionShor
     }
 
     /**
+     * This, beside values the search did not come to for want of room to build them: the word for a
+     * search that left something untried, unless a figure's word already says so. What it came to is
+     * over less than there was, and is no proof.
+     */
+    public CameToNothing leavingSomeUnbuilt() {
+        return met.figures().isEmpty()
+                ? new CameToNothing(new Generator.UnresolvedCombination(why.classes(),
+                        Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED,
+                        why.detail(), why.told(), why.beside()), met, planCut)
+                : this;
+    }
+
+    /**
      * These as the answers they are: each word once, with what every search that came back with it
      * met added up under it.
      *

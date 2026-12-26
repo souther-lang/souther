@@ -2,6 +2,7 @@ package souther.compiler.execute.jvm;
 
 import souther.compiler.codegen.Backend;
 import souther.compiler.evaluate.EvaluationContext;
+import souther.compiler.evaluate.RanShort;
 import souther.compiler.execute.ConstantConstruction;
 import souther.compiler.execute.ConstantOutcome;
 import souther.compiler.execute.EvaluationPolicy;
@@ -13,13 +14,14 @@ import souther.compiler.examples.Deadline;
 import souther.compiler.examples.ExampleStatements;
 import souther.compiler.examples.FixtureReader;
 import souther.compiler.examples.ExampleVerifier;
+import souther.compiler.examples.InvocationFailure;
 import souther.compiler.examples.RowTrial;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.ExampleExecution;
 import souther.compiler.execute.RowTrials;
-import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.RowRun;
@@ -29,7 +31,6 @@ import souther.compiler.source.SourceId;
 import souther.runtime.ConstraintViolation;
 import souther.runtime.InvariantFailure;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -174,24 +175,40 @@ public final class JvmProgramExecution implements ProgramExecution {
         if (loader == null) {
             return new ConstantOutcome.NotEvaluatedHere();
         }
-        Class<?> ctfe;
+        // Not this compiler failing to say something. Where the check cannot be run here the
+        // language leaves the construction to the check that runs when the program does, which is
+        // ADR-0032's own degradation and one of the three answers.
+        return holds(loader, Backend.invariantCheck(), written)
+                .<ConstantOutcome>map(held -> held ? new ConstantOutcome.Holds()
+                        : new ConstantOutcome.Violates(failingClause(loader, written)))
+                .orElseGet(ConstantOutcome.NotEvaluatedHere::new);
+    }
+
+    /**
+     * What the generated check {@code named} says of the constant, or none where it cannot be run
+     * here: it is not among the classes, it aborted or came short, or there is no runtime.
+     */
+    private static Optional<Boolean> holds(ClassLoader loader, String named,
+                                           ConstantConstruction written) {
+        GeneratedClass.Ctfe checks =
+                new GeneratedClass.Ctfe(new GeneratedClass.Value(written.type()));
         try {
-            ctfe = Class.forName(SoutherJvmAbi.nameOf(new GeneratedClass.Ctfe(
-                    new GeneratedClass.Value(written.type()))).binaryName(), true, loader);
-            if ((boolean) ctfe.getMethod(Backend.invariantCheck(), parameterOf(written.value()))
-                    .invoke(null, argumentOf(written.value()))) {
-                return new ConstantOutcome.Holds();
-            }
-        } catch (ReflectiveOperationException | LinkageError e) {
-            // Not this compiler failing to say something. Where the check cannot be run here the
-            // language leaves the construction to the check that runs when the program does, which
-            // is ADR-0032's own degradation and one of the three answers. A check that was
-            // generated wrongly is this compiler failing and is not left to the program, and it
-            // arrives wrapped where the call reached it.
-            GeneratedLinkage.rejectDefect(e);
-            return new ConstantOutcome.NotEvaluatedHere();
+            return Optional.ofNullable((Boolean) InvocationFailure.calling(named, () -> {
+                Method check;
+                try {
+                    check = GeneratedClasses.load(loader, checks)
+                            .getMethod(named, parameterOf(written.value()));
+                } catch (ClassNotFoundException | NoSuchMethodException _) {
+                    return null;
+                }
+                return check.invoke(null, argumentOf(written.value()));
+            }));
+        } catch (InvocationFailure | RanShort _) {
+            return Optional.empty();
+        } catch (LinkageError e) {
+            EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(e);
+            return Optional.empty();
         }
-        return new ConstantOutcome.Violates(failingClause(ctfe, written));
     }
 
     @Override
@@ -228,38 +245,43 @@ public final class JvmProgramExecution implements ProgramExecution {
      *
      * <p>Only a broken invariant is a violation. The carrier the abort leaves by is one class for
      * every constraint of the language's, so what a value that ended is told apart by is the failure
-     * it carries and not its class.
+     * it carries and not its class. Any other end, and one that came short, leave the value to the
+     * program that builds it.
      */
     private static ConstantOutcome building(String module, ValueBuild.Step value, Object[] handed,
                                             ClassLoader loader, Deadline deadline,
                                             EvaluationPolicy policy, Map<String, Object> built) {
-        Deadline.Outcome<Object> ran = deadline.given(
-                new Deadline.Work.Value(value.name(), value.pos()), () -> {
-                    EvaluationContext.begin(policy.stepLimit(), policy.recursionDepthLimit());
-                    try {
-                        return invoked(module, value.name(), handed, loader);
-                    } finally {
-                        EvaluationContext.end();
-                    }
-                });
-        return switch (ran) {
-            case Deadline.Outcome.Finished<Object>(Object made) -> {
-                built.put(value.name(), made);
-                yield new ConstantOutcome.Holds();
-            }
-            case Deadline.Outcome.Overran<Object>(Runnable abandon) -> {
-                abandon.run();
-                yield new ConstantOutcome.NotEvaluatedHere();
-            }
-            case Deadline.Outcome.Threw<Object>(Throwable cause) -> {
-                Throwable ended = cause instanceof InvocationTargetException call
-                        && call.getCause() != null ? call.getCause() : cause;
-                yield ended instanceof ConstraintViolation violation
-                        && violation.failure() instanceof InvariantFailure broken
-                        ? new ConstantOutcome.Violates(Optional.ofNullable(broken.clause()))
-                        : new ConstantOutcome.NotEvaluatedHere();
-            }
-        };
+        try {
+            Deadline.Outcome<Object> ran = deadline.given(
+                    new Deadline.Work.Value(value.name(), value.pos()), () -> {
+                        EvaluationContext.begin(policy.stepLimit(), policy.recursionDepthLimit());
+                        try {
+                            return InvocationFailure.calling(value.name(),
+                                    () -> invoked(module, value.name(), handed, loader));
+                        } finally {
+                            EvaluationContext.end();
+                        }
+                    });
+            return switch (ran) {
+                case Deadline.Outcome.Finished<Object>(Object made) -> {
+                    built.put(value.name(), made);
+                    yield new ConstantOutcome.Holds();
+                }
+                case Deadline.Outcome.Overran<Object>(Runnable abandon) -> {
+                    abandon.run();
+                    yield new ConstantOutcome.NotEvaluatedHere();
+                }
+                case Deadline.Outcome.CameShort<Object> _ -> new ConstantOutcome.NotEvaluatedHere();
+            };
+        } catch (InvocationFailure ended) {
+            return ended.getCause() instanceof ConstraintViolation violation
+                    && violation.failure() instanceof InvariantFailure broken
+                    ? new ConstantOutcome.Violates(Optional.ofNullable(broken.clause()))
+                    : new ConstantOutcome.NotEvaluatedHere();
+        } catch (LinkageError e) {
+            EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(e);
+            return new ConstantOutcome.NotEvaluatedHere();
+        }
     }
 
     /** The value as the method the module emits for it answers it, given what it is handed. */
@@ -282,17 +304,16 @@ public final class JvmProgramExecution implements ProgramExecution {
      * one a construction at run time would report: that construction refines the same checks in the
      * same order and stops at the first that does not hold.
      */
-    private static Optional<String> failingClause(Class<?> ctfe, ConstantConstruction written) {
+    private static Optional<String> failingClause(ClassLoader loader,
+                                                  ConstantConstruction written) {
         List<ConstantConstruction.Clause> clauses = written.clauses();
         for (int i = 0; i < clauses.size(); i++) {
-            try {
-                if (!(boolean) ctfe.getMethod(Backend.clauseCheck(i), parameterOf(written.value()))
-                        .invoke(null, argumentOf(written.value()))) {
-                    return clauses.get(i).name();
-                }
-            } catch (ReflectiveOperationException | LinkageError e) {
-                GeneratedLinkage.rejectDefect(e);
+            Optional<Boolean> held = holds(loader, Backend.clauseCheck(i), written);
+            if (held.isEmpty()) {
                 return Optional.empty();
+            }
+            if (!held.get()) {
+                return clauses.get(i).name();
             }
         }
         return Optional.empty();

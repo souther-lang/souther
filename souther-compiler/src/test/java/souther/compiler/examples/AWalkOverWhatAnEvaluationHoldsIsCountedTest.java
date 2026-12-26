@@ -2,14 +2,18 @@ package souther.compiler.examples;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.evaluate.EvaluationContext;
-import souther.compiler.evaluate.StepLimitExceeded;
+import souther.compiler.evaluate.RanShort;
+import souther.compiler.observe.Shortage;
+import souther.runtime.OutOfRoom;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -56,24 +60,24 @@ class AWalkOverWhatAnEvaluationHoldsIsCountedTest {
     void whatIsPaidForStopsWhereTheBudgetRunsOut() {
         EvaluationContext.begin(1_000, 100);
         try {
-            assertThrows(StepLimitExceeded.class,
-                    () -> PaidForBeforeItIsWalked.payFor(deepAndWide(), ValueOwnership.none()));
+            assertEquals(Shortage.STEPS, assertThrows(RanShort.class,
+                    () -> PaidForBeforeItIsWalked.payFor(deepAndWide(), ValueOwnership.none())).of());
         } finally {
             EvaluationContext.end();
         }
     }
 
-    /** A stop thrown inside code reached reflectively arrives wrapped, and is found inside. */
+    /** The stack and the platform's room end the code in words of their own and say the same thing
+     *  the counted points do, whatever stands between them and the catch. */
     @Test
-    void aStopIsFoundInsideWhatWrapsIt() throws NoSuchMethodException {
-        Runnable stopping = () -> {
-            throw StepLimitExceeded.INSTANCE;
-        };
-        InvocationTargetException wrapped = assertThrows(InvocationTargetException.class,
-                () -> Runnable.class.getMethod("run").invoke(stopping));
-        assertSame(StepLimitExceeded.INSTANCE, EvaluationContext.overspent(wrapped));
-        assertSame(StepLimitExceeded.INSTANCE,
-                EvaluationContext.overspent(new IllegalStateException("reported", wrapped)));
-        assertNull(EvaluationContext.overspent(new IllegalStateException("not a stop")));
+    void aStopIsFoundInsideWhatWrapsIt() {
+        Map.of(new StackOverflowError(), Shortage.STACK, new OutOfRoom("a number"), Shortage.ROOM)
+                .forEach((ended, of) -> {
+                    Throwable wrapped = new IllegalStateException("reported",
+                            new InvocationTargetException(ended));
+                    assertEquals(of, assertInstanceOf(RanShort.class,
+                            EvaluationContext.stopped(wrapped)).of());
+                });
+        assertNull(EvaluationContext.stopped(new IllegalStateException("not a stop")));
     }
 }

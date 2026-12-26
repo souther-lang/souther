@@ -183,22 +183,20 @@ final class NeutralForm {
      * package-private, so the declared method is taken and opened, as a codec is. */
     private Object field(Object live, String name, String what) {
         try {
-            return GeneratedClasses.accessor(live.getClass(), name).invoke(live);
-        } catch (ReflectiveOperationException | LinkageError e) {
-            ownership.readFailed(live, e);
+            return ownership.read(live,
+                    () -> GeneratedClasses.accessor(live.getClass(), name).invoke(live));
+        } catch (ValueOwnership.NotRead e) {
             throw new FixtureException(what + " cannot be read back as a fixture: "
-                    + unreadable(live, name, e));
+                    + unreadable(live, name, e.getCause()));
         }
     }
 
     /** Why a member of a live value could not be read: it is not there, or it was and ended in
      *  a failure of its own. */
-    private static String unreadable(Object live, String name, Throwable failure) {
-        if (failure instanceof NoSuchMethodException) {
+    private static String unreadable(Object live, String name, Throwable ended) {
+        if (ended instanceof NoSuchMethodException) {
             return "`" + simpleName(live) + "` has no `" + name + "` to read";
         }
-        Throwable ended = failure instanceof java.lang.reflect.InvocationTargetException call
-                && call.getCause() != null ? call.getCause() : failure;
         return "`" + name + "` of `" + simpleName(live) + "` could not be read: " + ended;
     }
 
@@ -367,6 +365,11 @@ final class NeutralForm {
                         instanceof Boundary.Representation.Enumeration;
     }
 
+    /** Whether the decoder of {@code name} is handed an object ({@link Boundary#readsAnObject}). */
+    boolean readsAnObject(TypeSymbol name) {
+        return Boundary.readsAnObject(symbols.declaredNode(name), kinds, sums);
+    }
+
     /** Every field a value of {@code typeName} holds, in the order it is laid out. */
     Map<String, Type> fieldTypes(TypeSymbol typeName) {
         return fields.of(typeName);
@@ -503,13 +506,14 @@ final class NeutralForm {
             return live;
         }
         try {
-            java.lang.reflect.Method accessor = live.getClass().getDeclaredMethod("value");
-            accessor.setAccessible(true);
-            return accessor.invoke(live);
-        } catch (ReflectiveOperationException | LinkageError e) {
-            ownership.readFailed(live, e);
+            return ownership.read(live, () -> {
+                java.lang.reflect.Method accessor = live.getClass().getDeclaredMethod("value");
+                accessor.setAccessible(true);
+                return accessor.invoke(live);
+            });
+        } catch (ValueOwnership.NotRead e) {
             throw new FixtureException("an optional's value cannot be read back: "
-                    + unreadable(live, "value", e));
+                    + unreadable(live, "value", e.getCause()));
         }
     }
 

@@ -14,8 +14,8 @@ import java.util.Optional;
  * names the same few stated values in every candidate it takes.
  *
  * <p>A template nothing built, or whose build cannot be written out, means its own spelling, so a
- * value that could not be read is never taken for another. That is remembered too: the build is
- * the run's own answer and asking again would give it again.
+ * value that could not be read is never taken for another. That is remembered too, except where the
+ * build ran out: what it says is how far that build got, and asked again it may give the value.
  *
  * <p>Only the templates this search writes against a value the module states are given a meaning
  * here. Every other template means its own spelling, which is the spelling the generator wrote it
@@ -45,16 +45,19 @@ final class WrittenOut {
         if (check == null) {
             return template;
         }
-        return meant.computeIfAbsent(new At(parameter, template.text()),
-                        _ -> writtenOut(parameter, template))
-                .map(template::meaningAs).orElse(template);
-    }
-
-    private Optional<String> writtenOut(int parameter, FixtureTemplate template) {
-        return check.build(parameter, template)
-                instanceof Generator.CandidateCheck.Built.Value(var value)
-                ? SeedFixtures.written(value, subject.types().get(parameter), subject.ruleReading())
-                        .map(FixtureTemplate::text)
-                : Optional.empty();
+        At at = new At(parameter, template.text());
+        Optional<String> meaning = meant.get(at);
+        if (meaning == null) {
+            Generator.CandidateCheck.Built built = check.build(parameter, template);
+            if (built instanceof Generator.CandidateCheck.Built.RanOut) {
+                return template;
+            }
+            meaning = built instanceof Generator.CandidateCheck.Built.Value(var value)
+                    ? SeedFixtures.written(value, subject.types().get(parameter),
+                            subject.ruleReading()).map(FixtureTemplate::text)
+                    : Optional.empty();
+            meant.put(at, meaning);
+        }
+        return meaning.map(template::meaningAs).orElse(template);
     }
 }

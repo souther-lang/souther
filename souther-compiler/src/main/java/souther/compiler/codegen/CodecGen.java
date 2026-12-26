@@ -1039,12 +1039,7 @@ final class CodecGen {
     }
 
     private boolean isMapInputOf(Hir.Def def) {
-        if (def instanceof Hir.SumData sum) {
-            // an enumeration arrives as its case's name, a bare string (issue #161)
-            return !readsABareTag(sum);
-        }
-        return def instanceof Hir.Data data
-                && symbols.derived(data).decoder() instanceof Hir.ObjectDecoder;
+        return Boundary.readsAnObject(def, ctx.kinds, ctx.sums);
     }
 
     /** Pushes a Raoh leaf {@code Decoder} for a primitive value from the given source. */

@@ -285,7 +285,7 @@ public final class Analyzer {
         }
         SourceLayout lines = reading.laidOut();
 
-        try {
+        return Faults.answering(() -> {
             // The document compiles fully here, so its inline `example`s are evaluated every time its
             // diagnostics are asked, and a failing one (E1805) surfaces as an editor diagnostic. What
             // it imports is resolved like
@@ -296,12 +296,9 @@ public final class Analyzer {
             for (Located w : warnings) {
                 out.add(fromDiagnostic(text, lines, w.diagnostic()));
             }
-        } catch (CompileException e) {
-            out.addAll(fromCompile(text, lines, e));
-        } catch (RuntimeException | StackOverflowError e) {
-            out.add(internalError(lines.lines(), e));
-        }
-        return out;
+            return out;
+        }, e -> e instanceof CompileException said ? fromCompile(text, lines, said)
+                : List.of(internalError(lines.lines(), e)));
     }
 
     /**
@@ -333,8 +330,7 @@ public final class Analyzer {
     /**
      * A marker for the compiler answering with something that is not a diagnostic. Analysis must not
      * take the session with it, but staying silent is its own failure: the author is left looking at
-     * a file the editor calls clean. {@code StackOverflowError} is included deliberately — it is an
-     * {@code Error}, not a {@code RuntimeException}, and a deeply nested expression raises it.
+     * a file the editor calls clean. What counts as one is {@link Faults}'.
      */
     private LspDiagnostic internalError(LineIndex lines, Throwable t) {
         return new LspDiagnostic(range(lines, 0, 1), LspDiagnostic.ERROR, null,
@@ -374,17 +370,15 @@ public final class Analyzer {
             }
         }
 
-        Map<SourceId, List<Located>> byUri;
-        try {
-            byUri = compileOf(graph, compileSet, brokenModules).diagnostics();
-        } catch (RuntimeException | StackOverflowError e) {
-            // Which file broke the walk is not known here, so every file that entered the compile is
-            // marked. Silence would leave the whole workspace looking clean.
-            for (String uri : compileSet.keySet()) {
-                out.get(uri).add(internalError(readingOf(graph, uri).lines(), e));
-            }
-            return out;
-        }
+        Map<SourceId, List<Located>> byUri = Faults.answering(
+                () -> compileOf(graph, compileSet, brokenModules).diagnostics(), e -> {
+                    // Which file broke the walk is not known here, so every file that entered the
+                    // compile is marked. Silence would leave the whole workspace looking clean.
+                    for (String uri : compileSet.keySet()) {
+                        out.get(uri).add(internalError(readingOf(graph, uri).lines(), e));
+                    }
+                    return Map.of();
+                });
         SourceLayouts texts = textsOf(graph);
         for (Map.Entry<SourceId, List<Located>> e : byUri.entrySet()) {
             abandonment.stopIfAsked();   // between two files' markers, before this one is laid out
@@ -630,17 +624,15 @@ public final class Analyzer {
                           Runnable parsing) {
             parsing.run();
             LineIndex lines = new LineIndex(text);
-            try {
+            return Faults.answering(() -> {
                 CstParser.Result parsed = CstParser.parse(text);
                 return new Reading(text, document, keepsTheTree, parsed.root(), parsed.errors(),
                         null, AstBuilder.headerModuleName(parsed.root()), lines,
                         List.copyOf(outline.apply(parsed.root(), lines)),
                         keepsTheTree ? null : declarationsOf(parsed.root(), text),
                         keepsTheTree ? null : importedBy(parsed.root()), parsing);
-            } catch (RuntimeException | StackOverflowError e) {
-                return new Reading(text, document, keepsTheTree, null, List.of(), e, null, lines,
-                        List.of(), Map.of(), Map.of(), parsing);
-            }
+            }, e -> new Reading(text, document, keepsTheTree, null, List.of(), e, null, lines,
+                    List.of(), Map.of(), Map.of(), parsing));
         }
 
         /** The same text, as a document the editor has closed: everything but the tree and what
@@ -1116,19 +1108,17 @@ public final class Analyzer {
      */
     public List<CodeAction> codeActions(String uri, String text, Range requested,
                                         ModuleGraph graph) {
-        List<CodeAction> out = new ArrayList<>();
         Reading reading = readingOf(uri, text, graph.isOpen(uri));
         if (!reading.parses()) {
-            return Collections.unmodifiableList(out);   // a semantic answer needs a clean parse
+            return List.of();   // a semantic answer needs a clean parse
         }
-        try {
+        return Faults.answering(() -> {
+            List<CodeAction> out = new ArrayList<>();
             Compilation compilation = compileOf(graph);
             out.addAll(rowsToWrite(uri, text, reading, requested, graph, compilation));
             out.addAll(repairs(uri, requested, compilation));
-        } catch (RuntimeException | StackOverflowError _) {
-            return List.of();   // nothing to offer, which is an answer; the diagnose says what broke
-        }
-        return Collections.unmodifiableList(out);
+            return Collections.unmodifiableList(out);
+        }, _ -> List.of());   // nothing to offer, which is an answer; the diagnose says what broke
     }
 
     /**
@@ -1373,18 +1363,13 @@ public final class Analyzer {
     /** The document's canonical formatting (see {@link Formatter}), or empty when it has a syntax
      * error — the formatter re-derives layout from a clean parse, so a broken document is left as-is. */
     public Optional<String> format(String text) {
-        try {
+        // A document that cannot be walked is left alone. The reason it could not is already the
+        // author's to see, as a diagnostic; a failed format on top of it says nothing more.
+        return Faults.answering(() -> {
             Reading reading = readingOf(text);
-            if (!reading.parses()) {
-                return Optional.empty();
-            }
-            return Optional.of(Formatter.format(reading.root()));
-        } catch (RuntimeException | StackOverflowError _) {
-            // The one entry point here that answered a document it could not walk with an error
-            // reply rather than by leaving the document alone. The reason it could not is already
-            // the author's to see, as a diagnostic; a failed format on top of it says nothing more.
-            return Optional.empty();
-        }
+            return reading.parses() ? Optional.of(Formatter.format(reading.root()))
+                    : Optional.empty();
+        }, _ -> Optional.empty());
     }
 
     /**

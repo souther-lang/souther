@@ -190,8 +190,8 @@ class ACountIsWitnessedByARowTheBoundaryBuildsAndTheBehaviorAnswersTest {
                 .flatMap(List::stream)
                 .map(named -> named.rendered() + " " + (building.buildAlone(
                         typeOfTheTable(surface), FixtureTemplate.named(named,
-                                new FixtureReferenceOrigin(0)))
-                        instanceof BoundaryValues.OnItsOwn.Built ? "BUILT" : "REFUSED"))
+                                new FixtureReferenceOrigin(0))).orElseThrow()
+                        instanceof BoundaryValues.Built.Value ? "BUILT" : "REFUSED"))
                 .sorted().toList();
         assertEquals(List.of("broken REFUSED", "yenRates BUILT"), built);
     }

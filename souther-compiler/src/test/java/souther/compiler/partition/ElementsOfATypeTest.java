@@ -73,8 +73,9 @@ class ElementsOfATypeTest {
         }
 
         @Override
-        public Optional<ObservedValue> builtAlone(Type type, FixtureTemplate candidate) {
-            return read(candidate.text());
+        public Built buildAlone(Type type, FixtureTemplate candidate) {
+            return read(candidate.text()).<Built>map(Built.Value::new)
+                    .orElseGet(Built.NothingBuiltIt::new);
         }
 
         private Optional<ObservedValue> read(String text) {

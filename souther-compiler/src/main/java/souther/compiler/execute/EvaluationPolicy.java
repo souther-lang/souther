@@ -1,6 +1,11 @@
 package souther.compiler.execute;
 
+import souther.compiler.observe.Figure;
+import souther.compiler.observe.Shortage;
+import souther.compiler.observe.WorkFigure;
+
 import java.time.Duration;
+import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -145,6 +150,16 @@ public record EvaluationPolicy(long stepLimit, int recursionDepthLimit, Duration
         } catch (NumberFormatException _) {
             return fallback;
         }
+    }
+
+    /** The figure a run that came short of {@code of} was held to here. None for the stack and the
+     *  platform's room, which nothing here was compared against. */
+    public Optional<Figure> figureOf(Shortage of) {
+        return switch (of) {
+            case STEPS -> Optional.of(WorkFigure.EVALUATION_STEPS.at(stepLimit));
+            case DEPTH -> Optional.of(WorkFigure.RECURSION_DEPTH.at(recursionDepthLimit));
+            case STACK, ROOM -> Optional.empty();
+        };
     }
 
     /** The default, holding a row to {@code stepLimit} steps. */

@@ -39,6 +39,8 @@ public final class LookingForARow {
     private final Tries composedOnTheWay =
             new Tries(CompositionBudget.ASSIGNMENTS_ON_THE_WAY_COMPOSED_FOR.maximum());
 
+    private int buildsRanOut;
+
     /** Looking for a row under the figures as declared. */
     public LookingForARow() {
         this(CompositionBudget.SEARCHES_A_ROW_IS_COMPOSED_THROUGH.maximum());
@@ -51,7 +53,7 @@ public final class LookingForARow {
 
     /** Where the looking stands now, for asking afterwards what it left undone since. */
     public Mark from() {
-        return new Mark(searches.refusals(), composedOnTheWay.refusals());
+        return new Mark(searches.refusals(), composedOnTheWay.refusals(), buildsRanOut);
     }
 
     /** A point in the looking, from which what it left undone is asked. */
@@ -59,15 +61,16 @@ public final class LookingForARow {
 
         private final int searchesRefused;
         private final int composedRefused;
+        private final int ranOutBefore;
 
-        private Mark(int searchesRefused, int composedRefused) {
+        private Mark(int searchesRefused, int composedRefused, int ranOutBefore) {
             this.searchesRefused = searchesRefused;
             this.composedRefused = composedRefused;
+            this.ranOutBefore = ranOutBefore;
         }
 
-        /** The figures the looking left something undone at since this mark, and none where it
-         *  left nothing. */
-        public Set<CompositionBudget> leftAt() {
+        /** What the looking left undone since this mark. */
+        public LeftUndone leftAt() {
             Set<CompositionBudget> out = EnumSet.noneOf(CompositionBudget.class);
             if (searches.refusals() > searchesRefused) {
                 out.add(CompositionBudget.SEARCHES_A_ROW_IS_COMPOSED_THROUGH);
@@ -75,8 +78,17 @@ public final class LookingForARow {
             if (composedOnTheWay.refusals() > composedRefused) {
                 out.add(CompositionBudget.ASSIGNMENTS_ON_THE_WAY_COMPOSED_FOR);
             }
-            return out;
+            return new LeftUndone(out, buildsRanOut > ranOutBefore);
         }
+    }
+
+    /**
+     * Building a value a row would have been tried with ran out. Told by whatever builds one for the
+     * looking and has no word of its own to say it in: a value for a dependency's answer that was
+     * not built leaves no row behind it to say so.
+     */
+    public void aBuildRanOut() {
+        buildsRanOut++;
     }
 
     /**

@@ -202,6 +202,7 @@ import souther.compiler.partition.StatementsOfAnInput;
 import souther.compiler.partition.TakenConstraint;
 import souther.compiler.partition.WhereARunStopped;
 import souther.compiler.partition.WayToTheBorder;
+import souther.compiler.partition.LeftUndone;
 import souther.compiler.partition.LookingForARow;
 import souther.compiler.partition.WhatStopsMeasuring;
 import souther.compiler.reading.CoverageRead;
@@ -231,6 +232,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -1380,19 +1382,27 @@ public final class Adequacy {
                     (at, fixture) -> building.build(sig.ins().get(at), fixture)
                             instanceof BoundaryValues.Built.Value(ObservedValue value)
                             ? Optional.of(value) : Optional.<ObservedValue>empty(),
-                    inputs -> applying.prepare(inputs.stream().map(FixtureTemplate::value)
-                                    .toList(), List.of())
-                            .flatMap(RowTrials.Prepared::run)
-                            .map(ran -> ran.answer() instanceof AnswerObservation.Answered
-                                    ? RowSearch.Run.stoppedNowhere(
-                                            ran.recorded() instanceof RunRecord.Recorded(var seen)
-                                                    && wentThrough(numbering.align(seen),
-                                                            reaching))
-                                    // A run that answered nothing is no witness, and where it
-                                    // stopped is said beside what it was tried for.
-                                    : new RowSearch.Run(false,
-                                            ran.stopped().map(stop -> whereItStopped(db, stop))))
-                            .orElseGet(() -> RowSearch.Run.stoppedNowhere(false)),
+                    inputs -> switch (applying.prepare(inputs.stream().map(FixtureTemplate::value)
+                            .toList(), List.of())) {
+                        case RowTrials.Preparing.Ready(var built) -> {
+                            RowTrials.Ran ran = built.run();
+                            yield switch (ran.answer()) {
+                                case AnswerObservation.Answered _ -> new RowSearch.Run.Answered(
+                                        ran.recorded() instanceof RunRecord.Recorded(var seen)
+                                                && wentThrough(numbering.align(seen), reaching));
+                                // A run that answered nothing is no witness, and where it
+                                // stopped is said beside what it was tried for.
+                                case AnswerObservation.NotAnswered _ -> new RowSearch.Run.Stopped(
+                                        ran.stopped().map(stop -> whereItStopped(db, stop)));
+                                case AnswerObservation.RanOut(var limit) ->
+                                        new RowSearch.Run.RanOut(limit);
+                            };
+                        }
+                        case RowTrials.Preparing.NothingApplies _ ->
+                                new RowSearch.Run.Stopped(Optional.empty());
+                        case RowTrials.Preparing.RanOut(var limit) ->
+                                new RowSearch.Run.RanOut(limit);
+                    },
                     unreadParametersOf(db, new ValueName.Behavior(name, behavior)));
         }
 
@@ -3372,11 +3382,12 @@ public final class Adequacy {
                 subject = divided != null && divided.present()
                         ? MeasuredInput.of(behavior, read, divided.value().geometry()) : null;
             }
+            FixturesAtTheBoundary building = subject == null ? null : constructing(db, name);
             Coverages.Probe probe = subject == null ? null
-                    : probing(sig, subject, StatementsOfAnInput.of(read), constructing(db, name),
+                    : probing(sig, subject, StatementsOfAnInput.of(read), building,
                             runningRowsOf(db, name, trialling(db, name), behavior, sig,
                                     RequiredDependencies.of(db, name, behavior)),
-                            answering(db, name, behavior, subject),
+                            answering(db, name, behavior, subject, building),
                             rowsRanWith(db, name, behavior));
             if (probe == null) {
                 // Nothing builds the values, or nothing says what the behavior has to be stood in
@@ -4347,11 +4358,12 @@ public final class Adequacy {
                     unmet.add(each.point());
                 }
             }
+            FixturesAtTheBoundary building = constructing(db, name);
             return Answer.of(Coverages.merged(Coverages.searched(measured, subject,
-                    probing(sig, subject, StatementsOfAnInput.of(read), constructing(db, name),
+                    probing(sig, subject, StatementsOfAnInput.of(read), building,
                             runningRowsOf(db, name, trialling(db, name), behavior, sig,
                                     RequiredDependencies.of(db, name, behavior)),
-                            answering(db, name, behavior, subject),
+                            answering(db, name, behavior, subject, building),
                             rowsRanWith(db, name, behavior)),
                     divided.reaching(), Set.copyOf(unmet))));
         }
@@ -4464,7 +4476,8 @@ public final class Adequacy {
                 souther.compiler.partition.Reachability.Reaching reaching,
                 souther.compiler.partition.AnswersDemanded demands,
                 Optional<Generator.RowJudge> judge, LookingForARow looking) {
-            Generator.CandidateCheck check = checkAgainst(building, sig);
+            Generator.CandidateCheck check =
+                    checkAgainst(building, sig).noting(looking::aBuildRanOut);
             try {
                 // One per way of standing the dependencies in. Which of them answers what was asked
                 // is not something this can tell — where a row goes is read by whoever asked — so
@@ -4489,7 +4502,7 @@ public final class Adequacy {
                     // Asked before a way is made, so no way is made that nothing could be spent
                     // on, and none after the first it could not.
                     Iterator<souther.compiler.partition.StandInAttempt> ways =
-                            answers.of(demands, pinned.values()).iterator();
+                            answers.of(demands, pinned.values(), looking).iterator();
                     while (ways.hasNext() && looking.left()) {
                         out.add(Generator.probeFixing(subject, label, fixing, asking,
                                 pinned.reaching(), check, ways.next(), trial, judge, looking));
@@ -4581,20 +4594,30 @@ public final class Adequacy {
     static List<Generator.BoundaryAttempt> besideWhatTheLookingLeft(
             List<Generator.BoundaryAttempt> chosen, String label, LookingForARow.Mark from) {
         // A figure an attempt chosen already says it stopped at is not said a second time.
-        Set<CompositionBudget> left = new HashSet<>(from.leftAt());
+        LeftUndone all = from.leftAt();
+        Set<CompositionBudget> left = new HashSet<>(all.figures());
         for (Generator.BoundaryAttempt each : chosen) {
             if (each instanceof Generator.BoundaryAttempt.Stopped stopped) {
                 left.removeAll(stopped.met().figures());
             }
         }
-        if (left.isEmpty()) {
-            return List.copyOf(chosen);
-        }
         List<Generator.BoundaryAttempt> out = new ArrayList<>(chosen);
-        out.add(new Generator.BoundaryAttempt.Stopped(
-                new Generator.UnresolvedCombination(List.of(label),
-                        Generator.UnresolvedCombination.Reason.wordFor(left)),
-                CompositionShortfall.of(left), CompositionAccount.NOTHING));
+        if (!left.isEmpty()) {
+            out.add(new Generator.BoundaryAttempt.Stopped(
+                    new Generator.UnresolvedCombination(List.of(label),
+                            Generator.UnresolvedCombination.Reason.wordFor(left)),
+                    CompositionShortfall.of(left), CompositionAccount.NOTHING));
+        }
+        // And neither is a build that ran out, where an attempt says something was left untried.
+        Generator.UnresolvedCombination.Reason untried =
+                Generator.UnresolvedCombination.Reason.THE_SEARCH_LEFT_SOMETHING_UNTRIED;
+        if (all.aBuildRanOut() && out.stream().noneMatch(each ->
+                each instanceof Generator.BoundaryAttempt.NoRow none
+                        && none.why().reason() == untried)) {
+            out.add(new Generator.BoundaryAttempt.Unresolved(
+                    new Generator.UnresolvedCombination(List.of(label), untried),
+                    CompositionAccount.NOTHING));
+        }
         return List.copyOf(out);
     }
 
@@ -5046,9 +5069,19 @@ public final class Adequacy {
      * once for the behavior and each search hands it its own demand. Made per demand instead, every
      * asker would read the declarations again for the part of the answer that does not vary: which
      * dependencies there are, and where a value for each is read.
+     *
+     * @param building what each value composed is built against, or null where nothing is
      */
     private static AnswersForARule answering(Db db, String module, String behavior,
-                                             souther.compiler.partition.MeasuredInput subject) {
+                                             souther.compiler.partition.MeasuredInput subject,
+                                             FixturesAtTheBoundary building) {
+        return answering(db, module, behavior, subject,
+                answered -> checkOfAnAnswer(building, answered));
+    }
+
+    /** The same, every value composed being put through what {@code checking} says of its type. */
+    static AnswersForARule answering(Db db, String module, String behavior, MeasuredInput subject,
+                                     Function<BoundaryOutput, Generator.CandidateCheck> checking) {
         RequiredDependencies requires = RequiredDependencies.of(db, module, behavior);
         // What the module states for its dependencies, which is the environment a row is composed
         // inside. Absent where resolution did not reach the blocks, and a row composed as though
@@ -5056,7 +5089,7 @@ public final class Adequacy {
         FakeTables blocks = db.ask(new Names.FakeTables(module)).value();
         return requires == null || blocks == null ? null
                 : new AnswersForARule(requires, standingForEach(db, module, subject, requires),
-                        blocks, mostValuesOfParameters(db, module, requires));
+                        blocks, mostValuesOfParameters(db, module, requires), checking);
     }
 
     /**
@@ -6959,17 +6992,18 @@ public final class Adequacy {
             FillResult searchedFor(
                     GenerationPlan asked) {
                 try {
+                    FixturesAtTheBoundary building = constructing(db, name);
                     return rowsFor(spec, sig, meetings, asked,
                             baselines(spec, sig, prepared),
                             numbering,
                             observed,
-                            constructing(db, name),
+                            building,
                             runningRowsOf(db, name, trialling(db, name), behavior, sig,
                                     RequiredDependencies.of(db, name, behavior)),
                             // What every row this composes stands the dependencies in with, settled
                             // before the search so that a candidate is run in the environment the
                             // row it becomes goes out with.
-                            supplying(db, name, behavior, subject),
+                            looking -> supplying(db, name, behavior, subject, building, looking),
                             // And what gets a row past each comparison of the body, read off the
                             // borders the search above already walked.
                             heldBy(subject, edges, divided.reaching()),
@@ -7170,15 +7204,16 @@ public final class Adequacy {
          */
         private static Iterable<souther.compiler.partition.StandInAttempt> supplying(
                 Db db, String module, String behavior,
-                souther.compiler.partition.MeasuredInput subject) {
-            AnswersForARule answers = answering(db, module, behavior, subject);
+                souther.compiler.partition.MeasuredInput subject,
+                FixturesAtTheBoundary building, LookingForARow looking) {
+            AnswersForARule answers = answering(db, module, behavior, subject, building);
             return answers == null
                     ? List.of(new souther.compiler.partition.StandInAttempt(
                             new AnswersStoodIn.NothingComposed(Generator
                                     .UnresolvedCombination.Reason
                                     .NOTHING_STANDS_IN_FOR_A_DEPENDENCY),
                             souther.compiler.partition.CompositionAccount.NOTHING))
-                    : answers.of(souther.compiler.partition.AnswersDemanded.NOTHING);
+                    : answers.of(souther.compiler.partition.AnswersDemanded.NOTHING, looking);
         }
 
         /**
@@ -8005,7 +8040,9 @@ public final class Adequacy {
                 List<Generator.Baseline> baselines,
                 Optional<SiteNumbering> numbering, RowReading observed,
                 FixturesAtTheBoundary building,
-                Generator.Trial trial, Iterable<souther.compiler.partition.StandInAttempt> stood,
+                Generator.Trial trial,
+                Function<LookingForARow,
+                        Iterable<souther.compiler.partition.StandInAttempt>> stood,
                 HeldOutcome.Of holding, WhereNothingIsAnswered unanswered,
                 souther.compiler.partition.AdequacyPolicy.OfTheGeneration budget) {
             if (observed.someRowsUnseen()) {
@@ -8063,7 +8100,8 @@ public final class Adequacy {
             LookingForARow looking = new LookingForARow();
             LookingForARow.Mark from = looking.from();
             List<souther.compiler.partition.FillResult> searched = new ArrayList<>();
-            Iterator<souther.compiler.partition.StandInAttempt> ways = stood.iterator();
+            Iterator<souther.compiler.partition.StandInAttempt> ways =
+                    stood.apply(looking).iterator();
             while (ways.hasNext() && looking.attempt()) {
                 // The outcome alone, because these are the answers of a way that asks nothing of
                 // them: there is no demand here for anything to have fallen short of.
@@ -8089,17 +8127,7 @@ public final class Adequacy {
                     new Generator.CandidateCheck.Built.Value(observed);
             case BoundaryValues.Built.Refused(var why) ->
                     Generator.CandidateCheck.Built.Refused.inItsOwnWords(why);
-        };
-    }
-
-    /** The same mapping, of what a value's own type said of it. */
-    private static Generator.CandidateCheck.Admissibility admissibility(
-            BoundaryValues.OnItsOwn what) {
-        return switch (what) {
-            case BoundaryValues.OnItsOwn.Built _ -> Generator.CandidateCheck.Admissibility.ADMITTED;
-            case BoundaryValues.OnItsOwn.Refused _ -> Generator.CandidateCheck.Admissibility.REFUSED;
-            case BoundaryValues.OnItsOwn.NoDecoderOfItsOwn _ ->
-                    Generator.CandidateCheck.Admissibility.UNKNOWN;
+            case BoundaryValues.Built.RanOut _ -> new Generator.CandidateCheck.Built.RanOut();
         };
     }
 
@@ -8108,24 +8136,39 @@ public final class Adequacy {
      * built for, and each value at the type it is offered as.
      */
     private static Generator.CandidateCheck checkAgainst(FixturesAtTheBoundary building, Sig sig) {
+        return checkAgainst(building,
+                (at, candidate) -> building.build(sig.ins().get(at), candidate));
+    }
+
+    /**
+     * The check of a search for a value of what a dependency answers: the one value it composes is
+     * built as {@code answered}, which is what a run builds a stand-in as.
+     *
+     * <p>Nothing is refused where there is nothing to build against, as in the search for the row
+     * the value would stand in: no row is run there either.
+     */
+    private static Generator.CandidateCheck checkOfAnAnswer(FixturesAtTheBoundary building,
+                                                            BoundaryOutput answered) {
+        return building == null ? Generator.CandidateCheck.ANY
+                : checkAgainst(building, (_, candidate) -> building.buildAnswer(answered, candidate));
+    }
+
+    /** What {@code whole} says of a candidate, and what {@code building} says of each value at the
+     *  type it is offered as. */
+    private static Generator.CandidateCheck checkAgainst(FixturesAtTheBoundary building,
+            BiFunction<Integer, FixtureTemplate, BoundaryValues.Built> whole) {
         return new Generator.CandidateCheck() {
 
             @Override
             public Generator.CandidateCheck.Built build(int at, FixtureTemplate candidate) {
-                return built(building.build(sig.ins().get(at), candidate));
+                return built(whole.apply(at, candidate));
             }
 
             @Override
-            public Generator.CandidateCheck.Admissibility admissibility(Type type,
-                                                                        FixtureTemplate candidate) {
-                return Adequacy.admissibility(building.buildAlone(type, candidate));
-            }
-
-            @Override
-            public Optional<ObservedValue> builtAlone(Type type, FixtureTemplate candidate) {
-                return building.buildAlone(type, candidate)
-                        instanceof BoundaryValues.OnItsOwn.Built(var observed)
-                        ? Optional.of(observed) : Optional.empty();
+            public Generator.CandidateCheck.Built buildAlone(Type type,
+                                                             FixtureTemplate candidate) {
+                return building.buildAlone(type, candidate).map(Adequacy::built)
+                        .orElseGet(Generator.CandidateCheck.Built.NothingBuiltIt::new);
             }
         };
     }
@@ -8332,9 +8375,10 @@ public final class Adequacy {
             public Generator.ObservedRun run(RowToRun row) {
                 // A row short of a stand-in the behavior requires is a row nothing applies, which is
                 // said as a row nothing was seen doing rather than by a construction failing.
-                return builtFor(row)
-                        .flatMap(RowTrials.Prepared::run)
-                        .map(ran -> new Generator.ObservedRun(switch (ran.recorded()) {
+                return switch (builtFor(row)) {
+                    case RowTrials.Preparing.Ready(var built) -> {
+                        RowTrials.Ran ran = built.run();
+                        yield new Generator.ObservedRun(switch (ran.recorded()) {
                             // Read under the numbering the caller is asking about. What a run left
                             // behind says which numbering it was made under, so a recording of
                             // classes numbered otherwise is refused here rather than answered about
@@ -8342,16 +8386,27 @@ public final class Adequacy {
                             case RunRecord.Recorded(var seen) ->
                                     new Generator.Watched.Ran(numbering.align(seen));
                             case RunRecord.NoAccount _ -> new Generator.Watched.NoAccount();
-                        }, ran.answer(), ran.stopped().map(stop -> whereItStopped(db, stop))))
-                        .orElseGet(Generator.ObservedRun::nothingRan);
+                        }, ran.answer(), ran.stopped().map(stop -> whereItStopped(db, stop)));
+                    }
+                    case RowTrials.Preparing.NothingApplies _ -> Generator.ObservedRun.nothingRan();
+                    case RowTrials.Preparing.RanOut(var limit) -> new Generator.ObservedRun(
+                            new Generator.Watched.NoAccount(), new AnswerObservation.RanOut(limit),
+                            Optional.empty());
+                };
             }
 
             @Override
             public Optional<AnswerObservation> runReplacing(RowToRun row, Rewriting asked) {
-                return builtFor(row).flatMap(built -> built.runReplacing(asked));
+                return switch (builtFor(row)) {
+                    case RowTrials.Preparing.Ready(var built) ->
+                            Optional.of(built.runReplacing(asked));
+                    case RowTrials.Preparing.NothingApplies _ -> Optional.empty();
+                    case RowTrials.Preparing.RanOut(var limit) ->
+                            Optional.of(new AnswerObservation.RanOut(limit));
+                };
             }
 
-            private Optional<RowTrials.Prepared> builtFor(RowToRun row) {
+            private RowTrials.Preparing builtFor(RowToRun row) {
                 // Kept by what the row puts in, which is how Generator.once tells one row from
                 // another, and not by the RowToRun a caller happened to make: a row asked about
                 // again is handed a value made again.
@@ -8361,9 +8416,12 @@ public final class Adequacy {
                     return held.built();
                 }
                 List<RowTrials.AnsweredWith> standing = requires.standingIn(row.answers());
-                Optional<RowTrials.Prepared> built = standing == null ? Optional.empty()
+                RowTrials.Preparing built = standing == null
+                        ? new RowTrials.Preparing.NothingApplies()
                         : application.prepare(valuesOf(row), standing);
-                last = new BuiltRow(written, built);
+                if (!(built instanceof RowTrials.Preparing.RanOut)) {
+                    last = new BuiltRow(written, built);
+                }
                 return built;
             }
 
@@ -8434,8 +8492,8 @@ public final class Adequacy {
         return Collections.unmodifiableSet(unread);
     }
 
-    /** A row, and what building it came to. */
-    private record BuiltRow(List<String> written, Optional<RowTrials.Prepared> built) {}
+    /** A row, and what building it came to, which is never that it ran out. */
+    private record BuiltRow(List<String> written, RowTrials.Preparing built) {}
 
     /**
      * What one measure found and nothing filled.

@@ -13,11 +13,12 @@ import java.util.Set;
  * observed" sends the author to look at something that is fine, and one that reads the empty result
  * as agreement lets a broken back end report every model consistent.
  *
- * <p>Two things that look the same are not defects. A class of the runtime that cannot be found
+ * <p>Two things that look the same are not judged here. A class of the runtime that cannot be found
  * ({@link #runtimeAbsent}): the runtime is {@code provided}, so a build that compiles Souther without
  * it can generate the classes and not load them, and what reads it can go on without the observation
- * the class would have made. A class initializer that threw: that is the evaluated code failing, and
- * what it failed with is read from its cause.
+ * the class would have made. A class initializer that failed: the class linked, and what stopped it
+ * may be the stack running out, which is told where how the code ended is read
+ * ({@link souther.compiler.evaluate.GeneratedCodeEnding}).
  *
  * <p>Only for code this compile generated. The question has no answer from the failure alone, since
  * a class of another build, a supplied implementation and the runtime link or fail to link the same

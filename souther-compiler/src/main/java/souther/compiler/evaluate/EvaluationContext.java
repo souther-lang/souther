@@ -1,11 +1,13 @@
 package souther.compiler.evaluate;
 
 import souther.compiler.generated.GeneratedLinkage;
+import souther.runtime.OutOfRoom;
 import souther.runtime.WorkCheckpoint;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * What one evaluation is allowed, counted by the code as it runs.
@@ -53,7 +55,7 @@ public final class EvaluationContext {
         public void pass() {
             stopIfAbandoned();
             if (--remainingSteps < 0) {
-                throw StepLimitExceeded.INSTANCE;
+                throw RanShort.OF_STEPS;
             }
         }
 
@@ -64,7 +66,7 @@ public final class EvaluationContext {
             stopIfAbandoned();
             if (pieces > remainingSteps) {
                 remainingSteps = -1;
-                throw StepLimitExceeded.INSTANCE;
+                throw RanShort.OF_STEPS;
             }
             remainingSteps -= pieces;
         }
@@ -121,10 +123,10 @@ public final class EvaluationContext {
         }
         stopIfAbandoned();
         if (++state.depth > state.depthLimit) {
-            throw DepthLimitExceeded.INSTANCE;
+            throw RanShort.OF_DEPTH;
         }
         if (--state.remainingSteps < 0) {
-            throw StepLimitExceeded.INSTANCE;
+            throw RanShort.OF_STEPS;
         }
     }
 
@@ -166,87 +168,92 @@ public final class EvaluationContext {
     }
 
     /**
-     * Whether {@code thrown} is the evaluated code having stopped itself.
-     *
-     * <p>Asked wherever something catches broadly enough to catch this. Evaluating a fixture is full
-     * of places that read a failure as "that value cannot be built" — which is the right reading for
-     * almost everything, and the wrong one for this: the value was fine, the evaluation ran out. A
-     * report that took one for the other names the wrong thing and tells the author to change
-     * something that is not wrong.
-     */
-    public static boolean overspending(Throwable thrown) {
-        return overspent(thrown) != null;
-    }
-
-    /**
-     * What stopped the evaluation, where {@code thrown} is it or carries it as a cause, and null
+     * What stopped the evaluation before it was through — a {@link RanShort}, or an
+     * {@link EvaluationAbandoned} — where {@code thrown} is it or carries it as a cause, and null
      * where it is neither.
      *
-     * <p>Read through the causes because the stop is thrown inside the evaluated code and reaches a
-     * catch through whatever stands between: a reflective call wraps it in an
+     * <p>The one place the forms it arrives in are listed. The counted points throw it as it is. A
+     * stack that ran out is the JVM's own error, and a number past what its representation keeps is
+     * the runtime's, told by name because the code may have run under a loader with a runtime of its
+     * own. A stack that ran out while a class was being initialized leaves the class unusable, and
+     * every later use of it ends with the JVM's record of that, which holds the error as text.
+     *
+     * <p>Read through the causes because it is thrown inside the evaluated code and reaches a catch
+     * through whatever stands between: a reflective call wraps it in an
      * {@code InvocationTargetException}, and a layer that reports its own failure may carry it as the
      * cause of that. Read off the outermost throwable only, a stop wrapped once is a value that could
-     * not be built, and the caller goes on working for an evaluation that is over. A caller that
-     * rethrows rethrows this, the stop itself, and not what it was found inside.
+     * not be built, and the caller goes on working for an evaluation that is over.
+     *
+     * <p>A defect already found in {@code thrown} is raised and never read. What it carries is what
+     * it was found by, a stack that ran out among them, so a stop read under one would say again,
+     * and otherwise, what was settled where the code was called.
      */
-    public static RuntimeException overspent(Throwable thrown) {
+    public static RuntimeException stopped(Throwable thrown) {
+        GeneratedLinkage.rethrowClassified(thrown);
+        return firstUnder(thrown, EvaluationContext::asAStop);
+    }
+
+    private static RuntimeException asAStop(Throwable one) {
+        if (one instanceof RanShort || one instanceof EvaluationAbandoned) {
+            return (RuntimeException) one;
+        }
+        if (one instanceof StackOverflowError
+                || (one instanceof ExceptionInInitializerError && one.getMessage() != null
+                        && one.getMessage().startsWith(STACK_RAN_OUT_INITIALIZING))) {
+            return RanShort.OF_STACK;
+        }
+        return OutOfRoom.class.getName().equals(one.getClass().getName())
+                ? RanShort.ofRoom(one.getMessage()) : null;
+    }
+
+    /** How the JVM's record of a failed initializer begins where the failure was the stack. */
+    private static final String STACK_RAN_OUT_INITIALIZING =
+            "Exception " + StackOverflowError.class.getName();
+
+    /** What {@code read} makes of {@code thrown}, or of the first cause under it that it makes
+     *  anything of, and null where it makes nothing of any. */
+    private static <T> T firstUnder(Throwable thrown, Function<Throwable, T> read) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable each = thrown; each != null && seen.add(each); each = each.getCause()) {
-            if (each instanceof StepLimitExceeded || each instanceof DepthLimitExceeded
-                    || each instanceof EvaluationAbandoned) {
-                return (RuntimeException) each;
+            T made = read.apply(each);
+            if (made != null) {
+                return made;
             }
         }
         return null;
     }
 
     /**
-     * Rethrows a failure that says nothing about the value being evaluated, and returns where
-     * {@code thrown} is not one.
+     * Raises what {@code thrown} is or carries where that is about neither a value nor the code that
+     * was applied, and returns where it is not.
      *
-     * <p>There are two. The evaluation was stopped ({@link #overspent}), where the value was fine
-     * and the evaluation ran out. Or the generated class the value was reached through does not
-     * link ({@link GeneratedLinkage#rejectDefect}), where the compiler's output is wrong and the
-     * value was never read. A catch that turns a failure into "this value cannot be built" asks this
-     * first, and so reads neither of them as the value.
+     * <p>There are three. A defect of this compiler's output that something below already found; the
+     * evaluation having been stopped ({@link #stopped}), where the value was fine; and the JVM
+     * failing, which is the process's whatever code was running. Asked where a failure is about to be
+     * carried or answered as something the code ended with, so that nothing reading that has any of
+     * them to tell apart. A link failure that has not been judged is left alone: whose it is is known
+     * where the call was made ({@link GeneratedLinkage#rejectDefect}).
      */
-    public static void rethrowUnlessAboutTheValue(Throwable thrown) {
-        rethrowIfOverspent(thrown);
-        GeneratedLinkage.rejectDefect(thrown);
-    }
-
-    /**
-     * Rethrows what stopped the evaluation, where {@code thrown} is it or carries it
-     * ({@link #overspent}), and returns where it does not.
-     *
-     * <p>For a failure that was carried out of applied code, whose link failures were attributed
-     * by whoever applied it: opened from its carrier, it would be asked again of code that may be
-     * supplied from outside, and that is not this compile's output.
-     */
-    public static void rethrowIfOverspent(Throwable thrown) {
-        RuntimeException stop = overspent(thrown);
+    public static void passOn(Throwable thrown) {
+        RuntimeException stop = stopped(thrown);
         if (stop != null) {
             throw stop;
+        }
+        VirtualMachineError machine = firstUnder(thrown,
+                each -> each instanceof VirtualMachineError failed ? failed : null);
+        if (machine != null) {
+            throw machine;
         }
     }
 
     /**
      * Returns only where {@code thrown} is the runtime not being on the class path, which is the one
-     * link failure a catch may go on from by recording that nothing could be observed.
-     *
-     * <p>A stop or a generated class that does not link is rethrown as
-     * {@link #rethrowUnlessAboutTheValue} does. What is left that is not the runtime being absent is
-     * a class whose initializer failed on its own account, or the class that failed before it. That
-     * is not the runtime being absent and is not the compiler's output not linking, and a record
-     * that said either would be wrong. It is raised with the failure as its cause, so whoever reads
-     * it sees what the initializer threw.
+     * link failure a catch may go on from by recording that nothing could be observed. Any other is
+     * raised as what it is.
      */
-    public static void rethrowUnlessTheRuntimeIsAbsent(Throwable thrown) {
-        rethrowUnlessAboutTheValue(thrown);
-        if (!GeneratedLinkage.runtimeAbsent(thrown)) {
-            throw new IllegalStateException("a class failed to initialize while its values were"
-                    + " being evaluated: " + thrown, thrown);
-        }
+    public static void rethrowUnlessTheRuntimeIsAbsent(LinkageError thrown) {
+        passOn(thrown);
+        GeneratedCodeEnding.rejectDefect(thrown);
     }
 
     private EvaluationContext() {}

@@ -24,13 +24,9 @@ public final class GeneratedBehavior {
     /**
      * The behavior applied to its arguments.
      *
-     * <p>The two ways this can fail are two different things and are left told apart. The behavior
-     * itself throwing arrives as an {@code InvocationTargetException} and is the behavior's failure.
-     * Anything else — the class not there, no no-arg constructor, no reachable {@code apply} — is
-     * this being unable to start it, which after the exposed check is codegen and the caller
-     * disagreeing rather than anything the module did. Reported as one, the second reads as the
-     * behavior having run and failed, and sends the author looking through a body that was never
-     * entered — so both are thrown as they arrived and the caller catches the narrower one first.
+     * <p>What it ends with is thrown as it arrived: the behavior itself throwing, or this being
+     * unable to start it. A caller of this repository calls this through {@link
+     * souther.compiler.examples.InvocationFailure#calling}, which tells the two apart.
      */
     public static Object apply(ClassLoader loader, String pkg, String behavior, Object[] args)
             throws ReflectiveOperationException {
@@ -39,11 +35,5 @@ public final class GeneratedBehavior {
         Class<?>[] paramTypes = new Class<?>[args.length];
         java.util.Arrays.fill(paramTypes, Object.class);
         return c.getMethod("apply", paramTypes).invoke(instance, args);
-    }
-
-    /** Where a compiled behavior is entered, for a caller that has to say the name rather than use
-     *  it — a report that the class was not there. The ABI decides it and is asked. */
-    public static String implClass(String pkg, String behavior) {
-        return SoutherJvmAbi.nameOf(new GeneratedClass.BehaviorImpl(pkg, behavior)).binaryName();
     }
 }

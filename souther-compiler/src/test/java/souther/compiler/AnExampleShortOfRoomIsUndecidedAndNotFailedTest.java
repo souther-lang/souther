@@ -1,14 +1,17 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Located;
 import souther.compiler.observe.FailurePhase;
 import souther.compiler.observe.RowOutcome;
+import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Output;
 import souther.compiler.source.SourceId;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,6 +63,37 @@ class AnExampleShortOfRoomIsUndecidedAndNotFailedTest {
                 """));
 
         assertEquals("E1941", raised.code());
+    }
+
+    /**
+     * And so is a value a row stands a dependency in with, and one a table does. The row short of
+     * its {@code with} is undecided; a table no row applies is said to be unread, and unheld against
+     * the row recorded for what it stands in for.
+     */
+    @Test
+    void aValueStoodInWithShortOfRoomIsAShortageToo() {
+        String asking = """
+                module example.room
+                data Got = Decimal
+                behavior look : (n: Int) -> Got
+                behavior run : (n: Int) -> Int
+                    depends on look
+                let run (n, look) = if look(n).value > 1m then n else 0
+                """;
+        assertEquals("E1941", assertThrows(CompileException.class, () -> Compiler.compile(asking + """
+                example run
+                  | "a": (1) with look = Got(Decimal.round(2147483647, HALF_UP, 1m)) -> 1
+                """)).code());
+
+        List<Located> warnings = new ArrayList<>();
+        Compiler.compiled(asking + """
+                fake look
+                  | _ -> Got(Decimal.round(2147483647, HALF_UP, 1m))
+                example look
+                  | "a": (1) -> Got(1m)
+                """, "Main", warnings, Adequacy.Asked.NOTHING);
+        assertEquals(List.of("E1920", "E1921"),
+                warnings.stream().map(said -> said.diagnostic().code()).sorted().toList());
     }
 
     @Test
