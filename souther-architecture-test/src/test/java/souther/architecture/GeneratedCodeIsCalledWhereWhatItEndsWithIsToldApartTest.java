@@ -12,8 +12,10 @@ import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.LoadableConstantEntry;
 import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.MethodHandleEntry;
+import java.lang.classfile.instruction.ExceptionCatch;
 import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LabelTarget;
 import java.lang.reflect.AccessFlag;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -48,14 +51,16 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
 
     private static final String COMPILER = "souther/compiler/";
 
+    /** Fetches a codec from whichever classes it is given, so it is the caller that knows whose they
+     *  are, and the fetching is counted as reaching generated code there. */
+    private static final String CODEC = COMPILER + "jvm/GeneratedClasses#codec";
+
     /** The calls outside a {@code Call}, by the method each is written in. */
     private static final Set<String> OUTSIDE = Set.of(
+            CODEC,
             // Classes another build made, whose failures are that build's: each says so itself.
             COMPILER + "examples/BoundImplementation#apply",
             COMPILER + "examples/Crossing#decoded",
-            // Fetches a codec from whichever classes it is given, so it is the caller that knows
-            // whose they are, and the fetching is counted as reaching generated code there.
-            COMPILER + "jvm/GeneratedClasses#codec",
             // A decoder made of the decoders of a map's parts, run where the whole one is.
             COMPILER + "examples/FixtureReader#mapDecoder",
             // The compiler's own forms, read by their own components.
@@ -88,6 +93,83 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
         }
         assertEquals(Set.of(COMPILER + "examples/InvocationFailure#calling",
                 COMPILER + "examples/ValueOwnership#read"), makers);
+    }
+
+    /**
+     * What generated code ends with reaches one of the two as it was thrown. A handler on the way
+     * could hand them something else, and which of the ends it was would be gone before they are
+     * asked. What is written down as standing outside a {@code Call} is not on the way to them, but
+     * for the fetching of a codec.
+     */
+    @Test
+    void nothingBetweenGeneratedCodeAndTheTwoHandlesWhatItEndsWith() {
+        assertEquals(Set.of(), handling(PUBLISHED.stream()
+                        .filter(each -> !each.in().startsWith("souther/runtime/"))
+                        .filter(each -> each.written().equals(CODEC)
+                                || !OUTSIDE.contains(each.written())).toList()),
+                "let what generated code ends with go on to InvocationFailure.calling or"
+                        + " ValueOwnership.read as it was thrown");
+    }
+
+    @Test
+    void theReadingTellsAHandlerOnTheWayFromOneBesideIt() {
+        String here = Handlers.class.getName().replace('.', '/');
+
+        assertEquals(Set.of(here + "#handled", here + "#handledFurtherOut"),
+                handling(methodsOf(List.of(CompiledOutputs.ofEverythingCompiledHere().read(here)))));
+    }
+
+    /** Handlers written each of the ways {@link #handling} has to tell apart. */
+    static final class Handlers {
+
+        private Handlers() {}
+
+        static Object handled(Method method) {
+            try {
+                return method.invoke(null);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        static Object handledFurtherOut(Method method) {
+            try {
+                return plain(method);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private static Object plain(Method method) throws ReflectiveOperationException {
+            return method.invoke(null);
+        }
+
+        static Object cleanedUpAfter(Method method, List<Object> held)
+                throws ReflectiveOperationException {
+            try {
+                return method.invoke(null);
+            } finally {
+                held.clear();
+            }
+        }
+
+        static Object handledBeforeIt(Class<?> type) throws ReflectiveOperationException {
+            Method method;
+            try {
+                method = type.getMethod("made");
+            } catch (NoSuchMethodException e) {
+                return null;
+            }
+            return method.invoke(null);
+        }
+
+        static Object handledPastTheTwo(Method method) {
+            try {
+                return InvocationFailure.calling("made", () -> method.invoke(null));
+            } catch (InvocationFailure e) {
+                return null;
+            }
+        }
     }
 
     @Test
@@ -152,8 +234,11 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
      * A method called, or handed over to be called later.
      *
      * @param asACall whether it was handed over as an {@link InvocationFailure.Call}
+     * @param handled whether it stands where the method handles something thrown. What is run
+     *                however the method is left, as a {@code finally} is, handles nothing
      */
-    private record Use(String owner, String name, String descriptor, boolean asACall) {
+    private record Use(String owner, String name, String descriptor, boolean asACall,
+                       boolean handled) {
 
         String key() {
             return AMethod.of(owner, name, descriptor);
@@ -170,7 +255,14 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
      * @param callersNamed  whether every caller of it is named in the bytecode, as those of a
      *                      static or a private method are
      */
-    private record Read(String in, String name, String key, boolean callersNamed, List<Use> uses) {}
+    private record Read(String in, String name, String key, boolean callersNamed, List<Use> uses) {
+
+        /** The method it is written in, which for a lambda is the one around it. */
+        String written() {
+            return in + "#" + (name.startsWith("lambda$")
+                    ? name.substring("lambda$".length(), name.lastIndexOf('$')) : name);
+        }
+    }
 
     /** The methods this repository publishes, read once for the rules asked of them. */
     private static final List<Read> PUBLISHED =
@@ -204,7 +296,7 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
                 callers.computeIfAbsent(use.key(), _ -> new ArrayList<>())
                         .add(new From(method.key(), use.asACall()));
                 if (mayReach(use) && !use.asACall()) {
-                    reaching.put(method.key(), method.in() + "#" + writtenIn(method.name()));
+                    reaching.put(method.key(), method.written());
                 }
             }
         }
@@ -226,17 +318,55 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
         return outside;
     }
 
-    private static String writtenIn(String name) {
-        return name.startsWith("lambda$")
-                ? name.substring("lambda$".length(), name.lastIndexOf('$')) : name;
+    /**
+     * The ones of {@code methods} that handle something thrown where generated code may be reached
+     * outside a {@code Call}, by the method itself or by what it calls.
+     *
+     * <p>What it calls is followed by the method the bytecode names, so what an interface's method
+     * comes to is not.
+     */
+    private static Set<String> handling(List<Read> methods) {
+        Set<String> reaching = new HashSet<>();
+        Predicate<Use> reaches = use -> !use.asACall()
+                && (mayReach(use) || reaching.contains(use.key()));
+        boolean moved = true;
+        while (moved) {
+            moved = false;
+            for (Read method : methods) {
+                if (method.uses().stream().anyMatch(reaches)) {
+                    moved |= reaching.add(method.key());
+                }
+            }
+        }
+        Set<String> handling = new TreeSet<>();
+        for (Read method : methods) {
+            if (method.uses().stream().anyMatch(use -> use.handled() && reaches.test(use))) {
+                handling.add(method.written());
+            }
+        }
+        return handling;
     }
 
     private static List<Use> usesIn(MethodModel method) {
         List<Use> uses = new ArrayList<>();
         method.code().ifPresent(code -> {
+            List<ExceptionCatch> handlers = code.exceptionHandlers().stream()
+                    .filter(each -> each.catchType().isPresent()).toList();
+            Set<ExceptionCatch> around = new HashSet<>();
             for (CodeElement element : code) {
+                boolean handled = !around.isEmpty();
                 switch (element) {
-                    case InvokeInstruction call -> uses.add(use(call.method(), false));
+                    case LabelTarget at -> {
+                        for (ExceptionCatch each : handlers) {
+                            if (each.tryStart().equals(at.label())) {
+                                around.add(each);
+                            }
+                            if (each.tryEnd().equals(at.label())) {
+                                around.remove(each);
+                            }
+                        }
+                    }
+                    case InvokeInstruction call -> uses.add(use(call.method(), false, handled));
                     case InvokeDynamicInstruction handed -> {
                         boolean asACall = handed.typeSymbol().returnType().descriptorString()
                                 .equals("L" + CALL + ";");
@@ -245,7 +375,7 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
                             // A record's own methods are handed handles to its fields.
                             if (each instanceof MethodHandleEntry handle
                                     && !(handle.reference() instanceof FieldRefEntry)) {
-                                uses.add(use(handle.reference(), asACall));
+                                uses.add(use(handle.reference(), asACall, handled));
                             }
                         }
                     }
@@ -256,8 +386,8 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
         return uses;
     }
 
-    private static Use use(MemberRefEntry callee, boolean asACall) {
+    private static Use use(MemberRefEntry callee, boolean asACall, boolean handled) {
         return new Use(callee.owner().asInternalName(), callee.name().stringValue(),
-                callee.type().stringValue(), asACall);
+                callee.type().stringValue(), asACall, handled);
     }
 }

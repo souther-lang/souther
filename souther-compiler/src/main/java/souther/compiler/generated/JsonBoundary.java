@@ -76,11 +76,14 @@ public final class JsonBoundary {
      *
      * <p>Every input a decoder refuses comes back as issues, an array where an object belongs
      * among them. What a decoder throws is therefore not a refusal of the input, and is not turned
-     * into one here: it reaches the caller as it was thrown. A caller of this repository calls this
-     * and {@link #write} through {@link souther.compiler.examples.InvocationFailure#calling}, which
-     * tells an abort and a run short of room from a defect.
+     * into one here: it reaches the caller as it was thrown, and so does what a generated codec's
+     * factory throws as it is asked for one, wrapped by the reflection that asked. A caller of this
+     * repository calls this and {@link #write} through
+     * {@link souther.compiler.examples.InvocationFailure#calling}, which tells an abort and a run
+     * short of room from a defect.
      */
-    public static Read read(ClassLoader loader, BoundaryInput shape, JsonNode raw) {
+    public static Read read(ClassLoader loader, BoundaryInput shape, JsonNode raw)
+            throws ReflectiveOperationException {
         Decoder<JsonNode, ?> decoder = decoderFor(loader, shape);
         Result<?> result = decoder.decode(raw, net.unit8.raoh.Path.ROOT);
         return result instanceof Ok<?> ok
@@ -99,7 +102,8 @@ public final class JsonBoundary {
      * a sum's discriminator are all read exactly as they are at the boundary. What is composed here
      * is only what has no class of its own: the primitives and the collections.
      */
-    private static Decoder<JsonNode, ?> decoderFor(ClassLoader loader, BoundaryInput shape) {
+    private static Decoder<JsonNode, ?> decoderFor(ClassLoader loader, BoundaryInput shape)
+            throws ReflectiveOperationException {
         return switch (shape) {
             case BoundaryInput.Scalar s -> leafDecoder(s.scalar());
             case BoundaryInput.Nominal n ->
@@ -126,7 +130,8 @@ public final class JsonBoundary {
      * the map-key rule answers with travels in the shape. A named key runs its own decoder, and a
      * lexical one is the string leaf, parsed for a temporal.
      */
-    private static Decoder<Object, ?> keyDecoder(ClassLoader loader, CrossingMapKey key) {
+    private static Decoder<Object, ?> keyDecoder(ClassLoader loader, CrossingMapKey key)
+            throws ReflectiveOperationException {
         return switch (key.representation()) {
             case MapKeyRepresentation.NamedKey n ->
                     codecOf(loader, n.name(), SoutherJvmAbi.CodecFactory.DECODER);
@@ -216,21 +221,16 @@ public final class JsonBoundary {
      * erases at the reflection boundary.
      *
      * <p>The name came out of the witness, so it is one a model declared and one this compilation
-     * generated a class for, and the class its codecs are asked of answers both. There is nothing here to report:
-     * a reflective failure would mean the class this run emitted is not the class it emitted, which
-     * is not something a reader of the boundary can say anything useful about.
+     * generated a class for, and the class its codecs are asked of answers both. What the asking
+     * throws is generated code ending as much as it is a codec missing, so it goes to the caller,
+     * which tells the two apart.
      */
+    @SuppressWarnings("unchecked")
     private static <I> Decoder<I, ?> codecOf(ClassLoader loader, TypeSymbol type,
-                                             SoutherJvmAbi.CodecFactory factory) {
-        GeneratedClass.Value value = new GeneratedClass.Value(type);
-        try {
-            @SuppressWarnings("unchecked")
-            Decoder<I, ?> decoder = (Decoder<I, ?>) GeneratedClasses.codec(loader, value, factory);
-            return decoder;
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("`" + SoutherJvmAbi.nameOf(value).binaryName()
-                    + "` has no `" + factory.method() + "()`", e);
-        }
+                                             SoutherJvmAbi.CodecFactory factory)
+            throws ReflectiveOperationException {
+        return (Decoder<I, ?>)
+                GeneratedClasses.codec(loader, new GeneratedClass.Value(type), factory);
     }
 
     /** A scalar over the JSON source. Text is the string leaf let in, as the generated JSON decoder
@@ -326,7 +326,8 @@ public final class JsonBoundary {
      * the caller's to say.
      */
     public static Object write(ClassLoader loader, String pkg, String behavior,
-                               BoundaryOutput out, Object result) {
+                               BoundaryOutput out, Object result)
+            throws ReflectiveOperationException {
         return switch (out) {
             case BoundaryOutput.Scalar s -> encodeLeaf(s.scalar(), result);
             // A collection output is encoded element by element: the runtime value is a plain
@@ -341,8 +342,10 @@ public final class JsonBoundary {
                     EvaluationContext.checkpoint());
             case BoundaryOutput.MapOf m -> {
                 Map<String, Object> encoded = new LinkedHashMap<>();
-                ((Map<?, ?>) result).forEach((k, v) -> encoded.put(encodeKey(loader, m.key(), k),
-                        write(loader, pkg, behavior, m.value(), v)));
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) result).entrySet()) {
+                    encoded.put(encodeKey(loader, m.key(), entry.getKey()),
+                            write(loader, pkg, behavior, m.value(), entry.getValue()));
+                }
                 yield Representations.sortedObject(encoded, EvaluationContext.checkpoint());
             }
             case BoundaryOutput.Nominal n ->
@@ -361,7 +364,8 @@ public final class JsonBoundary {
      * encoder writes ({@code CodecGen.pushKeyRenderer}), which is what keeps the two paths from
      * spelling a key differently.
      */
-    private static String encodeKey(ClassLoader loader, CrossingMapKey key, Object value) {
+    private static String encodeKey(ClassLoader loader, CrossingMapKey key, Object value)
+            throws ReflectiveOperationException {
         return (String) switch (key.representation()) {
             case MapKeyRepresentation.Lexical l -> encodeLeaf(l.leaf(), value);
             case MapKeyRepresentation.NamedKey n ->
@@ -373,20 +377,16 @@ public final class JsonBoundary {
      *  a witness names has one, and so does the class a behavior's anonymous answer is generated as,
      *  so this reads what was emitted rather than asking whether it was. */
     private static Object encodeThrough(ClassLoader loader, GeneratedClass.Encodable of,
-                                        Object result) {
-        try {
-            @SuppressWarnings("unchecked")   // the generated class's encoder() erases at the reflection boundary
-            Encoder<Object, ?> encoder = (Encoder<Object, ?>)
-                    GeneratedClasses.codec(loader, of, SoutherJvmAbi.CodecFactory.ENCODER);
-            return encoder.encode(result);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("`" + SoutherJvmAbi.nameOf(of).binaryName()
-                    + "` has no `encoder()`", e);
-        }
+                                        Object result) throws ReflectiveOperationException {
+        @SuppressWarnings("unchecked")   // the generated class's encoder() erases at the reflection boundary
+        Encoder<Object, ?> encoder = (Encoder<Object, ?>)
+                GeneratedClasses.codec(loader, of, SoutherJvmAbi.CodecFactory.ENCODER);
+        return encoder.encode(result);
     }
 
     private static List<Object> encodeElements(ClassLoader loader, String pkg, String behavior,
-                                               BoundaryOutput element, Collection<?> values) {
+                                               BoundaryOutput element, Collection<?> values)
+            throws ReflectiveOperationException {
         List<Object> encoded = new ArrayList<>(values.size());
         for (Object v : values) {
             encoded.add(write(loader, pkg, behavior, element, v));

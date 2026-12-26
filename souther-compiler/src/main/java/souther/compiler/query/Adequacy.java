@@ -1381,19 +1381,27 @@ public final class Adequacy {
                     (at, fixture) -> building.build(sig.ins().get(at), fixture)
                             instanceof BoundaryValues.Built.Value(ObservedValue value)
                             ? Optional.of(value) : Optional.<ObservedValue>empty(),
-                    inputs -> applying.prepare(inputs.stream().map(FixtureTemplate::value)
-                                    .toList(), List.of())
-                            .map(RowTrials.Prepared::run)
-                            .map(ran -> ran.answer() instanceof AnswerObservation.Answered
-                                    ? RowSearch.Run.stoppedNowhere(
-                                            ran.recorded() instanceof RunRecord.Recorded(var seen)
-                                                    && wentThrough(numbering.align(seen),
-                                                            reaching))
-                                    // A run that answered nothing is no witness, and where it
-                                    // stopped is said beside what it was tried for.
-                                    : new RowSearch.Run(false,
-                                            ran.stopped().map(stop -> whereItStopped(db, stop))))
-                            .orElseGet(() -> RowSearch.Run.stoppedNowhere(false)),
+                    inputs -> switch (applying.prepare(inputs.stream().map(FixtureTemplate::value)
+                            .toList(), List.of())) {
+                        case RowTrials.Preparing.Ready(var built) -> {
+                            RowTrials.Ran ran = built.run();
+                            yield switch (ran.answer()) {
+                                case AnswerObservation.Answered _ -> new RowSearch.Run.Answered(
+                                        ran.recorded() instanceof RunRecord.Recorded(var seen)
+                                                && wentThrough(numbering.align(seen), reaching));
+                                // A run that answered nothing is no witness, and where it
+                                // stopped is said beside what it was tried for.
+                                case AnswerObservation.NotAnswered _ -> new RowSearch.Run.Stopped(
+                                        ran.stopped().map(stop -> whereItStopped(db, stop)));
+                                case AnswerObservation.RanOut(var limit) ->
+                                        new RowSearch.Run.RanOut(limit);
+                            };
+                        }
+                        case RowTrials.Preparing.NothingApplies _ ->
+                                new RowSearch.Run.Stopped(Optional.empty());
+                        case RowTrials.Preparing.RanOut(var limit) ->
+                                new RowSearch.Run.RanOut(limit);
+                    },
                     unreadParametersOf(db, new ValueName.Behavior(name, behavior)));
         }
 
@@ -8352,9 +8360,10 @@ public final class Adequacy {
             public Generator.ObservedRun run(RowToRun row) {
                 // A row short of a stand-in the behavior requires is a row nothing applies, which is
                 // said as a row nothing was seen doing rather than by a construction failing.
-                return builtFor(row)
-                        .map(RowTrials.Prepared::run)
-                        .map(ran -> new Generator.ObservedRun(switch (ran.recorded()) {
+                return switch (builtFor(row)) {
+                    case RowTrials.Preparing.Ready(var built) -> {
+                        RowTrials.Ran ran = built.run();
+                        yield new Generator.ObservedRun(switch (ran.recorded()) {
                             // Read under the numbering the caller is asking about. What a run left
                             // behind says which numbering it was made under, so a recording of
                             // classes numbered otherwise is refused here rather than answered about
@@ -8362,16 +8371,27 @@ public final class Adequacy {
                             case RunRecord.Recorded(var seen) ->
                                     new Generator.Watched.Ran(numbering.align(seen));
                             case RunRecord.NoAccount _ -> new Generator.Watched.NoAccount();
-                        }, ran.answer(), ran.stopped().map(stop -> whereItStopped(db, stop))))
-                        .orElseGet(Generator.ObservedRun::nothingRan);
+                        }, ran.answer(), ran.stopped().map(stop -> whereItStopped(db, stop)));
+                    }
+                    case RowTrials.Preparing.NothingApplies _ -> Generator.ObservedRun.nothingRan();
+                    case RowTrials.Preparing.RanOut(var limit) -> new Generator.ObservedRun(
+                            new Generator.Watched.NoAccount(), new AnswerObservation.RanOut(limit),
+                            Optional.empty());
+                };
             }
 
             @Override
             public Optional<AnswerObservation> runReplacing(RowToRun row, Rewriting asked) {
-                return builtFor(row).map(built -> built.runReplacing(asked));
+                return switch (builtFor(row)) {
+                    case RowTrials.Preparing.Ready(var built) ->
+                            Optional.of(built.runReplacing(asked));
+                    case RowTrials.Preparing.NothingApplies _ -> Optional.empty();
+                    case RowTrials.Preparing.RanOut(var limit) ->
+                            Optional.of(new AnswerObservation.RanOut(limit));
+                };
             }
 
-            private Optional<RowTrials.Prepared> builtFor(RowToRun row) {
+            private RowTrials.Preparing builtFor(RowToRun row) {
                 // Kept by what the row puts in, which is how Generator.once tells one row from
                 // another, and not by the RowToRun a caller happened to make: a row asked about
                 // again is handed a value made again.
@@ -8381,9 +8401,12 @@ public final class Adequacy {
                     return held.built();
                 }
                 List<RowTrials.AnsweredWith> standing = requires.standingIn(row.answers());
-                Optional<RowTrials.Prepared> built = standing == null ? Optional.empty()
+                RowTrials.Preparing built = standing == null
+                        ? new RowTrials.Preparing.NothingApplies()
                         : application.prepare(valuesOf(row), standing);
-                last = new BuiltRow(written, built);
+                if (!(built instanceof RowTrials.Preparing.RanOut)) {
+                    last = new BuiltRow(written, built);
+                }
                 return built;
             }
 
@@ -8454,8 +8477,8 @@ public final class Adequacy {
         return Collections.unmodifiableSet(unread);
     }
 
-    /** A row, and what building it came to. */
-    private record BuiltRow(List<String> written, Optional<RowTrials.Prepared> built) {}
+    /** A row, and what building it came to, which is never that it ran out. */
+    private record BuiltRow(List<String> written, RowTrials.Preparing built) {}
 
     /**
      * What one measure found and nothing filled.

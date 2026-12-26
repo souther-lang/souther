@@ -8,6 +8,7 @@ import souther.compiler.coverage.RunRecord;
 import souther.compiler.coverage.WalkRewrites;
 import souther.compiler.observe.AnswerChange;
 import souther.compiler.observe.AnswerObservation;
+import souther.compiler.observe.Figure;
 import souther.compiler.types.ValueName;
 
 import java.util.List;
@@ -49,25 +50,41 @@ public interface RowTrials {
     /**
      * A way to run one row's inputs and see what it did.
      *
-     * <p>Empty is an ordinary answer and not a failure. Nothing having run a row leaves every
-     * combination as untried as it was; a row that ran and reached nothing is a row that missed, and
-     * the two must not come back as one value.
+     * <p>Nothing applying a row is an ordinary answer and not a failure. Nothing having run a row
+     * leaves every combination as untried as it was; a row that ran and reached nothing is a row
+     * that missed, and the two must not come back as one value.
      */
     interface OfBehavior {
 
         /**
-         * {@code inputs} built and gathered for an application, or empty where nothing could run
-         * them.
+         * {@code inputs} built and gathered for an application, or why they were not.
          *
          * @param answers what to stand each of the target's dependencies in with, in the order the
          *                target requires them. A behavior that depends on another is applied with an
          *                instance per dependency, so a row of one that hands none is a row nothing
          *                applies
          */
-        Optional<Prepared> prepare(List<Hir.Expr> inputs, List<AnsweredWith> answers);
+        Preparing prepare(List<Hir.Expr> inputs, List<AnsweredWith> answers);
 
         /** Whether this behavior answering {@code now} answered differently from {@code was}. */
         AnswerChange change(AnswerObservation was, AnswerObservation now);
+    }
+
+    /** What building one row and gathering it for an application came to. */
+    sealed interface Preparing {
+
+        /** It is built, and can be run. */
+        record Ready(Prepared row) implements Preparing {}
+
+        /** Nothing applies the behavior to it, however often it is asked. */
+        record NothingApplies() implements Preparing {}
+
+        /**
+         * Building it ran out. Nothing was found out about the row, which another asking may build.
+         *
+         * @param limit the figure it went past, or none where the host's stack or room ran out
+         */
+        record RanOut(Optional<Figure> limit) implements Preparing {}
     }
 
     /**

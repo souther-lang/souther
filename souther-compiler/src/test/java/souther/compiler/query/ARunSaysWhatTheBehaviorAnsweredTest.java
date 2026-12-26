@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -187,7 +188,7 @@ class ARunSaysWhatTheBehaviorAnsweredTest {
                 RowTrials.OfBehavior inner = running.forBehavior(behavior, of);
                 return new RowTrials.OfBehavior() {
                     @Override
-                    public Optional<RowTrials.Prepared> prepare(
+                    public RowTrials.Preparing prepare(
                             List<Hir.Expr> inputs, List<RowTrials.AnsweredWith> answers) {
                         built[0]++;
                         return inner.prepare(inputs, answers);
@@ -229,6 +230,48 @@ class ARunSaysWhatTheBehaviorAnsweredTest {
                 Rewriting.ofArms(new TreeMap<>(Map.of(0, 99))));
 
         assertEquals(2, built[0], "and a row written otherwise is built for itself");
+    }
+
+    /**
+     * A row whose building ran out was applied to nothing yet, so it says it ran out and is built
+     * again where it is asked about again, for the row and for a rewrite of it.
+     */
+    @Test
+    void aRowWhoseBuildingRanOutIsBuiltAgainTheNextTimeItIsAskedAbout() {
+        Compilation compilation = compiled();
+        Db db = compilation.db();
+        String module = compilation.modules().get(0);
+        Sig sig = db.ask(new Bodies.Signatures(module)).value().get("submit");
+        RowTrials running = Adequacy.trialling(db, module);
+        Rewriting replacing = Rewriting.ofArms(new TreeMap<>(Map.of(0, 1)));
+        RowTrials.OfBehavior inner = running.forBehavior("submit", sig);
+        for (boolean rewritten : List.of(false, true)) {
+            boolean[] built = {false};
+            Generator.Trial trial = Adequacy.runningRowsOf(db, module, (_, _) ->
+                    new RowTrials.OfBehavior() {
+                        @Override
+                        public RowTrials.Preparing prepare(List<Hir.Expr> inputs,
+                                                           List<RowTrials.AnsweredWith> answers) {
+                            boolean first = !built[0];
+                            built[0] = true;
+                            return first ? new RowTrials.Preparing.RanOut(Optional.empty())
+                                    : inner.prepare(inputs, answers);
+                        }
+
+                        @Override
+                        public AnswerChange change(AnswerObservation was, AnswerObservation now) {
+                            return inner.change(was, now);
+                        }
+                    }, "submit", sig, RequiredDependencies.of(db, module, "submit"));
+            Supplier<AnswerObservation> asking = () -> {
+                RowToRun row = rowOf(compilation, "submit", "the answer disagrees");
+                return rewritten ? trial.runReplacing(row, replacing).orElseThrow()
+                        : trial.run(row).answer();
+            };
+
+            assertEquals(new AnswerObservation.RanOut(Optional.empty()), asking.get());
+            assertInstanceOf(AnswerObservation.Answered.class, asking.get());
+        }
     }
 
     private static Compilation compiled() {

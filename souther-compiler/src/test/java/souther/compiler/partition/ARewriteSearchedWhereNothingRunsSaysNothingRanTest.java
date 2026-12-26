@@ -9,9 +9,12 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
 import souther.compiler.core.Core;
 import souther.compiler.inputs.InputDomain;
+import souther.compiler.observe.AnswerObservation;
+import souther.compiler.observe.Figure;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.RowIdentity;
 import souther.compiler.observe.RowRef;
+import souther.compiler.observe.WorkFigure;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
@@ -19,10 +22,16 @@ import souther.compiler.query.ReadAs;
 import souther.compiler.query.Shapes;
 import souther.compiler.reading.CoverageRead;
 import souther.compiler.source.SourceId;
+import souther.compiler.types.SourceConstructOrigin;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
@@ -32,6 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * <p>Nothing running a row is a fact about where the search is, and not a search that came to
  * nothing: a reader of an undecided rewrite told that no row answered differently would go looking
  * for a row that nothing here could have run.
+ *
+ * <p>Nor is one whose rows ran out, as they were built or as they were run, said to be anything
+ * else: the model refused none of them, and rows there were.
  */
 class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
 
@@ -40,9 +52,22 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
 
             data Points = Int
 
-            behavior doubled : (earned: Points) -> Points
+            behavior doubled : (earned: Int) -> Points
 
-            let doubled (earned) = Points(earned.value * 2)
+            let doubled (earned) = Points(earned * 2)
+            """;
+
+    private static final String ARMED = """
+            module example.armed
+
+            data Side = Left | Right
+
+            behavior doubled : (side: Side) -> Int
+
+            let doubled (side) =
+                match side with
+                    | Left -> 2
+                    | Right -> 0
             """;
 
     @Test
@@ -59,9 +84,64 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
                 searchedWith(Generator.once(Generator.Trial.NOTHING_RUNS)));
     }
 
+    /**
+     * Where building every value ran out, the model refused none of them, so what is said is that
+     * the search did not get to know and not that a rule turned the values away.
+     */
+    @Test
+    void valuesWhoseBuildingRanOutAreNotSaidToBeRefused() {
+        Generator.Trial running = _ -> new Generator.ObservedRun(new Generator.Watched.NoAccount(),
+                new AnswerObservation.NotAnswered(), Optional.empty());
+
+        assertEquals(new ReplacementDisposition.NoneFound(
+                        ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK),
+                searchedWith(running,
+                        (_, _) -> new Generator.CandidateCheck.Built.RanOut()));
+    }
+
+    /**
+     * Where the body ran out on every row composed for an arm, rows were composed and run, and the
+     * figure they went past is one a wider run may get past.
+     */
+    @Test
+    void rowsTheBodyRanOutOnAreSaidToHaveRunWithTheFigureTheyWentPast() {
+        Figure steps = WorkFigure.EVALUATION_STEPS.at(1);
+        Generator.Trial running = _ -> new Generator.ObservedRun(new Generator.Watched.NoAccount(),
+                new AnswerObservation.RanOut(Optional.of(steps)), Optional.empty());
+
+        ReplacementDisposition.NoneFound found = assertInstanceOf(
+                ReplacementDisposition.NoneFound.class,
+                searchedWith(ARMED, running, Generator.CandidateCheck.ANY, 1,
+                        read -> new ReplacementOwed.OfAnArm(SourceConstructOrigin.unwritten(), 0, 1,
+                                List.of(read.arms().keySet().iterator().next()),
+                                new TreeMap<>(Map.of(0, 1)),
+                                List.of(List.of(new ObservedValue.Integer(0))),
+                                InputsRowsRanWith.NONE)));
+
+        assertEquals(ReplacementDisposition.Met.at(List.of(steps)),
+                found.ended().get(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK),
+                found::toString);
+    }
+
     /** What looking for a row the body answering zero always is told apart on came to. */
     private static ReplacementDisposition searchedWith(Generator.Trial trial) {
-        Compilation compilation = ACompiledModel.answered(DOUBLED);
+        return searchedWith(trial, Generator.CandidateCheck.ANY);
+    }
+
+    private static ReplacementDisposition searchedWith(Generator.Trial trial,
+                                                       Generator.CandidateCheck check) {
+        return searchedWith(DOUBLED, trial, check, 8,
+                _ -> new ReplacementOwed.ByOneAnswer(new Replacement.ByOneAnswer(
+                        new ObservedValue.Integer(0),
+                        new RowRef("doubled", new SourceId("m.sou"), new RowIdentity.Unnamed(1))),
+                        List.of(List.of(new ObservedValue.Integer(0)))));
+    }
+
+    private static ReplacementDisposition searchedWith(String source, Generator.Trial trial,
+                                                       Generator.CandidateCheck check, int runs,
+                                                       Function<CoverageRead.Read,
+                                                               ReplacementOwed> asking) {
+        Compilation compilation = ACompiledModel.answered(source);
         String module = compilation.modules().getFirst();
         Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
         Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked(module)).value();
@@ -79,14 +159,11 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
                 Partitions.of(spec.name(), inputs.reading(rules), ReadAs.THE_COMPILATION_DOES));
         CoverageRead.Read read = CoverageRead.of(spec.name(), checked.run(spec.name()),
                 inputs.reading(rules));
-        ReplacementOwed owed = new ReplacementOwed.ByOneAnswer(new Replacement.ByOneAnswer(
-                new ObservedValue.Integer(0),
-                new RowRef("doubled", new SourceId("m.sou"), new RowIdentity.Unnamed(1))),
-                List.of(List.of(new ObservedValue.Integer(0))));
+        ReplacementOwed owed = asking.apply(read);
         FillResult filled = Generator.fill(GenerationPlan.of(subject, List.of(), List.of(),
                         List.of(), List.of(), List.of(owed),
-                        new RewriteSearch(RewriteSearch.For.THE_MEASURE, 8)),
-                List.of(), Generator.CandidateCheck.ANY, read, trial, List.of(),
+                        new RewriteSearch(RewriteSearch.For.THE_MEASURE, runs)),
+                List.of(), check, read, trial, List.of(),
                 AnswersStoodIn.REQUIRING_NOTHING, HeldOutcome.Of.NOTHING,
                 WhereNothingIsAnswered.of(subject.behavior(), read, subject.axes()),
                 Budgets.generation());

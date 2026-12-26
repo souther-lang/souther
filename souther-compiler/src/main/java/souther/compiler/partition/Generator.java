@@ -92,6 +92,7 @@ import java.util.OptionalInt;
 import java.util.SequencedMap;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -1437,6 +1438,9 @@ public final class Generator {
      * and {@link #runReplacing(RowToRun, Rewriting, Spend)}, which ask it to spend only for a run not
      * made before: the figure stays the search's, and what is free is decided here, once, for the
      * row and for the row under a rewrite alike.
+     *
+     * <p>A run answers for the next asking only where it was {@link #settled}. One the host cut short
+     * is kept for what a search says its runs came to, and is made again when it is asked for again.
      */
     static final class RunOnce implements Trial {
 
@@ -1472,11 +1476,26 @@ public final class Generator {
         }
 
         /**
+         * Whether another run comes to {@code answer} again. One that ran out does at a figure, which
+         * is the same figure each time, and not at the host's stack or room: how much of those is
+         * left turns on where the run is made from.
+         */
+        private static boolean settled(AnswerObservation answer) {
+            return !(answer instanceof AnswerObservation.RanOut(var limit)) || limit.isPresent();
+        }
+
+        /** What {@code row} was run to already, or null where it is to be run. */
+        private ObservedRun already(RowToRun row) {
+            ObservedRun kept = ran.get(identity(row));
+            return (kept != null && settled(kept.answer())) ? kept : null;
+        }
+
+        /**
          * What running {@code row} came to, where it was run already or {@code spend} allows a
          * run; null where it needed a run and {@code spend} had none.
          */
         ObservedRun run(RowToRun row, Spend spend) {
-            ObservedRun already = ran.get(identity(row));
+            ObservedRun already = already(row);
             if (already != null) {
                 return already;
             }
@@ -1507,15 +1526,14 @@ public final class Generator {
 
         @Override
         public ObservedRun run(RowToRun row) {
-            List<String> written = identity(row);
-            ObservedRun already = ran.get(written);
+            ObservedRun already = already(row);
             if (already != null) {
                 return already;
             }
             ObservedRun run = trial.run(row);
             ObservedRun now = new ObservedRun(heldOnce(sawAlike, run.watched()),
                     heldOnce(answeredAlike, run.answer()), run.stopped());
-            ran.put(written, now);
+            ran.put(identity(row), now);
             return now;
         }
 
@@ -1528,7 +1546,9 @@ public final class Generator {
             }
             Optional<AnswerObservation> now = trial.runReplacing(row, asked)
                     .map(answer -> heldOnce(answeredAlike, answer));
-            replaced.put(key, now);
+            if (now.isEmpty() || settled(now.get())) {
+                replaced.put(key, now);
+            }
             return now;
         }
 
@@ -1636,9 +1656,9 @@ public final class Generator {
         /**
          * Something ran the row and nothing here can say what it did: nothing was recording, or the
          * recording was never read. What it answered is the run's, and a run that aborted is as
-         * much one that did not answer here as it is in {@link Ran}. What this is not is a run that
-         * reached nothing — that is {@link Ran} of an empty account — or a row nothing ran
-         * ({@link NotRun}).
+         * much one that did not answer here as it is in {@link Ran}. So is one that ran out while
+         * the row was made ready for the behavior. What this is not is a run that reached nothing —
+         * that is {@link Ran} of an empty account — or a row nothing ran ({@link NotRun}).
          */
         record NoAccount() implements Watched {}
 
@@ -1793,7 +1813,7 @@ public final class Generator {
 
     /** The search itself, once the environment its rows go out in is in hand. */
     private static FillResult filling(GenerationPlan plan, List<ObservedRow> existing,
-                                      CandidateCheck check,
+                                      CandidateCheck handed,
                                       souther.compiler.reading.CoverageRead.Read read,
                                       RunOnce trial, List<Baseline> baselines,
                                       List<StoodInAnswer> answers,
@@ -1801,6 +1821,9 @@ public final class Generator {
                                       HeldOutcome.Of holding,
                                       WhereNothingIsAnswered unanswered,
                                       AdequacyPolicy.OfTheGeneration budget) {
+        // Counted where a build answers, so that no search below has to hand on that one ran out.
+        AtomicInteger buildsRanOut = new AtomicInteger();
+        CandidateCheck check = handed.noting(buildsRanOut::incrementAndGet);
         MeasuredInput subject = plan.subject();
         List<ClassOfAPosition> classesOwed = plan.classesOwed();
         // Every place a run through an owed arm is recorded at, which is where a row may be
@@ -2378,6 +2401,7 @@ public final class Generator {
                         ReplacementDisposition.Ended.NOTHING_RAN));
                 continue;
             }
+            int ranOutBefore = buildsRanOut.get();
             ReplacementWitness looking =
                     new ReplacementWitness(trial, asked, plan.rewrites().runs());
             GeneratedRow found = switch (asked) {
@@ -2392,7 +2416,7 @@ public final class Generator {
                         for (WhereToLook place : whereToLookFor(probe, read, here, namedWays,
                                 axes)) {
                             seen = looking.tookFrom(() -> witnessFor(axes, place.at, check, trial,
-                                    purposes, looking::of, origins, references, answers));
+                                    purposes, looking, origins, references, answers));
                             if (seen != null) {
                                 break;
                             }
@@ -2643,6 +2667,9 @@ public final class Generator {
                                     purposes, check, answers, growing, lists))));
                 }
             };
+            if (buildsRanOut.get() != ranOutBefore) {
+                looking.aBuildRanOut();
+            }
             replacementAnswers.put(asked, found != null
                     ? new ReplacementDisposition.Witnessed(compose(composed, found, null))
                     : new ReplacementDisposition.NoneFound(looking.ended()));
@@ -3365,12 +3392,17 @@ public final class Generator {
                             subject.ruleReading())
                             instanceof ObservedFixtures.Writing.Written<FixtureTemplate>(
                                     FixtureTemplate value)) {
-                        if (check.admits(moved, value)) {
-                            List<FixtureTemplate> inputs = new ArrayList<>(kept);
-                            inputs.set(moved, value);
-                            next = new GeneratedRow(purposes, inputs, answers);
-                        } else {
-                            examining.refused();
+                        switch (check.build(moved, value)) {
+                            case CandidateCheck.Built.Value _,
+                                 CandidateCheck.Built.NothingBuiltIt _ -> {
+                                List<FixtureTemplate> inputs = new ArrayList<>(kept);
+                                inputs.set(moved, value);
+                                next = new GeneratedRow(purposes, inputs, answers);
+                            }
+                            case CandidateCheck.Built.Refused _ -> examining.refused();
+                            // No rule refused it. That a build ran out is noted where the search
+                            // was handed its check ({@link CandidateCheck#noting}).
+                            case CandidateCheck.Built.RanOut _ -> { }
                         }
                     }
                 }
@@ -11592,7 +11624,7 @@ public final class Generator {
      * candidates never see. Each way the search stops is kept as itself, since which figure a wider
      * run would have to raise is what a reader of an undecided rewrite acts on.
      */
-    private static final class ReplacementWitness {
+    private static final class ReplacementWitness implements Furthermore {
 
         private final RunOnce trial;
         private final ReplacementOwed asked;
@@ -11626,7 +11658,8 @@ public final class Generator {
          * Whether the rewrite answers {@code row} differently from the body, given what running
          * the body on it came to where a search already ran it, or null where it did not.
          */
-        Acceptance of(GeneratedRow row, ObservedRun written) {
+        @Override
+        public Acceptance of(GeneratedRow row, ObservedRun written) {
             ObservedRun body = written != null ? written : run(row);
             if (body == null) {
                 return stop(ReplacementDisposition.Ended.RUNS_A_REWRITE_MAY_TAKE, runsReached());
@@ -11654,13 +11687,23 @@ public final class Generator {
                 // not one the two were seen to answer alike on: it is one nothing was seen on. With
                 // the figure that kept it untold, where one did.
                 case COULD_NOT_TELL -> {
-                    AnswerChange.Untold untold = AnswerChange.untold(body.answer(), rewritten);
-                    stopped.merge(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK,
-                            ReplacementDisposition.Met.once(untold.figures(), untold.atNoFigure()),
-                            ReplacementDisposition.Met::and);
+                    couldNotTell(body.answer(), rewritten);
                     yield Acceptance.PASSED;
                 }
             };
+        }
+
+        /** The body did not answer, which is all there is to tell an answer of the rewrite by. */
+        @Override
+        public void didNotAnswer(ObservedRun body) {
+            couldNotTell(body.answer(), body.answer());
+        }
+
+        private void couldNotTell(AnswerObservation body, AnswerObservation rewritten) {
+            AnswerChange.Untold untold = AnswerChange.untold(body, rewritten);
+            stopped.merge(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK,
+                    ReplacementDisposition.Met.once(untold.figures(), untold.atNoFigure()),
+                    ReplacementDisposition.Met::and);
         }
 
         /**
@@ -11817,6 +11860,11 @@ public final class Generator {
             if (!met.figures().isEmpty()) {
                 composingStopped(asFigures(met.figures()));
             }
+        }
+
+        /** Building a value ran out, so what the model says of it was not found out. */
+        void aBuildRanOut() {
+            ended(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK, List.of());
         }
 
         /**
@@ -12364,6 +12412,10 @@ public final class Generator {
     @FunctionalInterface
     private interface Furthermore {
         Acceptance of(GeneratedRow row, ObservedRun ran);
+
+        /** A row was run and did not answer, so it is not one this is asked of. For one that says
+         *  how its search ended to note. */
+        default void didNotAnswer(ObservedRun ran) {}
     }
 
     private static Witness witnessing(Reading reading) {
@@ -12725,14 +12777,17 @@ public final class Generator {
                             if (observed == null) {
                                 return Acceptance.STOPPED;
                             }
+                            // No witness, for the reason one built at once is none, whether or not
+                            // anything watched it.
+                            if (!(observed.watched() instanceof Watched.NotRun)
+                                    && !(observed.answer() instanceof AnswerObservation.Answered)) {
+                                missed = true;
+                                furthermore.didNotAnswer(observed);
+                                return Acceptance.PASSED;
+                            }
                             if (!(observed.watched() instanceof Watched.Ran ran)) {
                                 metARunNothingWatched = true;
                                 return Acceptance.STOPPED;
-                            }
-                            // No witness, for the reason one built at once is none.
-                            if (!(observed.answer() instanceof AnswerObservation.Answered)) {
-                                missed = true;
-                                return Acceptance.PASSED;
                             }
                             Optional<CellSelection.CertifiedWitness> seen =
                                     selection.certifying(candidate.where(), ran.seen());

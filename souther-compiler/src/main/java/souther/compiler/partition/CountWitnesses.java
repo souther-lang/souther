@@ -458,13 +458,8 @@ public final class CountWitnesses {
         // A pair is a witness only once the container holds it, the statement tells it apart as
         // the count asks, and a run of the row it makes gets to the comparison: the three are one
         // question of one pair, so a pair that fails the last is no reason to look at no other.
-        Predicate<List<FixtureTemplate>> getsThere = pair -> {
-            RowSearch.Run ran = running.run(rowHolding(row, container, pair));
-            if (!ran.getsThere()) {
-                ran.stopped().ifPresent(runs::add);
-            }
-            return ran.getsThere();
-        };
+        Predicate<List<FixtureTemplate>> getsThere = pair ->
+                running.run(rowHolding(row, container, pair)).getsThere(stopped, runs);
         List<FixtureTemplate> both = ofValues
                 ? twoThatDiffer(tried, container, asked.differentAt().get(), built, inputs,
                         statement, building, getsThere, stopped)

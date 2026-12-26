@@ -105,9 +105,21 @@ public final class RowTrial {
         RowTrials running = (behavior, sig) -> new RowTrials.OfBehavior() {
 
             @Override
-            public Optional<RowTrials.Prepared> prepare(List<Hir.Expr> inputs,
-                                                        List<RowTrials.AnsweredWith> answers) {
-                return ready(inputs, answers).map(ready -> new RowTrials.Prepared() {
+            public RowTrials.Preparing prepare(List<Hir.Expr> inputs,
+                                               List<RowTrials.AnsweredWith> answers) {
+                if (!(answerer.of(behavior) instanceof Answerer.Answer.Something applies)) {
+                    return new RowTrials.Preparing.NothingApplies();
+                }
+                return RanShort.answering(() -> RowTrial.ready(reader(), module, ensures, members,
+                                applies, behavior, sig, inputs, answers)
+                        .<RowTrials.Preparing>map(ready ->
+                                new RowTrials.Preparing.Ready(runnable(ready)))
+                        .orElseGet(RowTrials.Preparing.NothingApplies::new),
+                        how -> new RowTrials.Preparing.RanOut(steps.figureOf(how.of())));
+            }
+
+            private RowTrials.Prepared runnable(Ready ready) {
+                return new RowTrials.Prepared() {
 
                     @Override
                     public RowTrials.Ran run() {
@@ -123,23 +135,12 @@ public final class RowTrial {
                             Intervention.end();
                         }
                     }
-                });
+                };
             }
 
             @Override
             public AnswerChange change(AnswerObservation was, AnswerObservation now) {
                 return reader().change(was, now, sig.outputType());
-            }
-
-            private Optional<Ready> ready(List<Hir.Expr> inputs,
-                                          List<RowTrials.AnsweredWith> answers) {
-                if (!(answerer.of(behavior) instanceof Answerer.Answer.Something applies)) {
-                    return Optional.empty();   // nothing applies this behavior, so nothing ran
-                }
-                // Building the row coming short is a row that was not made, as a value that could not
-                // be made is.
-                return RanShort.answering(() -> RowTrial.ready(reader(), module, ensures, members,
-                        applies, behavior, sig, inputs, answers), _ -> Optional.empty());
             }
 
             /**

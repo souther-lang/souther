@@ -14,20 +14,25 @@ import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.ConstantConstruction;
 import souther.compiler.execute.ConstantOutcome;
 import souther.compiler.execute.ExampleExecution;
+import souther.compiler.execute.RowTrials;
 import souther.compiler.execute.WrittenValue;
 import souther.compiler.execute.jvm.JvmDeadlines;
 import souther.compiler.execute.jvm.JvmProgramExecution;
 import souther.compiler.execute.jvm.JvmProgramImage;
 import souther.compiler.execute.jvm.JvmProgramImages;
+import souther.compiler.generated.EvaluationArtifact;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
+import souther.compiler.generated.JsonBoundary;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.SoutherJvmAbi;
+import souther.compiler.observe.ArmObservation;
 import souther.compiler.observe.Shortage;
 import souther.compiler.partition.FixtureTemplate;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.ExampleExecutions;
+import souther.compiler.query.Output;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeReachName;
@@ -35,6 +40,8 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.ValueName;
 import souther.runtime.ConstraintViolation;
+
+import tools.jackson.databind.node.StringNode;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassTransform;
@@ -48,6 +55,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -72,6 +80,8 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
 
             behavior load : () -> Code
             behavior count : () -> Int | Missing
+            behavior keep : (code: Code) -> Code
+            let keep (code) = code
             """;
 
     private static final Compilation COMPILED =
@@ -83,6 +93,10 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
     public static final class Failing {
 
         private Failing() {}
+
+        public static void noRuntime() {
+            throw new NoClassDefFoundError("souther/runtime/Sets");
+        }
 
         public static Decoder<Object, Object> decoder() {
             return (raw, _) -> {
@@ -124,6 +138,62 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
                 () -> values.buildAlone(code, reading(code, "an initializer")));
         assertThrows(GeneratedClassDefect.class,
                 () -> values.buildAlone(code, reading(code, "anything else")));
+    }
+
+    /** The codecs the JSON boundary asks a class for, where the asking is what ends. */
+    @Test
+    void aCodecOfTheJsonBoundaryEndingIsReadAsAnyGeneratedCodeEndingIs() {
+        Consumer<CodeBuilder> noRuntime = in -> in
+                .invokestatic(Failing.class.describeConstable().orElseThrow(), "noRuntime",
+                        ConstantDescs.MTD_void)
+                .aconst_null().areturn();
+        for (Function<Consumer<CodeBuilder>, InvocationFailure.Call> crossing
+                : List.<Function<Consumer<CodeBuilder>, InvocationFailure.Call>>of(
+                        instead -> () -> JsonBoundary.read(loaderWhere("jsonDecoder", instead),
+                                sig("keep").ins().getFirst(), StringNode.valueOf("a")),
+                        instead -> () -> JsonBoundary.write(loaderWhere("encoder", instead),
+                                "g", "keep", sig("keep").out(), "a"))) {
+            assertEquals(Shortage.STACK, assertThrows(RanShort.class,
+                    () -> InvocationFailure.calling("keep", crossing.apply(runningOut()))).of());
+            assertThrows(OutOfMemoryError.class, () -> InvocationFailure.calling("keep",
+                    crossing.apply(throwing(OutOfMemoryError.class))));
+            assertThrows(NoClassDefFoundError.class, () -> InvocationFailure.calling("keep",
+                    crossing.apply(noRuntime)));
+            assertThrows(GeneratedClassDefect.class, () -> InvocationFailure.calling("keep",
+                    crossing.apply(throwing(NullPointerException.class))));
+        }
+    }
+
+    private static ClassLoader loaderWhere(String codec, Consumer<CodeBuilder> instead) {
+        return new MemoryClassLoader(with(codecOfCode(), codec, instead),
+                Failing.class.getClassLoader());
+    }
+
+    private static GeneratedClass codecOfCode() {
+        return new GeneratedClass.Codec(new GeneratedClass.Value(
+                assertInstanceOf(Type.Ref.class, sig("load").outputType()).name()));
+    }
+
+    /** A row whose building ran out is not a row nothing applies the behavior to. */
+    @Test
+    void aRowWhoseBuildingRanOutIsToldFromOneNothingApplies() {
+        Type.Ref code = assertInstanceOf(Type.Ref.class, sig("load").outputType());
+        EvaluationArtifact artifact = COMPILED.db()
+                .ask(new Output.EvaluationLinked("g", ArmObservation.OMIT)).value();
+        RowTrials trials = RowTrial.over(ASKED.forExamples(), ASKED.symbols(), ASKED.sums(),
+                ASKED.kinds(), ASKED.fieldTypes(),
+                with(codecOfCode(), "decoder", in -> in.invokestatic(
+                        Failing.class.describeConstable().orElseThrow(), "decoder",
+                        MethodTypeDesc.of(Decoder.class.describeConstable().orElseThrow()))
+                        .areturn()),
+                getClass().getClassLoader(), ASKED.definitions(), artifact.implementations(),
+                ASKED.signatures(), ASKED.ensured(), artifact.probes(), ASKED.policy());
+
+        assertEquals(new RowTrials.Preparing.RanOut(Optional.empty()),
+                trials.forBehavior("keep", sig("keep"))
+                        .prepare(List.of(reading(code, "the stack")), List.of()));
+        assertEquals(new RowTrials.Preparing.NothingApplies(),
+                trials.forBehavior("load", sig("load")).prepare(List.of(), List.of()));
     }
 
     /** A stand-in's answer is converted inside a call the evaluated code made, as deep as that is. */
