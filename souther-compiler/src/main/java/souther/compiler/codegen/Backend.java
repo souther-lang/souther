@@ -508,16 +508,7 @@ public final class Backend {
                         switch (ctx.behavior(named).realization()) {
                             case IMPLEMENTED -> {
                                 // Bodies arrive with their helper calls already inlined (the Lower
-                                // stage, ADR-0021), and are emitted as-is. One this elaboration
-                                // leaves out may have none.
-                                SpecImplementation.Implemented implemented =
-                                        implementations.get(spec.name());
-                                if (implemented == null
-                                        && !checked.leavesOut().contains(spec.name())) {
-                                    throw new IllegalStateException("`" + named + "` was"
-                                            + " classified as implemented but has no"
-                                            + " implementation to emit");
-                                }
+                                // stage, ADR-0021), and are emitted as-is.
                                 // The logic, where this elaboration entitles a class for it. What
                                 // it entitles is the emission, and it is asked here rather than
                                 // worked out beside it — so what is emitted and what the
@@ -525,7 +516,9 @@ public final class Backend {
                                 // it holds are not that question: a body may be here for a
                                 // behavior whose implementation this image may not carry, and a
                                 // composition has no body at all.
-                                if (checked.emits().contains(spec.name())) {
+                                if (checked.emitsTheImplementationOf(spec.name())) {
+                                    SpecImplementation.Implemented implemented =
+                                            implementations.get(spec.name());
                                     // What this emitter takes, said here rather than by the
                                     // reading that divided the parameters: an editor reads a
                                     // definition whose parameters do not line up and answers what
@@ -586,7 +579,7 @@ public final class Backend {
                         // composition applies its stages by constructing their implementations, so
                         // one whose stage is not in this image is a class referencing a class
                         // nothing emitted.
-                        if (checked.emits().contains(pipe.name())) {
+                        if (checked.emitsTheImplementationOf(pipe.name())) {
                             out.put(new GeneratedClass.BehaviorImpl(module.name(), pipe.name()),
                                     b.generatePipe(pipe, composedOf(compositions, named), sigs,
                                             behaviorDeps));

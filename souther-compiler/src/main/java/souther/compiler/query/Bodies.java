@@ -3982,7 +3982,7 @@ public final class Bodies {
         private final Map<String, AnalysisBody> analysed;
         private final CoverageSites.Plan plan;
         private final Set<String> emits;
-        private final Set<String> leavesOut;
+        private final Set<String> implementations;
 
         private Elaborated(ModuleBodies of,
                            Map<String, EmittedDefinition> emittedDefinitions,
@@ -3993,7 +3993,7 @@ public final class Bodies {
                            Map<String, AnalysisBody> analysed,
                            CoverageSites.Plan plan,
                            Set<String> emits,
-                           Set<String> leavesOut) {
+                           Set<String> implementations) {
             this.of = of;
             this.supplied = supplied;
             this.emittedDefinitions = emittedDefinitions;
@@ -4003,7 +4003,7 @@ public final class Bodies {
             this.analysed = Map.copyOf(analysed);
             this.plan = plan;
             this.emits = Ordered.set(new LinkedHashSet<>(emits));
-            this.leavesOut = Ordered.set(new LinkedHashSet<>(leavesOut));
+            this.implementations = Ordered.set(new LinkedHashSet<>(implementations));
         }
 
         /**
@@ -4024,12 +4024,16 @@ public final class Bodies {
         }
 
         /**
-         * The behaviors the module writes a body for that this elaboration is not of. One whose
-         * body could not be expanded has no definition in the lowered module, and is told by this
-         * from one that has none for no reason.
+         * Whether this elaboration entitles a class for the module's implementation of
+         * {@code behavior}, or leaves it out. Refused where the module has no such implementation:
+         * that is neither, and an emitter told it was left out would emit nothing and say nothing.
          */
-        public Set<String> leavesOut() {
-            return leavesOut;
+        public boolean emitsTheImplementationOf(String behavior) {
+            if (!implementations.contains(behavior)) {
+                throw new IllegalStateException("`" + module() + "." + behavior + "` was classified"
+                        + " as implemented but has no implementation to emit");
+            }
+            return emits.contains(behavior);
         }
 
         /**
@@ -4069,13 +4073,13 @@ public final class Bodies {
                     // two programs, and a check that came to the second would be taken for the
                     // first.
                     && emits.equals(that.emits)
-                    && leavesOut.equals(that.leavesOut);
+                    && implementations.equals(that.implementations);
         }
 
         @Override
         public int hashCode() {
             return java.util.Objects.hash(of, emittedDefinitions, claims, elements,
-                    decisions, supplied, emits, leavesOut);
+                    decisions, supplied, emits, implementations);
         }
 
         /** Whose module these are the bodies of. */
@@ -4767,11 +4771,9 @@ public final class Bodies {
         CoverageSites.Plan plan =
                 CoverageSites.of(of, read, handed, Shapes.declarationNewtypes(db),
                         db.ask(new Front.Library()).value().walk());
-        Set<String> leavesOut = new LinkedHashSet<>(bodiesCheckedIn(db, name));
-        elaborating.forEach(leavesOut::remove);
         return new Elaborated(of, module.emittedDefinitions(),
                 judged(db, of, analysed, elements, settled, plan), elements,
-                read, handed, analysed, plan, emits, leavesOut);
+                read, handed, analysed, plan, emits, implementationsOwnedBy(db, name));
     }
 
     /**
