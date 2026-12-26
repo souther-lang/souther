@@ -62,9 +62,11 @@ class GeneratedCodeEndingTest {
 
     private static final class RunsOutInitializing {
 
-        static final int DEPTH = runOut();
+        static {
+            runOut();
+        }
 
-        private static int runOut() {
+        private static void runOut() {
             throw new StackOverflowError();
         }
     }
