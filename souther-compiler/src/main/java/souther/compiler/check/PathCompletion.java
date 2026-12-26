@@ -17,6 +17,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.OptionalInt;
 
 /**
  * Whether one evaluation can answer, under what is known where it stands.
@@ -427,8 +428,10 @@ final class PathCompletion {
                 }
                 // What the operation itself ends a run for is the library's to say: on which
                 // arguments, where it says where its answer has no place; on none here otherwise.
+                // A floored remainder ends one on a divisor of nought and on nothing else.
                 if (whereALibraryCallAnswers(e, at) == null) {
-                    read[0] &= WhatARunMayEndFor.itself(call).endsNone();
+                    read[0] &= WhatARunMayEndFor.itself(call).endsNone()
+                            || isARemainderByANumberOtherThanNought(call, at);
                     return past;
                 }
             }
@@ -518,6 +521,19 @@ final class PathCompletion {
             }
         }
         return out;
+    }
+
+    /** Whether {@code call} is a floored remainder by a divisor that is the same number on every run
+     *  and is not nought. */
+    private boolean isARemainderByANumberOtherThanNought(Core.PreservedCall call, Denotations at) {
+        OptionalInt divides =
+                DefaultBoundOperationFacts.get().divisorOfAFloorRemainder(call.operation());
+        if (divides.isEmpty() || call.args().size() <= divides.getAsInt()) {
+            return false;
+        }
+        LinearForm<FactSubject> divisor =
+                terms.affineOf(call.args().get(divides.getAsInt()), at);
+        return divisor != null && divisor.coefs().isEmpty() && divisor.constant().signum() != 0;
     }
 
     /** Whether {@code product} multiplies two values, neither of which is a number written. */

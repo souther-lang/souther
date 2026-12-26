@@ -6,6 +6,7 @@ import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.ValueTransformation;
+import souther.compiler.numeric.WholeForm;
 import souther.compiler.semantics.Arithmetic;
 import souther.compiler.semantics.TakenArguments;
 import souther.compiler.semantics.TakenAs;
@@ -13,7 +14,6 @@ import souther.compiler.types.ValueName;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -39,7 +39,8 @@ import java.util.function.Function;
  *                  of which number this is: two takings differing only there are two numbers, and a
  *                  reading keyed by these without them would hold one order for both
  * @param from      what the value the operation took its number of was made from the one at
- *                  {@code position}: the year of a date and the year of it a day on are two numbers
+ *                  {@code position}: the year of a date and the year of it a day on are two numbers,
+ *                  and so are the remainders of a value and of the value less a thousand
  */
 record DerivedNumber(RuleKey position, ValueName operation, TakenArguments arguments,
                      ValueTransformation from) {
@@ -64,7 +65,7 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
     /**
      * Whether the values at {@link #position} are read back out of what the rules leave this number,
      * beyond the counts every position of a counted type has: a part of the date standing there, or
-     * its remainder by a divisor that was written.
+     * the remainder by a written divisor of the value or of a whole number made of it.
      *
      * <p>Those are the numbers the reading of a position's values holds a class for
      * ({@link FieldDomains#classAt}). Any other number an
@@ -72,46 +73,80 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
      * position would be an account of a rule nobody carried out.
      */
     boolean holdsTheValuesOf() {
-        if (!(from instanceof ValueTransformation.Identity)) {
-            return false;
-        }
         return switch (how()) {
-            case TakenAs.PartOfDate _ -> arguments.none();
-            case TakenAs.TheFloorRemainder remainder -> remainder.settledBy(arguments)
-                    && arguments.byPosition().size() == 1;
+            case TakenAs.PartOfDate _ ->
+                    from instanceof ValueTransformation.Identity && arguments.none();
+            case TakenAs.TheFloorRemainder remainder ->
+                    !(from instanceof ValueTransformation.DateShift)
+                            && remainder.settledBy(arguments)
+                            && arguments.byPosition().size() == 1;
             case null, default -> false;
         };
     }
 
     /**
-     * The number {@code call} is, where it is an operation answering a number of the place
-     * {@code positionOf} names its first argument and the values there are read back out of it
-     * ({@link #holdsTheValuesOf}) — or null where it is not.
+     * The number {@code atom} stands for, where it is one the values of a place are read back out of
+     * ({@link #holdsTheValuesOf}): a part of the date standing there, or what is left of a whole
+     * number made of what stands there alone — or null where it is not.
      *
-     * <p>The one reading of such a number. The reading of derived numbers takes a rule on one in, and
-     * the reading of a place's values holds them to what the rules leave it
-     * ({@link FieldDomains#classAt}); read apart, one could take in a rule the other holds no class
-     * for, and the account would name a rule nobody carried out.
+     * <p>The one reading of such a number, made where the terms it is spelled in are held and handed
+     * on. The reading of derived numbers takes a rule on one in, and the reading of a place's values
+     * holds them to what the rules leave it ({@link FieldDomains#classAt}); read apart, one could
+     * take in a rule the other holds no class for, and the account would name a rule nobody carried
+     * out.
+     *
+     * @param positionOf the place each atom is the value of, or null where it is of none
+     * @param carrierOf  what the values at a place are ordered on
      */
-    static DerivedNumber readBack(Term call, Function<Term, RuleKey> positionOf) {
+    static DerivedNumber readBack(FactSubject atom, Terms terms,
+                                  Function<FactSubject, RuleKey> positionOf,
+                                  Function<RuleKey, Carrier> carrierOf) {
+        RemainderOfAForm<FactSubject> remainder = terms.remainderOf(atom);
+        if (remainder != null) {
+            return ofARemainder(remainder, positionOf, carrierOf);
+        }
+        Term call = atom.identity();
         ValueName operation = call.calledOperation();
-        if (operation == null || call.parts().isEmpty()) {
+        if (operation == null || call.parts().size() != 1) {
             return null;
         }
-        RuleKey path = positionOf.apply(call.parts().getFirst());
+        RuleKey path = positionOf.apply(FactSubject.of(call.parts().getFirst()));
         if (path == null) {
             return null;
         }
-        Map<Integer, BigDecimal> given = new LinkedHashMap<>();
-        for (int position = 1; position < call.parts().size(); position++) {
-            Long written = call.parts().get(position).foldedWholeNumber();
-            if (written == null) {
-                return null;
-            }
-            given.put(position, BigDecimal.valueOf(written));
-        }
-        DerivedNumber number = new DerivedNumber(path, operation, new TakenArguments(given),
+        DerivedNumber number = new DerivedNumber(path, operation, TakenArguments.NONE,
                 ValueTransformation.NONE);
+        return number.holdsTheValuesOf() ? number : null;
+    }
+
+    /**
+     * The number {@code remainder} is of the one place its dividend weighs, or null where it weighs
+     * none or several, or the place is ordered on neither whole numbers nor days.
+     *
+     * <p>Of one place and never of several projected onto one: what a remainder of {@code a + b}
+     * leaves {@code a} is every value it had.
+     */
+    private static DerivedNumber ofARemainder(RemainderOfAForm<FactSubject> remainder,
+                                              Function<FactSubject, RuleKey> positionOf,
+                                              Function<RuleKey, Carrier> carrierOf) {
+        WholeForm<FactSubject> dividend = remainder.dividend();
+        if (dividend.weights().size() != 1) {
+            return null;
+        }
+        Map.Entry<FactSubject, BigInteger> weighed =
+                dividend.weights().entrySet().iterator().next();
+        RuleKey path = positionOf.apply(weighed.getKey());
+        Carrier carrier = path == null ? null : carrierOf.apply(path);
+        ValueTransformation.Counted counted = carrier instanceof Carrier.Whole
+                ? ValueTransformation.Counted.WHOLE_NUMBER
+                : carrier instanceof Carrier.Days ? ValueTransformation.Counted.DAYS : null;
+        if (counted == null) {
+            return null;
+        }
+        DerivedNumber number = new DerivedNumber(path, remainder.operation(),
+                TakenArguments.at(remainder.divisorAt(), new BigDecimal(remainder.divisor())),
+                ValueTransformation.ofWholeNumber(weighed.getValue(), dividend.constant(),
+                        counted));
         return number.holdsTheValuesOf() ? number : null;
     }
 
@@ -174,10 +209,41 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
             case TakenAs.TheFloorRemainder remainder
                     when left.holdsOneWholeNumber() instanceof BigInteger residue
                             && remainder.read(arguments) instanceof BigDecimal divisor
-                            && Arithmetic.AFloorRemainder.magnitudeOf(divisor)
+                            && Arithmetic.AFloorRemainder.wholeDivisorOf(divisor)
                                     instanceof BigInteger by ->
-                    new HeldClass.OfResidues(new Congruences(residue, by));
+                    leavingARemainderOf(residue, by);
             case null, default -> HeldClass.NONE;
+        };
+    }
+
+    /**
+     * The values at {@link #position} whose number made as {@link #from} says leaves {@code residue}
+     * by {@code divisor}: no value where the divisor leaves no such remainder or none of the numbers
+     * made leaves it, as no number twice a whole number leaves one by four.
+     */
+    private HeldClass leavingARemainderOf(BigInteger residue, BigInteger divisor) {
+        if (residue.signum() * divisor.signum() < 0
+                || residue.abs().compareTo(divisor.abs()) >= 0) {
+            return HeldClass.NO_VALUE;
+        }
+        return switch (from) {
+            case ValueTransformation.Identity _ ->
+                    new HeldClass.OfResidues(new Congruences(residue, divisor.abs()));
+            case ValueTransformation.WholeNumberMade(BigInteger weight, BigInteger constant,
+                                                     ValueTransformation.Counted counted) -> {
+                Congruences left = Congruences.solving(weight, constant.subtract(residue),
+                        divisor.abs());
+                if (left == null) {
+                    yield HeldClass.NO_VALUE;
+                }
+                yield switch (counted) {
+                    case WHOLE_NUMBER -> new HeldClass.OfResidues(left);
+                    // Every day is no class of days.
+                    case DAYS -> left.modulus().equals(BigInteger.ONE) ? HeldClass.NONE
+                            : new HeldClass.OfDays(DatePartsLeft.onDaysOf(left));
+                };
+            }
+            case ValueTransformation.DateShift _ -> HeldClass.NONE;
         };
     }
 

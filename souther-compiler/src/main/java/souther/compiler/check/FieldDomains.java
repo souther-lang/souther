@@ -113,7 +113,7 @@ public final class FieldDomains {
                     Map.of(), Map.of(), List.of(), Map.of(), List.of(), StringFacts.NONE,
                     RevisionKnowledge.NONE,
                     Map.of(), Map.of(), BoundaryState.nothing(),
-                    SettledOrderEnvelope.nothing(), Map.of(), null, Map.of());
+                    SettledOrderEnvelope.nothing(), Map.of(), null, Map.of(), Map.of());
 
     private final Map<RuleKey, NumericDomain.Bounds> byName;
     /** The ends the record's own clauses place, which is a different question from the range they
@@ -363,10 +363,10 @@ public final class FieldDomains {
     private volatile Optional<RuleKey> leavingNothing;
 
     /**
-     * The numbers the rules speak of that an operation answers of a place, under the place they are
-     * taken of ({@link #takenOf}), worked out the first time it is asked.
+     * The numbers the values at a place are read back out of, by the atom the place stands under and
+     * then by the atom the rules speak of each number under ({@link #readBackOf}).
      */
-    private volatile Map<Term, List<FactSubject>> takenOfEachPlace;
+    private final Map<FactSubject, Map<FactSubject, DerivedNumber>> readBackOfEachPlace;
 
     /**
      * What the rules keep the elements of each place apart at ({@link #keptApartAt}), and what the
@@ -422,7 +422,13 @@ public final class FieldDomains {
                          BoundaryState derived, SettledOrderEnvelope settledOrder,
                          Map<RuleKey, OrderedRuns> orderedRegions,
                          InvariantChecker.Inherited inherited,
-                         Map<RuleKey, List<ElementGuarantee>> guarantees) {
+                         Map<RuleKey, List<ElementGuarantee>> guarantees,
+                         Map<FactSubject, DerivedNumber> readBack) {
+        Map<FactSubject, Map<FactSubject, DerivedNumber>> ofEachPlace = new HashMap<>();
+        readBack.forEach((atom, number) ->
+                ofEachPlace.computeIfAbsent(atomAt.get(number.position()),
+                        _ -> new LinkedHashMap<>()).put(atom, number));
+        this.readBackOfEachPlace = ofEachPlace;
         this.inherited = inherited;
         this.guarantees = guarantees;
         this.orderedRegions = orderedRegions;
@@ -728,7 +734,8 @@ public final class FieldDomains {
                 // borrows its work from.
                 reading.readings().revision(),
                 seeded.endsLeftOpen(), seeded.boundsLeftOpen(), seeded.derived(),
-                seeded.settledOrder(), seeded.orderedRegions(), inherited, seeded.guarantees());
+                seeded.settledOrder(), seeded.orderedRegions(), inherited, seeded.guarantees(),
+                seeded.readBack());
     }
 
     /**
@@ -2589,7 +2596,7 @@ public final class FieldDomains {
             RuleKey found = null;
             for (Map.Entry<RuleKey, FactSubject> each : atomAt.entrySet()) {
                 // Only a place some number is taken of can be held to a class, and most are not.
-                if (takenOf(each.getValue()).isEmpty()) {
+                if (readBackOf(each.getValue()).isEmpty()) {
                     continue;
                 }
                 if (classAt(each.getKey()) instanceof HeldClass.NoValue) {
@@ -2603,26 +2610,12 @@ public final class FieldDomains {
     }
 
     /**
-     * The numbers the rules speak of that an operation answers of {@code place}: a call whose first
-     * argument is it.
-     *
-     * <p>Indexed once over every subject the rules hold. Whether the rules leave a value asks this
-     * of every place, and a place reads its own few rather than every subject there is.
+     * The numbers the rules speak of that the values of {@code place} are read back out of, by the
+     * atom each is spoken of under: the ones the reading of derived numbers was given, and no
+     * second reading of what an atom is made of.
      */
-    private List<FactSubject> takenOf(FactSubject place) {
-        Map<Term, List<FactSubject>> index = takenOfEachPlace;
-        if (index == null) {
-            index = new HashMap<>();
-            for (FactSubject atom : constraints.numbers().atomsSpokenOf()) {
-                Term call = atom.identity();
-                if (call.calledOperation() != null && !call.parts().isEmpty()) {
-                    index.computeIfAbsent(call.parts().getFirst(), _ -> new ArrayList<>())
-                            .add(atom);
-                }
-            }
-            takenOfEachPlace = index;
-        }
-        return index.getOrDefault(place.identity(), List.of());
+    private Map<FactSubject, DerivedNumber> readBackOf(FactSubject place) {
+        return readBackOfEachPlace.getOrDefault(place, Map.of());
     }
 
     /**
@@ -2634,7 +2627,7 @@ public final class FieldDomains {
         if (place == null) {
             return HeldClass.NONE;
         }
-        HeldClass held = classTakenOf(path, place).within(constraints.numbers().boundsOf(place));
+        HeldClass held = classTakenOf(place).within(constraints.numbers().boundsOf(place));
         // And the values the rules name there, where they name finitely many: a class none of them
         // is of leaves the place nothing, which no range of them shows — the numbers one and three
         // run over two, which is even, and neither of them is.
@@ -2650,8 +2643,8 @@ public final class FieldDomains {
     }
 
     /**
-     * The class the numbers taken of {@code place} hold it to, each read as the reading of derived
-     * numbers reads it ({@link DerivedNumber#readBack}) and turned into a class by the same number
+     * The class the numbers taken of {@code place} hold it to, each the one the reading of derived
+     * numbers reads ({@link DerivedNumber#readBack}) and turned into a class by the same number
      * ({@link DerivedNumber#leaves}) — so a rule that reading takes in is one this holds a class
      * for, and the account and the values cannot part.
      *
@@ -2661,13 +2654,11 @@ public final class FieldDomains {
      * conjunction it lies inside what any one rule left, so a remainder a rule left at one number is
      * left at that number here, or at none.
      */
-    private HeldClass classTakenOf(RuleKey path, FactSubject place) {
+    private HeldClass classTakenOf(FactSubject place) {
         HeldClass held = HeldClass.NONE;
-        for (FactSubject atom : takenOf(place)) {
-            DerivedNumber number = DerivedNumber.readBack(atom.identity(), _ -> path);
-            if (number != null) {
-                held = held.and(number.leaves(constraints.numbers().boundsOf(atom)));
-            }
+        for (Map.Entry<FactSubject, DerivedNumber> each : readBackOf(place).entrySet()) {
+            held = held.and(each.getValue().leaves(
+                    constraints.numbers().boundsOf(each.getKey())));
         }
         return held;
     }
@@ -2706,9 +2697,16 @@ public final class FieldDomains {
                         ProjectionEvidence.Cause.OperatorsNotShownToAnswer.class::isInstance)) {
             return DateRules.NOT_WHOLE;
         }
-        Map<FactSubject, TakenAs.DatePart> parts = partsTakenOf(place, path);
+        Map<FactSubject, TakenAs.DatePart> parts = partsTakenOf(place);
+        Set<FactSubject> remainders = remaindersTheClassHolds(place);
+        // A remainder of a number made of the date is of every date over the whole numbers, and a
+        // date the program stops at working that number out is no value.
+        if (!remainders.isEmpty() && !workedOutAtEveryValueOf(place)) {
+            return DateRules.NOT_WHOLE;
+        }
         Set<FactSubject> held = rangedOfTheValue();
         held.addAll(parts.keySet());
+        held.addAll(remainders);
         // A part that raised no question is filed under the value it is written on, which is
         // about every name of it.
         if (unstatedOver(held).stream().anyMatch(each -> each.paths().contains(path)
@@ -2735,7 +2733,7 @@ public final class FieldDomains {
                 most = most.min(ends.most());
                 continue;
             }
-            if (aRangeOfOneOf(rule, parts.keySet())) {
+            if (aRangeOfOneOf(rule, parts.keySet()) || aRangeOfOneOf(rule, remainders)) {
                 continue;
             }
             RuleOfDateParts read = ruleOfTheParts(rule, parts);
@@ -2752,17 +2750,41 @@ public final class FieldDomains {
                 most.max(first.subtract(BigInteger.ONE)).longValueExact(), classAt(path), out);
     }
 
-    /** The parts taken of the date {@code place} stands for at {@code path} as it stands, by the
-     *  atom each is held under. */
-    private Map<FactSubject, TakenAs.DatePart> partsTakenOf(FactSubject place, RuleKey path) {
+    /** The parts taken of the date {@code place} stands for as it stands, by the atom each is held
+     *  under. */
+    private Map<FactSubject, TakenAs.DatePart> partsTakenOf(FactSubject place) {
         Map<FactSubject, TakenAs.DatePart> parts = new HashMap<>();
-        for (FactSubject atom : takenOf(place)) {
-            DerivedNumber number = DerivedNumber.readBack(atom.identity(), _ -> path);
-            if (number != null && number.partOfTheDate() instanceof TakenAs.DatePart part) {
+        readBackOf(place).forEach((atom, number) -> {
+            if (number.partOfTheDate() instanceof TakenAs.DatePart part) {
                 parts.put(atom, part);
             }
-        }
-        return parts;
+        });
+        return Collections.unmodifiableMap(parts);
+    }
+
+    /** The remainders of numbers made of {@code place} that the rules leave at values the class of
+     *  the place holds whole ({@link DerivedNumber#carriesOut}). */
+    private Set<FactSubject> remaindersTheClassHolds(FactSubject place) {
+        Set<FactSubject> remainders = new HashSet<>();
+        readBackOf(place).forEach((atom, number) -> {
+            NumericDomain.Bounds left = constraints.numbers().boundsOf(atom);
+            if (number.partOfTheDate() == null
+                    && number.carriesOut(new OrderedInterval(left.min(), left.max()))) {
+                remainders.add(atom);
+            }
+        });
+        return Collections.unmodifiableSet(remainders);
+    }
+
+    /** Whether every rule is shown to be worked out at each value the rules leave {@code place}:
+     *  all a run needs of the numbers to work one out was read, and what it needs of the place
+     *  holds wherever the rules leave it. */
+    private boolean workedOutAtEveryValueOf(FactSubject place) {
+        return readings.stream().flatMap(reading -> reading.workedOut().values().stream())
+                .allMatch(needs -> needs.read() && needs.asked().stream()
+                        .filter(each -> each.atoms().contains(place))
+                        .allMatch(each -> constraints.numbers()
+                                .provenByTheBoxAndItsDifferences(each.form(), each.rel())));
     }
 
     /** Whether {@code term} is {@code place} or is made of it, at any depth: a part of a date
@@ -3553,8 +3575,8 @@ public final class FieldDomains {
                 answered = atom;
             }
         }
-        if (answered == null || !takenOf(place).contains(answered)
-                || answered.identity().parts().size() != 1) {
+        if (answered == null || answered.identity().parts().size() != 1
+                || !answered.identity().parts().getFirst().equals(place.identity())) {
             return false;
         }
         ValueName operation = answered.identity().calledOperation();

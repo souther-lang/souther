@@ -31,6 +31,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.Rel;
 import souther.compiler.numeric.UnheldNumber;
+import souther.compiler.numeric.WholeForm;
 import souther.compiler.numeric.WholeNumberRuns;
 import souther.compiler.core.CompleteSignature;
 import souther.compiler.core.Core;
@@ -58,6 +59,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.BinaryOperator;
@@ -1636,8 +1638,47 @@ final class Terms {
             if (carried != null) {
                 carrying(atom, carried.always());
             }
+            ValueName operation = identity.identity().calledOperation();
+            if (operation != null && DefaultBoundOperationFacts.get()
+                    .divisorOfAFloorRemainder(operation).isPresent()) {
+                remaindersAsWritten.putIfAbsent(atom, new ValueStanding.ReadThrough<>(e, at));
+            }
         }
         return atom;
+    }
+
+    /** The expression each atom standing for a floor remainder was named at, with the environment
+     *  it is read in. Kept here because nothing past the naming holds either. */
+    private final Map<FactSubject, ValueStanding.ReadThrough<Denotations>> remaindersAsWritten =
+            new HashMap<>();
+
+    /**
+     * The floor remainder {@code atom} stands for, its dividend read as a form over whole numbers —
+     * or null where it stands for none this named, its dividend is no such form, or its divisor is
+     * no whole number other than nought the same on every run.
+     */
+    RemainderOfAForm<FactSubject> remainderOf(FactSubject atom) {
+        ValueStanding.ReadThrough<Denotations> written = remaindersAsWritten.get(atom);
+        if (written == null) {
+            return null;
+        }
+        ValueStanding.ReadThrough<Denotations> side =
+                signSides.standing(written.value(), written.at());
+        ValueName operation = operationOf(side.value());
+        List<Core> args = argsOf(side.value());
+        OptionalInt divides = operation == null ? OptionalInt.empty()
+                : DefaultBoundOperationFacts.get().divisorOfAFloorRemainder(operation);
+        if (divides.isEmpty() || args.size() != 2) {
+            return null;
+        }
+        int divisorAt = divides.getAsInt();
+        LinearForm<FactSubject> by = affineOf(args.get(divisorAt), side.at());
+        BigInteger divisor = by == null || !by.coefs().isEmpty() ? null
+                : by.constant().wholeOrNull();
+        LinearForm<FactSubject> over = affineOf(args.get(1 - divisorAt), side.at());
+        WholeForm<FactSubject> dividend = over == null ? null : over.overWholeNumbers();
+        return divisor == null || divisor.signum() == 0 || dividend == null ? null
+                : new RemainderOfAForm<>(operation, divisorAt, dividend, divisor);
     }
 
     /**

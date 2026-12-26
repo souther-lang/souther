@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
 
     private static String reportOf(String type, String clause, String body, String rows) {
-        Compilation compilation = Compilation.ofSource("""
+        return reportOf("""
                 module probe.p
 
                 data V = %s
@@ -42,7 +42,11 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
 
                 example f
                 %s
-                """.formatted(type, clause, body, rows), "Main");
+                """.formatted(type, clause, body, rows));
+    }
+
+    private static String reportOf(String source) {
+        Compilation compilation = Compilation.ofSource(source, "Main");
         compilation.measure(Adequacy.Asked.fullReport());
         ACompiledModel.compiles(compilation);
         return AdequacyReport.of(compilation)
@@ -101,6 +105,89 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
                         "· no OFF point is owed at v = -5500 (comparison@null): excluded — no value"
                                 + " can stand there"),
                 excluded(report), report);
+    }
+
+    /**
+     * A remainder of the value moved is read as the remainder of the value is: whole thousands said
+     * of the value less a thousand, and Sundays said by the days since one.
+     */
+    @Test
+    void aRemainderOfTheValueMovedIsReadIntoTheValuesItLeaves() {
+        String thousands = reportOf("Int", "Int.floorMod(value - 1000, 1000) == 0",
+                "v.value > 500", """
+                    | "a" : (V(1000)) -> true
+                    | "b" : (V(0)) -> false""");
+        assertEquals(List.of(), standing(thousands), thousands);
+        assertEquals(List.of(
+                        "· no ON point is owed at v = 500 (comparison@null): excluded — no value"
+                                + " can stand there",
+                        "· no OFF point is owed at v = 500 (comparison@null): excluded — no value"
+                                + " can stand there"),
+                excluded(thousands), thousands);
+
+        String sundays = reportOf("Date",
+                "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 7) == 0",
+                "v.value > Date(\"2026-01-07\")", """
+                    | "after" : (V(Date("2026-01-11"))) -> true
+                    | "before" : (V(Date("2026-01-04"))) -> false""");
+        assertEquals(List.of(), standing(sundays), sundays);
+        assertEquals(2, excluded(sundays).size(), sundays);
+        assertTrue(sundays.contains("adequacy: satisfied"), sundays);
+    }
+
+    /**
+     * Where the body draws no line, the rule is the whole of what the report has to account for: of
+     * a value a newtype wraps, and of a date in a field.
+     */
+    @Test
+    void aRemainderOfTheValueMovedLeavesNothingOpen() {
+        String thousands = reportOf("""
+                module probe.p
+
+                data V = Int
+                    invariant Int.floorMod(value - 1000, 1000) == 0
+
+                behavior f : (v: V) -> Int
+
+                let f (v) = v.value
+
+                example f
+                    | "nothing" : (V(0)) -> 0
+                    | "a thousand" : (V(1000)) -> 1000
+                """);
+        assertTrue(thousands.contains("adequacy: satisfied"), thousands);
+
+        String sundays = reportOf("""
+                module probe.p
+
+                data V = { aSunday: Date }
+                    invariant Int.floorMod(Date.daysBetween(Date("2026-01-04"), aSunday), 7) == 0
+
+                behavior f : (v: V) -> Date
+
+                let f (v) = v.aSunday
+
+                example f
+                    | "one" : (V { aSunday = Date("2026-01-04") }) -> Date("2026-01-04")
+                    | "the next" : (V { aSunday = Date("2026-01-11") }) -> Date("2026-01-11")
+                """);
+        assertTrue(sundays.contains("adequacy: satisfied"), sundays);
+    }
+
+    /**
+     * A day of the month asked of a date held to Sundays: some Sunday is a thirtieth and some a
+     * thirty-first, so a row at each is owed and not merely looked for.
+     */
+    @Test
+    void aPartOfADateHeldToADayOfTheWeekIsOwedARow() {
+        String report = reportOf("Date",
+                "Int.floorMod(Date.daysBetween(Date(\"2026-01-04\"), value), 7) == 0",
+                "Date.day(v.value) > 30", """
+                    | "after" : (V(Date("2026-05-31"))) -> true
+                    | "before" : (V(Date("2026-08-30"))) -> false
+                    | "far" : (V(Date("2026-01-04"))) -> false""");
+        assertEquals(List.of(), standing(report), report);
+        assertTrue(report.contains("adequacy: satisfied"), report);
     }
 
     /**

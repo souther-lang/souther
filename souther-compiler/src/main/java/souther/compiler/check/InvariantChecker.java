@@ -519,6 +519,9 @@ public final class InvariantChecker {
      *                 answering them. Carried by the reading because the reading is what came to
      *                 them: asked of the lender afterwards, what comes back is what was there to
      *                 borrow before this reading built anything
+     * @param readBack the numbers the values at a place are read back out of
+     *                 ({@link DerivedNumber#readBack}), under the atom each stands under. Carried
+     *                 because the terms that say what an atom is made of are this reading's
      */
     record Seeded(ConstraintState<FactSubject> constraints, Map<RuleKey, FactSubject> atoms,
                   Map<RuleKey, FactSubject> keys,
@@ -536,7 +539,8 @@ public final class InvariantChecker {
                   Map<RuleRef.Invariant, Map<OpenEnd, Set<ChoiceToLift>>> boundsLeftOpen,
                   BoundaryState derived, SettledOrderEnvelope settledOrder,
                   Map<RuleKey, OrderedRuns> orderedRegions,
-                  Map<RuleKey, List<ElementGuarantee>> guarantees) {
+                  Map<RuleKey, List<ElementGuarantee>> guarantees,
+                  Map<FactSubject, DerivedNumber> readBack) {
 
         /** The atom each count is recorded against, for a reader that wants the subject and not
          *  which operation it is a count of. Projected rather than kept beside {@link #held()}: two
@@ -1431,7 +1435,7 @@ public final class InvariantChecker {
                 // And what the order leaves each position, for whoever chooses a value there: the
                 // envelope's ends hold the gaps between runs.
                 Map.copyOf(answered.whole().confinement().orderedRegionsOver(aliases)),
-                guaranteesAt(stating, k, atoms, keys));
+                guaranteesAt(stating, k, atoms, keys), numbers.readBack());
     }
 
     /**
@@ -2604,13 +2608,15 @@ public final class InvariantChecker {
                         Carrier.WHOLE)));
         // And, kept apart, the numbers an operation answers of a position that the values there are
         // read back out of ({@link DerivedNumber#holdsTheValuesOf}): a part of the date standing
-        // there, and its remainder by a written divisor. Which of them a value has is which ones
-        // its clauses speak of, since a divisor is written in a clause and not in a type.
-        Map<Term, RuleKey> positionOf = new LinkedHashMap<>();
-        atoms.forEach((path, atom) -> positionOf.putIfAbsent(atom.identity(), path));
+        // there, and the remainder by a written divisor of a number made of what stands there.
+        // Which of them a value has is which ones its clauses speak of, since a divisor is written
+        // in a clause and not in a type.
+        Map<FactSubject, RuleKey> positionOf = new LinkedHashMap<>();
+        atoms.forEach((path, atom) -> positionOf.putIfAbsent(atom, path));
         Map<FactSubject, DerivedNumber> readBack = new LinkedHashMap<>();
         for (FactSubject each : spoken) {
-            DerivedNumber number = DerivedNumber.readBack(each.identity(), positionOf::get);
+            DerivedNumber number = DerivedNumber.readBack(each, terms, positionOf::get,
+                    path -> Carrier.ofValue(typeAt.get(path), terms.declarations()));
             if (number != null && !byName.containsKey(each)) {
                 readBack.put(each, number);
             }

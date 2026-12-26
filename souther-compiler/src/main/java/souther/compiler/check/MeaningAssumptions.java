@@ -1153,7 +1153,7 @@ final class MeaningAssumptions {
     private static boolean ofTheValueAsItStands(NumericTerm.TakenOf taken) {
         return switch (taken.transformation()) {
             case ValueTransformation.Identity _ -> true;
-            case ValueTransformation.DateShift _ -> false;
+            case ValueTransformation.DateShift _, ValueTransformation.WholeNumberMade _ -> false;
         };
     }
 

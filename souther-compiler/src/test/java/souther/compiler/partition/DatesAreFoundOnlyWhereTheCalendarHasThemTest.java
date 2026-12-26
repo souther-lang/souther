@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.check.DatePartsLeft;
+import souther.compiler.numeric.Congruences;
 import souther.compiler.numeric.Count;
 import souther.compiler.numeric.DateTranslation;
 import souther.compiler.numeric.Endpoint;
@@ -11,6 +12,7 @@ import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Rel;
 import souther.compiler.semantics.TakenAs;
 
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -98,9 +100,13 @@ class DatesAreFoundOnlyWhereTheCalendarHasThemTest {
                 statements);
     }
 
-    /** Whether {@code date} is of {@code left}, each part and the year's remainders worked out of
-     *  the date. */
+    /** Whether {@code date} is of {@code left}, each part, the year's remainders and the day's
+     *  worked out of the date. */
     private static boolean isOf(DatePartsLeft left, LocalDate date) {
+        if (!BigInteger.valueOf(date.toEpochDay()).mod(left.days().modulus())
+                .equals(left.days().residue())) {
+            return false;
+        }
         for (Map.Entry<TakenAs.DatePart, NumericDomain.Bounds> each : left.byPart().entrySet()) {
             if (!each.getValue().admits(ExactRatio.of(each.getKey().of(date)))) {
                 return false;
@@ -311,6 +317,25 @@ class DatesAreFoundOnlyWhereTheCalendarHasThemTest {
         assertFalse(found(any, List.of(DatePartsLeft.yearLeaving(2, Set.of(1))),
                 statement(-2000, Rel.EQ, 1, year(0)), statement(-1, Rel.EQ, 1, month(0)))
                 instanceof DatesThatHoldEveryStatement.Found);
+    }
+
+    /** A class of the days counted, which no statement of a part says: the first of January 2024
+     *  is a Monday, so it is found among the Mondays and no date holds it among the Sundays. */
+    @Test
+    void aDateIsFoundOnADayItsClassLeaves() {
+        List<DateTranslation> any = List.of(EVERY_DATE);
+        LocalDate monday = LocalDate.of(2024, 1, 1);
+        DatesThatHoldEveryStatement.Statement[] itself = {statement(-2024, Rel.EQ, 1, year(0)),
+                statement(-101, Rel.EQ, 100, month(0), 1, day(0))};
+
+        assertEquals(List.of(monday), dates(found(any, List.of(onTheWeekdayOf(monday)), itself)));
+        assertEquals(DatesThatHoldEveryStatement.Otherwise.NONE_HOLD,
+                found(any, List.of(onTheWeekdayOf(monday.minusDays(1))), itself));
+    }
+
+    private static DatePartsLeft onTheWeekdayOf(LocalDate date) {
+        return DatePartsLeft.onDaysOf(new Congruences(BigInteger.valueOf(date.toEpochDay()),
+                BigInteger.valueOf(7)));
     }
 
     /** More dates than the years are chosen together for, or more choices of what their months

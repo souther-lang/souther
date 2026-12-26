@@ -39,7 +39,7 @@ public sealed interface HeldClass {
     /** The value leaves one remainder by each divisor, together {@code class_}. */
     record OfResidues(Congruences class_) implements HeldClass {}
 
-    /** The value is a day whose date has the parts {@code parts} leaves. */
+    /** The value is a day {@code parts} leaves, by the parts of its date and by the day counted. */
     record OfDays(DatePartsLeft parts) implements HeldClass {}
 
     /**
@@ -74,10 +74,9 @@ public sealed interface HeldClass {
                 case None _ -> this;
                 case NoValue _ -> other;
                 case OfResidues _ -> NO_VALUE;
-                case OfDays(DatePartsLeft two) -> {
-                    DatePartsLeft both = one.and(two);
-                    yield both.leaveADate() ? new OfDays(both) : NO_VALUE;
-                }
+                case OfDays(DatePartsLeft two) ->
+                        one.and(two) instanceof DatePartsLeft both && both.leaveADate()
+                                ? new OfDays(both) : NO_VALUE;
             };
         };
     }
@@ -97,8 +96,7 @@ public sealed interface HeldClass {
         return switch (this) {
             case None _ -> true;
             case NoValue _ -> false;
-            case OfResidues(Congruences class_) ->
-                    whole.mod(class_.modulus()).equals(class_.residue());
+            case OfResidues(Congruences class_) -> class_.holds(whole);
             case OfDays(DatePartsLeft parts) ->
                     whole.compareTo(BigInteger.valueOf(DatePartsLeft.FIRST_DAY)) >= 0
                             && whole.compareTo(BigInteger.valueOf(DatePartsLeft.LAST_DAY)) <= 0
