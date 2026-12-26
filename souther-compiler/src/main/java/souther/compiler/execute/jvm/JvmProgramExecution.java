@@ -2,7 +2,7 @@ package souther.compiler.execute.jvm;
 
 import souther.compiler.codegen.Backend;
 import souther.compiler.evaluate.EvaluationContext;
-import souther.compiler.evaluate.GeneratedCodeEnding;
+import souther.compiler.evaluate.RanShort;
 import souther.compiler.execute.ConstantConstruction;
 import souther.compiler.execute.ConstantOutcome;
 import souther.compiler.execute.EvaluationPolicy;
@@ -21,6 +21,7 @@ import souther.compiler.execute.ExampleExecution;
 import souther.compiler.execute.RowTrials;
 import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.RowRun;
@@ -30,7 +31,6 @@ import souther.compiler.source.SourceId;
 import souther.runtime.ConstraintViolation;
 import souther.runtime.InvariantFailure;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -175,24 +175,40 @@ public final class JvmProgramExecution implements ProgramExecution {
         if (loader == null) {
             return new ConstantOutcome.NotEvaluatedHere();
         }
-        Class<?> ctfe;
+        // Not this compiler failing to say something. Where the check cannot be run here the
+        // language leaves the construction to the check that runs when the program does, which is
+        // ADR-0032's own degradation and one of the three answers.
+        return holds(loader, Backend.invariantCheck(), written)
+                .<ConstantOutcome>map(held -> held ? new ConstantOutcome.Holds()
+                        : new ConstantOutcome.Violates(failingClause(loader, written)))
+                .orElseGet(ConstantOutcome.NotEvaluatedHere::new);
+    }
+
+    /**
+     * What the generated check {@code named} says of the constant, or none where it cannot be run
+     * here: it is not among the classes, it aborted or came short, or there is no runtime.
+     */
+    private static Optional<Boolean> holds(ClassLoader loader, String named,
+                                           ConstantConstruction written) {
+        GeneratedClass.Ctfe checks =
+                new GeneratedClass.Ctfe(new GeneratedClass.Value(written.type()));
         try {
-            ctfe = Class.forName(SoutherJvmAbi.nameOf(new GeneratedClass.Ctfe(
-                    new GeneratedClass.Value(written.type()))).binaryName(), true, loader);
-            if ((boolean) ctfe.getMethod(Backend.invariantCheck(), parameterOf(written.value()))
-                    .invoke(null, argumentOf(written.value()))) {
-                return new ConstantOutcome.Holds();
-            }
-        } catch (ReflectiveOperationException | LinkageError e) {
-            // Not this compiler failing to say something. Where the check cannot be run here the
-            // language leaves the construction to the check that runs when the program does, which
-            // is ADR-0032's own degradation and one of the three answers. A check that was
-            // generated wrongly is this compiler failing and is not left to the program, and it
-            // arrives wrapped where the call reached it.
-            rejectDefect(e);
-            return new ConstantOutcome.NotEvaluatedHere();
+            return Optional.ofNullable((Boolean) InvocationFailure.calling(named, () -> {
+                Method check;
+                try {
+                    check = GeneratedClasses.load(loader, checks)
+                            .getMethod(named, parameterOf(written.value()));
+                } catch (ClassNotFoundException | NoSuchMethodException _) {
+                    return null;
+                }
+                return check.invoke(null, argumentOf(written.value()));
+            }));
+        } catch (InvocationFailure | RanShort _) {
+            return Optional.empty();
+        } catch (LinkageError e) {
+            EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(e);
+            return Optional.empty();
         }
-        return new ConstantOutcome.Violates(failingClause(ctfe, written));
     }
 
     @Override
@@ -280,14 +296,6 @@ public final class JvmProgramExecution implements ProgramExecution {
         return method.invoke(null, handed);
     }
 
-    /** Throws where {@code failure} is a check generated wrongly: one that does not link, or one
-     *  that ended with what no program ends with. */
-    private static void rejectDefect(Throwable failure) {
-        if (failure instanceof LinkageError || failure instanceof InvocationTargetException) {
-            GeneratedCodeEnding.rejectDefect(failure);
-        }
-    }
-
     /**
      * The clause the value breaks, or none where the clause carries no name of its own or the check
      * for it cannot be run.
@@ -296,17 +304,16 @@ public final class JvmProgramExecution implements ProgramExecution {
      * one a construction at run time would report: that construction refines the same checks in the
      * same order and stops at the first that does not hold.
      */
-    private static Optional<String> failingClause(Class<?> ctfe, ConstantConstruction written) {
+    private static Optional<String> failingClause(ClassLoader loader,
+                                                  ConstantConstruction written) {
         List<ConstantConstruction.Clause> clauses = written.clauses();
         for (int i = 0; i < clauses.size(); i++) {
-            try {
-                if (!(boolean) ctfe.getMethod(Backend.clauseCheck(i), parameterOf(written.value()))
-                        .invoke(null, argumentOf(written.value()))) {
-                    return clauses.get(i).name();
-                }
-            } catch (ReflectiveOperationException | LinkageError e) {
-                rejectDefect(e);
+            Optional<Boolean> held = holds(loader, Backend.clauseCheck(i), written);
+            if (held.isEmpty()) {
                 return Optional.empty();
+            }
+            if (!held.get()) {
+                return clauses.get(i).name();
             }
         }
         return Optional.empty();

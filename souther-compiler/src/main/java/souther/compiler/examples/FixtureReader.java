@@ -34,7 +34,6 @@ import souther.compiler.types.BindingId;
 import souther.compiler.check.BoundaryInput;
 import souther.compiler.evaluate.EvaluationContext;
 import souther.compiler.evaluate.RanShort;
-import souther.compiler.generated.GeneratedLinkage;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.types.LeafScalar;
@@ -54,6 +53,7 @@ import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
 import net.unit8.raoh.decode.ObjectDecoders;
 import net.unit8.raoh.decode.map.MapDecoders;
+import net.unit8.raoh.encode.Encoder;
 
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
@@ -797,15 +797,14 @@ public final class FixtureReader {
         return type == null ? null : encoded(result, new GeneratedClass.Value(type));
     }
 
+    @SuppressWarnings("unchecked")
     private Object encoded(Object result, GeneratedClass.Value of) {
+        Encoder<Object, ?> encoder =
+                (Encoder<Object, ?>) codec(of, SoutherJvmAbi.CodecFactory.ENCODER);
         try {
-            Object encoder = GeneratedClasses.codec(loader, of,
-                    SoutherJvmAbi.CodecFactory.ENCODER);
-            return net.unit8.raoh.encode.Encoder.class.getMethod("encode", Object.class)
-                    .invoke(encoder, result);
-        } catch (ReflectiveOperationException | RuntimeException e) {
+            return ownership.read(result, () -> encoder.encode(result));
+        } catch (ValueOwnership.NotRead _) {
             // The value may be of another build's classes, which this compile's encoder does not take.
-            ownership.readFailed(result, e);
             return null;
         }
     }
@@ -1667,19 +1666,11 @@ public final class FixtureReader {
             // is refused before it: handed on, it would fail inside, where it cannot be told from
             // the decoder being wrong. The same bridge a derived decoder puts at a field.
             case FixtureShape.Nominal n -> {
-                try {
-                    Object decoder = GeneratedClasses.codec(loader,
-                            new GeneratedClass.Value(n.name()), SoutherJvmAbi.CodecFactory.DECODER);
-                    yield neutral.readsAnObject(n.name())
-                            ? MapDecoders.nested((Decoder<Map<String, Object>, Object>) decoder)
-                            : (Decoder<Object, ?>) decoder;
-                } catch (ReflectiveOperationException e) {
-                    EvaluationContext.passOn(e);
-                    GeneratedLinkage.rejectDefect(e);
-                    throw new GeneratedClassDefect("`" + SoutherJvmAbi.nameOf(new GeneratedClass.Value(n.name())).binaryName()
-                            + "` was admitted as a"
-                            + " type a fixture builds through its derived decoder, and it has none", e);
-                }
+                Object decoder = codec(new GeneratedClass.Value(n.name()),
+                        SoutherJvmAbi.CodecFactory.DECODER);
+                yield neutral.readsAnObject(n.name())
+                        ? MapDecoders.nested((Decoder<Map<String, Object>, Object>) decoder)
+                        : (Decoder<Object, ?>) decoder;
             }
             // A collection is decoded the way a data's collection field is, built from the same
             // pieces the derived decoder is (spec §decoder-derivation): a list over its element decoder, a set as a
@@ -1689,6 +1680,13 @@ public final class FixtureReader {
                     .map(elements -> Sets.fromList(new ArrayList<Object>(elements), EvaluationContext.checkpoint()));
             case FixtureShape.MapOf m -> mapDecoder(m.key(), m.value());
         };
+    }
+
+    /** The codec {@code which} this compile derived for {@code of}. */
+    private Object codec(GeneratedClass.Value of, SoutherJvmAbi.CodecFactory which) {
+        return InvocationFailure.calling(
+                SoutherJvmAbi.nameOf(of).binaryName() + "." + which.method(),
+                () -> GeneratedClasses.codec(loader, of, which));
     }
 
     /** The leaf decoder for a scalar. A fixture hands over the value it wrote — a temporal arrives

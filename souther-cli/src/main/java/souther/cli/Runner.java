@@ -6,7 +6,8 @@ import souther.compiler.CompileTerms;
 import souther.compiler.Compiler;
 import souther.compiler.command.Environment;
 import souther.compiler.command.Why;
-import souther.compiler.evaluate.GeneratedCodeEnding;
+import souther.compiler.evaluate.RanShort;
+import souther.compiler.examples.InvocationFailure;
 import souther.compiler.generated.GeneratedBehavior;
 import souther.compiler.generated.JsonBoundary;
 import souther.compiler.CanonicalNames;
@@ -24,7 +25,7 @@ import souther.compiler.diag.Messages;
 import souther.compiler.check.BehaviorRequirement;
 import souther.compiler.query.Bodies;
 import souther.compiler.types.ValueName;
-import souther.runtime.OutOfRoom;
+import souther.compiler.observe.Shortage;
 import net.unit8.raoh.Issues;
 import net.unit8.raoh.ResourceBundleMessageResolver;
 
@@ -44,12 +45,12 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
-import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -609,19 +610,19 @@ public final class Runner {
     }
 
     /**
-     * {@link JsonBoundary#read}, with the one thing a decoder throws that is not a defect said as
-     * what it is: the run having no room for what the decoder computed, an invariant's arithmetic
-     * past what a {@code BigDecimal} keeps. It is the platform failing and says nothing about the
-     * input's shape, so it is neither a refusal of the value nor an input that is not shaped like its
-     * type (spec §jvm-abort).
+     * {@link JsonBoundary#read}, with what ends a decoder without an answer said as what it is.
+     *
+     * <p>An invariant is worked out as the value is read, and what it computes can abort, as an
+     * {@code Int} past its range does, or leave the run short of room, as a {@code Decimal} past what
+     * a {@code BigDecimal} keeps does (spec §jvm-abort). Neither says the value breaks the invariant
+     * or that the input is not shaped like its type, so neither is a refusal of it.
      */
     private static JsonBoundary.Read read(ClassLoader loader, BoundaryInput shape, JsonNode raw,
                                           int index) {
-        try {
-            return JsonBoundary.read(loader, shape, raw);
-        } catch (OutOfRoom e) {
-            throw fail("run.decode.outofroom", index + 1, e.getMessage());
-        }
+        return (JsonBoundary.Read) ran("the decoder of input #" + (index + 1),
+                () -> JsonBoundary.read(loader, shape, raw),
+                ended -> fail("run.decode.aborted", index + 1, ended),
+                ranShort -> fail("run.decode.outofroom", index + 1, ranShort.getMessage()));
     }
 
     /** The decoder's issues as one line: each at its JSON pointer, in the order they were found. */
@@ -637,44 +638,55 @@ public final class Runner {
      *
      * <p>{@link JsonBoundary#write} descends the value by recursion, so a value that nests deeply
      * enough runs the stack out before the writer ever counts a level. A behavior can build a value
-     * deeper than anything it was handed, so this is reached from input the boundary accepted. A
-     * {@code StackOverflowError} is not a {@code RunException}, so left alone it reaches the caller
-     * as a stack trace.
+     * deeper than anything it was handed, so this is reached from input the boundary accepted. Any
+     * other way the writing ends is the behavior having answered with what cannot be written.
      */
     private static Object encodeOutput(ClassLoader loader, String pkg, String behavior,
                                        BoundaryOutput out, Object result) {
+        return ran("the encoder of what `" + behavior + "` answers",
+                () -> JsonBoundary.write(loader, pkg, behavior, out, result),
+                ended -> behaviorFailed(behavior, ended),
+                ranShort -> ranShort.of() == Shortage.STACK ? fail("run.encode.toodeep")
+                        : behaviorFailed(behavior, ranShort.getMessage()));
+    }
+
+    // --- what the compiled classes are called through ------------------------------------------
+
+    /** The behavior applied to its arguments. */
+    static Object invoke(ClassLoader loader, String pkg, String behavior, Object[] args) {
         try {
-            return JsonBoundary.write(loader, pkg, behavior, out, result);
-        } catch (StackOverflowError _) {
-            throw fail("run.encode.toodeep");
+            return ran(behavior, () -> GeneratedBehavior.apply(loader, pkg, behavior, args),
+                    ended -> behaviorFailed(behavior, ended),
+                    ranShort -> behaviorFailed(behavior, ranShort.getMessage()));
+        } catch (LinkageError runtimeAbsent) {
+            // The one link failure that is not the compiler's output: there is no runtime here to
+            // run the behavior against.
+            throw behaviorFailed(behavior, runtimeAbsent.toString());
         }
     }
 
-    // --- reflection helpers -------------------------------------------------------------------
+    private static RunException behaviorFailed(String behavior, String ended) {
+        return fail("run.behavior.failed", behavior, ended);
+    }
 
     /**
-     * The behavior applied to its arguments, with the two ways that fails told apart.
+     * What {@code call} answers, with the ways a program ends without an answer as the message each
+     * is: {@code aborted} of what it ended with, and {@code cameShort} of what the run was short of.
      *
-     * <p>The behavior itself throwing arrives as an {@code InvocationTargetException} and is the
-     * behavior's failure, where it is something a program can end with; what no program ends with is
-     * the compiler's output failing. Anything else — the class not there, no no-arg constructor, no
-     * reachable {@code apply} — is the runner unable to start it, which after the exposed check is
-     * codegen and the runner disagreeing rather than anything the module did. Reported as one, the
-     * second reads as the behavior having run and failed, and sends the author looking through a
-     * body that was never entered.
+     * <p>The one way the runner calls what was compiled. Anything else the call ends with is this
+     * compiler's output failing and goes out as that ({@link InvocationFailure#calling}): told as
+     * the behavior having failed, it would send the author looking through a body that was never
+     * entered.
      */
-    static Object invoke(ClassLoader loader, String pkg, String behavior, Object[] args) {
+    private static Object ran(String called, InvocationFailure.Call call,
+                              Function<String, RunException> aborted,
+                              Function<RanShort, RunException> cameShort) {
         try {
-            return GeneratedBehavior.apply(loader, pkg, behavior, args);
-        } catch (LinkageError | InvocationTargetException e) {
-            // Loading the compiled class is where the JVM verifies it, and that failure arrives
-            // here as it is and not wrapped by a call.
-            Throwable ended = e instanceof InvocationTargetException ? e.getCause() : e;
-            GeneratedCodeEnding.rejectDefect(ended);
-            throw fail("run.behavior.failed", behavior, String.valueOf(ended));
-        } catch (ReflectiveOperationException e) {
-            throw fail("run.behavior.unreachable", behavior,
-                    GeneratedBehavior.implClass(pkg, behavior), e.toString());
+            return InvocationFailure.calling(called, call);
+        } catch (InvocationFailure ended) {
+            throw aborted.apply(String.valueOf(ended.getCause()));
+        } catch (RanShort ranShort) {
+            throw cameShort.apply(ranShort);
         }
     }
 

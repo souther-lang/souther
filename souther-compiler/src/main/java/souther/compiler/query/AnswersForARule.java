@@ -29,6 +29,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
@@ -79,7 +80,9 @@ final class AnswersForARule {
      *
      * <p>Every search for a row at a point asks nothing of any dependency, and what is composed
      * then turns on the dependency alone: the numbers a row is put at reach a value only through a
-     * statement about it. An answer that is asked something is composed each time it is asked for.
+     * statement about it. An answer that is asked something is composed each time it is asked for,
+     * and so is one whose composing ran out as it built a value: that says how far this run got and
+     * not what the dependency can answer.
      */
     private final Map<ValueName.Behavior, Composing> askedNothing = new ConcurrentHashMap<>();
 
@@ -524,14 +527,20 @@ final class AnswersForARule {
     private Composing composed(RequiredDependencies.Required required,
                                List<AnswerDemand> demands,
                                Map<NumericTerm, ExactRatio> pinned) {
+        Generator.CandidateCheck check = checking.apply(required.signature().out());
         if (!demands.isEmpty()) {
-            return composing(required, demands, pinned);
+            return composing(required, demands, pinned, check);
         }
         Composing had = askedNothing.get(required.dependency());
         if (had != null) {
             return had;
         }
-        Composing made = composing(required, demands, pinned);
+        AtomicBoolean ranOut = new AtomicBoolean();
+        Composing made = composing(required, demands, pinned,
+                check.noting(() -> ranOut.set(true)));
+        if (ranOut.get()) {
+            return made;
+        }
         Composing kept = askedNothing.putIfAbsent(required.dependency(), made);
         return kept == null ? made : kept;
     }
@@ -539,13 +548,13 @@ final class AnswersForARule {
     /** {@link #composed}, worked out. */
     private Composing composing(RequiredDependencies.Required required,
                                 List<AnswerDemand> demands,
-                                Map<NumericTerm, ExactRatio> pinned) {
+                                Map<NumericTerm, ExactRatio> pinned,
+                                Generator.CandidateCheck check) {
         AnswerSubjects subjects = standing.get(required.dependency());
         List<AnswerSubjects.Feasible> over = subjects == null ? List.of()
                 : subjects.against(demands);
         List<Candidate> out = new ArrayList<>();
         List<DemandGap> written = new ArrayList<>();
-        Generator.CandidateCheck check = checking.apply(required.signature().out());
         for (AnswerSubjects.Feasible each : over) {
             AnAnswerComposed.Attempt attempt =
                     AnAnswerComposed.of(each.standing().subject(),

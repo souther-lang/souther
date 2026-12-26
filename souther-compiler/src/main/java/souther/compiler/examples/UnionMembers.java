@@ -53,6 +53,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class UnionMembers {
 
     private final ClassLoader loader;
+    private final ValueOwnership ownership;
     private final DeclarationKinds kinds;
     private final SumCases sums;
     private final Map<ValueName.Behavior, List<String>> bridgeNames = new ConcurrentHashMap<>();
@@ -60,6 +61,7 @@ final class UnionMembers {
 
     UnionMembers(ClassLoader loader, DeclarationKinds kinds, SumCases sums) {
         this.loader = loader;
+        this.ownership = new ValueOwnership(loader);
         this.kinds = kinds;
         this.sums = sums;
     }
@@ -82,6 +84,10 @@ final class UnionMembers {
     /**
      * The Souther value {@code answered} is, {@code behavior} answering {@code out}: what a bridge
      * case holds, and anything else as it is.
+     *
+     * @throws InvocationFailure where {@code answered} is a bridge case of another build's classes
+     *                           and what it holds could not be read, which is that implementation
+     *                           failing as it answers
      */
     Object asTheValue(ValueName.Behavior behavior, Type out, Object answered) {
         if (answered == null) {
@@ -90,8 +96,12 @@ final class UnionMembers {
         String carried = answered.getClass().getName();
         for (String bridge : bridgeNames.computeIfAbsent(behavior, _ -> named(behavior, out))) {
             if (bridge.equals(carried)) {
-                return InvocationFailure.calling(carried,
-                        () -> answered.getClass().getMethod("value").invoke(answered));
+                try {
+                    return ownership.read(answered,
+                            () -> answered.getClass().getMethod("value").invoke(answered));
+                } catch (ValueOwnership.NotRead e) {
+                    throw new InvocationFailure(e.getCause());
+                }
             }
         }
         return answered;

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -33,8 +34,9 @@ class AStandInTakesOverOnlyTheCheckItsSubstitutionRemovesTest {
 
     @Test
     void anAnswerTheReplacedBodyWouldHaveCheckedIsChecked() {
-        assertThrows(LookedUp.class, () -> checks(new EnsuresEnforcement.AtTheCallee(contract()))
-                .holdAStandIn(CONVERT, new Object[] {1L}, 2L));
+        assertInstanceOf(LookedUp.class, assertThrows(GeneratedClassDefect.class,
+                () -> checks(new EnsuresEnforcement.AtTheCallee(contract()))
+                        .holdAStandIn(CONVERT, new Object[] {1L}, 2L)).getCause());
     }
 
     @Test

@@ -3,7 +3,6 @@ package souther.compiler.examples;
 import souther.compiler.codegen.Backend;
 import souther.compiler.core.Contract;
 import souther.compiler.core.EnsuresEnforcement;
-import souther.compiler.evaluate.GeneratedCodeEnding;
 import souther.compiler.execute.DeclaredEnsures;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.jvm.GeneratedClass;
@@ -12,7 +11,6 @@ import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Map;
@@ -208,11 +206,6 @@ final class EnsuresChecks {
         return handed;
     }
 
-    /** An emitted check, called. */
-    private interface Called {
-        void call() throws ReflectiveOperationException;
-    }
-
     /**
      * What {@code call} said, or null where it held.
      *
@@ -221,7 +214,7 @@ final class EnsuresChecks {
      * whatever that loader reads it from, so what is wanted is only which abort it was, the same
      * reading a row's own application does.
      */
-    private String said(ValueName.Behavior behavior, Called call) {
+    private String said(ValueName.Behavior behavior, InvocationFailure.Call call) {
         try {
             called(behavior, call);
             return null;
@@ -236,29 +229,18 @@ final class EnsuresChecks {
     /**
      * {@code call}, run, ending as the check ended.
      *
-     * <p>One way a check is called, whatever its answer is read for. A violation, or the model's
-     * code ending some other way while the clause was worked out — a budget spent, a stack run out
-     * — goes out as the check threw it, for whoever reads the row to read. The rest is the check
-     * not being reachable, which is this compiler failing: the class is emitted for every clause
-     * {@link #held} carries, so a miss is that correspondence broken rather than a behavior with
-     * nothing to check.
+     * <p>One way a check is called, whatever its answer is read for. An abort goes out as the check
+     * threw it and not as what carried it: where a stand-in is held to what it owes, it is thrown
+     * into the code that called the stand-in, as the check that code would have run throws it. A
+     * check that is not there to call is this compiler failing: the class is emitted for every
+     * clause {@link #held} carries, so a miss is that correspondence broken rather than a behavior
+     * with nothing to check.
      */
-    private static void called(ValueName.Behavior behavior, Called call) {
+    private static void called(ValueName.Behavior behavior, InvocationFailure.Call call) {
         try {
-            call.call();
-        } catch (InvocationTargetException ite) {
-            GeneratedCodeEnding.rejectDefect(ite.getCause());
-            switch (ite.getCause()) {
-                case null -> throw new GeneratedClassDefect("the check of `" + behavior
-                        + "` threw nothing", ite);
-                case RuntimeException re -> throw re;
-                case Error err -> throw err;
-                default -> throw new GeneratedClassDefect("the check of `" + behavior
-                        + "` threw a checked exception", ite.getCause());
-            }
-        } catch (ReflectiveOperationException e) {
-            throw new GeneratedClassDefect("what `" + behavior + "` declares could not be checked: "
-                    + e.getMessage(), e);
+            InvocationFailure.calling("the check of what " + behavior + " declares", call);
+        } catch (InvocationFailure ended) {
+            throw ended.getCause() instanceof RuntimeException abort ? abort : ended;
         }
     }
 

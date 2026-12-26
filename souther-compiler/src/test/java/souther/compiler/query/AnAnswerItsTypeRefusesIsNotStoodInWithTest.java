@@ -12,10 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 /**
  * What a row stands a dependency in with is a value the dependency could have answered: one its
@@ -101,7 +103,33 @@ class AnAnswerItsTypeRefusesIsNotStoodInWithTest {
         assertEquals(atTheFirst, refused, "looked for once");
     }
 
-    private static final List<AnswersStoodIn> NOTHING_FOUND = List.of(
+    /**
+     * A search that ran out as it built its values says how far it got, so it is made again where
+     * the next row is looked for.
+     */
+    @Test
+    void anAnswerWhoseBuildingRanOutIsLookedForAgain() {
+        Db db = checked("""
+                module m
+
+                behavior load : () -> Int
+
+                behavior find : () -> Int
+                    depends on load
+                let find (load) = load()
+                """);
+        AtomicBoolean ranOut = new AtomicBoolean(true);
+        AnswersForARule answers = Adequacy.answering(db, "m", "find",
+                Adequacy.subjectOf(db, "m", "find"),
+                _ -> (_, _) -> ranOut.get() ? new Generator.CandidateCheck.Built.RanOut()
+                        : new Generator.CandidateCheck.Built.NothingBuiltIt());
+
+        assertEquals(NOTHING_FOUND, came(answers));
+        ranOut.set(false);
+        assertNotEquals(NOTHING_FOUND, came(answers));
+    }
+
+    private static final List<AnswersStoodIn> NOTHING_FOUND =List.of(
             new AnswersStoodIn.NothingComposed(Generator.UnresolvedCombination.Reason
                     .NOTHING_STANDS_IN_FOR_A_DEPENDENCY));
 

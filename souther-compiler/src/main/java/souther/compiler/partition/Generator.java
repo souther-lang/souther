@@ -1228,7 +1228,11 @@ public final class Generator {
          * took it for an admission would have nothing to drop, which is all it is.
          */
         default Admissibility admissibility(Type type, FixtureTemplate candidate) {
-            return Admissibility.UNKNOWN;
+            return switch (buildAlone(type, candidate)) {
+                case Built.Value _ -> Admissibility.ADMITTED;
+                case Built.Refused _ -> Admissibility.REFUSED;
+                case Built.NothingBuiltIt _, Built.RanOut _ -> Admissibility.UNKNOWN;
+            };
         }
 
         /**
@@ -1240,7 +1244,46 @@ public final class Generator {
          * the fixture's text or tree would be a second reading of what the decoder already says.
          */
         default Optional<ObservedValue> builtAlone(Type type, FixtureTemplate candidate) {
-            return Optional.empty();
+            return buildAlone(type, candidate) instanceof Built.Value(var observed)
+                    ? Optional.of(observed) : Optional.empty();
+        }
+
+        /**
+         * What building {@code candidate} as a value of {@code type} on its own came to, which is
+         * what {@link #admissibility} and {@link #builtAlone} each read a part of. {@link
+         * Built.NothingBuiltIt} where the type has no decoder of its own.
+         */
+        default Built buildAlone(Type type, FixtureTemplate candidate) {
+            return new Built.NothingBuiltIt();
+        }
+
+        /**
+         * This check, running {@code ranOut} wherever building a candidate ran out.
+         *
+         * <p>For a caller that keeps what a search came to. A search whose building ran out has
+         * passed over values the model may admit, and asked again it may come to one of them.
+         */
+        default CandidateCheck noting(Runnable ranOut) {
+            CandidateCheck asked = this;
+            return new CandidateCheck() {
+
+                @Override
+                public Built build(int parameter, FixtureTemplate candidate) {
+                    return noted(asked.build(parameter, candidate));
+                }
+
+                @Override
+                public Built buildAlone(Type type, FixtureTemplate candidate) {
+                    return noted(asked.buildAlone(type, candidate));
+                }
+
+                private Built noted(Built built) {
+                    if (built instanceof Built.RanOut) {
+                        ranOut.run();
+                    }
+                    return built;
+                }
+            };
         }
 
         /** What a type's own decoder said of a value, or that nothing asked it. */

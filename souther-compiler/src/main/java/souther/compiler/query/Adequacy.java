@@ -8108,16 +8108,6 @@ public final class Adequacy {
         };
     }
 
-    /** The same mapping, of what a value's own type said of it. */
-    private static Generator.CandidateCheck.Admissibility admissibility(
-            BoundaryValues.Built what) {
-        return switch (what) {
-            case BoundaryValues.Built.Value _ -> Generator.CandidateCheck.Admissibility.ADMITTED;
-            case BoundaryValues.Built.Refused _ -> Generator.CandidateCheck.Admissibility.REFUSED;
-            case BoundaryValues.Built.RanOut _ -> Generator.CandidateCheck.Admissibility.UNKNOWN;
-        };
-    }
-
     /**
      * A search's check, asked of this module's own classes: each candidate at the parameter it is
      * built for, and each value at the type it is offered as.
@@ -8152,17 +8142,10 @@ public final class Adequacy {
             }
 
             @Override
-            public Generator.CandidateCheck.Admissibility admissibility(Type type,
-                                                                        FixtureTemplate candidate) {
-                return building.buildAlone(type, candidate).map(Adequacy::admissibility)
-                        .orElse(Generator.CandidateCheck.Admissibility.UNKNOWN);
-            }
-
-            @Override
-            public Optional<ObservedValue> builtAlone(Type type, FixtureTemplate candidate) {
-                return building.buildAlone(type, candidate).orElse(null)
-                        instanceof BoundaryValues.Built.Value(var observed)
-                        ? Optional.of(observed) : Optional.empty();
+            public Generator.CandidateCheck.Built buildAlone(Type type,
+                                                             FixtureTemplate candidate) {
+                return building.buildAlone(type, candidate).map(Adequacy::built)
+                        .orElseGet(Generator.CandidateCheck.Built.NothingBuiltIt::new);
             }
         };
     }

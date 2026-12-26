@@ -129,13 +129,35 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
                 () -> reading.asTheValue(count, out, member)).of());
     }
 
+    /** What a bridge case holds fails to be read the same way in both; whose class it is says whose
+     *  failure that is. */
+    @Test
+    void aBridgeCaseThatCannotBeReadIsTheFailureOfWhoeverBuiltItsClass() {
+        ValueName.Behavior count = new ValueName.Behavior("g", "count");
+        Type out = sig("count").outputType();
+        Map<String, ClassFileImage> classes = with(new GeneratedClass.BridgeCase("g",
+                ((Type.Union) out).members().stream()
+                        .filter(each -> !each.name().equals("Missing")).findFirst().orElseThrow()),
+                "value", throwing(NoSuchMethodError.class));
+        UnionMembers own = members(classes);
+        Object member = own.asAMember(count, out, 1L);
+
+        assertThrows(GeneratedClassDefect.class, () -> own.asTheValue(count, out, member));
+        assertInstanceOf(NoSuchMethodError.class, assertThrows(InvocationFailure.class,
+                () -> members(classes).asTheValue(count, out, member)).getCause());
+    }
+
     private static UnionMembers members(Map<String, ClassFileImage> classes) {
         return new UnionMembers(new MemoryClassLoader(classes, Failing.class.getClassLoader()),
                 ASKED.kinds(), ASKED.sums());
     }
 
     private static Consumer<CodeBuilder> runningOut() {
-        ClassDesc error = StackOverflowError.class.describeConstable().orElseThrow();
+        return throwing(StackOverflowError.class);
+    }
+
+    private static Consumer<CodeBuilder> throwing(Class<? extends Throwable> ended) {
+        ClassDesc error = ended.describeConstable().orElseThrow();
         return in -> in.new_(error).dup()
                 .invokespecial(error, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).athrow();
     }

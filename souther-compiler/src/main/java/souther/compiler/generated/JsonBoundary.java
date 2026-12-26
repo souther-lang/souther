@@ -75,10 +75,10 @@ public final class JsonBoundary {
      * {@code raw} read as {@code shape}.
      *
      * <p>Every input a decoder refuses comes back as issues, an array where an object belongs
-     * among them. What a decoder throws is therefore not about the input: it is the platform
-     * having no room for something the decoder computed — an invariant's arithmetic past what a
-     * {@code BigDecimal} keeps, which is the runtime's {@code OutOfRoom} — or a defect. Neither
-     * is turned into a statement about the input here; it reaches the caller as it was thrown.
+     * among them. What a decoder throws is therefore not a refusal of the input, and is not turned
+     * into one here: it reaches the caller as it was thrown. A caller of this repository calls this
+     * and {@link #write} through {@link souther.compiler.examples.InvocationFailure#calling}, which
+     * tells an abort and a run short of room from a defect.
      */
     public static Read read(ClassLoader loader, BoundaryInput shape, JsonNode raw) {
         Decoder<JsonNode, ?> decoder = decoderFor(loader, shape);
@@ -322,8 +322,8 @@ public final class JsonBoundary {
      *
      * <p>Encoding descends the value by recursion, so a value that nests deeply enough runs the stack
      * out before the writer ever counts a level. A behavior can build a value deeper than anything it
-     * was handed, so a {@code StackOverflowError} is reachable from input the boundary accepted, and
-     * it is left for the caller to catch and name.
+     * was handed, so running out of stack is reachable from input the boundary accepted, and it is
+     * the caller's to say.
      */
     public static Object write(ClassLoader loader, String pkg, String behavior,
                                BoundaryOutput out, Object result) {

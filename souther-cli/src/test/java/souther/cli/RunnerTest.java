@@ -951,6 +951,25 @@ class RunnerTest {
         }
     }
 
+    /** An invariant that aborts on the value read decided nothing of it, so what is said is that it
+     *  stopped, and neither that the value was refused nor that the compiler failed. */
+    @Test
+    void aDecoderThatAbortedIsReportedAsTheInvariantStopping() throws Exception {
+        Runner.Program program = Runner.compile(write("square.sou", """
+                data Side = Int
+                  invariant value * value > 0
+                behavior keep : (s: Side) -> Side
+                let keep (s) = s
+                """));
+
+        Runner.RunException e = assertThrows(Runner.RunException.class,
+                () -> program.run("keep", "9000000000000000000"));
+        assertEquals(1, e.exitCode);
+        assertTrue(e.getMessage().startsWith("input #1 could not be decoded because working out an"
+                + " invariant of its type stopped: "), e.getMessage());
+        assertTrue(e.getMessage().contains("Int overflow"), e.getMessage());
+    }
+
     /**
      * A number whose exponent no {@code BigDecimal} keeps is valid JSON and a {@code Decimal}, so the
      * run says it has no room to write it and names where it stands, and never calls the input

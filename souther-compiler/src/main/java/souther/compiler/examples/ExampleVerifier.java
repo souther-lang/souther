@@ -502,8 +502,8 @@ public final class ExampleVerifier {
         // one.
         Object answered;
         try {
-            answered = applies.applying(List.of())
-                    .to(handed(fixtures, target, args, sig.ins()));
+            answered = projected(behavior, applies.applying(List.of())
+                    .to(handed(fixtures, target, args, sig.ins())), sig.outputType());
         } catch (InvocationFailure f) {
             return new ContractObservation.Unobserved(
                     new StandinObservation.Reason.TheInvocationAborted(
@@ -517,7 +517,6 @@ public final class ExampleVerifier {
                     new StandinObservation.Reason.AValueCouldNotCross(
                             String.valueOf(fe.getMessage())));
         }
-        answered = projected(behavior, answered, sig.outputType());
         // Into this compile's classes before the check, for the reason
         // `keepsWhatIsDeclaredOfWhatItAnswered` does it: the emitted check guards each rule with an
         // `instanceof` against the class this compile emitted, so an answer of another loader's
@@ -625,8 +624,8 @@ public final class ExampleVerifier {
         }
         Object answered;
         try {
-            answered = applies.applying(List.of())
-                    .to(handed(fixtures, target, args, sig.ins()));
+            answered = projected(behavior, applies.applying(List.of())
+                    .to(handed(fixtures, target, args, sig.ins())), sig.outputType());
         } catch (InvocationFailure f) {
             return new StandinObservation.Unobserved(
                     new StandinObservation.Reason.TheInvocationAborted(
@@ -640,7 +639,6 @@ public final class ExampleVerifier {
                     new StandinObservation.Reason.AValueCouldNotCross(
                             String.valueOf(fe.getMessage())));
         }
-        answered = projected(behavior, answered, sig.outputType());
         return fixtures.holds(stated, answered, sig.outputType())
                 instanceof Verdict.NotHeld(Mismatch differs)
                 ? new StandinObservation.OtherThanStated(entry.stated(),
@@ -1943,7 +1941,8 @@ public final class ExampleVerifier {
         // another thread, and half of this pair is a row that never happened.
         state.entered(applying.applied());
         try {
-            result = applying.to(handed(fixtures, target, args, ins));
+            result = projected(target.name(), applying.to(handed(fixtures, target, args, ins)),
+                    sig.outputType());
         } catch (InvocationFailure f) {
             applicationFailed(fixtures, row, stated, sig.outputType(), f.getCause(), out, state);
             return;
@@ -1966,7 +1965,6 @@ public final class ExampleVerifier {
             state.incomplete(FailurePhase.VALUE_CROSSING);
             return;
         }
-        result = projected(target.name(), result, sig.outputType());
         // The case the run answered with is the one the value is. Its class names the module that
         // declares it, and what this module means by that class's spelling is a different question.
         // A primitive case declares no class, so a date or a number is matched against the cases the
