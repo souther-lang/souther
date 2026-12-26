@@ -99,7 +99,12 @@ class EveryAnswerAboutAPositionSaysWhatItDoesAboutTheValueAboveTest {
                 "neither certificate is one for the pair, so the pair is not certified",
                 "AClauseAboveASumIsReadAtTheFieldItIsAboutTest"
                         + ".theProofThatBoundsSayEverythingIsNotOneValuesAlone"));
-        table.put("guaranteedOfEveryElementAt", new Decided(Above.ASKED,
+        table.put("everyValueLeftIsHeld", new Decided(Above.ASKED,
+                "as `projection`, and where that is short, the one value that states a rule: two "
+                        + "that do are not shown together",
+                "AClauseAboveASumIsReadAtTheFieldItIsAboutTest"
+                        + ".whatAClassHoldsOfTheFieldIsNotShownOfTwoValuesTogether"));
+        table.put("guaranteedOfEveryElementAt",new Decided(Above.ASKED,
                 "both: what a clause above the sum states of every element of a container the cases "
                         + "share is a fact about each element under each case",
                 "ARuleAListStatesOfEveryElementIsPlacedOnTheElementsTest"

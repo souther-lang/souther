@@ -1075,13 +1075,13 @@ public final class InvariantChecker {
         //
         // It limits the values too, and what weighs one number is what that number may be, which the
         // values are held to once the clauses are read ({@code ofOneNumber}): a value the program
-        // stops at is no value of the declaration, at an end of the others or between them. It is no rule the author wrote, so no reading of the
-        // clauses is given it and it draws no line. What weighs several is a relation, and is left
-        // to the projection to say it does not hold.
+        // stops at is no value of the declaration, at an end of the others or between them. It is
+        // no rule the author wrote, so no reading of the clauses is given it and it draws no line.
+        // What weighs several is a relation, and is left to the projection to say it does not hold.
         ClauseWorkingOut working = new ClauseWorkingOut(c.completion, c.predicates, k,
                 c.terms::inside);
         Known workedOut = k;
-        List<NumericConstraint> ofOneNumber = new ArrayList<>();
+        Set<NumericConstraint> ofOneNumber = new LinkedHashSet<>();
         for (WorkedClause each : worked) {
             Map<PartId<RuleRef.Invariant>, WorkingOutNeeds> needs = new LinkedHashMap<>();
             for (Clauses.StatedPart part : each.view().present()) {
@@ -1095,6 +1095,11 @@ public final class InvariantChecker {
                             c.terms.spacesOf(one.form()));
                     if (one.atoms().size() == 1 && c.leavesAValueOut(one)) {
                         ofOneNumber.add(one);
+                        // With what the number ever comes to, which no rule may have spoken of: a
+                        // remainder by two held to nought or less is nought.
+                        c.terms.carriedBy(one.atoms()).stream()
+                                .filter(carried -> carried.atoms().equals(one.atoms()))
+                                .forEach(ofOneNumber::add);
                     }
                 }
             }
@@ -1160,27 +1165,24 @@ public final class InvariantChecker {
         Allowance<FactSubject> allowed =
                 policy.allowanceForAdmittedValues(c.answers.lending());
         Map<RuleRef.Invariant, ReadByClauses.OfARule> narrowedBy = new LinkedHashMap<>();
-        // The numbers this value's clauses can be about, read before any of them is. Both the fold
-        // below and the walk that classifies a comparison are given this one table.
-        Coordinates numbers = c.coordinatesOf(atoms, keys, held, typeAt,
-                k.numbers().atomsSpokenOf());
         // What the rules leave, held to where each number is worked out: a leaf that asks nothing
-        // more of it is worked out at every value there is. Made when the first leaf asks, which
-        // only a leaf about a number an operation answers does.
-        Known asRead = k;
-        Known[] ofTheValues = {null};
+        // more of it is worked out at every value there is.
+        Known evaluated = k;
+        for (NumericConstraint one : ofOneNumber) {
+            evaluated = evaluated.taking(one.form(), one.rel(), Known.Held.OF_THE_VALUE,
+                    c.terms.spacesOf(one.form()));
+        }
+        Known ofTheValues = evaluated;
         BiPredicate<Core, Denotations> workedOutWhole = (leaf, reads) -> {
-            if (ofTheValues[0] == null) {
-                Known evaluated = asRead;
-                for (NumericConstraint one : ofOneNumber) {
-                    evaluated = evaluated.taking(one.form(), one.rel(), Known.Held.OF_THE_VALUE,
-                            c.terms.spacesOf(one.form()));
-                }
-                ofTheValues[0] = evaluated;
-            }
-            WorkingOutNeeds more = c.completion.workedOut(leaf, ofTheValues[0], reads);
+            WorkingOutNeeds more = c.completion.workedOut(leaf, ofTheValues, reads);
             return more.read() && more.asked().isEmpty();
         };
+        // The numbers this value's clauses can be about, read before any of them is, and every
+        // reader below is given this one table. A number only the working out asks something of is
+        // one of them: the terms of {@code floorMod(value, 2) + n - (floorMod(value, 2) + n)}
+        // cancel in what the rule says, and the sum still stops at every odd value.
+        Coordinates numbers = c.coordinatesOf(atoms, keys, held, typeAt,
+                ofTheValues.numbers());
         // One reader for this value's positions, used over however many clauses reach it, and
         // the one that decides the choices in what they came to.
         //
@@ -2610,13 +2612,17 @@ public final class InvariantChecker {
      *               the numbers there, and none of those is said of a part of a date. A reader that
      *               wants these — which number one whole side of a comparison is, and the reading
      *               of the numbers an operation answers — asks for them by name
+     * @param left   where the rules leave the numbers together, at the values the program works
+     *               them out at
      */
     private record Coordinates(Map<FactSubject, Coordinate> byName, Term.Chains chains,
                                Map<RuleKey, Set<FactSubject>> byPath,
-                               Map<FactSubject, DerivedNumber> readBack) {
+                               Map<FactSubject, DerivedNumber> readBack,
+                               NumericDomain<FactSubject> left) {
 
         static Coordinates of(Map<FactSubject, Coordinate> byName,
-                              Map<FactSubject, DerivedNumber> readBack) {
+                              Map<FactSubject, DerivedNumber> readBack,
+                              NumericDomain<FactSubject> left) {
             List<Term> held = new ArrayList<>(byName.size());
             Map<RuleKey, Set<FactSubject>> byPath = new LinkedHashMap<>();
             for (Map.Entry<FactSubject, Coordinate> each : byName.entrySet()) {
@@ -2625,7 +2631,13 @@ public final class InvariantChecker {
                         .add(each.getKey());
             }
             return new Coordinates(Collections.unmodifiableMap(byName), new Term.Chains(held),
-                    Collections.unmodifiableMap(byPath), Collections.unmodifiableMap(readBack));
+                    Collections.unmodifiableMap(byPath), Collections.unmodifiableMap(readBack),
+                    left);
+        }
+
+        /** Whether the rules together leave {@code number} one value. */
+        boolean leaveOne(DerivedNumber number) {
+            return number.leftBy(left, readBack).holdsOneWholeNumber() != null;
         }
 
         Coordinate get(FactSubject name) {
@@ -2715,14 +2727,14 @@ public final class InvariantChecker {
      * one whose end nothing worked out. Built twice, the two would answer about two tables the day
      * one of them learned a number the other had not.
      *
-     * @param spoken every number the clauses of this value were read as speaking of, among which
-     *               are the numbers an operation answers of a position that are no count of it
+     * @param left where the rules and their working out leave every number either speaks of, among
+     *             which are the numbers an operation answers of a position that are no count of it
      */
     private Coordinates coordinatesOf(Map<RuleKey, FactSubject> atoms,
                                       Map<RuleKey, FactSubject> keys,
                                       Map<RuleKey, FieldDomains.Counted> held,
                                       Map<RuleKey, Type> typeAt,
-                                      Set<FactSubject> spoken) {
+                                      NumericDomain<FactSubject> left) {
         Map<FactSubject, Coordinate> byName = new LinkedHashMap<>();
         keys.forEach((path, key) -> {
             Carrier carrier =
@@ -2748,14 +2760,14 @@ public final class InvariantChecker {
         Map<FactSubject, RuleKey> positionOf = new LinkedHashMap<>();
         atoms.forEach((path, atom) -> positionOf.putIfAbsent(atom, path));
         Map<FactSubject, DerivedNumber> readBack = new LinkedHashMap<>();
-        for (FactSubject each : spoken) {
+        for (FactSubject each : left.atomsSpokenOf()) {
             DerivedNumber number = DerivedNumber.readBack(each, terms, positionOf::get,
                     path -> Carrier.ofValue(typeAt.get(path), terms.declarations()));
             if (number != null && !byName.containsKey(each)) {
                 readBack.put(each, number);
             }
         }
-        return Coordinates.of(byName, readBack);
+        return Coordinates.of(byName, readBack, left);
     }
 
     /**
@@ -3148,8 +3160,12 @@ public final class InvariantChecker {
         // it: what the clause states, and what a reader is left with where no end came of it.
         CanonicalForm read = canonicalFormOf(comparison, at, byName);
         // What it stopped on, where it did: the same word for a rule ordering the values that drew
-        // no line and for a part of any comparison that nothing took in.
-        WhereTheFormStopped formStopped = whereTheFormStopped(read, byName, answering);
+        // no line and for a part of any comparison that nothing took in. A rule that orders a
+        // number the rules leave one value drew no line because there is none, and stopped nowhere.
+        boolean leavesOne = read instanceof CanonicalForm.NotRead
+                && leavesItsNumberOneValue(said, at, byName, of);
+        WhereTheFormStopped formStopped = leavesOne ? null
+                : whereTheFormStopped(read, byName, answering);
         // The places a line over several of them relates and is not shown to leave undivided,
         // worked out once: the question the clause leaves standing at each and what a report is
         // told of it are one answer.
@@ -3263,7 +3279,9 @@ public final class InvariantChecker {
             // §example-partition). A position carries more than one statement, and an end read at
             // it says nothing about the rule beside it: kept as what the position was left with,
             // a bound on a field's own type swallowed the record's clause about the same field.
-            noLineDrawn(read, bin, part, at, byName, answering, notShown, noLines);
+            if (!leavesOne) {
+                noLineDrawn(read, bin, part, at, byName, answering, notShown, noLines);
+            }
             // The hand-over beside the finding, and not read off it. Both come of this conjunct
             // having no end, and they answer different questions: what an author is owed a word
             // about, and what the next reading is given to read.
@@ -3290,6 +3308,27 @@ public final class InvariantChecker {
         }
     }
 
+
+    /**
+     * Whether the statement orders a number an operation answers that the rules together leave one
+     * value, and the values at the position were held to it.
+     *
+     * <p>A number left one value stops on no line: {@code Int.floorMod(value, 7) >= 3} beside
+     * {@code Int.floorMod(value, 7) <= 3} is {@code Int.floorMod(value, 7) == 3}, which orders
+     * nothing. Which of the two an author wrote is not a difference between the values left, so it
+     * is none in what is said of the rule.
+     */
+    private boolean leavesItsNumberOneValue(ClauseExpr.Part said, Denotations at,
+                                            Coordinates byName, Written of) {
+        ReadByClauses.OfAPart account = of.adoptedAt(said.at());
+        return account != null
+                && lineStatedIn(said.of(), said.positive(), at, byName,
+                        Arrivals.everyArmIsTakenForAValue())
+                        instanceof StatedLines.Statement.OnADerivedNumber on
+                && byName.leaveOne(on.number())
+                && byName.namesAt(on.number().position()).stream()
+                        .anyMatch(account.byDerivedNumbers()::took);
+    }
 
     /**
      * A choice written about one of this value's numbers, put forward as a candidate for the end
@@ -3410,7 +3449,7 @@ public final class InvariantChecker {
                 return own;
             });
         });
-        return BoundaryReading.of(terms, numbers, carriers, positions, workedOut);
+        return BoundaryReading.of(terms, numbers, carriers, positions, workedOut, byName.left());
     }
 
     /**

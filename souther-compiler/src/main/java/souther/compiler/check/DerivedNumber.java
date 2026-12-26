@@ -160,6 +160,25 @@ record DerivedNumber(RuleKey position, ValueName operation, TakenArguments argum
         return number.holdsTheValuesOf() ? number : null;
     }
 
+    /**
+     * Where {@code left} leaves this number: what it leaves it under every atom of {@code spelled}
+     * that is this number, together.
+     *
+     * <p>An atom is a spelling, and the algebra relates two of one number no more than any two: a
+     * remainder held to three or more as {@code Int.floorMod(value, 7)} and to three or less as
+     * {@code Int.floorMod(value + 7, 7)} is three. So the number is what its ranges are met under.
+     */
+    NumericDomain.Bounds leftBy(NumericDomain<FactSubject> left,
+                                Map<FactSubject, DerivedNumber> spelled) {
+        NumericDomain.Bounds here = NumericDomain.Bounds.OPEN;
+        for (Map.Entry<FactSubject, DerivedNumber> each : spelled.entrySet()) {
+            if (each.getValue().equals(this)) {
+                here = here.meet(left.boundsOf(each.getKey()));
+            }
+        }
+        return here;
+    }
+
     /** The number nearest nought that leaves by {@code divisor} what {@code whole} leaves, the one
      *  above nought where two are as near. */
     private static BigInteger nearestNought(BigInteger whole, BigInteger divisor) {

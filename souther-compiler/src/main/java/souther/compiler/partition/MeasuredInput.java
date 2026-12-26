@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import souther.compiler.check.ChosenIn;
 import souther.compiler.check.ClauseRead;
 import souther.compiler.check.DeclarationReadings;
 import souther.compiler.check.EntryHeld;
@@ -17,7 +18,6 @@ import souther.compiler.inputs.Requirements;
 import souther.compiler.inputs.RuleRoots;
 import souther.compiler.inputs.TermPath;
 import souther.compiler.meaning.Proposition;
-import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Today;
 import souther.compiler.types.Type;
@@ -170,12 +170,12 @@ public final class MeasuredInput {
     /** A position as what it is offered turns on: where the value stops and the runs it is in, how
      *  much it holds, the class it is held to and the values its rules name — and not the rest of
      *  what the rules admit, which nothing offered here reads. */
-    private record Offered(Type type, NumericDomain.Bounds values, OrderedRuns ordered,
+    private record Offered(Type type, ChosenIn chosen, OrderedRuns ordered,
                            FieldDomains.Held held, HeldClass heldTo,
                            FieldDomains.ConstructionLimits.ValuesNamed named) {
 
         Offered(Type type, FieldDomains.ConstructionLimits limits) {
-            this(type, limits.values(), limits.ordered(), limits.held(), limits.heldTo(),
+            this(type, limits.chosen(), limits.ordered(), limits.held(), limits.heldTo(),
                     limits.valuesNamed());
         }
     }

@@ -594,6 +594,25 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
         return proofAt(path).evidence();
     }
 
+    /** Whether every value the range and the class of the number at {@code path} leave it is one
+     *  the rules leave it: asked of the one value whose rules reach it, since what two say of one
+     *  number neither of them states. */
+    boolean everyValueLeftIsHeld(TermPath path) {
+        Proof proof = proofAt(path);
+        if (proof.evidence().isCertified()) {
+            return true;
+        }
+        if (proof.stating() > 1) {
+            return false;
+        }
+        if (rules.anythingWasWritten()) {
+            RuleKey where = keyOf(path);
+            return rules.rangeAndClassAreTheRulesAt(where == null ? RuleKey.THE_VALUE : where);
+        }
+        TermPath above = alsoAt(path);
+        return above != null && alsoReaching.outer().everyValueLeftIsHeld(above);
+    }
+
     /**
      * The evidence about {@code path}, and how many values actually stated rules that reach it.
      *

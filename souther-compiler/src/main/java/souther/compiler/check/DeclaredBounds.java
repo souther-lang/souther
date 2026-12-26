@@ -6,6 +6,7 @@ import souther.compiler.numeric.CountDomain;
 import souther.compiler.numeric.Endpoint;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.Place;
+import souther.compiler.numeric.Today;
 import souther.compiler.numeric.ValueTransformation;
 import souther.compiler.semantics.TakenArguments;
 import souther.compiler.semantics.WhereAnOperatorAnswers;
@@ -223,6 +224,49 @@ public final class DeclaredBounds {
     public static Range of(TypeView view, RuleReadingContext reading) {
         return of(view, reading,
                 Carrier.ofValue(view.declared(), reading.source().declarations()), null);
+    }
+
+    /**
+     * Where a value of the position is chosen, on the order {@code carrier} counts.
+     *
+     * <p>Not {@link Range}, which is what the rules say and is where their lines are drawn. A value
+     * is one the program works the rules out at as well, so this is that range less the values it
+     * stops at, and the class the rules hold the value to.
+     */
+    public record Values(ChosenIn chosen, HeldClass heldTo, Carrier carrier) {
+
+        /** The same, of a value something else holds to {@code within} and {@code held}. */
+        public Values and(ChosenIn within, HeldClass held) {
+            return new Values(chosen.meet(within), heldTo.and(held), carrier);
+        }
+
+        /** Whether the value is held to a class of the numbers {@code carrier} counts. */
+        public boolean isOfAClass() {
+            return !(heldTo instanceof HeldClass.None) && heldTo.countsOn(carrier);
+        }
+
+        /** The members of the class that stand for the run, the first of them first, at most
+         *  {@code most} of them. */
+        public List<BigInteger> members(Today today, int most) {
+            return heldTo.standingIn(chosen.run(), carrier, chosen.enteredNear(carrier, today),
+                    most).values();
+        }
+    }
+
+    /** Where a value of the position {@code view} is chosen by the rules of the names it wears, or
+     *  null where nothing here reads the position's values. */
+    public static Values ofItsValues(TypeView view, RuleReadingContext reading) {
+        Range stated = of(view, reading);
+        if (stated == null) {
+            return null;
+        }
+        ChosenIn within = ChosenIn.ofTheRules(new NumericDomain.Bounds(stated.min(), stated.max()));
+        if (!(view.outermostName() instanceof TypeSymbol.AtModule outermost)) {
+            return new Values(within, HeldClass.NONE, stated.carrier());
+        }
+        FieldDomains.ConstructionLimits itself =
+                FieldDomains.of(outermost, reading).limitsOfTheValue();
+        return new Values(within.meet(itself.chosen()), itself.heldTo(), stated.carrier());
     }
 
     /**

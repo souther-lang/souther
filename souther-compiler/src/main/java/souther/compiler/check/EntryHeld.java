@@ -489,8 +489,8 @@ public final class EntryHeld {
             return Admission.NOT_SHOWN;
         }
         ExactRatio exact = ExactRatio.of(number);
-        DeclaredBounds.Range own = DeclaredBounds.of(view, reading);
-        if (own != null && !new NumericDomain.Bounds(own.min(), own.max()).admits(exact)) {
+        DeclaredBounds.Values own = DeclaredBounds.ofItsValues(view, reading);
+        if (own != null && !own.chosen().run().admits(exact)) {
             return Admission.REFUSED;
         }
         Optional<Count> count = Count.written(exact).orNull();
@@ -649,13 +649,26 @@ public final class EntryHeld {
         RuleReadingSource source = reading.source();
         TypeView view = TypeView.of(type, source.inners(), source.symbols(), source.kinds(),
                 source.sums());
-        DeclaredBounds.Range own = DeclaredBounds.of(view, reading);
-        OrderedRuns room = own == null ? asked
-                : asked.meet(OrderedRuns.of(new OrderedInterval(own.min(), own.max())));
+        DeclaredBounds.Values own = DeclaredBounds.ofItsValues(view, reading);
         boolean whole = view.shape() instanceof Shape.Scalar(Type.Prim prim)
                 && prim == Type.Prim.INT;
+        ChosenIn held = own == null ? ChosenIn.ANYWHERE : own.chosen();
+        NumericDomain.Bounds placed = held.placedByRules();
+        // By the ends the rules place, where one of those does: an end no rule placed is not where
+        // a number is looked for first ({@link ChosenIn}), and is where one is found last.
+        return !placed.equals(held.run())
+                && numberAmong(type, asked, placed, whole, within, reading)
+                        instanceof Among.Found found ? found
+                : numberAmong(type, asked, held.run(), whole, within, reading);
+    }
+
+    /** The same among the numbers of {@code asked} inside {@code held}. */
+    private static Among numberAmong(Type type, OrderedRuns asked, NumericDomain.Bounds held,
+                                     boolean whole, TypeSymbol.AtModule within,
+                                     RuleReadingContext reading) {
         boolean noneInAnyRun = true;
-        for (OrderedInterval run : room.runs()) {
+        for (OrderedInterval run : asked.meet(OrderedRuns.of(
+                new OrderedInterval(held.min(), held.max()))).runs()) {
             switch (numberAmong(type, new NumericDomain.Bounds(run.low(), run.high()), whole,
                     within, reading)) {
                 case Among.Found found -> {

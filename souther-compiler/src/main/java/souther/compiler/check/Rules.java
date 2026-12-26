@@ -142,6 +142,18 @@ public sealed interface Rules {
     }
 
     /**
+     * Whether the range the bounds leave the number at {@code place} and its class are what the
+     * rules leave it ({@link FieldDomains#rangeAndClassAreTheRulesAt}). Not of a value of a kind
+     * carrying no clause, which is held to no class.
+     */
+    default boolean rangeAndClassAreTheRulesAt(RuleKey place) {
+        return switch (this) {
+            case Read read -> read.domains().rangeAndClassAreTheRulesAt(place);
+            case NoneWritten _ -> false;
+        };
+    }
+
+    /**
      * What a value of a kind carrying no clause comes to, worked out once.
      *
      * <p>Asked of the algebra rather than made here. What certifies a range is the algebra's to say,

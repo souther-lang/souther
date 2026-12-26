@@ -129,6 +129,26 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
             example onEither
                 | "after" : (EitherDay(Date("2024-06-01"))) -> true
                 | "before" : (EitherDay(Date("2024-01-01"))) -> false
+
+            data ThreeByTwoRules = Int
+                invariant Int.floorMod(value, 7) >= 3
+                invariant Int.floorMod(value + 7, 7) <= 3
+
+            behavior onThreeByTwoRules : (v: ThreeByTwoRules) -> Bool
+            let onThreeByTwoRules (v) = v.value > 12
+            example onThreeByTwoRules
+                | "after" : (ThreeByTwoRules(17)) -> true
+                | "before" : (ThreeByTwoRules(3)) -> false
+
+            data StoppedAtEachThird = Int
+                invariant (Int.floorMod(value, 3) + 9223372036854775806)
+                    - (Int.floorMod(value, 3) + 9223372036854775806) == 0
+
+            behavior onStoppedAtEachThird : (v: StoppedAtEachThird) -> Bool
+            let onStoppedAtEachThird (v) = v.value == 2
+            example onStoppedAtEachThird
+                | "below" : (StoppedAtEachThird(1)) -> false
+                | "above" : (StoppedAtEachThird(3)) -> false
             """);
 
     /** The two points at a line itself, one on each side of it. */
@@ -206,6 +226,20 @@ class ARuleOnAPartOfADateOrARemainderIsReadIntoTheValuesItLeavesTest {
     void aRemainderOfTheValueMovedIsReadIntoTheValuesItLeaves() {
         readWhole("onThousandsMoved", Set.of());
         readWhole("onSundays", BOTH_AT_THE_LINE);
+    }
+
+    /** Two rules that together leave a remainder one value are read as the one that names it: which
+     *  values the rules leave is of the rules together, and neither leaves a class alone. */
+    @Test
+    void twoRulesLeavingARemainderOneValueAreReadIntoItsClass() {
+        readWhole("onThreeByTwoRules", BOTH_AT_THE_LINE);
+    }
+
+    /** Where a rule is worked out at two remainders of three, no range and no class says which
+     *  values it leaves, and a row at one of the third is not owed on the strength of the range. */
+    @Test
+    void noRowIsOwedAtAValueNothingShowsTheRuleIsWorkedOutAt() {
+        assertEquals(List.of(), behavior("onStoppedAtEachThird").of(Adequacy.Kind.BOUNDARY_UNMET));
     }
 
     /**

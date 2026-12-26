@@ -45,6 +45,8 @@ class AnElementIsSteppedOnTheOrderItsValuesAreComparedOnTest {
             data Late = Time
               invariant value >= Time("23:59:58")
             data Level = Low | Mid | High
+            data FiveOver = Int
+              invariant Int.floorMod(value, 7) == 5 && value - 9223372036854775807 /= 0
             """;
 
     private static final String MODEL = """
@@ -119,6 +121,14 @@ class AnElementIsSteppedOnTheOrderItsValuesAreComparedOnTest {
         assertEquals(List.of("Until(Date(\"2026-10-12\"))", "Until(Date(\"2026-10-11\"))",
                         "Until(Date(\"2026-10-10\"))"),
                 stepped(declared("Until"), 3));
+    }
+
+    /** From one value of the class its rules leave to the next, and none the rule stops at: under
+     *  minus one the difference is past the least number. */
+    @Test
+    void anElementOfAClassIsSteppedOverItsMembersWhereItsRuleIsWorkedOut() {
+        assertEquals(List.of("FiveOver(5)", "FiveOver(12)", "FiveOver(19)"),
+                stepped(declared("FiveOver"), 3));
     }
 
     /** Past the last second of the day there is no time, so a step there is no value. */

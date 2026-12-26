@@ -10,6 +10,7 @@ import souther.compiler.semantics.TakenAs;
 
 import java.math.BigInteger;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -105,6 +107,22 @@ class WhatTheDayCountedLeavesIsAClassOfDatesTest {
         assertFalse(none.leaveADate());
         assertSame(HeldClass.NO_VALUE,
                 new HeldClass.OfDays(none).within(NumericDomain.Bounds.OPEN));
+    }
+
+    /** Only days of the class are looked at, past a year these do not leave as past any other: one
+     *  day in a million million is left of a calendar that has under a million million of them, and
+     *  none of its years is met by the four divisors. */
+    @Test
+    void aYearNotLeftIsPassedToTheNextDayOfTheClass() {
+        DatePartsLeft sparse = daysLeaving(0, 1_000_000_000_000L);
+        for (int divisor : new int[] {101, 103, 107, 109}) {
+            sparse = sparse.and(DatePartsLeft.yearLeaving(divisor, Set.of(0)));
+        }
+        DatePartsLeft one = sparse;
+        assertTimeoutPreemptively(Duration.ofMillis(200), () -> {
+            assertFalse(one.leaveADate());
+            assertEquals(List.of(), one.walk(null, null, false, 1).days());
+        });
     }
 
     /** The twenty-ninth of February of a multiple of four hundred is a date, and by a divisor both

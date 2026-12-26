@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
+import souther.compiler.check.ChosenIn;
 import souther.compiler.check.DeclaredSig;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
@@ -61,10 +62,12 @@ class ARecordIsComposedOnceHoweverOftenASearchAsksForItTest {
         long before = RevisionKnowledge.timesDone(Partitions.ARecordComposed.class);
         List<FixtureTemplate> first = Partitions.representativesOf(payment,
                 RuleReadingContext.of(rules, ReadAs.THE_COMPILATION_DOES,
-                        compilation.db().readings(), TestDay.TODAY), null, Set.of()).values();
+                        compilation.db().readings(), TestDay.TODAY),
+                ChosenIn.ANYWHERE, Set.of()).values();
         List<FixtureTemplate> second = Partitions.representativesOf(payment,
                 RuleReadingContext.of(rules, ReadAs.THE_COMPILATION_DOES,
-                        compilation.db().readings(), TestDay.TODAY), null, Set.of()).values();
+                        compilation.db().readings(), TestDay.TODAY),
+                ChosenIn.ANYWHERE, Set.of()).values();
 
         assertFalse(first.isEmpty(), "a payment has values to stand for it");
         assertEquals(first, second, "and the same ones from either reading");
@@ -87,10 +90,10 @@ class ARecordIsComposedOnceHoweverOftenASearchAsksForItTest {
         long before = RevisionKnowledge.timesDone(Partitions.ARecordComposed.class);
         Partitions.representativesOf(payment,
                 RuleReadingContext.unshared(rules, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY),
-                null, Set.of());
+                ChosenIn.ANYWHERE, Set.of());
         Partitions.representativesOf(payment,
                 RuleReadingContext.unshared(rules, ReadAs.THE_COMPILATION_DOES, TestDay.TODAY),
-                null, Set.of());
+                ChosenIn.ANYWHERE, Set.of());
 
         assertEquals(2, RevisionKnowledge.timesDone(Partitions.ARecordComposed.class) - before);
     }

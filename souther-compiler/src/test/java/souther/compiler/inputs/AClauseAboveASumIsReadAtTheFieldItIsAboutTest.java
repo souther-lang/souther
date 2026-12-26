@@ -449,6 +449,43 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
     }
 
     /**
+     * A class one value holds the field to is the whole of what the rules leave it only where no
+     * other value states a rule of the field: shown of the case alone, and of the value above alone,
+     * and not of the two together.
+     */
+    @Test
+    void whatAClassHoldsOfTheFieldIsNotShownOfTwoValuesTogether() {
+        String model = """
+                module g
+
+                data Paging = { limit: Int }
+                data A = { ...Paging, x: Int }
+                CASE
+                data B = { ...Paging, y: Int }
+                data Q = A | B
+
+                data Holder = { q: Q }
+                ABOVE
+
+                data Ok
+
+                behavior read : (h: Holder) -> Ok
+                """;
+        String ofTheCase = "    invariant dozen = Int.floorMod(limit, 12) == 0";
+        String ofTheHolder = "    invariant dozen = Int.floorMod(q.limit, 12) == 0";
+        assertTrue(limitUnderAIsHeld(model.replace("CASE", ofTheCase).replace("ABOVE", "")));
+        assertTrue(limitUnderAIsHeld(model.replace("CASE", "").replace("ABOVE", ofTheHolder)));
+        assertFalse(limitUnderAIsHeld(model.replace("CASE", ofTheCase)
+                .replace("ABOVE", "    invariant other = q.limit /= 24")));
+    }
+
+    private static boolean limitUnderAIsHeld(String model) {
+        InputDomain read = reading(model);
+        return read.at(TermPath.of("h").then("q").refine(caseNamed(read, "A")).then("limit"))
+                .everyValueLeftIsHeld();
+    }
+
+    /**
      * A value that states nothing is not a second system.
      *
      * <p>A sum writes no clause of its own, so a shared field of one is reached by a name from a

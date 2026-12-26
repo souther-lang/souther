@@ -375,6 +375,9 @@ public final class FieldDomains {
     /** The place {@link #classLeavingNothing} found, worked out the first time it is asked. */
     private volatile Optional<RuleKey> leavingNothing;
 
+    /** What {@link #limitsOfTheValue} says, worked out the first time it is asked. */
+    private volatile ConstructionLimits ofTheValue;
+
     /**
      * The numbers the values at a place are read back out of, by the atom the place stands under and
      * then by the atom the rules speak of each number under ({@link #readBackOf}).
@@ -1392,19 +1395,19 @@ public final class FieldDomains {
             if (path == null) {
                 return ConstructionLimits.NONE;
             }
-            // The value itself is chosen by what a caller builds it of, and nothing here says where
-            // it stops — but the class its rules hold it to is its own, and a whole newtype nobody
-            // reads is chosen out of the class as a field is. So is what the order leaves it, which
-            // no end a caller builds it between can say.
+            // The value itself is where its rules leave it and of the class they hold it to, as a
+            // field is: a whole newtype nobody reads is chosen by them. How much it holds and which
+            // values may stand there are what a caller builds it of.
             if (path.isTheValueItself()) {
-                HeldClass own = classAt.apply(path);
-                OrderedRuns ordered = orderedAt.apply(path);
-                return own instanceof HeldClass.None && ordered == null ? ConstructionLimits.NONE
-                        : ConstructionLimits.of(null, ordered, null,
-                                ConstructionLimits.NONE.admits(), own);
+                return ConstructionLimits.of(
+                        constraints.numbers().isBottom() ? ChosenIn.ANYWHERE
+                                : chosenIn(atomAt.get(path)),
+                        orderedAt.apply(path), null, ConstructionLimits.NONE.admits(),
+                        classAt.apply(path));
             }
             Counted counted = countAt.get(path);
-            NumericDomain.Bounds held = counted == null ? null : boundsOn(counted.atom());
+            NumericDomain.Bounds held = counted == null ? null
+                    : saidOf(chosenIn(counted.atom()).run());
             List<List<String>> apart = keptApartAt.apply(path);
             Held holds = held == null && apart.isEmpty() ? null
                     : new Held(held == null ? NumericDomain.Bounds.OPEN : held, apart);
@@ -1415,32 +1418,28 @@ public final class FieldDomains {
                 return ConstructionLimits.leavingNothing(holds, admits.apply(path),
                         classAt.apply(path));
             }
-            return ConstructionLimits.of(boundsOn(atomAt.get(path)), orderedAt.apply(path),
+            return ConstructionLimits.of(chosenIn(atomAt.get(path)), orderedAt.apply(path),
                     holds, admits.apply(path), classAt.apply(path));
         }
 
-        /**
-         * Where a value of one subject is chosen between, or null where nothing stops it.
-         *
-         * <p>Between the ends the program works the clauses out at, less an end no clause put on
-         * its side: a side the clauses leave open is open, as one the order stops is, and a value
-         * is not chosen at the end of it. {@code a + 100 < b} leaves {@code a} open, and nought is
-         * what is written there and not the greatest number the sum answers at. Such an end is
-         * kept only where nought, which is where an open range is entered, lies past it.
-         */
-        private NumericDomain.Bounds boundsOn(FactSubject atom) {
+        /** Where a value of one subject is chosen: between the ends the program works the clauses
+         *  out at, told apart from the ends the clauses place. */
+        private ChosenIn chosenIn(FactSubject atom) {
             if (atom == null) {
-                return null;
+                return ChosenIn.ANYWHERE;
             }
             NumericDomain.Bounds stated = asStated.numbers().boundsOf(atom);
-            NumericDomain.Bounds held = asStated == constraints ? stated
-                    : constraints.numbers().boundsOf(atom);
-            boolean openBelow = stated.min() == null
-                    && new NumericDomain.Bounds(held.min(), null).admits(Count.ZERO);
-            boolean openAbove = stated.max() == null
-                    && new NumericDomain.Bounds(null, held.max()).admits(Count.ZERO);
-            NumericDomain.Bounds bounds = new NumericDomain.Bounds(
-                    openBelow ? null : held.min(), openAbove ? null : held.max());
+            if (asStated == constraints) {
+                return ChosenIn.ofTheRules(stated);
+            }
+            NumericDomain.Bounds held = constraints.numbers().boundsOf(atom);
+            return new ChosenIn(held, new NumericDomain.Bounds(
+                    stated.min() == null ? held.min() : null,
+                    stated.max() == null ? held.max() : null));
+        }
+
+        /** {@code bounds}, or null where they say nothing. */
+        private static NumericDomain.Bounds saidOf(NumericDomain.Bounds bounds) {
             return bounds.saysNothing() ? null : bounds;
         }
     }
@@ -1454,37 +1453,41 @@ public final class FieldDomains {
      * settled into it — which is the whole reason a search choosing one position at a time does not
      * have to read the declaration once per position it chooses.
      *
-     * @param values  where the value standing at the position stops, or null where nothing stops
-     *                it — the ends around {@code ordered} wherever that holds a value
+     * @param chosen  where the value standing at the position is chosen — the ends around
+     *                {@code ordered} wherever that holds a value
      * @param ordered what the order leaves the value, met with every rule this was worked out of:
      *                one run, runs apart, or none, which is a position no value can stand at.
-     *                Null where no rule of the order stops it short of {@code values}
+     *                Null where no rule of the order stops it short of {@code chosen}
      * @param held    how many a collection there holds, or null where no rule counts it
      * @param admits  which values may stand at the position, read in full and naming none where
      *                the rules say nothing about which
      * @param heldTo  the class the value there is held to besides where it stops: a value chosen
      *                between the ends is one of the class, or the rules refuse it
      */
-    public record ConstructionLimits(NumericDomain.Bounds values, OrderedRuns ordered,
+    public record ConstructionLimits(ChosenIn chosen, OrderedRuns ordered,
                                      Held held, AdmissibleSet admits, HeldClass heldTo) {
 
         public ConstructionLimits {
-            if (admits == null || heldTo == null) {
+            if (chosen == null || admits == null || heldTo == null) {
                 throw new IllegalArgumentException(
                         "a position says which values may stand there, every one of them included,"
                                 + " and which class they are of, which is none where it is none");
             }
             if (ordered != null && !ordered.holdsNothing()
                     && !ordered.hull().equals(new OrderedInterval(
-                            values == null ? null : values.min(),
-                            values == null ? null : values.max()))) {
+                            chosen.run().min(), chosen.run().max()))) {
                 throw new IllegalArgumentException("where the value stops is the ends around what"
-                        + " the order leaves it: " + values + " beside " + ordered);
+                        + " the order leaves it: " + chosen + " beside " + ordered);
             }
         }
 
+        /** Where the value standing at the position stops, or null where nothing stops it. */
+        public NumericDomain.Bounds values() {
+            return chosen.run().saysNothing() ? null : chosen.run();
+        }
+
         /**
-         * The limits of a value the order leaves {@code ordered}, met with where {@code values}
+         * The limits of a value the order leaves {@code ordered}, met with where {@code chosen}
          * stops it, and with the ends around what is left as where it stops.
          *
          * <p>Every shape the meet comes to is kept. One run is where the value stops, and is no
@@ -1493,18 +1496,20 @@ public final class FieldDomains {
          *
          * @param ordered what the order leaves the position, or null where no rule of it stops it
          */
-        public static ConstructionLimits of(NumericDomain.Bounds values, OrderedRuns ordered,
+        public static ConstructionLimits of(ChosenIn chosen, OrderedRuns ordered,
                                             Held held, AdmissibleSet admits, HeldClass heldTo) {
             if (ordered == null) {
-                return new ConstructionLimits(values, null, held, admits, heldTo);
+                return new ConstructionLimits(chosen, null, held, admits, heldTo);
             }
-            OrderedRuns left = values == null ? ordered
-                    : ordered.meet(OrderedRuns.of(new OrderedInterval(values.min(), values.max())));
+            OrderedRuns left = ordered.meet(OrderedRuns.of(
+                    new OrderedInterval(chosen.run().min(), chosen.run().max())));
             if (left.holdsNothing()) {
-                return new ConstructionLimits(values, left, held, admits, heldTo);
+                return new ConstructionLimits(chosen, left, held, admits, heldTo);
             }
             OrderedInterval around = left.hull();
-            return new ConstructionLimits(new NumericDomain.Bounds(around.low(), around.high()),
+            return new ConstructionLimits(
+                    new ChosenIn(new NumericDomain.Bounds(around.low(), around.high()),
+                            chosen.workedOut()),
                     left, held, admits, heldTo);
         }
 
@@ -1517,12 +1522,10 @@ public final class FieldDomains {
          * Every part is met, and the order's region in whatever shape it comes to.
          */
         public ConstructionLimits meet(ConstructionLimits other) {
-            NumericDomain.Bounds bounds = values == null ? other.values
-                    : other.values == null ? values : values.meet(other.values);
             OrderedRuns both = ordered == null ? other.ordered
                     : other.ordered == null ? ordered : ordered.meet(other.ordered);
-            return of(bounds, both, meet(held, other.held), admits.narrower(other.admits),
-                    heldTo.and(other.heldTo));
+            return of(chosen.meet(other.chosen), both, meet(held, other.held),
+                    admits.narrower(other.admits), heldTo.and(other.heldTo));
         }
 
         /** Both answers about how many a collection holds: how many the two leave together, and
@@ -1539,15 +1542,18 @@ public final class FieldDomains {
         /** The same limits, where the rules leave the value nothing at all. */
         static ConstructionLimits leavingNothing(Held held, AdmissibleSet admits,
                                                  HeldClass heldTo) {
-            return new ConstructionLimits(null, OrderedRuns.nothing(), held, admits, heldTo);
+            return new ConstructionLimits(ChosenIn.ANYWHERE, OrderedRuns.nothing(), held, admits,
+                    heldTo);
         }
 
         /**
          * Where a value is chosen in, lowest first: each run the order leaves, or where the value
          * stops where the order says nothing more — and none where no value can stand.
          */
-        public List<NumericDomain.Bounds> runs() {
-            return ordered == null ? Collections.singletonList(values) : ordered.partsOf(null);
+        public List<ChosenIn> runs() {
+            return ordered == null ? List.of(chosen) : ordered.partsOf(null).stream()
+                    .map(run -> new ChosenIn(run == null ? NumericDomain.Bounds.OPEN : run,
+                            chosen.workedOut())).toList();
         }
 
         /** Whether the rules leave the position no value at all, so nothing is to be offered. */
@@ -1601,8 +1607,8 @@ public final class FieldDomains {
 
         /** A position the rules reach in no way. */
         public static final ConstructionLimits NONE =
-                new ConstructionLimits(null, null, null, AdmissibleSet.complete(ValueSet.ANY),
-                        HeldClass.NONE);
+                new ConstructionLimits(ChosenIn.ANYWHERE, null, null,
+                        AdmissibleSet.complete(ValueSet.ANY), HeldClass.NONE);
     }
 
     /**
@@ -2710,22 +2716,9 @@ public final class FieldDomains {
         return held;
     }
 
-    /**
-     * Where the rules leave {@code number} of {@code place}: what they leave it under every atom it
-     * is spoken of by, together.
-     *
-     * <p>An atom is a spelling, and the algebra relates two of one number no more than any two: a
-     * remainder held to three or more as {@code Int.floorMod(value, 7)} and to three or less as
-     * {@code Int.floorMod(value + 7, 7)} is three. So the number is what its ranges are met under.
-     */
+    /** Where the rules leave {@code number} of {@code place} ({@link DerivedNumber#leftBy}). */
     private NumericDomain.Bounds leftOf(FactSubject place, DerivedNumber number) {
-        NumericDomain.Bounds left = NumericDomain.Bounds.OPEN;
-        for (Map.Entry<FactSubject, DerivedNumber> each : readBackOf(place).entrySet()) {
-            if (each.getValue().equals(number)) {
-                left = left.meet(constraints.numbers().boundsOf(each.getKey()));
-            }
-        }
-        return left;
+        return number.leftBy(constraints.numbers(), readBackOf(place));
     }
 
     /**
@@ -2831,10 +2824,13 @@ public final class FieldDomains {
      *  the place holds whole ({@link DerivedNumber#carriesOut}). */
     private Set<FactSubject> remaindersTheClassHolds(FactSubject place) {
         Set<FactSubject> remainders = new HashSet<>();
+        // Once a number and not once an atom: every spelling of one remainder is left the same.
+        Map<DerivedNumber, Boolean> held = new HashMap<>();
         readBackOf(place).forEach((atom, number) -> {
-            NumericDomain.Bounds left = leftOf(place, number);
-            if (number.partOfTheDate() == null
-                    && number.carriesOut(new OrderedInterval(left.min(), left.max()))) {
+            if (number.partOfTheDate() == null && held.computeIfAbsent(number, each -> {
+                NumericDomain.Bounds left = leftOf(place, each);
+                return each.carriesOut(new OrderedInterval(left.min(), left.max()));
+            })) {
                 remainders.add(atom);
             }
         });
@@ -4009,13 +4005,17 @@ public final class FieldDomains {
      *                        string, which the runs of the length hold whole beside the ends
      *                        ({@link #runsLeftAt}). A cause all the same for what reads the ends
      *                        and the set without the runs: they hold nothing of it
+     * @param classHoldsWhole whether the part leaves a remainder of the value the one number the
+     *                        class of the value holds it to ({@link #remaindersTheClassHolds})
      */
     private record PartUnstated(RuleRef.Invariant rule, Set<RuleKey> paths,
-                                boolean valuesHoldWhole, boolean runsHoldWhole) {}
+                                boolean valuesHoldWhole, boolean runsHoldWhole,
+                                boolean classHoldsWhole) {}
 
     /** An occurrence of a part the bounds hold nothing of, the names it is about, and whether
-     *  the runs of a length hold it whole. */
-    private record Occurrence(ClauseOccurrence at, Set<RuleKey> paths, boolean runsHoldWhole) {}
+     *  the runs of a length or the class of the value hold it whole. */
+    private record Occurrence(ClauseOccurrence at, Set<RuleKey> paths, boolean runsHoldWhole,
+                              boolean classHoldsWhole) {}
 
     /**
      * What {@link #projection} says with {@code setAside} not counted among what stands in the way.
@@ -4090,6 +4090,58 @@ public final class FieldDomains {
         }
         ProjectionEvidence rest = evidenceLeaving(heldHere);
         return rest.isCertified() || standingApart(rest, place, asked()) != null;
+    }
+
+    /**
+     * Whether the range the bounds leave the number at {@code place} and the class it is held to
+     * ({@link #classAt}) are between them what the rules leave it.
+     *
+     * <p>Said as {@link #valuesAndCountAreTheRulesAt} says it of a string: the parts the class holds
+     * whole are taken out of what stands in the way, and the rest is stated by the bounds or stands
+     * apart from the place. And no rule relates the number, or a remainder of it, to another number,
+     * which would let what another place holds change which members of the class are left here.
+     */
+    public boolean rangeAndClassAreTheRulesAt(RuleKey place) {
+        FactSubject number = atomAt.get(place);
+        if (number == null || readBackOf(number).isEmpty() || !notGathered.isEmpty()) {
+            return false;
+        }
+        Gathered read = gathered();
+        List<PartUnstated> heldHere = read.unstated().stream()
+                .filter(each -> each.classHoldsWhole() && each.paths().equals(Set.of(place)))
+                .toList();
+        if (heldHere.isEmpty()
+                || !(read.certification() instanceof ProjectionCertification.Certified)) {
+            return false;
+        }
+        Set<FactSubject> remainders = remaindersTheClassHolds(number);
+        Set<FactSubject> ofTheNumber = new HashSet<>();
+        for (FactSubject atom : constraints.numbers().atomsSpokenOf()) {
+            if (mentions(atom.identity(), number.identity())) {
+                ofTheNumber.add(atom);
+            }
+        }
+        if (!constraints.numbers().rulesWeighingAny(ofTheNumber).stream()
+                .allMatch(rule -> aRangeOfOneOf(rule, Set.of(number))
+                        || aRangeOfOneOf(rule, remainders))) {
+            return false;
+        }
+        ProjectionEvidence rest = evidenceLeaving(heldHere);
+        return rest.isCertified() || standingApart(rest, place, asked()) != null;
+    }
+
+    /**
+     * What a value of this declaration is chosen in with nothing beside it settled, read the first
+     * time it is asked: the answer turns on the rules of this value alone, and every value offered
+     * of the type asks it.
+     */
+    ConstructionLimits limitsOfTheValue() {
+        ConstructionLimits known = ofTheValue;
+        if (known == null) {
+            known = composing(Map.of()).at(RuleKey.THE_VALUE);
+            ofTheValue = known;
+        }
+        return known;
     }
 
     /**
@@ -4227,6 +4279,9 @@ public final class FieldDomains {
      */
     private List<PartUnstated> unstatedOver(Set<FactSubject> ranged) {
         List<PartUnstated> unstated = new ArrayList<>();
+        Set<FactSubject> ofAClass = new HashSet<>();
+        readBackOfEachPlace.keySet().forEach(place ->
+                ofAClass.addAll(remaindersTheClassHolds(place)));
         readings.forEach(reading -> {
             RuleRef.Invariant rule = reading.from();
             // What this reading left unrepresented, told to the statement each is a statement of
@@ -4301,7 +4356,8 @@ public final class FieldDomains {
                 // hold nothing of: they hold the ends of each alternative, and the lengths the
                 // choice takes out from between them are held beside them as runs.
                 pending.add(new Occurrence(shape.at(), told,
-                        isAChoiceTheNumbersTookInWhole(reading, shape)));
+                        isAChoiceTheNumbersTookInWhole(reading, shape),
+                        read.narrowable().stream().anyMatch(ofAClass::contains)));
             }));
             if (pending.isEmpty()) {
                 return;
@@ -4315,7 +4371,7 @@ public final class FieldDomains {
                 InvariantStatementId statement = statements.get(each.at());
                 unstated.add(new PartUnstated(rule, each.paths(),
                         statement != null && took.valuesHoldWhole(statement),
-                        each.runsHoldWhole()));
+                        each.runsHoldWhole(), each.classHoldsWhole()));
             }
         });
         return unstated;
@@ -4372,12 +4428,16 @@ public final class FieldDomains {
         // And what a run needs of the numbers to work each rule out, which the bounds are the rule
         // over the whole numbers and so say nothing of. Asked of the same state as above: what is
         // needed and is not held is a relation the range cannot carry, and what could not be
-        // said is a cause of its own.
+        // said is a cause of its own. Nor is it carried where it is held of a number that is no
+        // place's own and only by what is needed: the range of that number is no range of the
+        // place it is made of, which holds values that leave it outside.
         Set<ProjectionEvidence.Cause> unsaid = new LinkedHashSet<>();
         readings.forEach(reading -> reading.workedOut().forEach((part, needs) -> {
             for (NumericConstraint each : needs.asked()) {
                 if (constraints.numbers()
-                        .provenByTheBoxAndItsDifferences(each.form(), each.rel())) {
+                        .provenByTheBoxAndItsDifferences(each.form(), each.rel())
+                        && (ranged.containsAll(each.atoms()) || asStated.numbers()
+                                .provenByTheBoxAndItsDifferences(each.form(), each.rel()))) {
                     continue;
                 }
                 for (FactSubject atom : each.atoms()) {

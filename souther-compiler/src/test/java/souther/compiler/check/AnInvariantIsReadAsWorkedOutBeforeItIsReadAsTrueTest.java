@@ -126,16 +126,45 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         holdsNothing("Int.floorMod(value + 1, 0) == 0");
     }
 
-    /** A value is chosen where the rule and the program both leave it, and not at an end only the
-     *  program puts on a side the rule leaves open: the sum answers up to three and the difference
-     *  from minus eight, and only the ceiling is a rule's. */
+    /** A value is chosen where the rule and the program both leave it, and which of the ends no
+     *  rule placed is kept beside it: the sum answers up to three and the difference from minus
+     *  eight, and only the ceiling is a rule's. A field and a value that is its own alike. */
     @Test
-    void anEndNoRulePutsIsNoneAValueIsChosenAt() {
-        RuleKey at = RuleKey.of("n");
-        assertEquals(new NumericDomain.Bounds(null, Endpoint.inclusive(Count.of(3))),
-                domainsOf("{ n: Int }", "n <= 5 && n + 9223372036854775804 /= 0"
-                        + " && n - 9223372036854775800 /= 0")
-                        .composing(Map.of()).at(at).values());
+    void anEndNoRulePutsStopsTheValueAndIsToldApart() {
+        NumericDomain.Bounds stopped = new NumericDomain.Bounds(
+                Endpoint.inclusive(Count.of(-8)), Endpoint.inclusive(Count.of(3)));
+        NumericDomain.Bounds placed = new NumericDomain.Bounds(null, stopped.max());
+        String rule = "%1$s <= 5 && %1$s + 9223372036854775804 /= 0"
+                + " && %1$s - 9223372036854775800 /= 0";
+        for (ChosenIn chosen : List.of(
+                domainsOf("{ n: Int }", rule.formatted("n")).composing(Map.of())
+                        .at(RuleKey.of("n")).chosen(),
+                domainsOf(rule.formatted("value")).composing(Map.of())
+                        .at(RuleKey.THE_VALUE).chosen())) {
+            assertEquals(stopped, chosen.run());
+            assertEquals(placed, chosen.placedByRules());
+        }
+    }
+
+    /** What is worked out of a number made of the value is no range of the value, so the bounds of
+     *  the value are not then the whole of what the rule leaves it: every third value stops the
+     *  sum, and they lie between values that do not. */
+    @Test
+    void aSumOfARemainderThatStopsSomeLeavesTheBoundsShortOfTheRule() {
+        String sum = "(Int.floorMod(value, 3) + 9223372036854775806)";
+        assertInstanceOf(ProjectionEvidence.NotCertified.class,
+                domainsOf(sum + " - " + sum + " == 0").projection());
+    }
+
+    /** And where it leaves the number one value, the value is held to the class that is: a
+     *  remainder by two and the greatest number come to a sum at the even values alone. */
+    @Test
+    void aSumThatLeavesARemainderOneValueHoldsTheValueToItsClass() {
+        String sum = "(Int.floorMod(value, 2) + " + MAX + ")";
+        HeldClass held = domainsOf(sum + " - " + sum + " == 0").composing(Map.of())
+                .at(RuleKey.THE_VALUE).heldTo();
+        assertTrue(held.holds(BigInteger.TWO));
+        assertFalse(held.holds(BigInteger.ONE));
     }
 
     /** A sum of two values is stopped at by neither on its own, which the bounds do not say. */

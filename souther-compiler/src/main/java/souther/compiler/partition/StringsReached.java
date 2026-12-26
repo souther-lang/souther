@@ -272,7 +272,7 @@ public record StringsReached(boolean mandatoryPositionsHoldAValue,
     }
 
     /** Whether the number is what an operation of {@code String} answers. */
-    private static boolean isOfAString(NumericTerm.TakenOf taken) {
+    static boolean isOfAString(NumericTerm.TakenOf taken) {
         return taken.operation().alias().equals(STRING);
     }
 

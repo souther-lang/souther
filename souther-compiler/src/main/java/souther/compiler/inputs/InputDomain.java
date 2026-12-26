@@ -983,7 +983,7 @@ public final class InputDomain {
                 new java.util.LinkedHashSet<>(read.rulesLeftUnread());
         left.add(new RulesLeftUnread.HandoffNotAccepted());
         return new ReadPosition(read.path(), read.view(), read.bounds(),
-                read.nothingExists(), read.projection(),
+                read.nothingExists(), read.projection(), read.everyValueLeftIsHeld(),
                 read.declared(), read.reading(), read.obligations(), read.admitted(),
                 read.orderedRegion(), read.rulesWithoutALine(), read.endsLeftOpen(),
                 read.unansweredQuestions(),
@@ -1761,7 +1761,7 @@ public final class InputDomain {
                 whatIsLeft(bounds, new NumericTerm.ValueOf(path)),
                 admitted, source, noLine, nothingExists, type);
         return new ReadPosition(path, view, bounds, nothingExists,
-                placed.projection(path), declared, reading,
+                placed.projection(path), placed.everyValueLeftIsHeld(path), declared, reading,
                 ObligationDomain.of(reading, declared), admitted, placed.orderedRegionAt(path),
                 withoutALine,
                 // And which of those rules the reading of ends is still owed an end of. The

@@ -31,12 +31,12 @@ class WhatTheOrderLeavesAPositionIsKeptThroughTheMeetTest {
             new OrderedInterval(null, Endpoint.inclusive(Count.of(-1))),
             new OrderedInterval(Endpoint.inclusive(Count.of(101)), null)));
 
-    private static NumericDomain.Bounds from(long low, long high) {
-        return new NumericDomain.Bounds(Endpoint.inclusive(Count.of(low)),
-                Endpoint.inclusive(Count.of(high)));
+    private static ChosenIn from(long low, long high) {
+        return ChosenIn.ofTheRules(new NumericDomain.Bounds(Endpoint.inclusive(Count.of(low)),
+                Endpoint.inclusive(Count.of(high))));
     }
 
-    private static FieldDomains.ConstructionLimits limits(NumericDomain.Bounds values) {
+    private static FieldDomains.ConstructionLimits limits(ChosenIn values) {
         return FieldDomains.ConstructionLimits.of(values, APART, null,
                 AdmissibleSet.complete(ValueSet.ANY), HeldClass.NONE);
     }
@@ -46,7 +46,7 @@ class WhatTheOrderLeavesAPositionIsKeptThroughTheMeetTest {
         FieldDomains.ConstructionLimits both = limits(from(-10, 110));
 
         assertEquals(List.of(from(-10, -1), from(101, 110)), both.runs());
-        assertEquals(from(-10, 110), both.values());
+        assertEquals(from(-10, 110), both.chosen());
         assertFalse(both.leavesNothing());
     }
 
@@ -54,7 +54,7 @@ class WhatTheOrderLeavesAPositionIsKeptThroughTheMeetTest {
     void oneRunLeftIsWhereTheValueStops() {
         FieldDomains.ConstructionLimits one = limits(from(0, 150));
 
-        assertEquals(from(101, 150), one.values(), "the run, and not the range it was met with");
+        assertEquals(from(101, 150), one.chosen(),"the run, and not the range it was met with");
         assertEquals(List.of(from(101, 150)), one.runs());
     }
 

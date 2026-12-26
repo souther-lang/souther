@@ -239,12 +239,12 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
                 .multiply(BigInteger.valueOf(MOST_CYCLES_WALKED));
     }
 
-    /** The first day after {@code day} in the days' class, or the last one before it, and one past
-     *  {@code end} where that is further. */
-    private long nextOfTheClass(long day, boolean upward, long end) {
-        BigInteger past = BigInteger.valueOf(upward ? end + 1 : end - 1);
-        return (upward ? days.leastAtOrAbove(BigInteger.valueOf(day + 1)).min(past)
-                : days.greatestAtOrBelow(BigInteger.valueOf(day - 1)).max(past)).longValueExact();
+    /** The first day of the days' class met going from {@code day} on, {@code day} included, and one
+     *  past {@code end} where that is further. */
+    private long firstOfTheClass(long day, boolean upward, long end) {
+        BigInteger from = BigInteger.valueOf(day);
+        return (upward ? days.leastAtOrAbove(from).min(BigInteger.valueOf(end + 1))
+                : days.greatestAtOrBelow(from).max(BigInteger.valueOf(end - 1))).longValueExact();
     }
 
     /** Whether some date the calendar has may be one these leave: not where a walk over them
@@ -259,8 +259,8 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
 
     /**
      * The days these hold met walking from {@code from} towards {@code to}, at most {@code most} of
-     * them: from one day of the days' class to the next, and a month or a year at a time past one
-     * these do not leave.
+     * them: over days of the days' class and no other, from one of them to the next, or to the first
+     * one past a month or a year these do not leave.
      *
      * <p>Over the days the run, the calendar and the years these leave have in common, and nothing
      * where they have none. A run reaching past the calendar holds no day there, and cut to the
@@ -303,7 +303,7 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
                 .min(BigInteger.valueOf(Long.MAX_VALUE)).longValueExact();
         long end = (upward ? highest : lowest).longValueExact();
         long unmet = 0;
-        long day = (upward ? lowest : highest).longValueExact();
+        long day = firstOfTheClass((upward ? lowest : highest).longValueExact(), upward, end);
         while (upward ? day <= end : day >= end) {
             if (out.size() >= most) {
                 return new Walked(out, true);
@@ -325,13 +325,13 @@ public record DatePartsLeft(Map<TakenAs.DatePart, NumericDomain.Bounds> byPart,
                                 && TakenAs.DatePart.MONTH.of(date) == 12 ? LAST_DAY + 1
                         : date.withDayOfMonth(1).plusMonths(1).toEpochDay();
             } else {
-                if (days.holds(BigInteger.valueOf(day))
-                        && leaves(TakenAs.DatePart.DAY, TakenAs.DatePart.DAY.of(date))) {
+                if (leaves(TakenAs.DatePart.DAY, TakenAs.DatePart.DAY.of(date))) {
                     out.add(day);
                     unmet = 0;
                 }
-                next = nextOfTheClass(day, upward, end);
+                next = upward ? day + 1 : day - 1;
             }
+            next = firstOfTheClass(next, upward, end);
             unmet += Math.abs(next - day);
             if (unmet > unmetToTheEnd) {
                 return new Walked(out, !wholeClass

@@ -1,6 +1,7 @@
 package souther.compiler.partition;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.check.ChosenIn;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.DeclaredBounds;
 import souther.compiler.check.ElementsApart;
@@ -877,7 +878,7 @@ final class Witnesses {
      */
     private static Proposals proposalsFor(Type type, RuleReadingContext reading,
                                           Set<TypeSymbol> expanding) {
-        return Partitions.representativesOf(type, reading, null, expanding);
+        return Partitions.representativesOf(type, reading, ChosenIn.ANYWHERE, expanding);
     }
 
     /**
@@ -1368,7 +1369,7 @@ final class Witnesses {
         // Asked last and only where there is room for what it answers. What a position is offered
         // is a reading of every rule on it and costs what that reading costs, and a loop that asks
         // for the list and then leaves it alone pays for it at every count already filled.
-        out.addAll(Partitions.representativesOf(type, reading, null, expanding), many);
+        out.addAll(Partitions.representativesOf(type, reading, ChosenIn.ANYWHERE, expanding), many);
         return out.done();
     }
 
