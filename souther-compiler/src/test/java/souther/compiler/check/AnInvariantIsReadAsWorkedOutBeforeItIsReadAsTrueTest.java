@@ -4,6 +4,9 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
+import souther.compiler.numeric.Count;
+import souther.compiler.numeric.Endpoint;
+import souther.compiler.numeric.NumericDomain;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.ReadAs;
 import souther.compiler.types.TypeKey;
@@ -13,6 +16,7 @@ import souther.compiler.types.TypeSymbols;
 import java.math.BigInteger;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -98,6 +102,40 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
         assertTrue(read.holdsNothing().isEmpty(), "nought gets through the sum");
         assertEquals(BigInteger.ZERO, mostOf(read), "the sum stops every value above nought");
         assertInstanceOf(ProjectionEvidence.CertifiedExact.class, read.projection());
+    }
+
+    /** A divisor is a number other than nought, whichever operation divides by it: nought is no
+     *  value of a field a rule divides by, though it lies between values that are. */
+    @Test
+    void aDivisorIsNeverNought() {
+        FieldDomains read = domainsOf("{ quotient: Int, remainder: Int }",
+                "100 / quotient /= 7 && Int.floorMod(100, remainder) /= 7");
+        for (String field : List.of("quotient", "remainder")) {
+            RuleKey at = RuleKey.of(field);
+            NumberAt<RuleKey> number = new NumberAt<>(at, NumberAt.OfWhatNumber.OWN_VALUE);
+            assertTrue(read.composing(Map.of(number, Count.ZERO)).at(at).leavesNothing(), field);
+            assertFalse(read.composing(Map.of(number, Count.of(1))).at(at).leavesNothing(), field);
+        }
+        assertFalse(read.projection().causes().stream().anyMatch(cause ->
+                cause instanceof ProjectionEvidence.Cause.OperatorsNotShownToAnswer));
+    }
+
+    /** And a rule dividing by nought itself is worked out by no value. */
+    @Test
+    void aRemainderByNoughtIsWorkedOutByNoValue() {
+        holdsNothing("Int.floorMod(value + 1, 0) == 0");
+    }
+
+    /** A value is chosen where the rule and the program both leave it, and not at an end only the
+     *  program puts on a side the rule leaves open: the sum answers up to three and the difference
+     *  from minus eight, and only the ceiling is a rule's. */
+    @Test
+    void anEndNoRulePutsIsNoneAValueIsChosenAt() {
+        RuleKey at = RuleKey.of("n");
+        assertEquals(new NumericDomain.Bounds(null, Endpoint.inclusive(Count.of(3))),
+                domainsOf("{ n: Int }", "n <= 5 && n + 9223372036854775804 /= 0"
+                        + " && n - 9223372036854775800 /= 0")
+                        .composing(Map.of()).at(at).values());
     }
 
     /** A sum of two values is stopped at by neither on its own, which the bounds do not say. */
@@ -266,10 +304,10 @@ class AnInvariantIsReadAsWorkedOutBeforeItIsReadAsTrueTest {
     /** A call that may end a run is no less one for not being an operator. */
     @Test
     void aCallThatMayEndARunLeavesTheBoundsShortOfTheRule() {
-        FieldDomains read = domainsOf("value >= 0 && value <= 5 && Int.floorMod(7, value) == 1");
+        FieldDomains read = domainsOf("List.length(List.rangeInclusive(0, value)) >= 1");
         assertTrue(read.projection().causes().stream().anyMatch(cause ->
                 cause instanceof ProjectionEvidence.Cause.OperatorsNotShownToAnswer),
-                "a floor remainder by nought ends the run");
+                "a list longer than a List holds ends the run");
     }
 
     /** And one that ends none is read as any other part is. */

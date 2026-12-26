@@ -66,7 +66,7 @@ class EveryAnswerAboutAPositionSaysWhatItDoesAboutTheValueAboveTest {
                 "as `leftAt`, of the rules alone: what both state, met",
                 "AClauseAboveASumIsReadAtTheFieldItIsAboutTest"
                         + ".aCaseThatStopsTheFieldShorterThanTheValueAboveHoldsThatEndAlone"));
-        table.put("runsLeftAt",new Decided(Above.ASKED,
+        table.put("runsLeftAt", new Decided(Above.ASKED,
                 "what both leave, met: the runs of lengths either takes out are runs the position "
                         + "has, as the ends either places are ends it has",
                 "ALengthHoleAboveASumStandsUnderEachCaseTest.theRunsStandAtTheSharedFieldUnderEachCase"));

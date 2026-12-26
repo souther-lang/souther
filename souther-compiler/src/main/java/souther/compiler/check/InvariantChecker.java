@@ -1073,15 +1073,15 @@ public final class InvariantChecker {
         // is shown to exist. Asked once the fields' own types are in, so that what a type already
         // holds is not asked of a clause again.
         //
-        // It limits the values too, and what weighs one number is an end of that number, which the
-        // values are held to once the clauses are read ({@code ends}): a value the program stops at
-        // is no value of the declaration. It is no rule the author wrote, so no reading of the
+        // It limits the values too, and what weighs one number is what that number may be, which the
+        // values are held to once the clauses are read ({@code ofOneNumber}): a value the program
+        // stops at is no value of the declaration, at an end of the others or between them. It is no rule the author wrote, so no reading of the
         // clauses is given it and it draws no line. What weighs several is a relation, and is left
         // to the projection to say it does not hold.
         ClauseWorkingOut working = new ClauseWorkingOut(c.completion, c.predicates, k,
                 c.terms::inside);
         Known workedOut = k;
-        List<NumericConstraint> ends = new ArrayList<>();
+        List<NumericConstraint> ofOneNumber = new ArrayList<>();
         for (WorkedClause each : worked) {
             Map<PartId<RuleRef.Invariant>, WorkingOutNeeds> needs = new LinkedHashMap<>();
             for (Clauses.StatedPart part : each.view().present()) {
@@ -1093,8 +1093,8 @@ public final class InvariantChecker {
                 for (NumericConstraint one : asked.asked()) {
                     workedOut = workedOut.taking(one.form(), one.rel(), Known.Held.OF_THE_VALUE,
                             c.terms.spacesOf(one.form()));
-                    if (one.atoms().size() == 1 && one.rel() != Rel.NE && c.endsShortOfTheOrder(one)) {
-                        ends.add(one);
+                    if (one.atoms().size() == 1 && c.leavesAValueOut(one)) {
+                        ofOneNumber.add(one);
                     }
                 }
             }
@@ -1164,21 +1164,21 @@ public final class InvariantChecker {
         // below and the walk that classifies a comparison are given this one table.
         Coordinates numbers = c.coordinatesOf(atoms, keys, held, typeAt,
                 k.numbers().atomsSpokenOf());
-        // What the rules leave, with the ends in: a leaf that asks nothing more of it is worked out
-        // at every value there is. Made when the first leaf asks, which only a leaf about a number
-        // an operation answers does.
+        // What the rules leave, held to where each number is worked out: a leaf that asks nothing
+        // more of it is worked out at every value there is. Made when the first leaf asks, which
+        // only a leaf about a number an operation answers does.
         Known asRead = k;
-        Known[] insideTheEnds = {null};
+        Known[] ofTheValues = {null};
         BiPredicate<Core, Denotations> workedOutWhole = (leaf, reads) -> {
-            if (insideTheEnds[0] == null) {
+            if (ofTheValues[0] == null) {
                 Known evaluated = asRead;
-                for (NumericConstraint end : ends) {
-                    evaluated = evaluated.taking(end.form(), end.rel(), Known.Held.OF_THE_VALUE,
-                            c.terms.spacesOf(end.form()));
+                for (NumericConstraint one : ofOneNumber) {
+                    evaluated = evaluated.taking(one.form(), one.rel(), Known.Held.OF_THE_VALUE,
+                            c.terms.spacesOf(one.form()));
                 }
-                insideTheEnds[0] = evaluated;
+                ofTheValues[0] = evaluated;
             }
-            WorkingOutNeeds more = c.completion.workedOut(leaf, insideTheEnds[0], reads);
+            WorkingOutNeeds more = c.completion.workedOut(leaf, ofTheValues[0], reads);
             return more.read() && more.asked().isEmpty();
         };
         // One reader for this value's positions, used over however many clauses reach it, and
@@ -1413,12 +1413,12 @@ public final class InvariantChecker {
         }
         List<ComputedNumbers.Computed> computed = ComputedNumbers.in(constraints, orders);
         constraints = ComputedNumbers.settled(constraints, computed);
-        // And the ends working the clauses out puts on the numbers. Kept beside what the clauses
+        // And what working the clauses out asks of each number. Kept beside what the clauses
         // leave and not in place of it: where a value is takes both, and where a line is drawn is
         // the clauses' alone.
         ConstraintState<FactSubject> asStated = constraints;
-        for (NumericConstraint end : ends) {
-            constraints = constraints.taking(end.form(), end.rel(), c.terms.spacesOf(end.form()));
+        for (NumericConstraint one : ofOneNumber) {
+            constraints = constraints.taking(one.form(), one.rel(), c.terms.spacesOf(one.form()));
         }
         if (constraints != asStated) {
             reading = reading.alsoWithoutALine(
@@ -1503,21 +1503,16 @@ public final class InvariantChecker {
     }
 
     /**
-     * Whether {@code one}, which weighs one number, stops it before the order it is counted on
-     * does. One that does not says nothing of a value there is: every date is nearer a written one
+     * Whether {@code one}, which weighs one number, leaves out a value of the order it is counted
+     * on. One that does not says nothing of a value there is: every date is nearer a written one
      * than an {@code Int} can count.
      */
-    private boolean endsShortOfTheOrder(NumericConstraint one) {
+    private boolean leavesAValueOut(NumericConstraint one) {
         FactSubject atom = one.atoms().iterator().next();
         Carrier order = terms.carrierOf(atom);
-        if (order == null) {
-            return true;
-        }
-        NumericDomain.Bounds stops = order.whereItStops();
-        NumericDomain.Bounds held = ConstraintState.top(FactSubject.inOneOrder())
-                .taking(one.form(), one.rel(), terms.spacesOf(one.form())).numbers()
-                .boundsOf(atom).meet(stops);
-        return !sameEnd(held.min(), stops.min()) || !sameEnd(held.max(), stops.max());
+        return order == null || !ConstraintState.top(FactSubject.inOneOrder())
+                .taking(atom, order.whereItStops(), terms.spacesOf(one.form())).numbers()
+                .entails(one.form(), one.rel());
     }
 
     /** Whether two ends stop a run at one place, no end being one of them. */

@@ -6,6 +6,7 @@ import souther.compiler.abort.GetsPast;
 import souther.compiler.core.Core;
 import souther.compiler.core.KernelContracts;
 import souther.compiler.semantics.Accumulation;
+import souther.compiler.semantics.WhereAnOperatorAnswers;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
@@ -278,13 +279,17 @@ public final class WhatARunMayEndFor {
     }
 
     /**
-     * The operand of {@code e} that is the one it ends a run on alone, or null where {@code e} has
-     * none: the divisor of a {@code floorMod}, whose dividend is no part of where it stops. From
-     * the owner of the operation: a library operation's through {@link LibraryEndings}, which
-     * reads it off the kernel the operation is declared as ({@link KernelContracts}).
+     * The divisor of {@code e} where a run ends at it only where that is nought, or null where
+     * {@code e} has none: of a quotient or a remainder, what is divided is no part of where it
+     * stops. From the owner of the operation: an operator's from {@link WhereAnOperatorAnswers},
+     * and a library operation's through {@link LibraryEndings}, which reads it off the kernel the
+     * operation is declared as ({@link KernelContracts}).
      */
-    public static Core theOperandItAloneStopsOn(Core e) {
+    public static Core theDivisorItAloneStopsOn(Core e) {
         return switch (Core.withoutStanding(e)) {
+            case Core.Binary quotient -> WhereAnOperatorAnswers.ofAnOperator(quotient.op(),
+                    quotient.type()) instanceof WhereAnOperatorAnswers.WhereTheDivisorIsNotNought
+                    ? quotient.right() : null;
             case Core.PreservedCall kept -> {
                 AnOperationApplied applied = AnOperationApplied.of(kept);
                 yield applied != null

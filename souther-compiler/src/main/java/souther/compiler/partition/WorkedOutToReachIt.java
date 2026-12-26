@@ -635,12 +635,12 @@ final class WorkedOutToReachIt {
 
     /**
      * Whether {@code value} is an operation that ends a run on its divisor alone, only where that
-     * is nought, as the operation's owner says ({@link Pullback#theDivisorItAloneStopsOn}), and
+     * is nought, as the operation's owner says ({@link WhatARunMayEndFor#theDivisorItAloneStopsOn}), and
      * the numbers the divisor comes to ({@link #numbersOf}) leave nought out, whether it is one
      * number, as in {@code Int.floorMod(x, 7)}, or a range a declaration holds it to.
      */
     private boolean stopsOnlyOnAnOperandThatIsNotNought(Denotation value) {
-        Core operand = Pullback.theDivisorItAloneStopsOn(value.value());
+        Core operand = WhatARunMayEndFor.theDivisorItAloneStopsOn(value.value());
         if (operand == null) {
             return false;
         }

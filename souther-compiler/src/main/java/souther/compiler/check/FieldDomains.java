@@ -34,7 +34,6 @@ import souther.compiler.values.Value;
 import souther.compiler.values.ValueSet;
 
 import souther.compiler.numeric.Count;
-import souther.compiler.numeric.Place;
 import souther.compiler.numeric.ExactAnswer;
 import souther.compiler.numeric.ExactCut;
 import souther.compiler.numeric.ExactRatio;
@@ -1055,12 +1054,9 @@ public final class FieldDomains {
      *
      * <p>None where {@code left}, the end asked about, is not where the clauses alone stop it: a
      * coordinate the program stops at working a clause out is moved by no declaration's relation.
-     * None for the value itself either, which is what the declaration is of and no field a clause
-     * reaches.
      */
     private List<TypeSymbol.AtModule> narrowedBy(RuleKey path, Endpoint left, boolean lower) {
-        List<TypeSymbol.AtModule> candidates =
-                path.isTheValueItself() ? null : narrowers.get(path);
+        List<TypeSymbol.AtModule> candidates = narrowers.get(path);
         if (candidates == null || candidates.isEmpty()) {
             return List.of();
         }
@@ -1426,25 +1422,25 @@ public final class FieldDomains {
         /**
          * Where a value of one subject is chosen between, or null where nothing stops it.
          *
-         * <p>Where the clauses stop it, wherever the value chosen there is one they are worked out
-         * at. A value is chosen at an end, and one at the end of what an {@code Int} holds is a
-         * value no reader of the row learns the rule from: {@code a + 100 < b} leaves {@code a}
-         * open, and nought is what is written there. Where that value is one the program stops at,
-         * the ends the working out puts there are what is left to choose between.
+         * <p>Between the ends the program works the clauses out at, less an end no clause put on
+         * its side: a side the clauses leave open is open, as one the order stops is, and a value
+         * is not chosen at the end of it. {@code a + 100 < b} leaves {@code a} open, and nought is
+         * what is written there and not the greatest number the sum answers at. Such an end is
+         * kept only where nought, which is where an open range is entered, lies past it.
          */
         private NumericDomain.Bounds boundsOn(FactSubject atom) {
             if (atom == null) {
                 return null;
             }
-            NumericDomain.Bounds bounds = asStated.numbers().boundsOf(atom);
-            if (asStated != constraints) {
-                NumericDomain.Bounds workedOut = constraints.numbers().boundsOf(atom);
-                Place chosen = bounds.min() != null ? bounds.min().at()
-                        : bounds.max() != null ? bounds.max().at() : Count.of(0);
-                if (!workedOut.admits(chosen)) {
-                    bounds = workedOut;
-                }
-            }
+            NumericDomain.Bounds stated = asStated.numbers().boundsOf(atom);
+            NumericDomain.Bounds held = asStated == constraints ? stated
+                    : constraints.numbers().boundsOf(atom);
+            boolean openBelow = stated.min() == null
+                    && new NumericDomain.Bounds(held.min(), null).admits(Count.ZERO);
+            boolean openAbove = stated.max() == null
+                    && new NumericDomain.Bounds(null, held.max()).admits(Count.ZERO);
+            NumericDomain.Bounds bounds = new NumericDomain.Bounds(
+                    openBelow ? null : held.min(), openAbove ? null : held.max());
             return bounds.saysNothing() ? null : bounds;
         }
     }
@@ -2540,7 +2536,7 @@ public final class FieldDomains {
      * program stops working one of them out.
      */
     public NarrowedBounds statedAt(RuleKey path) {
-        return namedAt(path, path.isTheValueItself() ? null : statedOn(path));
+        return namedAt(path, statedOn(path));
     }
 
     /** Where the clauses alone stop the coordinate at {@code path}, or null where they do not. */

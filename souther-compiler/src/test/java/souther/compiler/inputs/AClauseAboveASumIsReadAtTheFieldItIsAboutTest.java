@@ -208,7 +208,7 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
 
         Position underA = sum.at(TermPath.of("h").then("q")
                 .refine(caseNamed(sum, "A")).then("limit"));
-        assertEquals("3",String.valueOf(valuesAt(underA).narrowedEnds().bounds().max().at()),
+        assertEquals("3", String.valueOf(valuesAt(underA).narrowedEnds().bounds().max().at()),
                 "`A` stops the field at three and `Holder` at ten");
         assertEquals(List.of("A"), holdingTheCeiling(underA),
                 "so `A` is holding it, and `Holder` moved this end nowhere");

@@ -17,7 +17,6 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.OptionalInt;
 
 /**
  * Whether one evaluation can answer, under what is known where it stands.
@@ -191,11 +190,11 @@ final class PathCompletion {
     }
 
     /**
-     * The operator {@code e} is and where it answers, with the form its region is said over —
+     * The operation {@code e} is and where it answers, with the form its region is said over —
      * read once for every question asked of the evaluation.
      *
      * @param e     the evaluation, any standing set aside
-     * @param where where its operator answers, or null where it is no operator
+     * @param where where its operation answers, or null where no owner says
      * @param form  what {@code where} is said over, where the arithmetic composes it: the value
      *              itself where it answers on a run of exact values, the divisor where it answers
      *              on a divisor that is not nought, and null otherwise
@@ -204,19 +203,18 @@ final class PathCompletion {
 
     private Operated operated(Core standing, Denotations at) {
         Core e = Core.withoutStanding(standing);
+        Core divisor = WhatARunMayEndFor.theDivisorItAloneStopsOn(e);
+        if (divisor != null) {
+            return new Operated(e, new WhereAnOperatorAnswers.WhereTheDivisorIsNotNought(),
+                    terms.affineOf(divisor, at));
+        }
         WhereAnOperatorAnswers where = whereItAnswers(e);
         if (where == null) {
             where = whereALibraryCallAnswers(standing, at);
         }
-        LinearForm<FactSubject> form = switch (where) {
-            case WhereAnOperatorAnswers.WhereItsExactValueIsHeld _ ->
-                    terms.affineOf(standing, at);
-            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ ->
-                    e instanceof Core.Binary quotient ? terms.affineOf(quotient.right(), at)
-                            : null;
-            case null, default -> null;
-        };
-        return new Operated(e, where, form);
+        return new Operated(e, where,
+                where instanceof WhereAnOperatorAnswers.WhereItsExactValueIsHeld
+                        ? terms.affineOf(standing, at) : null);
     }
 
     /**
@@ -426,16 +424,6 @@ final class PathCompletion {
                 for (Core argument : call.args()) {
                     past = workedOut(argument, past, at, asked, read);
                 }
-                // What the operation itself ends a run for is the library's to say: on which
-                // arguments, where it says where its answer has no place; on none here otherwise.
-                // A floored remainder ends one on a divisor of nought and on nothing else. Apart from
-                // a closure written at it, which is an argument and is read as one above.
-                if (whereALibraryCallAnswers(e, at) == null) {
-                    read[0] &= WhatARunMayEndFor.itselfApartFromTheClosuresWrittenAtIt(call)
-                            .endsNone()
-                            || isARemainderByANumberOtherThanNought(call, at);
-                    return past;
-                }
             }
             case Core.Call call when whereALibraryCallAnswers(e, at) != null -> {
                 for (Core argument : call.args()) {
@@ -469,33 +457,37 @@ final class PathCompletion {
         }
         Operated operated = operated(e, at);
         switch (operated.where()) {
-            case WhereAnOperatorAnswers.Everywhere _ -> { }
+            // A call whose owner says no more than what it ends a run for, apart from a closure
+            // written at it, which is an argument and is read as one above.
+            case null -> {
+                read[0] &= WhatARunMayEndFor.itselfApartFromTheClosuresWrittenAtIt(bare).endsNone();
+                return past;
+            }
+            case WhereAnOperatorAnswers.Everywhere _ -> {
+                return past;
+            }
             case WhereAnOperatorAnswers.NotStated _,
-                 WhereAnOperatorAnswers.WhereItsNumberLiesWithin _ -> read[0] = false;
+                 WhereAnOperatorAnswers.WhereItsNumberLiesWithin _ -> {
+                read[0] = false;
+                return past;
+            }
             case WhereAnOperatorAnswers.WhereItsExactValueIsHeld(var least, var greatest) -> {
                 past = operandsHeld(bare, least, greatest, past, at);
                 if (bare instanceof Core.Binary product && product.op() == BinOp.MUL
                         && aProductOfValues(product, at)) {
                     read[0] &= heldWherever(product, least, greatest, past, at);
-                } else if (operated.form() == null) {
-                    read[0] = false;
-                } else {
-                    List<NumericConstraint> now = asked(operated, past);
-                    asked.addAll(now);
-                    past = taking(now, past);
+                    return past;
                 }
             }
-            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ -> {
-                if (operated.form() == null) {
-                    read[0] = false;
-                } else {
-                    List<NumericConstraint> now = asked(operated, past);
-                    asked.addAll(now);
-                    past = taking(now, past);
-                }
-            }
+            case WhereAnOperatorAnswers.WhereTheDivisorIsNotNought _ -> { }
         }
-        return past;
+        if (operated.form() == null) {
+            read[0] = false;
+            return past;
+        }
+        List<NumericConstraint> now = asked(operated, past);
+        asked.addAll(now);
+        return taking(now, past);
     }
 
     /**
@@ -529,19 +521,6 @@ final class PathCompletion {
             }
         }
         return out;
-    }
-
-    /** Whether {@code call} is a floored remainder by a divisor that is the same number on every run
-     *  and is not nought. */
-    private boolean isARemainderByANumberOtherThanNought(Core.PreservedCall call, Denotations at) {
-        OptionalInt divides =
-                DefaultBoundOperationFacts.get().divisorOfAFloorRemainder(call.operation());
-        if (divides.isEmpty() || call.args().size() <= divides.getAsInt()) {
-            return false;
-        }
-        LinearForm<FactSubject> divisor =
-                terms.affineOf(call.args().get(divides.getAsInt()), at);
-        return divisor != null && divisor.coefs().isEmpty() && divisor.constant().signum() != 0;
     }
 
     /** Whether {@code product} multiplies two values, neither of which is a number written. */

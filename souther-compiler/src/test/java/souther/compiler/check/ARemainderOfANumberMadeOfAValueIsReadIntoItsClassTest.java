@@ -59,9 +59,6 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
                     && Date.year(yearPast) * 10000000000000000 >= 0
                     && Date.year(yearInside) * 12 >= 0
                     && (Date.year(partsPast) + Date.month(partsPast)) * 10000000000000000 >= 0
-
-            data ByNought = Int
-                invariant Int.floorMod(value + 1, 0) == 0
             """);
 
     private static final FieldDomains NUMBERS = read("Numbers");
@@ -191,12 +188,6 @@ class ARemainderOfANumberMadeOfAValueIsReadIntoItsClassTest {
             assertInstanceOf(DateRules.NotWhole.class,
                     DATES.rulesOfTheDateAt(RuleKey.of(field)), field);
         }
-    }
-
-    /** A divisor of nought is no divisor, and the rule leaves the value no class. */
-    @Test
-    void aDivisorOfNoughtHoldsTheValueToNoClass() {
-        assertInstanceOf(HeldClass.None.class, read("ByNought").classAt(RuleKey.THE_VALUE));
     }
 
     /** No value leaves two remainders by one divisor, so a type held to both has none. */
