@@ -528,34 +528,39 @@ public final class LevelRealizer {
         Set<CompositionCapacity> unheld = new HashSet<>();
         for (Reading reading : readings(two)) {
             NumericDomain.Bounds settled = runs.get(reading.settles());
-            NumericDomain.Bounds together = commonRange(settled,
-                    runs.get(reading.anchors()), two.of(), distance(reading.where().anchor()));
-            Outwards.Walked walked = alongTheLine(together, two.of(), reading.anchors(),
-                    within, looking);
-            if (walked == null) {
-                // Nothing composed a place to anchor at, which is this reading's own answer and
-                // says nothing about how much of the line was looked at.
-                continue;
+            // Walked a run at a time and tried as one line of places: which run a place is in is
+            // no part of what is asked of it.
+            List<Place> tryAt = new ArrayList<>();
+            for (NumericDomain.Bounds together : runsOfTheLine(reading, two.of(), runs, within)) {
+                Outwards.Walked walked = alongTheLine(together, two.of(), reading.anchors(),
+                        within, looking);
+                if (walked == null) {
+                    // Nothing composed a place to anchor at, which is this run's own answer and
+                    // says nothing about how much of the line was looked at.
+                    continue;
+                }
+                // How the walk ended, put to the vocabulary that ending belongs to. Read over the
+                // endings rather than off a boolean made from them: a walk that met the figure and
+                // one that had no step to take are both walks that did not try every place, and
+                // told apart only afterwards they were named for each other.
+                switch (walked.ended()) {
+                    case HAVING_TRIED_THEM_ALL -> { }
+                    case AT_THE_FIGURE_OF_CANDIDATES ->
+                            stoppedBy.add(CompositionBudget.PLACES_A_PAIR_IS_TRIED_AT);
+                    case AT_THE_FIGURE_OF_PLACES_LOOKED_AT ->
+                            stoppedBy.add(CompositionBudget.PLACES_A_PAIR_IS_LOOKED_AT);
+                    case WITH_NO_STEP_TO_TAKE -> notAllOf.add(
+                            CompositionRepertoire.PLACES_A_PAIR_IS_TRIED_AT_ON_A_LINE);
+                    // Neither a figure nor an order without a step: raising a figure reaches no
+                    // place this could not hold, and the order has a next place. So it is the third
+                    // vocabulary, with which of the two ways the place went unheld.
+                    case AT_A_PLACE_IT_COULD_NOT_HOLD -> unheld.add(new CompositionCapacity(
+                            CompositionCapacity.Where.PLACES_A_PAIR_IS_WALKED_TO,
+                            walked.unheld()));
+                }
+                walked.forEach(tryAt::add);
             }
-            // How the walk ended, put to the vocabulary that ending belongs to. Read over the
-            // endings rather than off a boolean made from them: a walk that met the figure and one
-            // that had no step to take are both walks that did not try every place, and told apart
-            // only afterwards they were named for each other.
-            switch (walked.ended()) {
-                case HAVING_TRIED_THEM_ALL -> { }
-                case AT_THE_FIGURE_OF_CANDIDATES ->
-                        stoppedBy.add(CompositionBudget.PLACES_A_PAIR_IS_TRIED_AT);
-                case AT_THE_FIGURE_OF_PLACES_LOOKED_AT ->
-                        stoppedBy.add(CompositionBudget.PLACES_A_PAIR_IS_LOOKED_AT);
-                case WITH_NO_STEP_TO_TAKE -> notAllOf.add(
-                        CompositionRepertoire.PLACES_A_PAIR_IS_TRIED_AT_ON_A_LINE);
-                // Neither a figure nor an order without a step: raising a figure reaches no place
-                // this could not hold, and the order has a next place. So it is the third
-                // vocabulary, with which of the two ways the place went unheld.
-                case AT_A_PLACE_IT_COULD_NOT_HOLD -> unheld.add(new CompositionCapacity(
-                        CompositionCapacity.Where.PLACES_A_PAIR_IS_WALKED_TO, walked.unheld()));
-            }
-            for (Place common : walked) {
+            for (Place common : tryAt) {
                 // Where the settled one has to stand relative to the anchored one: the place the
                 // level's distance from it, and then whatever the item asks of that place.
                 // Arithmetic on the carrier's counts and not a walk along it — a walk is an
@@ -603,6 +608,32 @@ public final class LevelRealizer {
         // Which word they come back with is {@link Realization.Unknown#leftOpen}'s to say.
         return Realization.Unknown.leftOpen(Realization.Unknown.Reason.NOTHING_COMPOSED_ONE,
                 stoppedBy, notAllOf, unheld);
+    }
+
+    /**
+     * The runs of places {@code reading} may be anchored at: where both positions can stand
+     * ({@link #commonRange}), inside a run the declarations leave each.
+     *
+     * <p>At one level the settled position stands at the level's distance from the anchored one and
+     * nowhere else, so its own runs are moved by that distance and met with the anchored one's. Past
+     * a level it may stand any further off, in whichever of its runs that is, which is asked once a
+     * place is anchored ({@link #placeMeeting}).
+     */
+    private static List<NumericDomain.Bounds> runsOfTheLine(
+            Reading reading, Carrier carrier, Map<NumericTerm, NumericDomain.Bounds> runs,
+            SearchRegion within) {
+        NumericDomain.Bounds settled = runs.get(reading.settles());
+        List<NumericDomain.Bounds> settling = reading.where() instanceof Criterion.AtTheLevel
+                ? runsOf(settled, reading.settles(), within) : Collections.singletonList(settled);
+        ExactRatio apart = distance(reading.where().anchor());
+        List<NumericDomain.Bounds> out = new ArrayList<>();
+        for (NumericDomain.Bounds anchored
+                : runsOf(runs.get(reading.anchors()), reading.anchors(), within)) {
+            for (NumericDomain.Bounds each : settling) {
+                out.add(commonRange(each, anchored, carrier, apart));
+            }
+        }
+        return Collections.unmodifiableList(out);
     }
 
     /**
@@ -2289,13 +2320,8 @@ public final class LevelRealizer {
             for (int i = 0; i < last; i++) {
                 ExactRatio coef = terms.get(i).getValue();
                 NumericDomain.Bounds left = leaving(i + 1, owed, coef, ranBetween(i));
-                AffinePreimage reaches =
-                        fromHere[i + 1].affinePreimage(coef, owed, carriers[i].spacing());
-                Congruences classOf = terms.get(i).getKey().term() instanceof NumericTerm.ValueOf value
-                        && within.classAt(value) instanceof HeldClass.OfResidues(Congruences residues)
-                        ? residues : null;
-                BigDecimal first = firstOf(CandidateDomain.of(
-                        classOf == null ? reaches : reaches.heldTo(classOf), left));
+                List<CandidateDomain> may = mayStandIn(i, owed, coef, left, within);
+                BigDecimal first = may.isEmpty() ? null : firstOf(may.getFirst());
                 if (first == null || !(coef.times(ExactRatio.of(first)).flatMap(owed::minus)
                         instanceof ExactAnswer.Held<ExactRatio> remaining)) {
                     return noStraightDescent(unheldBefore);
@@ -2419,20 +2445,48 @@ public final class LevelRealizer {
             if (i == terms.size() - 1) {
                 return solving(i, owed, coef, left);
             }
-            // Where this position may stand: the run, and the values of it that leave the rest a
-            // residue their coefficients land on. Both are proofs, and the second is in the set
-            // rather than beside it — a residue off what the rest can reach is one no assignment of
-            // them arrives at, and a position offering one candidate has nothing for a test applied
-            // afterwards to leave.
+            // Every value there was to try was tried only where that is so of each run.
+            Reached weakest = Reached.EXHAUSTED;
+            for (CandidateDomain may : mayStandIn(i, owed, coef, left, here)) {
+                Reached reached = tryingEach(i, may, owed, coef, here);
+                if (reached == Reached.FOUND) {
+                    return Reached.FOUND;
+                }
+                if (reached == Reached.INCOMPLETE) {
+                    weakest = Reached.INCOMPLETE;
+                }
+            }
+            return weakest;
+        }
+
+        /**
+         * Where position {@code i} may stand inside {@code left}, one set for each run the
+         * declarations leave it that holds any, lowest first.
+         *
+         * <p>The run, and the values of it that leave the rest a residue their coefficients land on.
+         * Both are proofs, and the second is in the set rather than beside it — a residue off what
+         * the rest can reach is one no assignment of them arrives at, and a position offering one
+         * candidate has nothing for a test applied afterwards to leave.
+         *
+         * <p>And the numbers the position's own rules hold it to: a value of the class that the rest
+         * cannot complete, and a value the rest can complete that is not of it, are one refusal, and
+         * a walk that kept them apart tries what neither leaves.
+         */
+        private List<CandidateDomain> mayStandIn(int i, ExactRatio owed, ExactRatio coef,
+                                                 NumericDomain.Bounds left, SearchRegion here) {
+            NumericTerm term = terms.get(i).getKey().term();
             AffinePreimage reaches = fromHere[i + 1].affinePreimage(coef, owed, carriers[i].spacing());
-            // And the numbers the position's own rules hold it to: a value of the class that the
-            // rest cannot complete, and a value the rest can complete that is not of it, are one
-            // refusal, and a walk that kept them apart tries what neither leaves.
-            Congruences classOf = terms.get(i).getKey().term() instanceof NumericTerm.ValueOf value
+            AffinePreimage held = term instanceof NumericTerm.ValueOf value
                     && here.classAt(value) instanceof HeldClass.OfResidues(Congruences residues)
-                    ? residues : null;
-            CandidateDomain may = CandidateDomain.of(
-                    classOf == null ? reaches : reaches.heldTo(classOf), left);
+                    ? reaches.heldTo(residues) : reaches;
+            return runsOf(left, term, here).stream().map(run -> CandidateDomain.of(held, run))
+                    .filter(may -> !(may instanceof CandidateDomain.None)).toList();
+        }
+
+        /** The walk of everything after position {@code i}, with it at each value {@code may}
+         *  offers. */
+        private Reached tryingEach(int i, CandidateDomain may, ExactRatio owed, ExactRatio coef,
+                                   SearchRegion here) {
             return switch (may) {
                 case CandidateDomain.None _ -> Reached.EXHAUSTED;
                 case CandidateDomain.One only -> trying(i, only.at().at(), owed, coef, here);
@@ -3093,6 +3147,20 @@ public final class LevelRealizer {
                     .allMatch(part -> within.runsInside(carrier, part.min(), part.max())
                             .isEmpty());
         };
+    }
+
+    /**
+     * The parts of {@code bounds} inside each run the declarations leave the value {@code term} is,
+     * lowest first; {@code bounds} alone where they left it one, or where the term is a number
+     * taken of a value and no value itself.
+     *
+     * <p>What a walk of a position goes over. Between two runs is a gap every alternative refuses,
+     * and one walk over the ends around them spends what it may try inside it.
+     */
+    static List<NumericDomain.Bounds> runsOf(NumericDomain.Bounds bounds, NumericTerm term,
+                                             SearchRegion within) {
+        return runsOf(bounds, term instanceof NumericTerm.ValueOf value
+                ? within.orderedRegionAt(value) : null);
     }
 
     /** The parts of {@code bounds} inside each of {@code declared}, lowest first; {@code bounds}

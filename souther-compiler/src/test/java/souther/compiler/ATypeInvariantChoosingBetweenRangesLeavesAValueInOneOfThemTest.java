@@ -5,8 +5,12 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.diag.Located;
 import souther.compiler.diag.SourceRendering;
 import souther.compiler.partition.CompositionBudget;
+import souther.compiler.partition.NotOwedReason;
+import souther.compiler.partition.PointRole;
 import souther.compiler.query.Adequacy;
+import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.ItemAssessment;
 import souther.compiler.report.GeneratedRows;
 
 import java.util.List;
@@ -88,24 +92,47 @@ class ATypeInvariantChoosingBetweenRangesLeavesAValueInOneOfThemTest {
      */
     @Test
     void aBodyDrawingItsLineInTheGapGetsARowInEachRun() {
-        String block = blockFor("Int", "value > 100 || value < 0", """
+        Compilation compilation = measured(model("Int", "value > 100 || value < 0", """
                 behavior f : (u: U) -> Bool
                 let f (u) = if u.value > 50 then true else false
-                """);
+                """));
+        String block = blockOf(compilation);
 
         assertTrue(block.contains("(U(-1))"), block);
         assertTrue(block.contains("(U(101))"), block);
-        assertFalse(block.contains("refused at construction"), block);
-        assertTrue(block.contains("no row for `u = 50` in `f`: no value can stand here"), block);
-        assertTrue(block.contains("no row for `u = 51` in `f`: no value can stand here"), block);
+        List<BorderAssessment> lines =
+                Adequacy.boundariesOf(compilation.db(), "example.gap").get("f");
+        assertEquals(1, lines.size());
+        for (PointRole beside : List.of(PointRole.ON, PointRole.OFF)) {
+            assertEquals(new ItemAssessment.NotOwed(NotOwedReason.NO_VALUE_CAN_STAND_THERE),
+                    lines.getFirst().at(beside));
+        }
+    }
+
+    private static Compilation measured(String model) {
+        return ACompiledModel.measured(model, Adequacy.Asked.fullReport());
     }
 
     private static String blockOf(String model) {
-        Compilation compilation = Compilation.ofSource(model, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        compilation.answerEverything();
+        return blockOf(measured(model));
+    }
+
+    private static String blockOf(Compilation compilation) {
         return GeneratedRows.of(compilation, "example.gap", "f",
                 SourceRendering.namedByIdentity(compilation.texts())).textInEnglish();
+    }
+
+    /** The lines the declarations of {@code compilation} draw, and the points no value stands
+     *  at. */
+    private static Adequacy.DeclaredBoundaries declaredIn(Compilation compilation) {
+        return compilation.db().ask(new Adequacy.DeclaredBorders("example.gap")).value();
+    }
+
+    /** The points shown to have no value, each by its place on its line. */
+    private static List<PointRole> withNoValue(Adequacy.DeclaredBoundaries declared) {
+        return declared.excluded().stream()
+                .filter(each -> each.point().reason() == NotOwedReason.NO_VALUE_CAN_STAND_THERE)
+                .map(Adequacy.DeclaredExclusion::role).sorted().toList();
     }
 
     /** A choice of ranges above a sum whose case {@code A} states {@code CASE} of the shared
@@ -133,13 +160,12 @@ class ATypeInvariantChoosingBetweenRangesLeavesAValueInOneOfThemTest {
      */
     @Test
     void aCaseLeavingOneOfTheRunsAboveIsWrittenInThatRun() {
-        String block = blockOf(ABOVE_A_SUM.replace("CASE", "limit >= 0"));
+        Compilation compilation = measured(ABOVE_A_SUM.replace("CASE", "limit >= 0"));
+        String block = blockOf(compilation);
 
         assertTrue(block.contains("A { limit = 101"), block);
-        assertTrue(block.contains("no row can be written at `limit = 0` owed by `A`: every reading"
-                + " of the line was searched and no value can stand at it"), block);
-        assertFalse(block.contains("refused at construction"), block);
-        assertFalse(block.contains("nothing here could build"), block);
+        assertEquals(List.of(PointRole.ON, PointRole.OFF, PointRole.OUT),
+                withNoValue(declaredIn(compilation)));
     }
 
     /**
@@ -148,13 +174,12 @@ class ATypeInvariantChoosingBetweenRangesLeavesAValueInOneOfThemTest {
      */
     @Test
     void aCaseLeavingNeitherRunAboveHoldsNoValueAtItsLines() {
-        String block = blockOf(ABOVE_A_SUM.replace("CASE", "limit >= 0 && limit <= 100"));
+        Adequacy.DeclaredBoundaries declared = declaredIn(measured(
+                ABOVE_A_SUM.replace("CASE", "limit >= 0 && limit <= 100")));
 
-        assertTrue(block.contains("no row can be written at `limit in 0 < limit <= 100` owed by"
-                + " `A`: every reading of the line was searched and no value can stand at it"),
-                block);
-        assertFalse(block.contains("the search left something untried"), block);
-        assertFalse(block.contains("nothing here could build"), block);
+        assertEquals(List.of(), declared.owed());
+        assertEquals(List.of(PointRole.ON, PointRole.ON, PointRole.OFF, PointRole.OFF,
+                PointRole.IN, PointRole.IN, PointRole.OUT, PointRole.OUT), withNoValue(declared));
     }
 
     /**

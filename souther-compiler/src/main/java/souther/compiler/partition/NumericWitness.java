@@ -676,6 +676,23 @@ final class NumericWitness {
             met.leftUnwalked = true;
             return false;
         }
+        for (NumericDomain.Bounds run : LevelRealizer.runsOf(runs, term, within)) {
+            if (walkInside(run, within, terms, at, carrier, on, looking, composing, congruent,
+                    standing, met)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@link #walk}, of the term {@code at} at the values of it inside {@code runs}, which holds
+     *  no gap the declarations left. */
+    private static boolean walkInside(NumericDomain.Bounds runs, SearchRegion within,
+                                      List<? extends NumericTerm> terms, int at, Carrier carrier,
+                                      Function<NumericTerm, Carrier> on, WitnessSearch looking,
+                                      Composing composing, Congruent congruent,
+                                      SequencedMap<NumericTerm, Place> standing, Met met) {
+        NumericTerm term = terms.get(at);
         // The three narrowings this position stands under, read once and handed to the walk whole.
         // What the arithmetic leaves the number is one of them; the walk is held to the other two
         // at every place it reaches, and not only at the one it starts from.

@@ -983,7 +983,7 @@ public final class InputDomain {
                 new java.util.LinkedHashSet<>(read.rulesLeftUnread());
         left.add(new RulesLeftUnread.HandoffNotAccepted());
         return new ReadPosition(read.path(), read.view(), read.bounds(),
-                read.nothingExists(), read.projection(),
+                read.nothingExists(), read.projection(), read.everyValueLeftIsHeld(),
                 read.declared(), read.reading(), read.obligations(), read.admitted(),
                 read.orderedRegion(), read.rulesWithoutALine(), read.endsLeftOpen(),
                 read.unansweredQuestions(),
@@ -1761,7 +1761,7 @@ public final class InputDomain {
                 whatIsLeft(bounds, new NumericTerm.ValueOf(path)),
                 admitted, source, noLine, nothingExists, type);
         return new ReadPosition(path, view, bounds, nothingExists,
-                placed.projection(path), declared, reading,
+                placed.projection(path), placed.everyValueLeftIsHeld(path), declared, reading,
                 ObligationDomain.of(reading, declared), admitted, placed.orderedRegionAt(path),
                 withoutALine,
                 // And which of those rules the reading of ends is still owed an end of. The
@@ -1953,6 +1953,10 @@ public final class InputDomain {
                  NumericTerm.CodePointValueSum _, NumericTerm.CodePointAt _,
                  NumericTerm.WholeUnitsOf _ -> NarrowedBounds.NOTHING;
         };
+        // Where a line is taken in to is asked of the rules alone: a program that stops working a
+        // rule out past a number draws no line at it.
+        NarrowedBounds statedEnds = term instanceof NumericTerm.ValueOf ? placed.statedAt(path)
+                : NarrowedBounds.NOTHING;
         return new PositionBounds(term,
                 // Two questions of one pair of readings, and they do not have one answer. What the
                 // term's values can be is every rule about it intersected; where it is divided is
@@ -1961,10 +1965,10 @@ public final class InputDomain {
                 nothingExists ? null
                         : TypeBounds.admissible(own == null ? null : own.range(),
                                 projected.bounds(), term, heldBy(kind, type, source, counted)),
-                own, projected,
+                own, statedEnds, placed.statedLeftAt(path, kind),
                 // Where the number actually stops, which the ends as written do not say: a clause
                 // placing one at 0 beside a clause that takes the 0 away leaves a number whose
-                // first value is 1, and a line drawn at the 0 is drawn at no value of it.
+                // first value is 1. A line is drawn where the rules alone stop it, just above.
                 placed.leftAt(path, kind), placed.runsLeftAt(path, kind));
     }
 

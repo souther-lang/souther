@@ -22,18 +22,24 @@ import souther.compiler.check.Shape;
 import souther.compiler.check.SumCases;
 import souther.compiler.check.Symbols;
 import souther.compiler.check.TypeView;
+import souther.compiler.numeric.Count;
 import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedRuns;
+import souther.compiler.numeric.Place;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.values.AdmissibleSet;
 import souther.compiler.values.StringMachineAnswers;
+import souther.compiler.values.Value;
+import souther.compiler.values.ValueSet;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 /**
  * The value a position is inside: what it is called, and what its rules leave each position of it
@@ -272,9 +278,20 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
      * is of need not be the parameter), and neither of those is one of them.
      */
     NarrowedBounds at(TermPath path) {
+        return at(path, FieldDomains::at);
+    }
+
+    /** The same, of the rules alone, which is what a line is drawn at
+     *  ({@link FieldDomains#statedAt}). */
+    NarrowedBounds statedAt(TermPath path) {
+        return at(path, FieldDomains::statedAt);
+    }
+
+    private NarrowedBounds at(TermPath path,
+                              BiFunction<FieldDomains, RuleKey, NarrowedBounds> asked) {
         RuleKey where = keyOf(path);
         NarrowedBounds here = where == null || where.isTheValueItself() ? NarrowedBounds.NOTHING
-                : bounds().at(where);
+                : asked.apply(bounds(), where);
         TermPath above = alsoAt(path);
         if (above == null) {
             return here;
@@ -283,7 +300,7 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
         // and which declarations are holding it follows the end that survived, which is why the two
         // meet as one value. Met apart, the reading whose end lies further out kept its names, and
         // an author was sent to a clause that moved this end nowhere.
-        return here.meet(alsoReaching.outer().at(above));
+        return here.meet(alsoReaching.outer().at(above, asked));
     }
 
     /**
@@ -292,13 +309,25 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
      */
     NumericDomain.Bounds leftAt(TermPath path,
                                 NumberAt.OfWhatNumber kind) {
+        return leftAt(path, (rules, where) -> rules.leftAt(where, kind));
+    }
+
+    /** The same, of the rules alone, which is what a line is drawn at
+     *  ({@link FieldDomains#statedLeftAt}). */
+    NumericDomain.Bounds statedLeftAt(TermPath path, NumberAt.OfWhatNumber kind) {
+        return leftAt(path, (rules, where) -> rules.statedLeftAt(where, kind));
+    }
+
+    private NumericDomain.Bounds leftAt(TermPath path,
+                                        BiFunction<FieldDomains, RuleKey, NumericDomain.Bounds>
+                                                asked) {
         RuleKey where = keyOf(path);
-        NumericDomain.Bounds here = where == null ? null : bounds().leftAt(where, kind);
+        NumericDomain.Bounds here = where == null ? null : asked.apply(bounds(), where);
         TermPath above = alsoAt(path);
         if (above == null) {
             return here;
         }
-        NumericDomain.Bounds outer = alsoReaching.outer().leftAt(above, kind);
+        NumericDomain.Bounds outer = alsoReaching.outer().leftAt(above, asked);
         return here == null ? outer : outer == null ? here : here.meet(outer);
     }
 
@@ -348,7 +377,8 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
      *                 shape they are is what says whether there is such a set to be written
      */
     AdmissibleSet admits(TermPath path, souther.compiler.types.Type valuesAt) {
-        AdmissibleSet here = narrowedByWhatItCounts(rules.admits(under(path)), path, valuesAt);
+        AdmissibleSet here = narrowedByWhatItCounts(
+                whereAValueStands(rules.admits(under(path)), path, valuesAt), path, valuesAt);
         TermPath above = alsoAt(path);
         if (above == null) {
             return here;
@@ -370,6 +400,24 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
         return new AdmissibleSet(made.set(), made.gaveUp()
                 ? alsoWidened(read, new AdmissibleSet.Widening.ExactValuesTooCostly())
                 : read);
+    }
+
+    /**
+     * {@code here} without the numbers no value stands at ({@link FieldDomains#apartAt}), where it
+     * says which values are kept out and the position is a number: a value the program stops working
+     * a rule out at is kept out as one a rule names is.
+     */
+    private AdmissibleSet whereAValueStands(AdmissibleSet here, TermPath path, Type valuesAt) {
+        if (!(here.approximation() instanceof ValueSet.Cofinite(Set<Value> excluded))
+                || (valuesAt != Type.Prim.INT && valuesAt != Type.Prim.DECIMAL)) {
+            return here;
+        }
+        Set<Value> keptOut = new LinkedHashSet<>(excluded);
+        for (Place each : rules.bounds().apartAt(under(path)).places()) {
+            keptOut.add(Value.number(Count.number(each).at()));
+        }
+        return keptOut.size() == excluded.size() ? here
+                : new AdmissibleSet(new ValueSet.Cofinite(keptOut), here.completeness());
     }
 
     /**
@@ -568,6 +616,25 @@ record PlacedRules(TermPath root, TypeSymbol value, Rules rules, Reaching alsoRe
      */
     ProjectionEvidence projection(TermPath path) {
         return proofAt(path).evidence();
+    }
+
+    /** Whether every value the range and the class of the number at {@code path} leave it is one
+     *  the rules leave it: asked of the one value whose rules reach it, since what two say of one
+     *  number neither of them states. */
+    boolean everyValueLeftIsHeld(TermPath path) {
+        Proof proof = proofAt(path);
+        if (proof.evidence().isCertified()) {
+            return true;
+        }
+        if (proof.stating() > 1) {
+            return false;
+        }
+        if (rules.anythingWasWritten()) {
+            RuleKey where = keyOf(path);
+            return rules.rangeAndClassAreTheRulesAt(where == null ? RuleKey.THE_VALUE : where);
+        }
+        TermPath above = alsoAt(path);
+        return above != null && alsoReaching.outer().everyValueLeftIsHeld(above);
     }
 
     /**

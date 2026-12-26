@@ -22,6 +22,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -198,6 +199,7 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
                 data Holder = { q: Q, cap: Int }
                     invariant capped = cap <= 10
                     invariant fits = q.limit <= cap
+                    invariant floor = q.limit >= 0
 
                 data Ok
 
@@ -215,6 +217,17 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
                 .refine(caseNamed(sum, "B")).then("limit"));
         assertEquals(List.of("Holder"), holdingTheCeiling(underB),
                 "and under the case that says nothing about it, the value above is holding it");
+
+        assertEquals(List.of("3", "3", "3"), ceilings(underA));
+        assertEquals(List.of("10", "10", "10"), ceilings(underB),
+                "and each reading of where the field stops asks the value above");
+    }
+
+    /** Where the field stops: with its own end met, as it is left, and as the rules alone say. */
+    private static List<String> ceilings(Position at) {
+        PositionBounds stops = valuesAt(at);
+        return Stream.of(stops.admissible(), stops.rangeLeft(), stops.rangeStated())
+                .map(each -> String.valueOf(each.max().at())).toList();
     }
 
     /** The declarations whose clauses are holding this position's ceiling, named. */
@@ -433,6 +446,43 @@ class AClauseAboveASumIsReadAtTheFieldItIsAboutTest {
         assertTrue(sum.at(TermPath.of("h").then("q").refine(caseNamed(sum, "A")).then("x"))
                         .projection().isCertified(),
                 "a field of the case the value above cannot name keeps the case's own proof");
+    }
+
+    /**
+     * A class one value holds the field to is the whole of what the rules leave it only where no
+     * other value states a rule of the field: shown of the case alone, and of the value above alone,
+     * and not of the two together.
+     */
+    @Test
+    void whatAClassHoldsOfTheFieldIsNotShownOfTwoValuesTogether() {
+        String model = """
+                module g
+
+                data Paging = { limit: Int }
+                data A = { ...Paging, x: Int }
+                CASE
+                data B = { ...Paging, y: Int }
+                data Q = A | B
+
+                data Holder = { q: Q }
+                ABOVE
+
+                data Ok
+
+                behavior read : (h: Holder) -> Ok
+                """;
+        String ofTheCase = "    invariant dozen = Int.floorMod(limit, 12) == 0";
+        String ofTheHolder = "    invariant dozen = Int.floorMod(q.limit, 12) == 0";
+        assertTrue(limitUnderAIsHeld(model.replace("CASE", ofTheCase).replace("ABOVE", "")));
+        assertTrue(limitUnderAIsHeld(model.replace("CASE", "").replace("ABOVE", ofTheHolder)));
+        assertFalse(limitUnderAIsHeld(model.replace("CASE", ofTheCase)
+                .replace("ABOVE", "    invariant other = q.limit /= 24")));
+    }
+
+    private static boolean limitUnderAIsHeld(String model) {
+        InputDomain read = reading(model);
+        return read.at(TermPath.of("h").then("q").refine(caseNamed(read, "A")).then("limit"))
+                .everyValueLeftIsHeld();
     }
 
     /**

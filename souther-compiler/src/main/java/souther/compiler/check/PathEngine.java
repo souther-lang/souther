@@ -863,8 +863,8 @@ final class PathEngine {
                  InvariantChecker.Gathering gathering, InvariantChecker.Reach reach) {
         Seeding seeding = new Seeding(k, gathering, at);
         walk.from(root, path, at,
-                new GuaranteeWalk.Scope(extent, reach.stopAt(), reach.withoutClauses(),
-                        reach.withoutParts()),
+                new GuaranteeWalk.Scope(extent, reach.stopAt()::contains,
+                        reach.withoutClauses(), reach.withoutParts()),
                 seeding);
         return seeding.known;
     }
@@ -896,7 +896,7 @@ final class PathEngine {
 
         @Override
         public void guaranteed(RuleKey path, TypeGuarantee guarantee) {
-            known = taking(guarantee, known, gathering);
+            known = taking(guarantee, known, gathering, at);
         }
 
         /**
@@ -950,7 +950,8 @@ final class PathEngine {
      * <p>{@code gathering} is told here for the same reason: what was gathered is a fact about this
      * measurement and not about the model.
      */
-    private Known taking(TypeGuarantee guarantee, Known k, InvariantChecker.Gathering gathering) {
+    private Known taking(TypeGuarantee guarantee, Known k, InvariantChecker.Gathering gathering,
+                         Denotations at) {
         if (gathering != null) {
             // What this reading made of each occurrence of each part, handed over with the reading
             // it belongs to. Written into a table every reading shares instead, an entry would be
@@ -963,7 +964,7 @@ final class PathEngine {
                                 InvariantChecker.partRead(part.owed())));
             }
             gathering.gathered(guarantee.rule(), guarantee.clause(), guarantee.written(),
-                    constrained, Predicates.subjectsIn(guarantee.owed()));
+                    constrained, Predicates.subjectsIn(guarantee.owed()), at);
         }
         return predicates.assume(guarantee.owed(), k, Known.Held.OF_THE_VALUE)
                 .and(guarantee.quantified());

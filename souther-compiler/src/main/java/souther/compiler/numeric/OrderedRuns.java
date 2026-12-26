@@ -69,6 +69,11 @@ public final class OrderedRuns {
                 : new OrderedRuns(List.of(run), null);
     }
 
+    /** The values between the ends of {@code run}, every value of the order where it has none. */
+    public static OrderedRuns of(NumericDomain.Bounds run) {
+        return of(new OrderedInterval(run.min(), run.max()));
+    }
+
     /**
      * The values of {@code runs} together, in the shape above: lowest first, those that overlap or
      * touch as one, and none where none of them holds a value.
@@ -140,6 +145,16 @@ public final class OrderedRuns {
     }
 
     /**
+     * The ends no value here is past, which is {@link #hull} said to a reader that asks how far the
+     * values may reach and not whether there are any: open where nothing is left and no interval
+     * said so.
+     */
+    public NumericDomain.Bounds ends() {
+        OrderedInterval around = (holdsNothing() && nothing == null) ?OrderedInterval.OPEN : hull();
+        return new NumericDomain.Bounds(around.low(), around.high());
+    }
+
+    /**
      * The values both hold, which is each run of one met with each run of the other it overlaps —
      * walked from the lowest, so each run is passed once.
      */
@@ -188,8 +203,7 @@ public final class OrderedRuns {
      * @param bounds where a reader has the value stopping, or null where nothing stops it
      */
     public List<NumericDomain.Bounds> partsOf(NumericDomain.Bounds bounds) {
-        OrderedRuns met = bounds == null ? this
-                : meet(of(new OrderedInterval(bounds.min(), bounds.max())));
+        OrderedRuns met = bounds == null ? this : meet(of(bounds));
         return met.runs.stream()
                 .map(run -> new NumericDomain.Bounds(run.low(), run.high())).toList();
     }

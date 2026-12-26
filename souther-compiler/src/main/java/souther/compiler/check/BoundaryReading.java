@@ -1,12 +1,15 @@
 package souther.compiler.check;
 
 import souther.compiler.core.Core;
+import souther.compiler.numeric.NumericDomain;
 import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.OrderedRuns;
+import souther.compiler.numeric.WholeNumberRuns;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 /**
  * The clauses reaching a value, read for where the numbers its operations answer stop.
@@ -52,10 +55,18 @@ final class BoundaryReading {
     /** Every name the clauses give each position itself, which is what a leaf this reads whole
      *  was about: a rule about how long the string at a place is is a rule about the place. */
     private final Map<RuleKey, Set<FactSubject>> positions;
+    /** Whether a leaf read at an environment is worked out at every value the rules leave. */
+    private final BiPredicate<Core, Denotations> workedOut;
+    /** Where the rules leave the numbers, all of them together. */
+    private final NumericDomain<FactSubject> left;
 
     private BoundaryReading(Terms terms, Map<FactSubject, DerivedNumber> byName,
                             Map<DerivedNumber, Carrier> carriers,
-                            Map<RuleKey, Set<FactSubject>> positions) {
+                            Map<RuleKey, Set<FactSubject>> positions,
+                            BiPredicate<Core, Denotations> workedOut,
+                            NumericDomain<FactSubject> left) {
+        this.workedOut = workedOut;
+        this.left = left;
         this.terms = terms;
         this.byName = byName;
         this.carriers = carriers;
@@ -72,7 +83,7 @@ final class BoundaryReading {
      * clause of every one of them is read through this.
      */
     private static final BoundaryReading NOTHING =
-            new BoundaryReading(null, Map.of(), Map.of(), Map.of());
+            new BoundaryReading(null, Map.of(), Map.of(), Map.of(), (_, _) -> false, null);
 
     /**
      * The reading of the numbers {@code numbers} names, whose orders {@code carriers} gives, of the
@@ -80,13 +91,22 @@ final class BoundaryReading {
      *
      * <p>No environment is held, as the readings beside it hold none: which environment a leaf is
      * read at is where the leaf stands, and the fold hands that down.
+     *
+     * @param workedOut whether a leaf, at the environment it is read in, is worked out at every
+     *                  value the rules leave. Asked of the leaf and not of the number it is about:
+     *                  one number is written many ways, and each of them stops at values of its own
+     * @param left      where the rules leave the numbers together, which is what the values of a
+     *                  position are held to: a leaf is carried out on them where that is
      */
     static BoundaryReading of(Terms terms, Map<FactSubject, DerivedNumber> numbers,
                               Map<DerivedNumber, Carrier> carriers,
-                              Map<RuleKey, Set<FactSubject>> positions) {
+                              Map<RuleKey, Set<FactSubject>> positions,
+                              BiPredicate<Core, Denotations> workedOut,
+                              NumericDomain<FactSubject> left) {
         return numbers.isEmpty() ? NOTHING
                 : new BoundaryReading(terms, new LinkedHashMap<>(numbers),
-                        new LinkedHashMap<>(carriers), new LinkedHashMap<>(positions));
+                        new LinkedHashMap<>(carriers), new LinkedHashMap<>(positions), workedOut,
+                        left);
     }
 
     /** Whether this value has no number an operation answers, so no leaf of it is one this reads. */
@@ -111,9 +131,12 @@ final class BoundaryReading {
          *
          * @param takenOf the position the number is answered of, by every name the clauses give
          *                it. Empty where no name of this value stands for the position itself
+         * @param carriedOut whether the values the reading of the position holds are ones the leaf
+         *                holds of, and it is worked out at each of them
          */
         record Bounded(DerivedNumber number, FactSubject subject, OrderedInterval range,
-                       OrderedRuns runs, Set<FactSubject> takenOf) implements Read {
+                       OrderedRuns runs, Set<FactSubject> takenOf, boolean carriedOut)
+                implements Read {
 
             public Bounded {
                 takenOf = Set.copyOf(takenOf);
@@ -132,12 +155,17 @@ final class BoundaryReading {
              * read is said beside the question, by the finding that its line falls outside what
              * its number ever holds.
              *
-             * <p>And only where what the range leaves the number is what the reading of the
-             * position's values holds of it ({@link DerivedNumber#carriesOut}). A range that reading
-             * holds more or less of is a rule this one read and nobody carried out on the values.
+             * <p>And only where the reading of the position's values holds what the range leaves the
+             * number ({@link BoundaryReading#carriedOutOn}). A range that reading holds more or less
+             * of is a rule this one read and nobody carried out on the values.
+             *
+             * <p>And only where the leaf is worked out at each of those values. The range is the
+             * rule over the whole numbers, and a value the program stops at working the rule out is
+             * no value of the position: where the rules do not leave it out, the range bounds the
+             * values and is not what the rule says of them.
              */
             Set<FactSubject> readWholeAt() {
-                return !runs.holdsNothing() && number.carriesOut(runs) ? takenOf : Set.of();
+                return carriedOut ? takenOf : Set.of();
             }
         }
 
@@ -175,12 +203,17 @@ final class BoundaryReading {
         // the walk over the two sides does not. Such a line is one this reading left open, and
         // saying so is what keeps a choice offering it from reading as a model that draws none.
         // A disequality on a number whose values are read back whole stops it nowhere and takes one
-        // value out of it: no end is placed, and the runs say what is left.
+        // value out of it: no end is placed, and the runs say what is left. Where the number holds
+        // no runs and the rules together leave it none of what is taken out, nothing is.
         if (read.left() instanceof OrderedLeaf.Left.PlacesNoEnd<DerivedNumber> excluding
                 && excluding.number().equals(said.number()) && excluding.runs() != null
-                && said.number().carriesOut(excluding.runs())) {
+                && carriedOutOn(said.number(), excluding.runs())) {
             return new Read.Bounded(excluding.number(), subject, OrderedInterval.OPEN,
-                    excluding.runs(), positions.getOrDefault(excluding.number().position(), Set.of()));
+                    said.number().carriesOut(WholeNumberRuns.in(excluding.runs()))
+                            ? excluding.runs()
+                            : OrderedRuns.of(OrderedInterval.OPEN),
+                    positions.getOrDefault(excluding.number().position(), Set.of()),
+                    workedOut.test(e, at));
         }
         if (!(read.left() instanceof OrderedLeaf.Left.Leaves<DerivedNumber> it)
                 || !it.number().equals(said.number())) {
@@ -191,8 +224,28 @@ final class BoundaryReading {
         // alternative beside it, and the second leaves that alternative saying nothing about the
         // number at all. Told apart where they compose ({@link BoundaryState}), and collapsed here
         // they would arrive there as one.
-        return new Read.Bounded(it.number(), subject, it.stated(), OrderedRuns.of(it.stated()),
-                positions.getOrDefault(it.number().position(), Set.of()));
+        OrderedRuns runs = OrderedRuns.of(it.stated());
+        return new Read.Bounded(it.number(), subject, it.stated(), runs,
+                positions.getOrDefault(it.number().position(), Set.of()),
+                carriedOutOn(it.number(), runs) && workedOut.test(e, at));
+    }
+
+    /**
+     * Whether a leaf leaving {@code number} in {@code runs} is carried out on the values the reading
+     * of the position holds: it holds them to those runs, or to what all of the rules leave the
+     * number, and that is inside them.
+     *
+     * <p>The second because that reading holds a number to what the rules leave it together and not
+     * to what one leaf does. {@code Int.floorMod(value, 7) >= 3} is no one remainder; beside a rule
+     * leaving three or less it is, and each of the two is then carried out.
+     */
+    private boolean carriedOutOn(DerivedNumber number, OrderedRuns runs) {
+        WholeNumberRuns stated = WholeNumberRuns.in(runs);
+        if (stated.isNone() || number.carriesOut(stated)) {
+            return !stated.isNone();
+        }
+        WholeNumberRuns held = number.leftBy(left, byName);
+        return number.isHeldAt(held) && held.and(stated).equals(held);
     }
 
     /** What the clauses call {@code number}, which is the name every other reader files it

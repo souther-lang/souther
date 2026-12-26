@@ -42,6 +42,11 @@ public record Congruences(BigInteger residue, BigInteger modulus) {
                 .multiply(weight.divide(shared).modInverse(reduced)), reduced);
     }
 
+    /** Whether {@code whole} is one of the class. */
+    public boolean holds(BigInteger whole) {
+        return whole.mod(modulus).equals(residue);
+    }
+
     /** The numbers both classes hold, or null where there are none. */
     public Congruences meet(Congruences other) {
         BigInteger gcd = modulus.gcd(other.modulus);

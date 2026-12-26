@@ -110,6 +110,36 @@ public record WholeNumberRuns(List<Run> runs) {
         return one(lowestAt(low), highestAt(high));
     }
 
+    /** The whole numbers in the runs of {@code order}, each run read as {@link #between} reads its
+     *  ends. */
+    public static WholeNumberRuns in(OrderedRuns order) {
+        WholeNumberRuns out = NONE;
+        for (OrderedInterval run : order.runs()) {
+            out = out.or(between(run.low(), run.high()));
+        }
+        return out;
+    }
+
+    /** These without the ones {@code apart} names. */
+    public WholeNumberRuns without(PlacesApart apart) {
+        if (apart.isEmpty()) {
+            return this;
+        }
+        List<BigInteger> whole = new ArrayList<>();
+        for (Place each : apart.places()) {
+            if (each instanceof Count count
+                    && count.exactly().wholeOrNull() instanceof BigInteger number) {
+                whole.add(number);
+            }
+        }
+        return and(of(whole).others());
+    }
+
+    /** The one number this holds, or null where it holds none or more than one. */
+    public BigInteger theOneNumber() {
+        return (runs.size() == 1 && runs.getFirst().isOneNumber()) ? runs.getFirst().from() : null;
+    }
+
     /** The least whole number at or past {@code end}, or null for none to name. */
     private static BigInteger lowestAt(Endpoint end) {
         if (end == null || !(end.at() instanceof Count count)) {

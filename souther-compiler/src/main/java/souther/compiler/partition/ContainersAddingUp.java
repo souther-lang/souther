@@ -482,8 +482,9 @@ final class ContainersAddingUp {
         } else {
             return none(Generator.UnresolvedCombination.Reason.NO_VALUE_CAN_STAND_THERE);
         }
-        Ends ends = Ends.of(runs == null ? NumericDomain.Bounds.OPEN : runs, elements);
-        if (ends == null) {
+        WhereElementsStand standing = WhereElementsStand.of(new NumericTerm.ValueOf(occurring), runs,
+                within, elements);
+        if (standing == null) {
             // Nowhere for an element to stand. Which is the rules leaving the elements nothing, and
             // is said as a container this composed none of rather than as a total nothing reaches.
             return none(Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE);
@@ -569,7 +570,7 @@ final class ContainersAddingUp {
             left.notAllOf(CompositionRepertoire.WAYS_A_TOTAL_IS_SPREAD);
         }
         WhatIsOffered offered = new WhatIsOffered();
-        Makings makings = new Makings(total.at(), ends, holding, view, elements, planned, apart,
+        Makings makings = new Makings(total.at(), standing, holding, view, elements, planned, apart,
                 reading, also);
         // Every count the rules leave, which are all the counts there are: what the container may
         // hold is what the rules say, so a walk that runs out of them has run out of the population
@@ -730,13 +731,13 @@ final class ContainersAddingUp {
      *
      * @param share   where each element's share of it is written, as the plan names the position
      * @param carrier the order the field's values are written on
-     * @param ends    where an element starts at that field and how far it may move
+     * @param standing the values an element may hold at that field
      * @param total   what the elements are to come to for it
      * @param solved  where it is of what is computed of the field, the form it is solved through;
      *                null where it is of the field itself
      */
-    private record Also(TermPath share, Carrier carrier, Ends ends, BigDecimal total,
-                        FieldSolved solved) implements AlsoRead {}
+    private record Also(TermPath share, Carrier carrier, WhereElementsStand standing,
+                        BigDecimal total, FieldSolved solved) implements AlsoRead {}
 
     /**
      * The other total {@code asked} read for the field it adds up, or why this composes none.
@@ -814,12 +815,13 @@ final class ContainersAddingUp {
             return new AlsoRead.Refused(none(
                     Generator.UnresolvedCombination.Reason.NO_VALUE_CAN_STAND_THERE));
         }
-        Ends ends = Ends.of(runs == null ? NumericDomain.Bounds.OPEN : runs, carrier);
-        if (ends == null) {
+        WhereElementsStand standing = WhereElementsStand.of(new NumericTerm.ValueOf(field), runs,
+                within, carrier);
+        if (standing == null) {
             return new AlsoRead.Refused(none(
                     Generator.UnresolvedCombination.Reason.NOTHING_COMPOSES_ONE));
         }
-        return new Also(share, carrier, ends, total.at(), solved);
+        return new Also(share, carrier, standing, total.at(), solved);
     }
 
     /**
@@ -1020,9 +1022,9 @@ final class ContainersAddingUp {
      *                  is built by
      * @param also      the other totals the same elements come to, each at a field of its own
      */
-    private record Makings(BigDecimal total, Ends ends, Shape.Sequence holding, TypeView container,
-                           Carrier elements, PlannedForEachCount planned, KeptApart apart,
-                           RuleReadingContext reading, List<Also> also) {}
+    private record Makings(BigDecimal total, WhereElementsStand standing, Shape.Sequence holding,
+                           TypeView container, Carrier elements, PlannedForEachCount planned,
+                           KeptApart apart, RuleReadingContext reading, List<Also> also) {}
 
     /**
      * The one field of each element a total of what a walk computed of it is solved for.
@@ -1653,7 +1655,7 @@ final class ContainersAddingUp {
                 left.notAllOf(CompositionRepertoire.WAYS_A_TOTAL_IS_SPREAD);
             }
             for (Spread how : Spread.values()) {
-                switch (splitting(total, carrying, makings.ends(), how, makings.elements(),
+                switch (makings.standing().splitting(total, carrying, how,
                         makings.apart().numbersApart())) {
                     case Split.None _ -> { }
                     // Its own vocabulary and not `notAllOf`: this compiler has a way of generating
@@ -1673,7 +1675,7 @@ final class ContainersAddingUp {
                         // An offer with no room for another container has none at any count, so
                         // this is the end of the counts as well and not only of the shapes.
                         List<BigDecimal> written = solved == null ? values
-                                : solved.placed(values, many, makings.ends().from().at());
+                                : solved.placed(values, many, makings.standing().one());
                         List<AlsoSpread> sharesOfTheRest = new ArrayList<>();
                         if (!spreadTheRest(alsoTotals, many, how, sharesOfTheRest)) {
                             continue;
@@ -1754,7 +1756,7 @@ final class ContainersAddingUp {
                 Also each = makings.also().get(i);
                 // Every total is spread, and each that could not be worked out is said, whichever
                 // of the totals before it reached no decomposition.
-                switch (splitting(totals.get(i), many, each.ends(), how, each.carrier(), false)) {
+                switch (each.standing().splitting(totals.get(i), many, how, false)) {
                     case Split.None _ -> every = false;
                     case Split.NotWorkedOut(UnheldNumber why) -> {
                         left.unheld(new CompositionCapacity(
@@ -1807,7 +1809,7 @@ final class ContainersAddingUp {
          * of them.
          */
         private boolean coversEveryArrangement(int many, BigDecimal total) {
-            return many <= 1 || !makings.ends().reaches(total, many);
+            return many <= 1 || !makings.standing().reaches(total, many);
         }
 
         @Override
@@ -2115,39 +2117,27 @@ final class ContainersAddingUp {
     }
 
     /**
-     * The same, with no two of the numbers alike where {@code apart} says the elements are kept
-     * apart by what they hold there ({@link KeptApart#numbersApart}).
-     */
-    static Split splitting(BigDecimal total, int many, Ends ends, Spread how, Carrier elements,
-                           boolean apart) {
-        return apart ? splittingApart(total, many, ends, how, elements)
-                : splitting(total, many, ends, how, elements);
-    }
-
-    /**
-     * {@code many} numbers coming to {@code total} by one {@link Spread}, no two of them alike.
+     * {@code many} numbers coming to {@code total} by one {@link Spread}, no two of them nearer than
+     * {@code step}.
      *
      * <p>Spread as numbers that may repeat and then set a step apart. Numbers in ascending order no
      * two of which are alike are, with the one at each place lowered by that many steps, numbers in
      * order that may repeat — and the other way round. So the total less what the steps add, spread
      * over ends whose top is lowered by the steps the highest number is raised by, comes back as
-     * numbers that may repeat, and raising each by its place in their order puts them apart. The
-     * step is the carrier's: one count where it steps, and the finest place the sharing is written
-     * to where it does not ({@link #splitting}).
+     * numbers that may repeat, and raising each by its place in their order puts them apart. Which
+     * step leaves the numbers room is the caller's to decide ({@link ATotalOverTwoRuns}), who has
+     * worked out with it whether they come to the total at all.
      *
      * <p>Put back to the rules afterwards, as {@link #splitting} puts its own: a value the rules
      * hold away from inside the run is one a raised number may land on, and the shape then reaches
      * no decomposition. Worked in ratios throughout, and a number the exact arithmetic could not
      * hold is said as {@link Split.NotWorkedOut}, as there.
      */
-    private static Split splittingApart(BigDecimal total, int many, Ends ends, Spread how,
-                                        Carrier elements) {
+    static Split splittingApart(BigDecimal total, int many, Ends ends, Spread how, Carrier elements,
+                                ExactRatio step) {
         if (many <= 1) {
             return splitting(total, many, ends, how, elements);
         }
-        ExactRatio step = elements.spacing() == Granularity.DISCRETE ? ExactRatio.of(1)
-                : ExactRatio.of(BigDecimal.valueOf(1,
-                        Math.max(Math.max(total.scale(), ends.from().at().scale()), 1)));
         Raised lowered = raisedBy(ExactRatio.of(total),
                 step.times(ExactRatio.of((long) many * (many - 1) / 2)), -1);
         Raised top = ends.upTo() == null ? null

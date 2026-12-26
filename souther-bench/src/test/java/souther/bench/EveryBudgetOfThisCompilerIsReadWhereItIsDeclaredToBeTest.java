@@ -712,8 +712,10 @@ class EveryBudgetOfThisCompilerIsReadWhereItIsDeclaredToBeTest {
             Map.entry("souther.compiler.partition.NumericWitness#<clinit>()V",
                     "how many values a position on the way is tried at, and how many places of its"
                             + " run are looked at to find them"),
-            Map.entry("souther.compiler.partition.NumericWitness#walk("
+            Map.entry("souther.compiler.partition.NumericWitness#walkInside("
+                            + "Lsouther/compiler/numeric/NumericDomain$Bounds;"
                             + "Lsouther/compiler/inputs/SearchRegion;Ljava/util/List;I"
+                            + "Lsouther/compiler/check/Carrier;"
                             + "Ljava/util/function/Function;"
                             + "Lsouther/compiler/partition/WitnessSearch;"
                             + "Lsouther/compiler/partition/NumericWitness$Composing;"

@@ -61,7 +61,8 @@ final class LocalInspection {
         for (PositionBounds at : position.bounds()) {
             List<PartitionClass> here = at.term().equals(standing) ? classes : List.of();
             List<Cut> cuts = position.nothingExists() ? List.of()
-                    : cutsOf(axisBounds(at.ownEnds(), at.rangeLeft()), at.ownEnds(),
+                    : cutsOf(reached(axisBounds(at.ownEnds(), at.rangeStated()),
+                            axisBounds(at.ownEnds(), at.rangeLeft())), at.ownEnds(),
                             at.narrowedEnds());
             if (here.isEmpty() && cuts.isEmpty()) {
                 continue;
@@ -115,6 +116,25 @@ final class LocalInspection {
                         : new DeclaredBounds.End(Endpoint.upper(own.max().at(), left.max()),
                                 own.max().found()),
                 own.carrier());
+    }
+
+    /**
+     * The ends of {@code stated}, where the rules alone stop the position, that a value of it gets
+     * to: those {@code left}, held to where the program works the rules out as well, has too.
+     *
+     * <p>An end past where the program stops is dropped and not taken in. No value stands beside
+     * it, so there is no line there to owe a row at; and where the program stops is an end of no
+     * rule's, so a line moved to it would be owed under the name of a rule that never drew it.
+     */
+    private static DeclaredBounds.Bounds reached(DeclaredBounds.Bounds stated,
+                                                 DeclaredBounds.Bounds left) {
+        return stated == null ? null : new DeclaredBounds.Bounds(
+                reached(stated.min(), left.min()), reached(stated.max(), left.max()),
+                stated.carrier());
+    }
+
+    private static DeclaredBounds.End reached(DeclaredBounds.End stated, DeclaredBounds.End left) {
+        return (stated == null || !stated.at().sameAs(left.at())) ? null : stated;
     }
 
     /**

@@ -131,6 +131,14 @@ public sealed interface Position permits ReadPosition {
      */
     ProjectionEvidence projection();
 
+    /**
+     * Whether every value the bounds leave this position, of the class it is held to, is one of
+     * some whole value: where the bounds are certified, and where they are short of the rules only
+     * by what the class holds. Who asks which of those values a row can be written at has the class
+     * excluded already, so an end of the range that is no member of it is never what is promised.
+     */
+    boolean everyValueLeftIsHeld();
+
     /** What crossing the position's distinctions with the rules came to, as the reading found it. */
     ReadingResult reading();
 

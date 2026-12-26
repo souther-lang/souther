@@ -80,7 +80,8 @@ class ASettlingReadAgainAndASettlingTakenOnLeaveTheSameConstructionLimitsTest {
                     NumericDomain.Bounds values = readUnder.at(field).bounds();
                     FieldDomains.Held held = readUnder.heldAt(field);
                     FieldDomains.ConstructionLimits limits = takenOn.at(field);
-                    assertEquals(values, limits.values(),
+                    assertEquals(values == null ? NumericDomain.Bounds.OPEN : values,
+                            limits.chosen().run(),
                             () -> "where " + record.declared() + " is read with " + settling
                                     + " settled, `" + field + "` stops where the same settling "
                                     + "taken onto one reading says it stops");

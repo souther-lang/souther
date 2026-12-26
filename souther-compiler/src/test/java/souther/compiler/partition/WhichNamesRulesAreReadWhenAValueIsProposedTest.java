@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.TestDay;
+import souther.compiler.check.ChosenIn;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
@@ -48,7 +49,7 @@ class WhichNamesRulesAreReadWhenAValueIsProposedTest {
         return Partitions.representativesOf(Type.ref(at),
                         RuleReadingContext.unshared(rules, ReadAs.THE_COMPILATION_DOES,
                                 TestDay.TODAY),
-                        null, Set.of())
+                        ChosenIn.ANYWHERE, Set.of())
                 .values().stream().map(FixtureTemplate::text).toList();
     }
 

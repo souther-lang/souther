@@ -21,22 +21,23 @@ public sealed interface UsualPlace {
      * {@link #at}.
      *
      * @param at       the place itself, as the day today is of a date
-     * @param least    the least value the order has
-     * @param greatest the greatest value the order has
+     * @param least    the least value the order has, or null where every end below is a rule's
+     * @param greatest the greatest value the order has, or null where every end above is a rule's
      */
     record Near(Place at, Place least, Place greatest) implements UsualPlace {
 
         public Near {
-            if (at == null || least == null || greatest == null) {
-                throw new IllegalArgumentException("a usual place is a place between two ends");
+            if (at == null) {
+                throw new IllegalArgumentException("a usual place is a place");
             }
         }
 
         /** Whether {@code end}, a lower end where {@code lower}, bounds nothing a rule drew: there
          *  is none, or it is at or past the order's own. */
         public boolean leftOpenAt(Endpoint end, boolean lower) {
-            return end == null || (lower ? end.at().compareTo(least) <= 0
-                    : end.at().compareTo(greatest) >= 0);
+            Place own = lower ? least : greatest;
+            return end == null || (own != null && (lower ? end.at().compareTo(own) <= 0
+                    : end.at().compareTo(own) >= 0));
         }
 
         /** Whether a range from {@code low} to {@code high} is left open on either side. */

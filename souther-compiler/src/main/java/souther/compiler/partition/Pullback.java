@@ -1787,7 +1787,7 @@ final class Pullback {
 
     /**
      * {@code operation}, a quotient or a call of the library, told where it ends a run on its
-     * divisor alone ({@link #theDivisorItAloneStopsOn}) and that divisor is a number the arithmetic
+     * divisor alone ({@link WhatARunMayEndFor#theDivisorItAloneStopsOn}) and that divisor is a number the arithmetic
      * composes into a form, as its own account says it answers
      * ({@link WhereAnOperatorAnswers}): where the divisor is not nought. What it answers is no
      * form of the input and is not told; what it is asked of is the divisor, so the form told is
@@ -1798,7 +1798,7 @@ final class Pullback {
      * told here too, the divisor would be held off nought twice.
      */
     private void aDivision(Core operation, InputReads reads) {
-        Core divisor = theDivisorItAloneStopsOn(operation);
+        Core divisor = WhatARunMayEndFor.theDivisorItAloneStopsOn(operation);
         if (theRelationReadsItsOwnDivisions || divisor == null
                 || !(AffineForms.outcome(divisor, reads, quantities())
                 instanceof AffineForms.Outcome.Composed<Quantity, InputReads>(var form))) {
@@ -2120,7 +2120,7 @@ final class Pullback {
             boolean elsewhereBefore = operators.unsaidElsewhere();
             // A quotient or a remainder stops where its divisor is nought, and what it divides is
             // no part of it.
-            Core divisor = theDivisorItAloneStopsOn(e);
+            Core divisor = WhatARunMayEndFor.theDivisorItAloneStopsOn(e);
             Core.forEachChild(e, operand -> {
                 if (divisor != null && operand != divisor) {
                     return;
@@ -2321,22 +2321,6 @@ final class Pullback {
                  GetsPast.WhereTheQuotientFits _, GetsPast.WhereTheRoundedNumberFits _,
                  GetsPast.WhereTheWholeNumberFits _, GetsPast.WhereTheTextBuiltFits _,
                  GetsPast.Always _, GetsPast.NotKnown _ -> false;
-        };
-    }
-
-    /**
-     * The operand {@code e} stops a run on alone, or null where it has none, as the owner's own
-     * account says: the divisor of a quotient that stops where it is nought, and not of one that
-     * may stop on its operands' sizes ({@link WhereAnOperatorAnswers}), and of a remainder
-     * ({@link WhatARunMayEndFor#theOperandItAloneStopsOn}).
-     */
-    static Core theDivisorItAloneStopsOn(Core e) {
-        return switch (Core.withoutStanding(e)) {
-            case Core.Binary quotient -> quotient.op() == BinOp.DIV
-                    && WhereAnOperatorAnswers.ofAnOperator(quotient.op(), quotient.type())
-                            instanceof WhereAnOperatorAnswers.WhereTheDivisorIsNotNought
-                    ? quotient.right() : null;
-            default -> WhatARunMayEndFor.theOperandItAloneStopsOn(e);
         };
     }
 

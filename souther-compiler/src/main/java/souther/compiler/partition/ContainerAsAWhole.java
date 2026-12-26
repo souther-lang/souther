@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * The numbers of a container as a whole that what its elements answer turns on — what they come
@@ -604,7 +606,7 @@ final class ContainerAsAWhole {
          * for it: the values of a group answer every statement the same, and the run one of them
          * stands in may reach where another's does not. Each start is moved inside the run of the
          * place it answers alike over and the region leaves it, with its other numbers held to
-         * theirs ({@link #optionOf}). What the elements can come to over all of those is worked
+         * theirs ({@link #optionsOf}). What the elements can come to over all of those is worked
          * out run by run ({@link #reachOf}), and the elements are moved from the last back to come
          * to the number owed, each to the value of its run nearest where it started that leaves the
          * ones before it a number they can come to, and what a rule ties to it moved with it.
@@ -651,10 +653,8 @@ final class ContainerAsAWhole {
                             start = start == null || held == null ? null
                                     : placedAt(start, there, held);
                         }
-                        Option option = start == null ? null
-                                : optionOf(start, one, steps, turns, parts, moved);
-                        if (option != null) {
-                            of.add(option);
+                        if (start != null) {
+                            of.addAll(optionsOf(start, one, steps, turns, parts, moved));
                         }
                     }
                     if (of.isEmpty()) {
@@ -693,7 +693,8 @@ final class ContainerAsAWhole {
 
         /**
          * {@code start} as an element moved at the place {@code one} adds up: the whole number it
-         * holds there, the run it may be moved in, and the region it is moved in.
+         * holds there, a run it may be moved in, and the region it is moved in — one for each run
+         * the region leaves the place, since a number between two of them is one it refuses.
          *
          * <p>Every number of an element answers every statement alike inside the run between the
          * nearest numbers its place turns over at, so each of them may be moved inside its own run
@@ -701,28 +702,27 @@ final class ContainerAsAWhole {
          * asked of the element with each held to its run and the rest standing — what it holds
          * elsewhere, and the places already moved — and the run of the place moved is what the
          * region leaves it there, inside its own. A number a rule ties to the one moved is moved
-         * with it ({@link #realized}). Null where the region leaves the place nothing so, which is
+         * with it ({@link #realized}). None where the region leaves the place nothing so, which is
          * no start.
          */
-        private Option optionOf(ObservedValue start, Owed one, List<TermPath.Step> steps,
-                                Function<TermPath, List<ExactRatio>> turns, List<TermPath> parts,
-                                List<TermPath> moved) {
+        private List<Option> optionsOf(ObservedValue start, Owed one, List<TermPath.Step> steps,
+                                       Function<TermPath, List<ExactRatio>> turns,
+                                       List<TermPath> parts, List<TermPath> moved) {
             BigInteger at = wholeAt(start, steps, one.carrier());
             if (at == null) {
-                return null;
+                return List.of();
             }
             SearchRegion around = heldToItsRuns(start, one.place(), turns, parts, moved);
             if (around == null) {
-                return null;
+                return List.of();
             }
-            WholeNumbersLeft left = leftAt(around, one.place());
-            if (left == WholeNumbersLeft.NONE) {
-                return null;
-            }
+            List<WholeNumbersLeft> left = leftAt(around, one.place());
             List<ExactRatio> where = turns.apply(one.place());
             // An end no whole number is read at leaves the element where it is.
-            Span run = where == null || left == null ? new Span(at, at) : runOf(at, where, left);
-            return run.isEmpty() ? null : new Option(start, at, run, around);
+            Stream<Span> runs = (where == null || left == null) ?Stream.of(new Span(at, at))
+                    : left.stream().map(each -> runOf(at, where, each)).distinct();
+            return runs.filter(run -> !run.isEmpty())
+                    .map(run -> new Option(start, at, run, around)).toList();
         }
 
         /**
@@ -778,11 +778,17 @@ final class ContainerAsAWhole {
                 NumericTerm.ValueOf term = new NumericTerm.ValueOf(part);
                 Carrier carrier = wholeCarrierAt(part);
                 BigInteger was = wholeAt(out, stepsInside(part), carrier);
-                WholeNumbersLeft left = leftAt(here, part);
-                Span span = left == null || left == WholeNumbersLeft.NONE ? null
-                        : run.meeting(new Span(left.least(), left.most()));
-                BigInteger at = span == null || span.isEmpty() ? null
-                        : nearestHeld(span, was, here, term, tries);
+                List<WholeNumbersLeft> left = leftAt(here, part);
+                BigInteger at = null;
+                for (WholeNumbersLeft each : left == null ? List.<WholeNumbersLeft>of() : left) {
+                    Span span = run.meeting(new Span(each.least(), each.most()));
+                    BigInteger near = span.isEmpty() ? null
+                            : nearestHeld(span, was, here, term, tries);
+                    if (near != null && (at == null || near.subtract(was).abs()
+                            .compareTo(at.subtract(was).abs()) < 0)) {
+                        at = near;
+                    }
+                }
                 if (at == null) {
                     return null;
                 }
@@ -1077,16 +1083,29 @@ final class ContainerAsAWhole {
         return out;
     }
 
-    /** The whole numbers {@code region} leaves the number at {@code place}: every one where it
-     *  says nothing, {@link WholeNumbersLeft#NONE} where it leaves nothing, and null where an end
-     *  of what it leaves is no number. */
-    private static WholeNumbersLeft leftAt(SearchRegion region, TermPath place) {
-        return switch (region.projectionOf(new NumericTerm.ValueOf(place))) {
+    /** The whole numbers {@code region} leaves the number at {@code place}, in each run it leaves
+     *  it, lowest first: every one where it says nothing, none where it leaves nothing, and null
+     *  where an end of what it leaves is no number. */
+    private static List<WholeNumbersLeft> leftAt(SearchRegion region, TermPath place) {
+        NumericTerm.ValueOf term = new NumericTerm.ValueOf(place);
+        NumericDomain.Bounds around;
+        switch (region.projectionOf(term)) {
             case NumericDomain.FormProjection.Within(NumericDomain.Bounds bounds) ->
-                    bounds == null ? WholeNumbersLeft.EVERY : WholeNumbersLeft.of(bounds);
-            case NumericDomain.FormProjection.NothingIsLeft _ -> WholeNumbersLeft.NONE;
-            case null -> WholeNumbersLeft.EVERY;
-        };
+                    around = bounds == null ? NumericDomain.Bounds.OPEN : bounds;
+            case NumericDomain.FormProjection.NothingIsLeft _ -> {
+                return List.of();
+            }
+            case null -> around = NumericDomain.Bounds.OPEN;
+        }
+        List<WholeNumbersLeft> out = new ArrayList<>();
+        for (NumericDomain.Bounds run : LevelRealizer.runsOf(around, term, region)) {
+            WholeNumbersLeft left = WholeNumbersLeft.of(run);
+            if (left == null) {
+                return null;
+            }
+            out.add(left);
+        }
+        return Collections.unmodifiableList(out);
     }
 
     /** Whether no two of {@code elements} hold one value at any of the fields of {@code apart}. */
