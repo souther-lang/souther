@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.WhereItSits;
+import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Primary;
 import souther.compiler.meta.ModulePath;
@@ -19,6 +20,8 @@ import java.util.TreeMap;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * A name of a function handed to a function parameter is the block that applies it (spec §blocks),
@@ -152,6 +155,45 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
 
         assertArrayEquals(behaviorOf(model.formatted("let g = x -> x")),
                 behaviorOf(model.formatted("let g: (Int) -> Int = x -> x")));
+    }
+
+    /** A function taking another number of arguments than the type written on it is refused, though
+     *  every use of it gives as many as it takes. */
+    @Test
+    void theTypeWrittenOnAFunctionSaysHowManyArgumentsItTakes() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("inc", "ofTyped", "x -> x")) {
+            for (String use : List.of("n", "g(n)", "applies(g, n)")) {
+                rows.put("{ let g: (Int, Int) -> Int = " + f + "; " + use + " }",
+                        List.of("E1802"));
+            }
+        }
+        rows.put("{ let g: (Int, Int) -> Int = ofBlock; n }", List.of("E1802"));
+        rows.put("{ let g: (Int) -> Int = Int.max; n }", List.of("E1802"));
+        rows.put("{ let g: (Int) -> Int = Int.max; g(n, n) }", List.of("E1802"));
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A message names what the source names, and an argument of anything else by its place. */
+    @Test
+    void aMessageShowsNoNameThisCompilerComposed() {
+        for (String body : List.of("{\n    let g: (String) -> Int = inc\n    g(n)\n}",
+                "opens(n)", "answering(1)(\"a\")", "{\n    let Amount(x) = y -> y\n    n\n}")) {
+            CompileException refused = assertThrows(CompileException.class,
+                    () -> Compiler.compile("""
+                            module m exposing ( t )
+                            data Amount = Int
+                            let inc (x: Int) = x + 1
+                            let opens (Amount(x)) = x
+                            let answering (n: Int): (Int) -> Int = x -> x
+                            behavior t : (n: Int) -> Int
+                            let t (n) = %s
+                            """.formatted(body)));
+
+            assertFalse(refused.getMessage().contains("$"), refused.getMessage());
+            assertFalse(refused.getMessage().contains("of  "), refused.getMessage());
+        }
     }
 
     private static byte[] behaviorOf(String model) {

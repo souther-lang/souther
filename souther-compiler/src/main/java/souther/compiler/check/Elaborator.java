@@ -1060,7 +1060,9 @@ public final class Elaborator {
                 // The argument is held to everything the declaration states, whether or not the
                 // callee's body ever reads it, and however many variables stand inside it.
                 constrain(decided, declared, b.value(), value.type(), ctx.kinds(), ctx.sums(),
-                        argument(ex, b.binder().name()));
+                        HelperInliner.isComposed(b.binder().name())
+                                ? "argument " + (b.argument() + 1) + " of " + shown(ex)
+                                : argument(ex, b.binder().name()));
                 Type required = decided.zonk(declared);
                 if (states(required)) {
                     bindType = carriedType(required, value.type(), ctx.kinds(), ctx.sums());
@@ -1334,7 +1336,9 @@ public final class Elaborator {
         if (ex.callee() == null) {
             return "a helper";
         }
-        return HelperInliner.asWritten(ex.callee().name());
+        // a function applied where it is written has a name no one wrote
+        return ex.handover() == null && HelperInliner.isComposed(ex.callee().name())
+                ? "a function" : HelperInliner.asWritten(ex.callee().name());
     }
 
     /** {@code let f: T = <function>} where {@code T} is not a function type. No ordinary type describes
@@ -1387,6 +1391,10 @@ public final class Elaborator {
                                                 CheckContext ctx) {
         List<List<Type>> uses = new ArrayList<>();
         collectApplications(binder, body, env, ctx, uses, new HashSet<>());
+        if (uses.isEmpty() && HelperInliner.isComposed(binder.name())) {
+            throw CompileException.of(Diagnostic.at(binder.pos())
+                    .say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build());
+        }
         if (uses.isEmpty()) {
             throw CompileException.of(Diagnostic.at(body.pos())
                     .say(new HelperMessage.TheFunctionsTypeCannotBeRead(binder.name()))

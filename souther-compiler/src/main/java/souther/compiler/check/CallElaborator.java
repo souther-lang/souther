@@ -349,7 +349,7 @@ public final class CallElaborator {
                 if (TypeOps.unify(declared.result(), answered, bind, ctx.kinds(), ctx.sums())
                         instanceof Fit.Disagrees d) {
                     throw Elaborator.doesNotFit(call.args().get(i), d.actual(), d.expected(),
-                            "argument " + (i + 1) + " of " + call.written());
+                            argument(i, call));
                 }
             }
         }
@@ -793,7 +793,7 @@ public final class CallElaborator {
             Type param = params.get(i);
             if (!(param instanceof Type.FnOf)) {
                 ca.fits(i, TypeOps.substitute(param, bind),
-                        "argument " + (i + 1) + " of " + call.written());
+                        argument(i, call));
             }
         }
     }
@@ -815,7 +815,7 @@ public final class CallElaborator {
         List<Type> declared = applied.signature().params();
         List<Type> takes = applied.takes();
         for (int i = 0; i < declared.size(); i++) {
-            String what = "argument " + (i + 1) + " of " + call.written();
+            String what = argument(i, call);
             if (declared.get(i) instanceof Type.FnOf step) {
                 // A step declared to answer a variable answers an accumulator, which is no
                 // parameter's to report (Elaborator#resolveStepBinding).
@@ -1016,7 +1016,7 @@ public final class CallElaborator {
         }
         arity(call, required.params().size());
         for (int i = 0; i < required.params().size(); i++) {
-            ca.require(i, required.params().get(i), "argument " + (i + 1) + " of " + call.written());
+            ca.require(i, required.params().get(i), argument(i, call));
         }
         return new TypedCall(ca.cores(), required.success());
     }
@@ -1238,5 +1238,11 @@ public final class CallElaborator {
                             .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(n),
                                     String.valueOf(call.args().size()))).build());
         }
+    }
+
+    /** Argument {@code i} of {@code call} for a message, which names what is applied where the
+     *  source did. */
+    private static String argument(int i, Hir.Apply call) {
+        return "argument " + (i + 1) + (call.written().isEmpty() ? "" : " of " + call.written());
     }
 }

@@ -1308,6 +1308,11 @@ public final class HelperInliner {
         return bound.startsWith(SUPPLIED) ? bound.substring(SUPPLIED.length()) : bound;
     }
 
+    /** Whether {@code name} is one a pass composed: no source spells it, and no message shows it. */
+    static boolean isComposed(String name) {
+        return name.startsWith(SUPPLIED);
+    }
+
     /** The one spelling for a rule written at a call site. */
     private static final String SUPPLIED = "$";
 
@@ -1846,15 +1851,9 @@ public final class HelperInliner {
                 // It cannot reach itself: a `let` does not bind its own name in its value (spec
                 // 16.1), so a name inside spelled like it is whatever it was outside, and expansion
                 // follows what a name denotes rather than how it is spelled.
-                List<Hir.FnParam> params = new ArrayList<>();
-                for (Hir.Binder p : lambda.params()) {
-                    params.add(new Hir.FnParam(p, null));
-                }
                 BindingId bound = li.binder().id();
-                Hir.FnDef bare = Hir.FnDef.lambda(li.name(), params, null,
-                        new Hir.FnBody.Written(lambda.body()), li.pos());
-                writing.scopedLambdas().put(bound, new ScopedLambda(
-                        declares == null ? bare : declaredAs(declares, li.name(), bare)));
+                writing.scopedLambdas().put(bound, new ScopedLambda(declaredAs(declares, li.name(),
+                        lambda.params(), lambda.body(), li.pos())));
                 // Read off what the author bound, not off what it became: a name reaching a place
                 // that wants a function is wrapped in a block written at that place, and two names
                 // for one declaration would come out as two rules written in two places.
@@ -1865,9 +1864,11 @@ public final class HelperInliner {
                 writing.scopedLambdas().remove(bound);
                 // if the binding is still read, the function was used as a value, not just applied —
                 // it escapes, which needs a runtime closure. Keep the binding so the check that
-                // reports an escaping block sees it. One a type is written on is kept too where no
-                // application stands to hold it to that type.
-                yield ((li.annotated() && (declares == null || !expandedIn(body, bound)))
+                // reports an escaping block sees it. One a type is written on is kept too, unless
+                // an application stands that holds it to the whole of that type.
+                yield ((li.annotated()
+                                && !(describes(declares, lambda.params().size())
+                                        && expandedIn(body, bound)))
                         || references(body, bound))
                         ? new Hir.LetIn(li.binder(), lambda, li.declaredType(), li.annotated(),
                                 li.opens(), body, li.pos(), li.region())
@@ -2477,9 +2478,16 @@ public final class HelperInliner {
                     BindingId lambda = lambdaNamed(fnName);
                     lambdas.add(lambda);
                     given.add(handed);
-                    if (lambda != null && handed.arrivesAs() == null && declares != null) {
+                    // One this declaration does not describe stays what it was handed over as
+                    // first, which is the call its author wrote.
+                    Hir.FnDef held = lambda == null ? null : writing.lambda(lambda).fn();
+                    if (held != null && handed.arrivesAs() == null && declares != null
+                            && (describes(declares, held.params().size())
+                                    || writing.lambda(lambda).origin() == null)) {
                         ScopedLambda under = new ScopedLambda(
-                                declaredAs(declares, fnName.name(), writing.lambda(lambda).fn()),
+                                declaredAs(declares, fnName.name(),
+                                        held.params().stream().map(Hir.FnParam::binder).toList(),
+                                        held.writtenBody(), held.pos()),
                                 new LambdaOrigin(handover, arg.pos()));
                         declaredHere.put(lambda, under);
                     }
@@ -2495,16 +2503,11 @@ public final class HelperInliner {
                     // what used to throw the signature away at the point it was reduced,
                     // leaving nothing between the caller's function and what was declared of
                     // it (issues #318, #320).
-                    List<Hir.FnParam> lparams = new ArrayList<>();
-                    for (Hir.Binder lp : lambda.params()) {
-                        lparams.add(new Hir.FnParam(lp, null));
-                    }
                     // the lambda's body is caller code, so it is not renamed by this helper's
                     // substitution — only the enclosing helper body is.
-                    Hir.FnDef bare = Hir.FnDef.lambda(f.name(), lparams, null,
-                            new Hir.FnBody.Written(lambda.body()), lambda.pos());
                     writing.scopedLambdas().put(f.id(), new ScopedLambda(
-                            declares == null ? bare : declaredAs(declares, f.name(), bare),
+                            declaredAs(declares, f.name(), lambda.params(), lambda.body(),
+                                    lambda.pos()),
                             new LambdaOrigin(handover, lambda.pos())));
                     lambdas.add(f.id());
                     given.add(handed);
@@ -2594,16 +2597,24 @@ public final class HelperInliner {
                 assembles, handsEach, declaredHere);
     }
 
-    /** {@code lambda} under {@code name}, with what a callee declared of the parameter it was handed
-     *  to written on it. */
-    private static Hir.FnDef declaredAs(Hir.FnType declares, String name, Hir.FnDef lambda) {
-        List<Hir.FnParam> params = new ArrayList<>();
-        for (int i = 0; i < lambda.params().size(); i++) {
-            params.add(new Hir.FnParam(lambda.params().get(i).binder(),
-                    i < declares.params().size() ? declares.params().get(i) : null));
+    /** The lambda taking {@code params} under {@code name}, with {@code declares} written on it where
+     *  it {@link #describes} them. Otherwise nothing is, and what reads the two against each other
+     *  is the check of the body they stand in. */
+    private static Hir.FnDef declaredAs(Hir.FnType declares, String name, List<Hir.Binder> params,
+                                        Hir.Expr body, SourcePos pos) {
+        boolean whole = describes(declares, params.size());
+        List<Hir.FnParam> typed = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            typed.add(new Hir.FnParam(params.get(i), whole ? declares.params().get(i) : null));
         }
-        return Hir.FnDef.lambda(name, params, declares.result(),
-                new Hir.FnBody.Written(lambda.writtenBody()), lambda.pos());
+        return Hir.FnDef.lambda(name, typed, whole ? declares.result() : null,
+                new Hir.FnBody.Written(body), pos);
+    }
+
+    /** Whether {@code declares} is of a function of {@code params} arguments, so that all it says
+     *  can be written on one. */
+    private static boolean describes(Hir.FnType declares, int params) {
+        return declares != null && declares.params().size() == params;
     }
 
     /**
