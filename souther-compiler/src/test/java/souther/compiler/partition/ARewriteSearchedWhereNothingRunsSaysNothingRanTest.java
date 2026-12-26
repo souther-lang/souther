@@ -85,19 +85,6 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
             let doubled (at) = if at > 0 then 2 else 0
             """;
 
-    private static final Function<CoverageRead.Read, ReplacementOwed> THE_FIRST_ARM_REPLACED =
-            read -> new ReplacementOwed.OfAnArm(SourceConstructOrigin.unwritten(), 0, 1,
-                    List.of(read.arms().keySet().iterator().next()),
-                    new TreeMap<>(Map.of(0, 1)),
-                    List.of(List.of(new ObservedValue.Integer(0))),
-                    InputsRowsRanWith.NONE);
-
-    private static final Function<CoverageRead.Read, ReplacementOwed> ALWAYS_ZERO =
-            _ -> new ReplacementOwed.ByOneAnswer(new Replacement.ByOneAnswer(
-                    new ObservedValue.Integer(0),
-                    new RowRef("doubled", new SourceId("m.sou"), new RowIdentity.Unnamed(1))),
-                    List.of(List.of(new ObservedValue.Integer(0))));
-
     @Test
     void aWayToRunRowsThatRunsNothingSaysNothingRan() {
         assertEquals(new ReplacementDisposition.NoneFound(
@@ -174,7 +161,7 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
         ReplacementDisposition.NoneFound found = assertInstanceOf(
                 ReplacementDisposition.NoneFound.class,
                 searchedWith(ARMED, running, Generator.CandidateCheck.ANY, 1,
-                        THE_FIRST_ARM_REPLACED));
+                        ARewriteSearchedWhereNothingRunsSaysNothingRanTest::theFirstArmReplaced));
 
         assertEquals(ReplacementDisposition.Met.at(List.of(steps)),
                 found.ended().get(ReplacementDisposition.Ended.A_RUN_DID_NOT_COME_BACK),
@@ -207,7 +194,7 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
             ReplacementDisposition.NoneFound found = assertInstanceOf(
                     ReplacementDisposition.NoneFound.class,
                     searchedWith(FORKED, running, Generator.CandidateCheck.ANY, runs,
-                            THE_FIRST_ARM_REPLACED));
+                            ARewriteSearchedWhereNothingRunsSaysNothingRanTest::theFirstArmReplaced));
 
             assertFalse(rewritten.get(), "a run of the rewrite, with " + runs + " to spend");
             assertEquals(ReplacementDisposition.Met.at(List.of(steps)),
@@ -235,7 +222,20 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
     private static ReplacementDisposition standingInWithNothing(
             Generator.UnresolvedCombination.Reason why) {
         return searchedWith(DOUBLED, Generator.Trial.NOTHING_RUNS, Generator.CandidateCheck.ANY,
-                1, ALWAYS_ZERO, new AnswersStoodIn.NothingComposed(why));
+                1, _ -> alwaysZero(), new AnswersStoodIn.NothingComposed(why));
+    }
+
+    private static ReplacementOwed theFirstArmReplaced(CoverageRead.Read read) {
+        return new ReplacementOwed.OfAnArm(SourceConstructOrigin.unwritten(), 0, 1,
+                List.of(read.arms().keySet().iterator().next()), new TreeMap<>(Map.of(0, 1)),
+                List.of(List.of(new ObservedValue.Integer(0))), InputsRowsRanWith.NONE);
+    }
+
+    private static ReplacementOwed alwaysZero() {
+        return new ReplacementOwed.ByOneAnswer(new Replacement.ByOneAnswer(
+                new ObservedValue.Integer(0),
+                new RowRef("doubled", new SourceId("m.sou"), new RowIdentity.Unnamed(1))),
+                List.of(List.of(new ObservedValue.Integer(0))));
     }
 
     /** What looking for a row the body answering zero always is told apart on came to. */
@@ -250,7 +250,7 @@ class ARewriteSearchedWhereNothingRunsSaysNothingRanTest {
 
     private static ReplacementDisposition searchedWith(String source, Generator.Trial trial,
                                                        Generator.CandidateCheck check) {
-        return searchedWith(source, trial, check, 8, ALWAYS_ZERO);
+        return searchedWith(source, trial, check, 8, _ -> alwaysZero());
     }
 
     private static ReplacementDisposition searchedWith(String source, Generator.Trial trial,
