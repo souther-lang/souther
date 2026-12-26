@@ -134,9 +134,9 @@ class OneCallSettlesOneSignatureTest {
                 List.of(new Hir.IntLit(1, POS, null)), Scope.NONE, CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
                 DeclarationKinds.NONE));
 
-        args.type(0);
+        args.type(0, Type.INT);
         Core first = args.cores().get(0);
-        args.type(0);
+        args.type(0, Type.INT);
 
         assertSame(first, args.cores().get(0), "asked twice, elaborated once");
     }
@@ -164,7 +164,7 @@ class OneCallSettlesOneSignatureTest {
 
         Core typed = Elaborator.elaborate(call, Scope.NONE,
                 CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
-                DeclarationKinds.NONE).preserving(KEPT));
+                DeclarationKinds.NONE).preserving(KEPT), null);
 
         assertEquals(Type.list(Type.INT), typed.type());
     }

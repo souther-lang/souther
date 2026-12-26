@@ -41,7 +41,7 @@ class AnUnexpandedCallIsOnlyTypedWhereARepresentationKeepsItTest {
 
         assertThrows(RuntimeException.class, () -> Elaborator.elaborate(call, Scope.NONE,
                 CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
-                DeclarationKinds.NONE)));
+                DeclarationKinds.NONE), null));
     }
 
     @Test
@@ -57,6 +57,6 @@ class AnUnexpandedCallIsOnlyTypedWhereARepresentationKeepsItTest {
 
         assertThrows(RuntimeException.class, () -> Elaborator.elaborate(call, Scope.NONE,
                 CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
-                DeclarationKinds.NONE)));
+                DeclarationKinds.NONE), null));
     }
 }

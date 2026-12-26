@@ -90,6 +90,10 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             let run (f: () -> Int, n: Int): Int = f() + n
             let handsFirst (f: ((Int) -> Int, Int) -> Int, n: Int): Int = f(inc, n)
             let handsTwo (f: ((A) -> S, Int) -> Int, n: Int): Int = f(x -> A, n) + f(same, n)
+            let ofList (fs: List<(Int) -> S>, n: Int): Int = n
+            let ofOptional (f: Option<(Int) -> S>, n: Int): Int = n
+            partial let ofListAgain (fs: List<(Int) -> S>, n: Int): Int =
+                if n <= 0 then 0 else ofListAgain(fs, n - 1)
             let handsOn (f: (Int) -> String, n: Int): Int = ignoresText(f, n)
             let runs (f: () -> Int, n: Int): Int = run(f, n)
             partial let again (f: (Int) -> Int, n: Int): Int =
@@ -154,6 +158,35 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put(open + "List<(Int) -> S> = [ a, b ]; n }", List.of());
         rows.put(open + "List<(Int) -> S> = if n > 0 then [ a ] else [ b ]; n }", List.of());
         rows.put(open + "List<(Int) -> S> = [ a, inc ]; n }", List.of("E1318"));
+        rows.put(open + "Option<(Int) -> S> = if n > 0 then x -> A else None; n }", List.of());
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** What a parameter is declared to take is stated to the argument whatever is applied: a helper
+     *  expanded, one that is not, a function chosen as it runs, a function under another name. */
+    @Test
+    void anArgumentIsReadWhereItsParametersTypeIsStated() {
+        String open = "{ let a: (Int) -> A = x -> A; let b: (Int) -> B = x -> B; "
+                + "let g: (List<(Int) -> S>, Int) -> Int = "
+                + "if n > 0 then (fs, x) -> x else (fs, x) -> 1; "
+                + "let k: ((Int) -> S, Int) -> Int = if n > 0 then (f, x) -> x else (f, x) -> 1; "
+                + "let named = ofList; ";
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String applied : List.of("ofList", "ofListAgain", "g", "named")) {
+            rows.put(open + applied + "([ a, b ], n) }", List.of());
+            rows.put(open + applied + "([ a ] ++ [ x -> B ], n) }", List.of());
+            rows.put(open + applied + "([ a, inc ], n) }", List.of("E1318"));
+        }
+        rows.put(open + "k(if n > 0 then x -> A else x -> B, n) }", List.of());
+        rows.put(open + "k(if n > 0 then x -> A else x -> 1, n) }", List.of("E1807"));
+        rows.put(open + "k(x -> A) }", List.of("E1802"));
+        rows.put(open + "ofOptional(Some(if n > 0 then a else b), n) }", List.of());
+        rows.put(open + "ofOptional(if n > 0 then a else None, n) }", List.of());
+        rows.put(open + "ofOptional(a, n) }", List.of("E1317"));
+        // What another use gives is not what a declaration says: this one may say more.
+        rows.put("{ let h = (f, x) -> f(x); h(ofSum, A) + h(onlyA, A) }", List.of());
+        rows.put("{ let h = (f, x) -> f(x); h(x -> x, n) + h(inc, n) }", List.of());
 
         assertEquals(rows, said(rows, "", ""));
     }

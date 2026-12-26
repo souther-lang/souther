@@ -119,6 +119,6 @@ class WhatARepresentationKeepsIsTheRepresentationsToSayTest {
     private static Core elaborate(Hir.Expr e, Preserved kept) {
         return Elaborator.elaborate(e, Scope.NONE,
                 CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
-                DeclarationKinds.NONE).preserving(kept));
+                DeclarationKinds.NONE).preserving(kept), null);
     }
 }

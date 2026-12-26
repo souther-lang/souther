@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -187,16 +188,16 @@ final class OneTypeForABinding {
     }
 
     /**
-     * Says a function standing as a value is given {@code given} where {@code read} reads it. Heard
-     * where the reading goes on, or where what the function takes is still to be known: otherwise
-     * the use is held to what the function was read taking.
+     * Says a function standing as a value is given what {@code gives} answers where {@code read}
+     * reads it. Asked only where the reading goes on, or where what the function takes is still to
+     * be known: otherwise the use is held to what the function was read taking.
      *
      * <p>Answers what the function answers there, read as an expanded application is: at what it
-     * takes for all that is known, or at {@code given} where that does not take it. Null where
+     * takes for all that is known, or at what it is given where that does not take it. Null where
      * the use is held to that, or {@code read} is no such function. Refused where that is another
      * number of arguments than the function is written with.
      */
-    Type givenTo(Hir.Expr read, List<Type> given) {
+    Type givenTo(Hir.Expr read, Supplier<List<Type>> gives) {
         if (!(read instanceof Hir.Var.Denoting v)
                 || !(v.denotes() instanceof ValueName.Local local)) {
             return null;
@@ -205,6 +206,7 @@ final class OneTypeForABinding {
         if (function == null || (!goingOn && function.known())) {
             return null;
         }
+        List<Type> given = gives.get();
         Hir.Binder binder = function.li().binder();
         boolean fits = given.size() == function.takes().size();
         uses.put(new Object(), new Use(binder.id(), binder.name(),

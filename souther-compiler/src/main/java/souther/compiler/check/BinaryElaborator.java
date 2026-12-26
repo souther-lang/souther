@@ -43,8 +43,9 @@ public final class BinaryElaborator {
      * twice again, so a chain of operators nested one inside the last cost two to the power of its
      * length: twenty-six links took ten seconds and a hundred did not finish.
      */
-    private static Core operand(Hir.Expr e, Hir.Binary bin, Scope env, CheckContext ctx) {
-        Core read = Elaborator.elaborate(e, env, ctx);
+    private static Core operand(Hir.Expr e, Hir.Binary bin, Scope env, CheckContext ctx,
+                                Type expected) {
+        Core read = Elaborator.elaborate(e, env, ctx, expected);
         if (read.type() instanceof Type.Erroneous) {
             throw new Unanswerable(bin.pos());
         }
@@ -55,12 +56,16 @@ public final class BinaryElaborator {
         return read;
     }
 
-    static Core elaborateBinary(Hir.Binary bin, Scope env, CheckContext ctx) {
+    static Core elaborateBinary(Hir.Binary bin, Scope env, CheckContext ctx, Type expected) {
+        // Two lists joined are each of the type the joined one is taken as. What any other operator
+        // answers states no type for what it is given.
+        Type.ListOf joinedAs = bin.op() == BinOp.CONCAT && expected instanceof Type.ListOf list
+                ? list : null;
         // Left to right, and the first operand that failed is the one reported: an operand that says
         // what is wrong with it has said it, and what stands beside it is not read at all where this
         // one left nothing to check against.
-        Core left = operand(bin.left(), bin, env, ctx);
-        Core right = operand(bin.right(), bin, env, ctx);
+        Core left = operand(bin.left(), bin, env, ctx, joinedAs);
+        Core right = operand(bin.right(), bin, env, ctx, joinedAs);
         return switch (bin.op()) {
             // both operands were asked for a Bool where they were read
             case AND, OR -> new Core.Binary(bin.op(), left, right, Core.BinaryReading.AS_THEY_STAND,
@@ -137,7 +142,8 @@ public final class BinaryElaborator {
                                     
                                     .say(new TypeMessage.JoinsTwoListsOrTwoStrings(Type.show(lt, rt), Type.show(rt, lt))).build());
                 }
-                Type element = TypeOps.join(lo.element(), ro.element());
+                Type element = TypeOps.joinAt(joinedAs == null ? null : joinedAs.element(),
+                        lo.element(), ro.element(), ctx.kinds(), ctx.sums());
                 if (element == null) {
                     // Both sides are written operands, one level in from what is compared: the
                     // element types have no source of their own, but the lists holding them do, so

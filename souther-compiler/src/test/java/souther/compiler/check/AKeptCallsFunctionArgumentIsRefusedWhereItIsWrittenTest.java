@@ -73,7 +73,7 @@ class AKeptCallsFunctionArgumentIsRefusedWhereItIsWrittenTest {
         CompileException e = assertThrows(CompileException.class,
                 () -> Elaborator.elaborate(call, Scope.NONE, CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
                         DeclarationKinds.NONE)
-                        .preserving(Preserved.byTheLanguagesOwnOperations())));
+                        .preserving(Preserved.byTheLanguagesOwnOperations()), null));
 
         assertEquals(ARGUMENT,
                 ((Primary.InSource) e.diagnostic().primary()).place().region().start(),
@@ -99,7 +99,7 @@ class AKeptCallsFunctionArgumentIsRefusedWhereItIsWrittenTest {
         CompileException e = assertThrows(CompileException.class,
                 () -> Elaborator.elaborate(call, Scope.NONE, CheckContext.of(Symbols.none(DefaultStdlib.get()), PublishedDeclarations.NONE,
                         DeclarationKinds.NONE)
-                        .preserving(Preserved.byTheLanguagesOwnOperations())));
+                        .preserving(Preserved.byTheLanguagesOwnOperations()), null));
 
         TypeMessage.ItDoesNotHaveTheTypeItNeedsHere said = assertInstanceOf(
                 TypeMessage.ItDoesNotHaveTheTypeItNeedsHere.class, e.diagnostic().said());

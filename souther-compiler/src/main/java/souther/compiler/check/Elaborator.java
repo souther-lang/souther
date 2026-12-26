@@ -70,10 +70,6 @@ public final class Elaborator {
         return elaborate(e, env, ctx, expected).type();
     }
 
-    public static Core elaborate(Hir.Expr e, Scope env, CheckContext ctx) {
-        return elaborate(e, env, ctx, null);
-    }
-
     /**
      * {@code body}, the whole of a definition or a clause, typed, with each function it binds of one
      * type ({@link OneTypeForABinding}): read again for as long as a reading finds a function used
@@ -147,6 +143,7 @@ public final class Elaborator {
      * <p>Bidirectional typing: {@code expected} is the type this expression is checked against, pushed
      * down from the surrounding context (a declared field type, a declared return type). It may be
      * {@code null} — no context — in which case this behaves exactly as pure bottom-up synthesis.
+     * Every caller says which: one whose position is of a type hands that over ({@link #stated}).
      * Only a few arms consume it: the empty-collection leaves ([], Map.empty, Set.empty) adopt it,
      * and a generic call pre-binds its result-type variables from it, so a fold whose seed is an
      * empty collection has its accumulator pinned by context before the step is checked.
@@ -216,7 +213,7 @@ public final class Elaborator {
                 yield new Core.Tuple(elems, Type.tuple(elemTypes), tup.pos());
             }
             case Hir.TupleGet tg -> {
-                Core tuple = elaborate(tg.tuple(), env, ctx);
+                Core tuple = elaborate(tg.tuple(), env, ctx, null);
                 Type tt = tuple.type();
                 if (!(tt instanceof Type.TupleOf to)) {
                     throw CompileException.of(Diagnostic
@@ -230,7 +227,7 @@ public final class Elaborator {
                         to.elements().get(tg.index()), tg.pos());
             }
             case Hir.Neg neg -> {
-                Core operand = elaborate(neg.operand(), env, ctx);
+                Core operand = elaborate(neg.operand(), env, ctx, null);
                 Type t = operand.type();
                 // A Rational among them: the negation answers the type it is given, and a model able
                 // to write `0 - r` and not `-r` would have the negation of a number depend on which
@@ -262,7 +259,9 @@ public final class Elaborator {
             // A block where a function is expected is that function: the context said what it
             // takes, so nothing has to be read off its applications. Where the position keeps it
             // rather than applies it, the emitter makes it a closure (spec §blocks).
-            case Hir.Block block when expected instanceof Type.FnOf want ->
+            // A function is no optional, so where one is stated it is what the optional holds.
+            case Hir.Block block when (expected instanceof Type.OptionOf held
+                    ? held.element() : expected) instanceof Type.FnOf want ->
                     elaborateFunctionValue(block, want, env, ctx);
             // A name written where a value goes is the function it names, and that function's
             // declaration says what it takes where no position does. Anywhere else no position
@@ -325,7 +324,7 @@ public final class Elaborator {
             };
             case Hir.FieldAccess fa -> elaborateFieldAccess(fa, env, ctx);
             case Hir.Apply call -> CallElaborator.elaborateCall(call, env, ctx, decided(expected));
-            case Hir.Binary bin -> BinaryElaborator.elaborateBinary(bin, env, ctx);
+            case Hir.Binary bin -> BinaryElaborator.elaborateBinary(bin, env, ctx, expected);
             case Hir.NewData nd -> {
                 if (!(nd.typeName() instanceof Hir.Name.Denoting built)) {
                     // reported where the name is written; this definition has no meaning to work out
@@ -507,7 +506,8 @@ public final class Elaborator {
                 for (Hir.Expr g : comp.guards()) {
                     requireType(g, Type.BOOL, env, ctx, "guard of a comprehension");
                 }
-                Core element = elaborate(comp.element(), env, ctx);
+                Core element = elaborate(comp.element(), env, ctx,
+                        expected instanceof Type.ListOf le ? le.element() : null);
                 yield new Core.ListLit(List.of(element), Type.list(element.type()), comp.pos());
             }
         };
@@ -567,11 +567,11 @@ public final class Elaborator {
                 row.pos(), row.region());
     }
 
-    /** Elaborates {@code e} and checks it against {@code expected}, returning its Core standing as
-     * {@code expected}. The check is bottom-up, as {@link #requireType} is: the expected type is not
-     * pushed into the expression. */
+    /** Elaborates {@code e} where {@code expected} is taken and checks it against that, returning
+     * its Core standing as {@code expected}. */
     static Core requireTyped(Hir.Expr e, Type expected, Scope env, CheckContext ctx, String what) {
-        return standing(e, elaborate(e, env, ctx), expected, ctx.kinds(), ctx.sums(), what);
+        return standing(e, elaborate(e, env, ctx, stated(expected)), expected, ctx.kinds(),
+                ctx.sums(), what);
     }
 
     /**
@@ -589,7 +589,7 @@ public final class Elaborator {
 
 
     static Core elaborateFieldAccess(Hir.FieldAccess fa, Scope env, CheckContext ctx) {
-        Core targetCore = elaborate(fa.target(), env, ctx);
+        Core targetCore = elaborate(fa.target(), env, ctx, null);
         Type target = targetCore.type();
         // What a `.` may name here, asked of the one reader of it: a record's own fields, a name
         // every case of a sum spreads, and a newtype's `value` and nothing of what it wraps. Which
@@ -904,7 +904,7 @@ public final class Elaborator {
             elaborated = elaborateFunctionValue(value, declared, env, ctx);
             checkLetAnnotation(li, declared, elaborated.type(), ctx.kinds(), ctx.sums());
             type = declared;
-        } else if (isFunctionSelection(value)) {
+        } else if (isFunctionSelection(value) && !(annotation instanceof Type.OptionOf)) {
             // a function bound to a local that could not be inlined (e.g. chosen by an `if`):
             // it is a first-class function value. A name is the function it names, and its
             // declaration says what it takes. A lambda's parameter types are unannotated,
@@ -926,9 +926,8 @@ public final class Elaborator {
             checkLetAnnotation(li, annotation, elaborated.type(), ctx.kinds(), ctx.sums());
             type = annotation;
         } else {
-            // a function takes what it is carried as, which its own text does not say
             elaborated = elaborate(value, env, ctx, li.declaredType() == null ? null
-                    : settledFunction(TypeOps.resolveParamType(li.declaredType())));
+                    : stated(TypeOps.resolveParamType(li.declaredType())));
             type = carriedType(li, elaborated.type(), ctx.kinds(), ctx.sums());
         }
         if (ctx.functions() != null && value instanceof Hir.Var.Denoting v
@@ -971,7 +970,7 @@ public final class Elaborator {
      *  where those are types ({@link OneTypeForABinding#givenTo}). */
     static Type givenTo(Hir.Expr read, List<Type> given, CheckContext ctx) {
         return ctx.functions() != null && closed(given) != null
-                ? ctx.functions().givenTo(read, given) : null;
+                ? ctx.functions().givenTo(read, () -> given) : null;
     }
 
     /**
@@ -987,7 +986,7 @@ public final class Elaborator {
      * into force.
      */
     static Attempted attempted(Hir.IfConstructed ic, Scope env, CheckContext ctx) {
-        Core built = elaborate(ic.construct(), env, ctx);
+        Core built = elaborate(ic.construct(), env, ctx, null);
         if (!(built instanceof Core.Construct made)) {
             throw CompileException.of(Diagnostic.at(ic.construct().reportedAt())
                     .say(new AttemptMessage.ThisIsNotAConstruction())
@@ -1163,15 +1162,28 @@ public final class Elaborator {
     private static Applied arguments(Hir.Expansion ex, Scope env, CheckContext ctx) {
         Substitution decided = new Substitution(ex.application(), env.decisions());
         AppliedArgument[] read = new AppliedArgument[ex.bound().size()];
-        ValueName.Local function = settledByItsUses(ex, env, ctx);
+        // A function a name reaches takes what its declaration says. Any other takes what its uses
+        // say, each held to that.
+        List<Type> declares = ex.applies() == null ? null : closed(takenBy(ex.applies(), env, ctx));
+        ValueName.Local function = declares != null || ctx.functions() == null
+                ? null : OneTypeForABinding.appliedBy(ex);
         // What it is given at each place the call writes, whatever order they are read in.
         List<Type> gives = function == null ? null : new ArrayList<>(ctx.functions()
                 .takes(function.id(), ex.bound().size() + ex.given().size()));
         for (int i : lambdasLast(ex.bound())) {
             Hir.Bound b = ex.bound().get(i);
-            Type says = b.handover() == null ? null
-                    : decided.zonk(TypeOps.resolveParamType(b.declaredType()));
-            Core value = elaborate(b.value(), env, ctx, says);
+            Type position = null;
+            if (b.declaredType() != null) {
+                // What another argument decided is what a function here is given. It is no more
+                // than what that one said to a value, which may say more.
+                Type declared = TypeOps.resolveParamType(b.declaredType());
+                position = stated(b.handover() == null ? declared : decided.zonk(declared));
+            } else if (declares != null && b.argument() < declares.size()) {
+                position = stated(declares.get(b.argument()));
+            } else if (gives != null) {
+                position = saidByUses(b.value(), gives.get(b.argument()), env, ctx);
+            }
+            Core value = elaborate(b.value(), env, ctx, position);
             Type bindType = value.type();
             if (b.handover() != null && !(bindType instanceof Type.FnOf
                     || bindType instanceof Type.Never || bindType instanceof Type.Erroneous)) {
@@ -1231,14 +1243,6 @@ public final class Elaborator {
     private static List<Integer> lambdasLast(List<Hir.Bound> bound) {
         return IntStream.range(0, bound.size()).boxed()
                 .sorted(Comparator.comparing(i -> producesFunction(bound.get(i).value()))).toList();
-    }
-
-    /** The binding of the function {@code ex} applies, where its uses say what it takes: a function
-     *  a name reaches takes what its declaration says, and each use is held to that. */
-    private static ValueName.Local settledByItsUses(Hir.Expansion ex, Scope env, CheckContext ctx) {
-        return ctx.functions() == null
-                || (ex.applies() != null && closed(takenBy(ex.applies(), env, ctx)) != null)
-                ? null : OneTypeForABinding.appliedBy(ex);
     }
 
     /**
@@ -1345,6 +1349,25 @@ public final class Elaborator {
     private static Type decided(Type expected) {
         return expected == null || Type.mentions(expected, t -> t instanceof Type.MetaVar
                 || (t instanceof Type.Var v && v.inferred())) ? null : expected;
+    }
+
+    /** What a value written where {@code taken} is taken is told of its type: that type, or null
+     *  where something in it is still to be known. A function is told as much of what it takes as
+     *  a declaration says, though what it answers is open. */
+    static Type stated(Type taken) {
+        return taken == null || Type.mentions(taken, t -> t instanceof Type.Never
+                || (t instanceof Type.Open && !(taken instanceof Type.FnOf))) ? null : taken;
+    }
+
+    /**
+     * What {@code value} is told where a function is given it whose uses say it takes
+     * {@code taken} there. This use may say more, so it is held to nothing: only a function that
+     * does not itself say what it takes is told that, and never what it answers.
+     */
+    static Type saidByUses(Hir.Expr value, Type taken, Scope env, CheckContext ctx) {
+        return taken instanceof Type.FnOf fn && producesFunction(value)
+                && declaredTakes(value, env, ctx) == null
+                ? stated(Type.fn(fn.params(), ANSWERS_ANYTHING)) : null;
     }
 
     /**
@@ -1698,7 +1721,7 @@ public final class Elaborator {
     }
 
     static void requireType(Hir.Expr e, Type expected, Scope env, CheckContext ctx, String what) {
-        requireType(e, typeOf(e, env, ctx), expected, ctx.kinds(), ctx.sums(), what);
+        requireTyped(e, expected, env, ctx, what);
     }
 
     /** As {@link #requireType}, but with the

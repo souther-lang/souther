@@ -333,7 +333,8 @@ public final class CallElaborator {
             arity(call, params.size());
         }
         Map<String, Type> bind = SignatureApplication.settledByValues(
-                params, kept.result(), expected, ca::type, ctx.kinds(), ctx.sums());
+                params, kept.result(), expected, i -> ca.type(i, params.get(i)), ctx.kinds(),
+                ctx.sums());
         requireValueArgs(call, params, ca, bind);
         for (int i = 0; i < params.size(); i++) {
             if (params.get(i) instanceof Type.FnOf declared) {
@@ -454,8 +455,8 @@ public final class CallElaborator {
         }
 
         /**
-         * The type of argument {@code i}, elaborated with no expected type (bottom-up) the first
-         * time it is asked and remembered.
+         * The type of argument {@code i}, elaborated the first time it is asked, where {@code takes}
+         * is what its position takes so far as is known, and remembered.
          *
          * <p>Remembered because elaborating an argument is not a question with a stable answer:
          * typing it can decide a variable of the application it stands in, and the decision is
@@ -467,9 +468,9 @@ public final class CallElaborator {
          * once. It is a value argument's: a function argument is read at parameters, and read again
          * where those move ({@link #settledAs}).
          */
-        Type type(int i) {
+        Type type(int i, Type takes) {
             if (cores[i] == null) {
-                cores[i] = Elaborator.elaborate(args.get(i), env, ctx);
+                cores[i] = Elaborator.elaborate(args.get(i), env, ctx, Elaborator.stated(takes));
             }
             return cores[i].type();
         }
@@ -477,8 +478,7 @@ public final class CallElaborator {
         /** Argument {@code i} checked against {@code expected}, as {@link Elaborator#requireType}
          *  does, and handed to the call standing as {@code expected}. */
         void require(int i, Type expected, String what) {
-            cores[i] = Elaborator.standing(args.get(i), Elaborator.elaborate(args.get(i), env, ctx),
-                    expected, ctx.kinds(), ctx.sums(), what);
+            cores[i] = Elaborator.requireTyped(args.get(i), expected, env, ctx, what);
         }
 
         /** Argument {@code i}, elaborated once by {@link #type}, required to fit {@code required}
@@ -752,8 +752,8 @@ public final class CallElaborator {
                     + " with " + args.size() + " argument(s) against " + signature.params().size());
         }
         Map<String, Type> bind = SignatureApplication.settledByValues(
-                signature.params(), signature.result(), expected, ca::type, ctx.kinds(),
-                ctx.sums());
+                signature.params(), signature.result(), expected,
+                i -> ca.type(i, signature.params().get(i)), ctx.kinds(), ctx.sums());
         requireValueArgs(call, signature.params(), ca, bind);
         try {
             for (int i = 0; i < args.size(); i++) {
@@ -953,13 +953,12 @@ public final class CallElaborator {
         // rewrite of the callee leaves alone, so a lookup on that finds the sugar and not the
         // operation it stands for.
         if (env.of(callee.denotes(), callee.reaches()) instanceof Type.FnOf fn) {
-            // A block is read at what the function takes, so it says nothing of what that is.
             if (callee.denotes() instanceof ValueName.Local && ctx.functions() != null
-                    && IntStream.range(0, args.size()).noneMatch(i ->
-                            i < fn.params().size() && fn.params().get(i) instanceof Type.FnOf
-                                    && args.get(i) instanceof Hir.Block)
-                    && ctx.functions().givenTo(callee, IntStream.range(0, args.size())
-                            .mapToObj(ca::type).toList()) instanceof Type answers) {
+                    && ctx.functions().givenTo(callee, () -> IntStream.range(0, args.size())
+                            .mapToObj(i -> ca.type(i, i >= fn.params().size() ? null
+                                    : Elaborator.saidByUses(args.get(i), fn.params().get(i), env,
+                                            ctx)))
+                            .toList()) instanceof Type answers) {
                 return new TypedCall(ca.cores(), answers);
             }
             if (args.size() != fn.params().size()) {
@@ -1192,7 +1191,7 @@ public final class CallElaborator {
      * here once and nothing downstream reconstructs it from a call. */
     static Core.Temporal temporalLiteral(Hir.Apply call, Type.Prim kind, CallArgs ca) {
         arity(call, 1);
-        ca.type(0);   // the text, typed where it stands
+        ca.type(0, null);   // the text, typed where it stands
         if (!(call.args().get(0) instanceof Hir.StringLit lit)) {
             throw CompileException.of(Diagnostic
                             .at(call.appliedAt()).say(new TypeMessage.ATemporalTakesAWrittenString(call.written())).build());

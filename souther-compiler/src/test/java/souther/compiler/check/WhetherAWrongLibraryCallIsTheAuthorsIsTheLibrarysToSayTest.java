@@ -64,7 +64,7 @@ class WhetherAWrongLibraryCallIsTheAuthorsIsTheLibrarysToSayTest {
     private static RuntimeException refusing(Hir.Expr call) {
         return assertThrows(RuntimeException.class,
                 () -> Elaborator.elaborate(call, Scope.NONE, CheckContext.of(Symbols.none(DefaultStdlib.get()),
-                        PublishedDeclarations.NONE, DeclarationKinds.NONE)));
+                        PublishedDeclarations.NONE, DeclarationKinds.NONE), null));
     }
 
     /**

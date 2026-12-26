@@ -39,7 +39,7 @@ public final class MatchElaborator {
      */
     static Core elaborateMatch(Hir.Match m, Scope env, CheckContext ctx,
                                        Type expected) {
-        Core scrutinee = Elaborator.elaborate(m.scrutinee(), env, ctx);
+        Core scrutinee = Elaborator.elaborate(m.scrutinee(), env, ctx, null);
         Type st = scrutinee.type();
         // Which form the subject is was answered where its cases were worked out. Read as a form
         // rather than by asking the type again, so a form the space gains has to be answered here
