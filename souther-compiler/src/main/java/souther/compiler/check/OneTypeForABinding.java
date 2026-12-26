@@ -11,12 +11,11 @@ import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.IntFunction;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -27,25 +26,58 @@ import java.util.stream.IntStream;
  * <p>A type written on the binding says it, and where it holds a name, that name's declaration does:
  * every use is read against those. What is left is a lambda nothing says the type of, which takes
  * what its uses give it. An application of one is mostly expanded, so each is typed where it stands
- * and none of them reads another: a reading of the body says here what each use gave, and where that
- * is not what they come to between them the body is read again, with the function taking that
- * everywhere ({@link #takes}). So what a use answers is what the function answers, and not what a
- * copy of it would have at that use alone.
+ * and none of them reads another: a reading of the body says here what each use gives, and is told
+ * what the function takes for all that is known ({@link #given}). What one use widens, every use
+ * after it is read at, and what that answers is given on; where one was read before that, the body
+ * is read again ({@link #toReadAgain}). So what a use answers is what the function answers, and not
+ * what a copy of it would have at that use alone.
  */
 final class OneTypeForABinding {
 
-    /** What the readings so far have settled that a function takes. */
+    private final DeclarationKinds kinds;
+    private final SumCases sums;
+    /** What the uses met so far, in this reading and those before it, say each function takes. It
+     *  only widens. */
     private final Map<BindingId, List<Type>> settled = new HashMap<>();
     /** What this reading gave each function, in the order the uses were met. An application is held
      *  under itself, so that one read more than once is what it came to. */
     private final Map<Object, Use> uses = new LinkedHashMap<>();
     /** The binding of the function a name of a name is. */
     private final Map<BindingId, BindingId> named = new HashMap<>();
+    /** How each function standing as a value answers, by the binding holding it. */
+    private final Map<BindingId, Standing> standing = new LinkedHashMap<>();
+    /** How many readings came to the end of the body. */
+    private int readings;
     private boolean anyLambda;
     private boolean goingOn;
 
-    /** A use of what {@code function} binds, giving it {@code given}. */
-    private record Use(BindingId function, String name, List<Type> given, Place place) {}
+    OneTypeForABinding(DeclarationKinds kinds, SumCases sums) {
+        this.kinds = kinds;
+        this.sums = sums;
+    }
+
+    /** A use of what {@code function} binds, giving it {@code given}. Where it is {@code read}, that
+     *  is what the function was read as taking there. */
+    private record Use(BindingId function, String name, List<Type> given, boolean read,
+                       Place place) {}
+
+    /** The function {@code li} binds, standing as a value read taking {@code takes}: what
+     *  {@code reader} answers its body comes to at given parameter types, each read once. */
+    private record Standing(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> reader,
+                            Map<List<Type>, Type> read) {
+        boolean known() {
+            return takes.stream().allMatch(OneTypeForABinding::known);
+        }
+
+        Type answers(List<Type> at) {
+            Type answers = read.get(at);
+            if (answers == null) {
+                answers = reader.apply(at);
+                read.put(at, answers);
+            }
+            return answers;
+        }
+    }
 
     /** Where a use is reported: at a place, or at the call the body holding the binding makes an
      *  application by, in the copies {@code within}, innermost first. */
@@ -61,6 +93,7 @@ final class OneTypeForABinding {
     void read(boolean goingOn) {
         uses.clear();
         named.clear();
+        standing.clear();
         anyLambda = false;
         this.goingOn = goingOn;
     }
@@ -74,22 +107,77 @@ final class OneTypeForABinding {
         return anyLambda;
     }
 
-    /** What the function {@code binding} holds is settled to take, or null where nothing is. */
-    List<Type> takes(BindingId binding) {
+    /** What the uses met so far say the function {@code binding} holds takes: {@link Type#NEVER} at
+     *  each of its {@code arity} parameters they say nothing of. */
+    List<Type> takes(BindingId binding, int arity) {
         anyLambda = true;
-        return settled.get(binding);
+        return IntStream.range(0, arity).mapToObj(i -> given(binding, i, Type.NEVER)).toList();
     }
 
-    /** Says {@code function} was given {@code given} at {@code application}, which is expanded. */
-    void applied(ValueName.Local function, BindingOwner application, List<Type> given,
+    /**
+     * What the function {@code binding} holds takes at {@code position}, now that a use gives it
+     * {@code given} there: what it took, or {@code given} where that is more. Where neither takes the
+     * other, {@code given}, and nothing is settled by it; nor by what is itself still to be known
+     * ({@link #known}), nor by a type holding the one it is given as ({@link #endless}).
+     */
+    Type given(BindingId binding, int position, Type given) {
+        anyLambda = true;
+        List<Type> takes = settled.computeIfAbsent(binding, _ -> new ArrayList<>());
+        while (takes.size() <= position) {
+            takes.add(Type.NEVER);
+        }
+        Type took = takes.get(position);
+        if (known(took) && TypeOps.assignable(given, took, kinds, sums)) {
+            return took;
+        }
+        if (known(given) && TypeOps.assignable(took, given, kinds, sums)
+                && !endless(took, given)) {
+            takes.set(position, given);
+        }
+        return given;
+    }
+
+    /**
+     * Whether {@code given} takes {@code took} deeper only because the function is given what it
+     * answers: {@code x -> [ x ]} given its own answer takes a list of what it takes, which is no
+     * type. How deep the types of functions not so given are is settled one function at least a
+     * reading, so what deepens after as many readings as there are functions is one of those.
+     */
+    private boolean endless(Type took, Type given) {
+        return readings > settled.size() && known(took) && depth(given) > depth(took);
+    }
+
+    private static int depth(Type type) {
+        int[] deepest = {0};
+        Type.forEachChild(type, held -> deepest[0] = Math.max(deepest[0], depth(held)));
+        return deepest[0] + 1;
+    }
+
+    /** Whether {@code type} is one: a function whose uses have yet to say what it takes is of a type
+     *  holding {@link Type#NEVER}, and so is whatever holds it. */
+    private static boolean known(Type type) {
+        return !Type.mentions(type, each -> each instanceof Type.Never);
+    }
+
+    private List<Type> given(BindingId binding, List<Type> given) {
+        return IntStream.range(0, given.size()).mapToObj(i -> given(binding, i, given.get(i)))
+                .toList();
+    }
+
+    /** Says {@code function} was read as taking {@code takes} at {@code application}, which is
+     *  expanded. */
+    void applied(ValueName.Local function, BindingOwner application, List<Type> takes,
                  List<BindingOwner> within) {
-        uses.put(application, new Use(function.id(), function.name(), given,
+        uses.put(application, new Use(function.id(), function.name(), takes, true,
                 new Place.OfApplication(application, within)));
     }
 
-    /** Says the function {@code binder} holds is read as a value taking {@code takes}. */
-    void standsTaking(Hir.Binder binder, List<Type> takes) {
-        uses.put(binder.id(), new Use(binder.id(), binder.name(), takes,
+    /** Says the function {@code li} binds is read as a value taking {@code takes}, and what it
+     *  {@code answers} where it is read taking anything else. */
+    void standsTaking(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> answers) {
+        Hir.Binder binder = li.binder();
+        standing.put(binder.id(), new Standing(li, takes, answers, new HashMap<>()));
+        uses.put(binder.id(), new Use(binder.id(), binder.name(), takes, true,
                 new Place.At(binder.pos())));
     }
 
@@ -99,38 +187,89 @@ final class OneTypeForABinding {
     }
 
     /**
-     * Says a function standing as a value is given {@code given} where {@code read} reads it. Asked
-     * of a reading that goes on: any other holds the use to what the function was read taking, and
-     * stops where it does not fit.
+     * Says a function standing as a value is given {@code given} where {@code read} reads it. Heard
+     * where the reading goes on, or where what the function takes is still to be known: otherwise
+     * the use is held to what the function was read taking.
+     *
+     * <p>Answers what the function answers there, read as an expanded application is: at what it
+     * takes for all that is known, or at {@code given} where that does not take it. Null where
+     * the use is held to that, or {@code read} is no such function. Refused where that is another
+     * number of arguments than the function is written with.
      */
-    void givenTo(Hir.Expr read, List<Type> given) {
-        if (goingOn && read instanceof Hir.Var.Denoting v
-                && v.denotes() instanceof ValueName.Local local
-                && uses.get(named.getOrDefault(local.id(), local.id())) instanceof Use value) {
-            uses.put(new Object(), new Use(value.function(), value.name(), given,
-                    new Place.At(v.pos())));
+    Type givenTo(Hir.Expr read, List<Type> given) {
+        if (!(read instanceof Hir.Var.Denoting v)
+                || !(v.denotes() instanceof ValueName.Local local)) {
+            return null;
         }
+        Standing function = standing.get(named.getOrDefault(local.id(), local.id()));
+        if (function == null || (!goingOn && function.known())) {
+            return null;
+        }
+        Hir.Binder binder = function.li().binder();
+        boolean fits = given.size() == function.takes().size();
+        uses.put(new Object(), new Use(binder.id(), binder.name(),
+                fits ? given : function.takes(), false, new Place.At(v.pos())));
+        if (!fits) {
+            throw CompileException.of(Diagnostic.at(v.pos())
+                    .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
+                            String.valueOf(function.takes().size()),
+                            String.valueOf(given.size())))
+                    .build());
+        }
+        return function.answers(given(binder.id(), given));
     }
 
     /**
-     * Settles what each function takes from what this reading of {@code body} gave it, and answers
-     * whether one was read at anything else, so that the body is to be read again.
+     * Whether the body is to be read again, a function having come to take more after it was read
+     * somewhere at less. Only where none has are the uses what they are, and one that what the
+     * function takes does not cover is refused: before that it may itself have been given what a
+     * function read at too little answered.
      */
-    boolean settle(Hir.Expr body, DeclarationKinds kinds, SumCases sums) {
-        Map<BindingId, List<Use>> ofEach = new LinkedHashMap<>();
-        uses.values().forEach(use ->
-                ofEach.computeIfAbsent(use.function(), _ -> new ArrayList<>()).add(use));
-        boolean again = false;
-        for (Map.Entry<BindingId, List<Use>> each : ofEach.entrySet()) {
-            List<Use> all = each.getValue();
-            List<List<Type>> given = all.stream().map(Use::given).toList();
-            List<Type> takes = covering(all.getFirst().name(), given,
-                    i -> placeOf(all.get(i), body), kinds, sums);
-            if (given.stream().anyMatch(at -> !at.equals(takes))) {
-                again |= !takes.equals(settled.put(each.getKey(), takes));
+    boolean toReadAgain(Hir.Expr body) {
+        readings++;
+        if (anyReadAtLess()) {
+            return true;
+        }
+        for (Use use : uses.values()) {
+            List<Type> takes = settled.getOrDefault(use.function(), List.of());
+            if (!covers(takes, use.given())) {
+                throw CompileException.of(Diagnostic.at(placeOf(use, body))
+                        .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
+                                HelperInliner.asWritten(use.name()), shown(takes),
+                                shown(use.given())))
+                        .build());
             }
         }
-        return again;
+        return false;
+    }
+
+    private boolean covers(List<Type> takes, List<Type> given) {
+        return takes.size() == given.size() && IntStream.range(0, given.size())
+                .allMatch(i -> !known(given.get(i))
+                        || TypeOps.assignable(given.get(i), takes.get(i), kinds, sums));
+    }
+
+    /** The binding of a function whose uses do not say what it takes, or null where there is none.
+     *  Where the body was {@code refused}, one that was used is not among them: what is wrong there
+     *  is what it was given. */
+    Hir.LetIn ofNoKnownType(boolean refused) {
+        return standing.values().stream().filter(each -> !each.known())
+                .map(Standing::li)
+                .filter(li -> !refused || uses.values().stream().noneMatch(use ->
+                        !use.read() && use.function().equals(li.binder().id())))
+                .findFirst().orElse(null);
+    }
+
+    /** Whether a function came to take more after this reading read it somewhere at less. */
+    boolean anyReadAtLess() {
+        return uses.values().stream().anyMatch(this::readAtLess);
+    }
+
+    private boolean readAtLess(Use use) {
+        List<Type> takes = settled.getOrDefault(use.function(), List.of());
+        return use.read() && IntStream.range(0, Math.min(takes.size(), use.given().size()))
+                .anyMatch(i -> !use.given().get(i).equals(takes.get(i))
+                        && TypeOps.assignable(use.given().get(i), takes.get(i), kinds, sums));
     }
 
     private static SourcePos placeOf(Use use, Hir.Expr body) {
@@ -168,47 +307,6 @@ final class OneTypeForABinding {
             }
         });
         return found[0];
-    }
-
-    /**
-     * What a function applied at each of {@code uses} takes: at each position, the one of the types
-     * there that every other can be given as. Refused at the first use that has none, whatever order
-     * they are written in.
-     */
-    static List<Type> covering(String function, List<List<Type>> uses, IntFunction<SourcePos> at,
-                               DeclarationKinds kinds, SumCases sums) {
-        List<Type> widest = widestAtEach(uses, kinds, sums);
-        for (int i = 0; i < uses.size(); i++) {
-            if (!takes(widest, uses.get(i), kinds, sums)) {
-                throw CompileException.of(Diagnostic.at(at.apply(i))
-                        .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
-                                HelperInliner.asWritten(function), shown(widest),
-                                shown(uses.get(i))))
-                        .build());
-            }
-        }
-        return widest;
-    }
-
-    /** At each position, the type met there that takes every other, where there is one: once met, no
-     *  other is moved to. */
-    private static List<Type> widestAtEach(List<List<Type>> uses, DeclarationKinds kinds,
-                                           SumCases sums) {
-        List<Type> widest = new ArrayList<>(uses.getFirst());
-        for (List<Type> use : uses) {
-            for (int i = 0; i < widest.size() && use.size() == widest.size(); i++) {
-                if (TypeOps.assignable(widest.get(i), use.get(i), kinds, sums)) {
-                    widest.set(i, use.get(i));
-                }
-            }
-        }
-        return Collections.unmodifiableList(widest);
-    }
-
-    private static boolean takes(List<Type> params, List<Type> given, DeclarationKinds kinds,
-                                 SumCases sums) {
-        return params.size() == given.size() && IntStream.range(0, given.size())
-                .allMatch(i -> TypeOps.assignable(given.get(i), params.get(i), kinds, sums));
     }
 
     private static String shown(List<Type> types) {

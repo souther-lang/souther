@@ -37,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 /**
  * Typing a call: a builtin, a helper, an injected behavior, or a data construction. Resolves the
@@ -951,14 +952,19 @@ public final class CallElaborator {
         // rewrite of the callee leaves alone, so a lookup on that finds the sugar and not the
         // operation it stands for.
         if (env.of(callee.denotes(), callee.reaches()) instanceof Type.FnOf fn) {
+            // A block is read at what the function takes, so it says nothing of what that is.
+            if (callee.denotes() instanceof ValueName.Local && ctx.functions() != null
+                    && IntStream.range(0, args.size()).noneMatch(i ->
+                            i < fn.params().size() && fn.params().get(i) instanceof Type.FnOf
+                                    && args.get(i) instanceof Hir.Block)
+                    && ctx.functions().givenTo(callee, IntStream.range(0, args.size())
+                            .mapToObj(ca::type).toList()) instanceof Type answers) {
+                return new TypedCall(ca.cores(), answers);
+            }
             if (args.size() != fn.params().size()) {
                 throw CompileException.of(Diagnostic
                                 .at(call.appliedAt())
                                 .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(fn.params().size()), String.valueOf(args.size()))).build());
-            }
-            if (ctx.functions() != null && ctx.functions().goingOn()) {
-                Elaborator.givenTo(callee,
-                        args.stream().map(a -> Elaborator.typeOf(a, env, ctx)).toList(), ctx);
             }
             // A recursive helper's declaration names its parameters, which a function value in
             // force does not.

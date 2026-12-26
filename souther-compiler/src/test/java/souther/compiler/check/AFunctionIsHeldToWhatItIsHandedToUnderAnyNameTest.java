@@ -317,6 +317,70 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         assertEquals(rows, said(rows, "", ""));
     }
 
+    /** What a use gives may rest on what another function answers, or on what the function itself
+     *  does, so whether the uses agree is asked once every one of them is known. */
+    @Test
+    void whetherUsesAgreeIsAskedOnceWhatTheyRestOnIsKnown() {
+        String open = "{ let s: S = B; let f = ";
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("x -> x", "if n > 0 then x -> x else x -> x")) {
+            for (String g : List.of("y -> 1", "if n > 0 then y -> 1 else y -> 2")) {
+                String both = open + f + "; let g = " + g + "; ";
+                rows.put(both + "g(f(A)) + g(B) + ofSum(f(s)) }", List.of());
+                rows.put(both + "ofSum(f(s)) + g(B) + g(f(A)) }", List.of());
+                rows.put(both + "g(f(A)) + g(B) }", List.of("E1807"));
+            }
+            rows.put(open + f + "; ofSum(f(f(A))) }", List.of());
+        }
+        for (String f : List.of("x -> [ x ]", "if n > 0 then x -> [ x ] else x -> [ x ]")) {
+            rows.put(open + f + "; if f(A) == f(s) then 1 else 2 }", List.of());
+        }
+        for (String f : List.of("x -> if n > 0 then x else B",
+                "if n > 0 then x -> if n > 0 then x else B else x -> if n > 0 then x else B")) {
+            rows.put(open + f + "; ofSum(f(B)) + ofSum(f(f(A))) }", List.of());
+        }
+        rows.put(open + "if n > 0 then x -> List.length(x) else x -> 1; f([]) }", List.of());
+        rows.put(open + "if n > 0 then x -> 1 else x -> 2; "
+                + "let k = if n > 0 then (h, x) -> h(A) else (h, x) -> h(A); "
+                + "k(f, A) + f(A) + k(ofSum, s) }", List.of());
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A function given what it answers takes a type that would have to hold itself where it answers
+     *  a list of what it takes, and there is none. */
+    @Test
+    void aFunctionWhoseTypeWouldHoldItselfIsRefused() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("x -> [ x ]", "if n > 0 then x -> [ x ] else x -> [ x ]")) {
+            rows.put("{ let f = " + f + "; List.length(f(f([]))) }", List.of("E1807"));
+            rows.put("{ let f = " + f + "; let g = y -> [ y ]; "
+                    + "List.length(f(g([]))) + List.length(g(f([]))) }", List.of("E1807"));
+            rows.put("{ let f = " + f + "; let g = y -> [ y ]; let h = z -> [ z ]; "
+                    + "List.length(h(g(f([])))) }", List.of());
+        }
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** A function chosen between lambdas is used wherever something says what is taken there, and
+     *  one used with another number of arguments is refused for that number. */
+    @Test
+    void aFunctionChosenBetweenLambdasIsUsedAsOneWrittenOnceIs() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        for (String f : List.of("x -> 1", "if n > 0 then x -> 1 else x -> 2")) {
+            String g = "{ let g = " + f + "; ";
+            rows.put(g + "let h: (A) -> Int = g; n }", List.of());
+            rows.put(g + "let hs: List<(A) -> Int> = [ g ]; n }", List.of());
+            rows.put(g + "n }", List.of("E1808"));
+            rows.put(g + "g(n, n) }", List.of("E1802"));
+            rows.put(g + "ignoresTwo(g, n) }", List.of("E1802"));
+            rows.put(g + "g(nope(n)) }", List.of("E1023"));
+        }
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
     /** What a use gives a function is read where the use stands, so it may rest on a name bound
      *  between the two. */
     @Test

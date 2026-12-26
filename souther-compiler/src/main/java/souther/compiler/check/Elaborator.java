@@ -29,7 +29,6 @@ import souther.compiler.types.ReferenceOrigin;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -75,11 +74,11 @@ public final class Elaborator {
     /**
      * {@code body}, the whole of a definition or a clause, typed, with each function it binds of one
      * type ({@link OneTypeForABinding}): read again for as long as a reading finds a function used
-     * at more than it was read at. One refused is read on past everything it is refused for, since
-     * what the function takes may be said by a use after that.
+     * at more than it was read at. One refused is read on past everything it is refused for, since a
+     * use after that may say more.
      */
     static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
-        OneTypeForABinding functions = new OneTypeForABinding();
+        OneTypeForABinding functions = new OneTypeForABinding(ctx.kinds(), ctx.sums());
         CheckContext settling = ctx.settling(functions);
         while (true) {
             functions.read(false);
@@ -87,15 +86,43 @@ public final class Elaborator {
             try {
                 typed = elaborate(body, env, settling, expected);
             } catch (CompileException refused) {
-                if (!functions.anyLambda() || !usedAtMore(body, env, settling, expected)) {
-                    throw refused;
+                boolean readAtLess = functions.anyReadAtLess();
+                if (!functions.anyLambda()
+                        || !(usedAtMore(body, env, settling, expected) || readAtLess)) {
+                    throw ofNoKnownType(functions, refused);
                 }
                 continue;
             }
-            if (!functions.settle(body, ctx.kinds(), ctx.sums())) {
+            if (!functions.toReadAgain(body)) {
+                CompileException unknown = ofNoKnownType(functions, null);
+                if (unknown != null) {
+                    throw unknown;
+                }
                 return typed;
             }
         }
+    }
+
+    /** The refusal of a function nothing says the type of, or {@code otherwise} where there is
+     *  none. */
+    private static CompileException ofNoKnownType(OneTypeForABinding functions,
+                                                  CompileException otherwise) {
+        Hir.LetIn li = functions.ofNoKnownType(otherwise != null);
+        if (li == null) {
+            return otherwise;
+        }
+        // What rests on a name that denotes nothing is not known to apply nothing.
+        Hir.Var.Unanswered nothing = HelperInliner.theFirstUnansweredIn(li);
+        if (nothing != null) {
+            throw new Unanswerable(nothing.pos());
+        }
+        Hir.Binder binder = li.binder();
+        return CompileException.of(HelperInliner.isComposed(binder.name())
+                ? Diagnostic.at(binder.pos())
+                        .say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build()
+                : Diagnostic.at(li.body().pos())
+                        .say(new HelperMessage.TheFunctionsTypeCannotBeRead(binder.name()))
+                        .build());
     }
 
     /** Whether reading {@code body} on past what it is refused for finds a function used at more
@@ -107,7 +134,7 @@ public final class Elaborator {
         } catch (CompileException | Unanswerable _) {
             // what was found before that stands
         }
-        return ctx.functions().settle(body, ctx.kinds(), ctx.sums());
+        return ctx.functions().toReadAgain(body);
     }
 
     /**
@@ -122,6 +149,9 @@ public final class Elaborator {
      * empty collection has its accumulator pinned by context before the step is checked.
      */
     public static Core elaborate(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
+        if (ctx.functions() == null && e instanceof Hir.LetIn) {
+            return elaborateWhole(e, env, ctx, expected);
+        }
         try {
             return equatableCollections(elaborating(e, env, ctx, expected), ctx);
         } catch (CompileException refused) {
@@ -258,6 +288,10 @@ public final class Elaborator {
             case Hir.Var.Denoting v -> switch (v.denotes()) {
                 // A binding with no type here is not a naming question: an inference probe types a
                 // body before the binding it asks about has one, and reads the report to find out.
+                case ValueName.Local _ when expected instanceof Type.FnOf wanted
+                        && givenTo(v, wanted.params(), ctx) instanceof Type answers ->
+                        new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
+                                v.pos());
                 case ValueName.Local local when env.typeOf(local.id()) != null ->
                         new Core.Read(v.name(), local.id(), env.typeOf(local.id()), v.pos());
                 case ValueName.OfType named when named.type() instanceof TypeSymbol.AtModule declared
@@ -732,7 +766,10 @@ public final class Elaborator {
             // stands in for a block: check its shape and yield its result type.
             Core value = elaborate(arg, env, ctx);
             if (value.type() instanceof Type.FnOf fn) {
-                givenTo(arg, paramTypes, ctx);
+                if (givenTo(arg, paramTypes, ctx) instanceof Type answers) {
+                    return new Core.Unreachable("", Type.fn(paramTypes, answers), ctx.lineage(),
+                            arg.pos());
+                }
                 if (fn.params().size() != paramTypes.size()) {
                     throw CompileException.of(Diagnostic.at(arg.pos())
                             .say(new HelperMessage.TheFunctionTakesAnotherNumberOfArguments(fnName,
@@ -911,40 +948,33 @@ public final class Elaborator {
     /** The function {@code li} binds, where nothing but its uses says what it takes. */
     private static Core takingWhatItsUsesGive(Hir.LetIn li, Scope env, CheckContext ctx) {
         OneTypeForABinding functions = ctx.functions();
-        List<Type> takes = functions == null ? null : functions.takes(li.binder().id());
-        try {
-            if (takes == null) {
-                takes = inferFnParamTypes(li, env, ctx);
+        List<Type> takes = functions.takes(li.binder().id(),
+                functionArity(li.value()).orElseThrow());
+        functions.standsTaking(li, takes, at -> ((Type.FnOf) elaborateFunctionValueOfUnknownAnswer(
+                li.value(), at, env, ctx).type()).result());
+        if (!takes.contains(Type.NEVER)) {
+            try {
+                return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
+            } catch (CompileException refused) {
+                if (!goingOn(ctx)) {
+                    throw refused;
+                }
             }
-            if (functions != null) {
-                functions.standsTaking(li.binder(), takes);
-            }
-            return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
-        } catch (CompileException refused) {
-            OptionalInt arity = functionArity(li.value());
-            if (!goingOn(ctx) || arity.isEmpty()) {
-                throw refused;
-            }
-            if (takes == null) {
-                takes = Collections.nCopies(arity.getAsInt(), Type.NEVER);
-                functions.standsTaking(li.binder(), takes);
-            }
-            return new Core.Unreachable("", Type.fn(takes, Type.NEVER), ctx.lineage(), li.pos());
         }
+        return new Core.Unreachable("", Type.fn(takes, Type.NEVER), ctx.lineage(), li.pos());
     }
 
     /** Whether the body is being read for what its functions are given, past what it is refused for.
      *  What stands in place of what was refused is in no answer. */
-    private static boolean goingOn(CheckContext ctx) {
+    static boolean goingOn(CheckContext ctx) {
         return ctx.functions() != null && ctx.functions().goingOn();
     }
 
-    /** Says the function {@code read} reads is given {@code given}, where those are types
-     *  ({@link OneTypeForABinding#givenTo}). */
-    static void givenTo(Hir.Expr read, List<Type> given, CheckContext ctx) {
-        if (goingOn(ctx) && closed(given) != null) {
-            ctx.functions().givenTo(read, given);
-        }
+    /** Says the function {@code read} reads is handed over where one taking {@code given} is taken,
+     *  where those are types ({@link OneTypeForABinding#givenTo}). */
+    static Type givenTo(Hir.Expr read, List<Type> given, CheckContext ctx) {
+        return ctx.functions() != null && closed(given) != null
+                ? ctx.functions().givenTo(read, given) : null;
     }
 
     /**
@@ -1138,7 +1168,6 @@ public final class Elaborator {
         List<AppliedArgument> arguments = new ArrayList<>();
         Scope inner = env;
         ValueName.Local function = settledByItsUses(ex, env, ctx);
-        List<Type> takes = function == null ? null : ctx.functions().takes(function.id());
         for (Hir.Bound b : ex.bound()) {
             // A lambda bound rather than applied needs to be told what it takes — it is a block, and a
             // block is a value only where something says its parameter types. The declaration this
@@ -1160,9 +1189,8 @@ public final class Elaborator {
                     bindType = carriedType(required, value.type(), ctx.kinds(), ctx.sums());
                 }
             }
-            if (takes != null) {
-                bindType = carriedType(takes.get(arguments.size()), bindType, ctx.kinds(),
-                        ctx.sums());
+            if (function != null) {
+                bindType = ctx.functions().given(function.id(), arguments.size(), bindType);
             }
             arguments.add(new AppliedArgument(CoreBinders.of(b.binder()), bindType,
                     Core.standingAs(value, bindType)));
@@ -1226,8 +1254,9 @@ public final class Elaborator {
                 if (!(read instanceof Type.FnOf)) {
                     throw aValueWhereAFunctionIsTaken(g.handover(), v);
                 }
-                if (decided.zonk(declared) instanceof Type.FnOf handed) {
-                    givenTo(v, handed.params(), ctx);
+                if (decided.zonk(declared) instanceof Type.FnOf handed
+                        && givenTo(v, handed.params(), ctx) instanceof Type answers) {
+                    read = Type.fn(handed.params(), answers);
                 }
             }
             Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs()) : read;
@@ -1468,233 +1497,6 @@ public final class Elaborator {
     public static boolean isFunctionSelection(Hir.Expr e) {
         return producesFunction(e);
     }
-
-
-    /** Infers a let-bound function's parameter types from how the body applies it: every
-     * {@code f(args)} in the body must be at types one of them takes (spec §blocks). A function that
-     * is never applied cannot have its type inferred. */
-    static List<Type> inferFnParamTypes(Hir.LetIn li, Scope env, CheckContext ctx) {
-        Hir.Binder binder = li.binder();
-        Hir.Expr body = li.body();
-        List<List<Type>> uses = new ArrayList<>();
-        collectApplications(binder, body, env, ctx, uses, new HashSet<>());
-        if (uses.isEmpty()) {
-            // What rests on a name that denotes nothing is not known to apply nothing.
-            Hir.Var.Unanswered nothing = HelperInliner.theFirstUnansweredIn(li);
-            if (nothing != null) {
-                throw new Unanswerable(nothing.pos());
-            }
-        }
-        if (uses.isEmpty() && HelperInliner.isComposed(binder.name())) {
-            throw CompileException.of(Diagnostic.at(binder.pos())
-                    .say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build());
-        }
-        if (uses.isEmpty()) {
-            throw CompileException.of(Diagnostic.at(body.pos())
-                    .say(new HelperMessage.TheFunctionsTypeCannotBeRead(binder.name()))
-                    .build());
-        }
-        return OneTypeForABinding.covering(binder.name(), uses, i -> body.pos(), ctx.kinds(),
-                ctx.sums());
-    }
-
-    /**
-     * Collects the argument-type lists of every application {@code name(args)} in {@code e} that this
-     * scope can read.
-     *
-     * <p>{@code inner} names what a binder below this point has introduced — a lambda's parameters, a
-     * {@code let}, a {@code match} arm's binding. An application whose arguments reach one of those is
-     * not in this scope and says nothing about the parameter types here, which is exactly where a
-     * combinator's own expansion puts the application. It is skipped rather than typed: typing it
-     * would report a name that is bound, only not here, and the report would name what the expansion
-     * renamed it to.
-     *
-     * <p>Every other application is typed against {@code env}, so a mistake inside its arguments is
-     * still reported as the mistake it is.
-     */
-    static void collectApplications(Hir.Binder binder, Hir.Expr e, Scope env,
-                                            CheckContext ctx, List<List<Type>> out,
-                                            Set<BindingId> inner) {
-        // Handed to something that declares what it takes. A call a representation keeps standing
-        // holds the application inside itself, so a function passed to one is applied nowhere this
-        // walk can see — but the declaration says the parameter types as plainly as an application
-        // would, and it says them at the position the function was given to.
-        if (e instanceof Hir.Apply call) {
-            handedOver(binder, call, env, ctx, out);
-        }
-        if (e instanceof Hir.Apply call && call.answered() != null
-                && call.answered().denotes() instanceof ValueName.Local applied
-                && applied.id().equals(binder.id())
-                && call.args().stream().noneMatch(a -> reaches(a, inner))) {
-            List<Type> argTypes = new ArrayList<>();
-            for (Hir.Expr a : call.args()) {
-                argTypes.add(typeOf(a, env, ctx));
-            }
-            out.add(argTypes);
-        }
-        switch (e) {
-            case Hir.Block b -> {
-                List<BindingId> added = b.params().stream().map(Hir.Binder::id).toList();
-                added.forEach(inner::add);
-                collectApplications(binder, b.body(), env, ctx, out, inner);
-                added.forEach(inner::remove);
-            }
-            case Hir.LetIn li -> {
-                collectApplications(binder, li.value(), env, ctx, out, inner);
-                BindingId added = li.binder().id();
-                inner.add(added);
-                collectApplications(binder, li.body(), env, ctx, out, inner);
-                inner.remove(added);
-                // A name given to this function is this function: what the second name is used for is
-                // what the first one is used for. Followed rather than left to the applications alone,
-                // because an alias may be the only thing that is ever applied or handed over.
-                if (isRead(binder, li.value())) {
-                    collectApplications(li.binder(), li.body(), env, ctx, out, inner);
-                }
-            }
-            case Hir.IfConstructed ic -> {
-                collectApplications(binder, ic.construct(), env, ctx, out, inner);
-                BindingId added = ic.binder().id();
-                inner.add(added);
-                collectApplications(binder, ic.then(), env, ctx, out, inner);
-                inner.remove(added);
-                for (Hir.ElseArm arm : ic.els()) {
-                    collectApplications(binder, arm.body(), env, ctx, out, inner);
-                }
-            }
-            case Hir.Match m -> {
-                collectApplications(binder, m.scrutinee(), env, ctx, out, inner);
-                for (Hir.Case c : m.cases()) {
-                    if (c.binding() == null) {
-                        collectApplications(binder, c.body(), env, ctx, out, inner);
-                        continue;
-                    }
-                    BindingId added = c.binding().id();
-                    inner.add(added);
-                    collectApplications(binder, c.body(), env, ctx, out, inner);
-                    inner.remove(added);
-                }
-            }
-            // A call written out: what the callee declared of a function it was given says what that
-            // function takes, and what the callee's body binds is in force over that body alone.
-            case Hir.Expansion ex -> {
-                ex.bound().forEach(b ->
-                        collectApplications(binder, b.value(), env, ctx, out, inner));
-                ValueName.Local applied = OneTypeForABinding.appliedBy(ex);
-                if (applied != null && applied.id().equals(binder.id())
-                        && ex.bound().stream().noneMatch(b -> reaches(b.value(), inner))) {
-                    out.add(ex.bound().stream().map(b -> typeOf(b.value(), env, ctx)).toList());
-                }
-                for (Hir.Given g : ex.given()) {
-                    if (isRead(binder, g.value()) && g.declaredType() != null
-                            && TypeOps.resolveParamType(g.declaredType()) instanceof Type.FnOf takes
-                            && closed(takes.params()) != null) {
-                        out.add(takes.params());
-                    }
-                }
-                List<BindingId> added = ex.bound().stream().map(b -> b.binder().id()).toList();
-                inner.addAll(added);
-                collectApplications(binder, ex.body(), env, ctx, out, inner);
-                added.forEach(inner::remove);
-            }
-            default -> TypeChecker.forEachChild(e,
-                    sub -> collectApplications(binder, sub, env, ctx, out, inner));
-        }
-    }
-
-    /** Whether {@code e} is a read of what {@code binder} binds. */
-    private static boolean isRead(Hir.Binder binder, Hir.Expr e) {
-        return e instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local
-                && local.id().equals(binder.id());
-    }
-
-    /**
-     * What {@code call} says the parameter types are, where {@code binder} is the function it was
-     * given at a position declared to take one.
-     *
-     * <p>The declaration is polymorphic, so what it says depends on the call: {@code List.filter}
-     * takes {@code ('a) -> Bool} and the list beside it decides {@code 'a}. The other arguments are
-     * read first for that reason, and one that cannot be read yet leaves this call saying nothing —
-     * another use, or the author's annotation, answers instead.
-     */
-    private static void handedOver(Hir.Binder binder, Hir.Apply call, Scope env, CheckContext ctx,
-                                   List<List<Type>> out) {
-        Type.FnOf callee = call.answered() == null ? null : declaredOf(call.answered(), env, ctx);
-        if (callee == null || callee.params().size() != call.args().size()) {
-            return;
-        }
-        for (int i = 0; i < call.args().size(); i++) {
-            if (!isRead(binder, call.args().get(i))
-                    || !(callee.params().get(i) instanceof Type.FnOf declared)) {
-                continue;
-            }
-            Map<String, Type> bind;
-            try {
-                // The same settling the call itself does — this walk is reading that call's own
-                // question one position early, and an answer that differed from the one the call
-                // reaches would be a parameter type nothing later agrees with.
-                bind = SignatureApplication.settledByValues(callee.params(), callee.result(), null,
-                        j -> typeOf(call.args().get(j), env, ctx), ctx.kinds(), ctx.sums());
-            } catch (CompileException _) {
-                return;   // this call decides nothing here; what is wrong with it is reported there
-            }
-            Type.FnOf decided = (Type.FnOf) TypeOps.substitute(declared, bind);
-            if (decided.params().stream().allMatch(Elaborator::settled)) {
-                out.add(decided.params());
-            }
-        }
-    }
-
-    /** What a call left standing is declared as: an operation this representation keeps, or a
-     *  recursion, which the scope holds under the name it is reached by. */
-    private static Type.FnOf declaredOf(Hir.Var.Denoting callee, Scope env, CheckContext ctx) {
-        CompleteSignature kept = ctx.preserved().signatureOf(callee.denotes());
-        return kept != null ? new Type.FnOf(kept.params(), kept.result())
-                : env.of(callee.denotes(), callee.reaches()) instanceof Type.FnOf held ? held : null;
-    }
-
-    /**
-     * Whether {@code e} reads a binding a binder below the inference point introduced. A binder
-     * inside {@code e} introduces another binding, so nothing has to be taken off the set for what it
-     * covers: how either happens to be spelled decides nothing.
-     */
-    private static boolean reaches(Hir.Expr e, Set<BindingId> inner) {
-        if (inner.isEmpty()) {
-            return false;
-        }
-        ValueName denotes = switch (e) {
-            case Hir.Var.Denoting v -> v.denotes();
-            case Hir.Apply c when c.answered() != null -> c.answered().denotes();
-            default -> null;
-        };
-        if (denotes instanceof ValueName.Local local && inner.contains(local.id())) {
-            return true;
-        }
-        return switch (e) {
-            case Hir.Block b -> reaches(b.body(), inner);
-            case Hir.LetIn li -> reaches(li.value(), inner) || reaches(li.body(), inner);
-            case Hir.IfConstructed ic -> reaches(ic.construct(), inner)
-                    || reaches(ic.then(), inner)
-                    || ic.els().stream().anyMatch(arm -> reaches(arm.body(), inner));
-            case Hir.Match m -> {
-                if (reaches(m.scrutinee(), inner)) {
-                    yield true;
-                }
-                for (Hir.Case c : m.cases()) {
-                    if (reaches(c.body(), inner)) {
-                        yield true;
-                    }
-                }
-                yield false;
-            }
-            default -> {
-                boolean[] found = {false};
-                TypeChecker.forEachChild(e, sub -> found[0] |= reaches(sub, inner));
-                yield found[0];
-            }
-        };
-    }
-
 
 
     /**
