@@ -54,6 +54,7 @@ public final class HelperTyping {
                                      Map<String, StandingSignature> recursiveHelperFns,
                                      Map<String, Hir.Expr> loweredBodies,
                                      Set<String> valuesWithAnEntry,
+                                     Map<String, FunctionTypes.AtTwoTypes> ofNoOneType,
                                      TypeChecker.Elaborated elaborated) {
         SumCases sums = declarations.sums();
         // What each value of this module was settled as, filled in as they are checked. A value is
@@ -66,6 +67,11 @@ public final class HelperTyping {
         // this map for each helper rather than copying it.
         Map<String, StandingSignature> standingCalls = Map.copyOf(recursiveHelperFns);
         for (Hir.FnDef h : valuesBeforeTheValuesThatNameThem(inliner, symbols.library(), toCheck)) {
+            // A function it binds has no one type over its uses, which the body it is expanded to
+            // does not show: each use there stands on a copy of the function.
+            if (ofNoOneType.get(h.name()) instanceof FunctionTypes.AtTwoTypes refused) {
+                throw refused.refusal();
+            }
             boolean recursive = recursiveHelperFns.containsKey(h.name());
             // What it runs as, settled once where this module was lowered and read here rather than
             // answered again from the definition. Not narrowed to what is emitted: most of what is

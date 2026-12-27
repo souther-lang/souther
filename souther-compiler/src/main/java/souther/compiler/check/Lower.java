@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 
 /**
  * The Lower stage (ADR-0021): rewrites the surface AST toward the form the backend emits, so the
@@ -69,12 +70,16 @@ public final class Lower {
      * gives it.
      *
      * <p>Settling comes before the expansion because inlining is what carries a parameter's type onto
-     * the binding a call becomes (issue #178): a type settled afterwards would never reach it.
+     * the binding a call becomes (issue #178): a type settled afterwards would never reach it. The
+     * types of the functions its bodies bind are written with them ({@link FunctionTypes}).
      */
-    public static Hir.Module settle(CheckSurface surface, Symbols symbols,
+    public static FunctionTypes.Written settle(CheckSurface surface, Symbols symbols,
                                     DeclarationAccess declarations,
-                                    Map<ValueName.Behavior, ReqSig> reqSigs) {
-        return HelperParams.settle(surface.module(), symbols, declarations, reqSigs);
+                                    Map<ValueName.Behavior, ReqSig> reqSigs,
+                                    Supplier<ClosedImports> imports) {
+        return FunctionTypes.written(
+                HelperParams.settle(surface.module(), symbols, declarations, reqSigs),
+                symbols, declarations, reqSigs, imports);
     }
 
     /**

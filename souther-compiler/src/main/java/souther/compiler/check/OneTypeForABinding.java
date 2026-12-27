@@ -6,11 +6,11 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.types.BindingId;
-import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -29,9 +29,8 @@ import java.util.stream.IntStream;
  *
  * <p>A type written on the binding says it, and where it holds a name, that name's declaration does:
  * every use is read against those. What is left is a lambda nothing says the type of, which takes
- * what its uses give it. An application of one is mostly expanded, so each is typed where it stands
- * and none of them reads another: a reading of the body says here what each use gives, and is told
- * what the function takes for all that is known ({@link #given}). What one use widens, every use
+ * what its uses give it. A reading of the body says here what each use gives, and is told what the
+ * function takes for all that is known ({@link #given}). What one use widens, every use
  * after it is read at, and what that answers is given on; where one was read before that, the body
  * is read again ({@link #toReadAgain}). So what a use answers is what the function answers, and not
  * what a copy of it would have at that use alone.
@@ -56,8 +55,8 @@ final class OneTypeForABinding {
     /** What uses in this reading gave a parameter that does not go with those. Beside a use met
      *  after it, it may. */
     private final Map<Parameter, Set<Type>> parted = new HashMap<>();
-    /** What this reading gave each function, in the order the uses were met. An application is held
-     *  under itself, so that one read more than once is what it came to. */
+    /** What this reading gave each function, in the order the uses were met. Where one is bound is
+     *  held under its binding, so that one read more than once is what it came to. */
     private final Map<Object, Use> uses = new LinkedHashMap<>();
     /** The binding of the function a name of a name is. */
     private final Map<BindingId, BindingId> named = new HashMap<>();
@@ -68,6 +67,7 @@ final class OneTypeForABinding {
     private final Map<Parameter, Type> came = new LinkedHashMap<>();
     /** How the readings of the body come to an end, where they do, by what those parameters are. */
     private Fillings fillings = Fillings.since(List.of());
+    private FunctionTypes.AtTwoTypes ofNoOneType;
     private boolean anyLambda;
     private boolean goingOn;
     /** Whether a function came to take more in this reading, or in the refused one it goes on
@@ -87,10 +87,10 @@ final class OneTypeForABinding {
 
     private record Parameter(BindingId function, int position) {}
 
-    /** A use of what {@code function} binds, giving it {@code given}. Where it is {@code read}, that
-     *  is what the function was read as taking there. */
+    /** A use of what {@code function} binds at {@code at}, giving it {@code given}. Where it is
+     *  {@code read}, that is what the function was read as taking there. */
     private record Use(BindingId function, String name, List<Type> given, boolean read,
-                       Place place) {}
+                       SourcePos at) {}
 
     /** The function {@code li} binds, standing as a value read taking {@code takes}: what
      *  {@code reader} answers its body comes to at given parameter types, each read once. */
@@ -108,15 +108,6 @@ final class OneTypeForABinding {
             }
             return answers;
         }
-    }
-
-    /** Where a use is reported: at a place, or at the call the body holding the binding makes an
-     *  application by, in the copies {@code within}, innermost first. */
-    private sealed interface Place {
-        record At(SourcePos pos) implements Place {}
-
-        record OfApplication(BindingOwner application, List<BindingOwner> within)
-                implements Place {}
     }
 
     /** Begins a reading of the body: one that stops at what it refuses, or one that is
@@ -338,14 +329,6 @@ final class OneTypeForABinding {
                 .toList();
     }
 
-    /** Says {@code function} was read as taking {@code takes} at {@code application}, which is
-     *  expanded. */
-    void applied(ValueName.Local function, BindingOwner application, List<Type> takes,
-                 List<BindingOwner> within) {
-        use(application, new Use(function.id(), function.name(), List.copyOf(takes), true,
-                new Place.OfApplication(application, within)));
-    }
-
     /** Says {@code use} is a use, held under {@code as}. */
     private void use(Object as, Use use) {
         asks(use.function());
@@ -367,7 +350,7 @@ final class OneTypeForABinding {
         Hir.Binder binder = li.binder();
         stands(new Standing(li, takes, answers, new HashMap<>()));
         use(binder.id(), new Use(binder.id(), binder.name(), takes, true,
-                new Place.At(binder.pos())));
+                binder.pos()));
     }
 
     /** Says {@code name} names what {@code of} holds. */
@@ -394,8 +377,8 @@ final class OneTypeForABinding {
      * Says a function standing as a value is given what {@code gives} answers where {@code read}
      * reads it.
      *
-     * <p>Answers what the function answers there, read as an expanded application is: at what it
-     * takes for all that is known, or at what it is given where that does not take it. Null where
+     * <p>Answers what the function answers there: read at what it takes for all that is known, or
+     * at what it is given where that does not take it. Null where
      * that is what it was read taking and so what it stands as, or {@code read} is no such
      * function. Refused where that is another number of arguments than the function is written
      * with.
@@ -411,7 +394,7 @@ final class OneTypeForABinding {
         Hir.Binder binder = function.li().binder();
         boolean fits = given.size() == function.takes().size();
         use(new Object(), new Use(binder.id(), binder.name(),
-                fits ? given : function.takes(), false, new Place.At(v.pos())));
+                fits ? given : function.takes(), false, v.pos()));
         if (!fits) {
             throw CompileException.of(Diagnostic.at(v.pos())
                     .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
@@ -432,30 +415,39 @@ final class OneTypeForABinding {
      * refused: before that it may itself have been given what a function read at too little
      * answered.
      */
-    boolean toReadAgain(Hir.Expr body) {
+    boolean toReadAgain() {
         if ((goingOn ? learned : uses.values().stream().anyMatch(this::readAtLess))
                 || settledByAnotherName()) {
-            return comesToAnEnd(body);
+            return comesToAnEnd();
         }
         for (Use use : uses.values()) {
             List<Type> takes = settled.getOrDefault(use.function(), List.of());
             if (!covers(takes, use.given())) {
-                throw CompileException.of(Diagnostic.at(placeOf(use, body))
-                        .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
-                                HelperInliner.asWritten(use.name()), shown(takes),
-                                shown(use.given())))
-                        .build());
+                throw atTwoTypes(use, shown(takes), shown(use.given()));
             }
         }
         return false;
     }
 
+    private CompileException atTwoTypes(Use use, String takes, String given) {
+        ofNoOneType = new FunctionTypes.AtTwoTypes(use.at(),
+                new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
+                        HelperInliner.asWritten(use.name()), takes, given));
+        return ofNoOneType.refusal();
+    }
+
+    /** What the body is refused for where a function it binds has no one type over its uses, or
+     *  null where every one has. */
+    FunctionTypes.AtTwoTypes ofNoOneType() {
+        return ofNoOneType;
+    }
+
     /**
-     * Whether reading {@code body} again comes to an end ({@link Fillings}). A function that is of
+     * Whether reading the body again comes to an end ({@link Fillings}). A function that is of
      * no type, being given what it answers inside something more, is refused where it is used. A
      * body refused before it was used is refused for that.
      */
-    private boolean comesToAnEnd(Hir.Expr body) {
+    private boolean comesToAnEnd() {
         int before = came.size();
         settled.forEach((function, takes) -> {
             for (int i = 0; i < takes.size(); i++) {
@@ -482,11 +474,30 @@ final class OneTypeForABinding {
         if (use == null) {
             return false;
         }
-        throw CompileException.of(Diagnostic.at(placeOf(use, body))
-                .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
-                        HelperInliner.asWritten(use.name()), Type.show(fillings.now().get(goesOn)),
-                        Type.show(now.get(goesOn))))
-                .build());
+        throw atTwoTypes(use, Type.show(fillings.now().get(goesOn)), Type.show(now.get(goesOn)));
+    }
+
+    /** The type of each function standing as a value here that is of one, by the binding holding
+     *  it. */
+    Map<BindingId, Type.FnOf> types() {
+        Map<BindingId, Type.FnOf> types = new LinkedHashMap<>();
+        // Asking what one answers reads its body, which says things here of its own.
+        Map.copyOf(standing).forEach((binding, function) -> {
+            if (!function.known()) {
+                return;
+            }
+            Type answers;
+            try {
+                answers = function.answers(function.takes());
+            } catch (CompileException | Unanswerable _) {
+                return;
+            }
+            Type.FnOf type = new Type.FnOf(function.takes(), answers);
+            if (known(type) && !Type.mentions(type, each -> each instanceof Type.Open)) {
+                types.put(binding, type);
+            }
+        });
+        return Collections.unmodifiableMap(types);
     }
 
     private boolean covers(List<Type> takes, List<Type> given) {
@@ -514,50 +525,7 @@ final class OneTypeForABinding {
                         && TypeOps.assignable(use.given().get(i), takes.get(i), kinds, sums));
     }
 
-    private static SourcePos placeOf(Use use, Hir.Expr body) {
-        return switch (use.place()) {
-            case Place.At at -> at.pos();
-            case Place.OfApplication(BindingOwner application, List<BindingOwner> within) -> {
-                BindingOwner call = application;
-                for (BindingOwner copy : within) {
-                    if (copy.equals(use.function().owner())) {
-                        break;
-                    }
-                    call = copy;
-                }
-                SourcePos at = placeOf(call, body);
-                yield at == null ? body.pos() : at;
-            }
-        };
-    }
-
-    private static SourcePos placeOf(BindingOwner copy, Hir.Expr e) {
-        if (e instanceof Hir.Expansion ex && ex.application().equals(copy)) {
-            return ex.pos();
-        }
-        SourcePos[] found = {null};
-        if (e instanceof Hir.Expansion ex) {
-            ex.given().forEach(given -> {
-                if (found[0] == null) {
-                    found[0] = placeOf(copy, given.value());
-                }
-            });
-        }
-        Hir.forEachChild(e, child -> {
-            if (found[0] == null) {
-                found[0] = placeOf(copy, child);
-            }
-        });
-        return found[0];
-    }
-
     private static String shown(List<Type> types) {
         return types.stream().map(Type::show).collect(Collectors.joining(", "));
-    }
-
-    /** The binding holding the function {@code e} applies, or null where a declaration holds it. */
-    static ValueName.Local appliedBy(Hir.Expansion e) {
-        return (e.application() instanceof BindingOwner.Expansion of
-                && of.expanded() instanceof ValueName.Local local) ? local : null;
     }
 }

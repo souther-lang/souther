@@ -23,6 +23,7 @@ import souther.compiler.check.SpecChecker;
 import souther.compiler.check.SpecImplementation;
 import souther.compiler.check.CheckSurface;
 import souther.compiler.check.InvariantSettled;
+import souther.compiler.check.FunctionTypes;
 import souther.compiler.check.GoverningInvariant;
 import souther.compiler.check.SettledInvariant;
 import souther.compiler.check.BehaviorContract;
@@ -1723,7 +1724,8 @@ public final class Bodies {
     }
 
     /** A module with every helper parameter the author left unwritten carrying the type its body
-     * gives it — the surface tree the check reads its declarations from. */
+     * gives it, and every function a body binds the type its uses do — the surface tree the check
+     * reads its declarations from. */
     public record Settled(String name) implements Key<Hir.Module> {
         @Override
         public String module() {
@@ -1732,6 +1734,21 @@ public final class Bodies {
 
         @Override
         public Answer<Hir.Module> compute(Db db) {
+            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(name));
+            return written.present() ? Answer.of(written.value().module()) : Answer.absent();
+        }
+    }
+
+    /** {@link Settled}, with what each definition binding a function that has no one type is refused
+     *  for. The check of that definition is what reports it. */
+    record WrittenTypes(String name) implements Key<FunctionTypes.Written> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<FunctionTypes.Written> compute(Db db) {
             // The assembly and not the state built on it. What this settles is helper parameter
             // types across a tree, which says nothing about whether every declaration came out —
             // and a module where one did not is still read for what its other definitions say.
@@ -1742,12 +1759,36 @@ public final class Bodies {
                 return Answer.absent();
             }
             try {
+                // What the imports publish is asked for by a module that binds a function, and by no
+                // other: an edit to a published body is no reason to settle the rest again.
                 return Answer.of(Lower.settle(surface.value(), scope.value(),
-                        Shapes.declarationAccess(db), reqSigs.value()));
+                        Shapes.declarationAccess(db), reqSigs.value(),
+                        () -> publishedTo(db, name, InliningPolicy.DISCHARGE)));
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
         }
+    }
+
+    /** What the body of {@code fn} is refused for where a function it binds has no one type over its
+     *  uses, and empty where every one has. */
+    record FunctionOfNoOneType(String module, String fn)
+            implements Key<Optional<FunctionTypes.AtTwoTypes>> {
+
+        @Override
+        public Answer<Optional<FunctionTypes.AtTwoTypes>> compute(Db db) {
+            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(module));
+            return written.present()
+                    ? Answer.of(Optional.ofNullable(written.value().refused().get(fn)))
+                    : Answer.absent();
+        }
+    }
+
+    /** What the imports of {@code module} publish to it, and nothing where they form a cycle, which
+     *  is reported where it is found. */
+    static ClosedImports publishedTo(Db db, String module, InliningPolicy policy) {
+        Answer<ClosedImports> imported = db.ask(new ImportedDefinitions(module, policy));
+        return imported.present() ? imported.value() : ClosedImports.none(policy);
     }
 
     /**
@@ -3440,6 +3481,13 @@ public final class Bodies {
                     || !sigs.present() || !constructs.present() || !settledValues.present()) {
                 return Answer.absent();
             }
+            // Asked before the expansion is read: in that each use of a function stands on a copy of
+            // it, and two that agree on no type are not seen beside each other.
+            Answer<Optional<FunctionTypes.AtTwoTypes>> ofNoOneType =
+                    db.ask(new FunctionOfNoOneType(module, behavior));
+            if (ofNoOneType.present() && ofNoOneType.value().isPresent()) {
+                return Answer.absent(ofNoOneType.value().get().refusal());
+            }
             ReadingPolicy policy = db.ask(new Front.Reading()).value();
             // The invariant-discharge analysis reads its own representation of the body and of the
             // invariants (spec §invariant-discharge). Where the body's is not available the check is
@@ -3814,7 +3862,8 @@ public final class Bodies {
             // beside a declaration that cannot change it.
             Answer<UninhabitableTypes.WithNoValue> withNoValue =
                     db.ask(new Shapes.TypesWithNoValue(name));
-            if (!lowering.present() || !scope.present()
+            Answer<FunctionTypes.Written> ofNoOneType = db.ask(new WrittenTypes(name));
+            if (!lowering.present() || !scope.present() || !ofNoOneType.present()
                     || !bodies.present() || !unwritten.present()
                     || !reqSigs.present() || !sigs.present() || !withNoValue.present()
                     || !calleeSigs.present() || !published.present() || !elsewhere.present()) {
@@ -3847,7 +3896,7 @@ public final class Bodies {
                         lowering.value().carried(), lowering.value().roles(), reqSigs.value(),
                         calleeSigs.value(), sigs.value(), published.value(),
                         settled, shapes.present() ? shapes.value() : Map.of(),
-                        elsewhere.value());
+                        elsewhere.value(), ofNoOneType.value().refused());
             } catch (CompileException e) {
                 return Answer.absent(e);
             }

@@ -258,6 +258,29 @@ class CompileLetAnnotationTest {
         }
     }
 
+    /** What is given to a function where it was handed to a written function type is held to that
+     *  type, and is no use of the function handed over: read as one, {@code k} would take a value of
+     *  either sum and have no order to compare it on. A helper a clause names is read alike. */
+    @Test
+    void aFunctionHandedToAWrittenTypeIsNotGivenWhatThatIsGiven() {
+        for (String use : List.of("let h: (S) -> Bool = k\n    h(t)", "apply(k, t)")) {
+            assertDoesNotThrow(() -> Compiler.compile("""
+                    module demo
+                    data A
+                    data B
+                    data S = A | B
+                    data T = B | A
+                    data Held = { t: T, c: Bool }
+                        invariant use(c, t)
+                    let apply (p: (S) -> Bool, t: T) = p(t)
+                    let use (c: Bool, t: T): Bool = {
+                        let k = if c then (x -> x > A) else (x -> false)
+                        %s
+                    }
+                    """.formatted(use)), use);
+        }
+    }
+
     // A sum annotation widens a case value to its sum, so the body's `match` sees both arms.
     @Test
     void anAnnotationMayWidenACaseValueToItsSum() throws Exception {

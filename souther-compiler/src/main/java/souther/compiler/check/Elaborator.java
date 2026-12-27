@@ -82,7 +82,14 @@ public final class Elaborator {
      * be read may be readable by what was learned beside it.
      */
     static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
-        OneTypeForABinding functions = new OneTypeForABinding(ctx.kinds(), ctx.sums());
+        return elaborateWhole(body, env, ctx, expected,
+                new OneTypeForABinding(ctx.kinds(), ctx.sums()));
+    }
+
+    /** The same, over {@code functions}, which is left holding what was found of each function the
+     *  body binds, whether or not the body is refused. */
+    static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected,
+                               OneTypeForABinding functions) {
         CheckContext settling = ctx.settling(functions);
         while (true) {
             functions.read(false);
@@ -95,7 +102,7 @@ public final class Elaborator {
                 }
                 continue;
             }
-            if (!functions.toReadAgain(body)) {
+            if (!functions.toReadAgain()) {
                 CompileException unknown = ofNoKnownType(functions, null);
                 if (unknown != null) {
                     throw unknown;
@@ -136,7 +143,7 @@ public final class Elaborator {
         } catch (CompileException | Unanswerable _) {
             // what was found before that stands
         }
-        return ctx.functions().toReadAgain(body);
+        return ctx.functions().toReadAgain();
     }
 
     /**
@@ -890,7 +897,11 @@ public final class Elaborator {
                     : stated(TypeOps.resolveParamType(li.declaredType())));
             type = carriedType(li, elaborated.type(), ctx.kinds(), ctx.sums());
         }
-        naming(li.binder(), value, ctx);
+        if (annotation == null) {
+            // One a type is written on is a function of that type, and what it is given is held to
+            // that. What it holds was handed over there, at what is written.
+            naming(li.binder(), value, ctx);
+        }
         if (li.opens() != null) {
             checkOpens(li, type, ctx.symbols());
         }
@@ -1294,14 +1305,8 @@ public final class Elaborator {
             decided.standsWhereTaken(result, expected, ctx.kinds(), ctx.sums());
         }
         AppliedArgument[] read = new AppliedArgument[ex.bound().size()];
-        // A function a name reaches takes what its declaration says. Any other takes what its uses
-        // say, each held to that.
+        // A function a name reaches takes what its declaration says.
         List<Type> declares = ex.applies() == null ? null : closed(takenBy(ex.applies(), env, ctx));
-        ValueName.Local function = declares != null || ctx.functions() == null
-                ? null : OneTypeForABinding.appliedBy(ex);
-        // What it is given at each place the call writes, whatever order they are read in.
-        List<Type> gives = function == null ? null
-                : new ArrayList<>(ctx.functions().takes(function.id(), argumentsWritten(ex)));
         List<Integer> order = lambdasLast(ex.bound());
         // Every value handed to a parameter that states a type is read before any argument is held
         // to one. A variable is what all of them say of it together, so what each is bound at, and
@@ -1345,13 +1350,9 @@ public final class Elaborator {
             }
             Core value = values[i];
             if (value == null) {
-                Type position = null;
-                if (declares != null && b.argument() < declares.size()) {
-                    position = stated(declares.get(b.argument()));
-                } else if (gives != null) {
-                    position = saidByUses(b.value(), gives.get(b.argument()), env, ctx);
-                }
-                value = elaborate(b.value(), env, ctx, position);
+                value = elaborate(b.value(), env, ctx,
+                        declares != null && b.argument() < declares.size()
+                                ? stated(declares.get(b.argument())) : null);
             }
             Type bindType = value.type();
             if (declared != null) {
@@ -1359,10 +1360,6 @@ public final class Elaborator {
                 hold(decided, declared, b.value(), value.type(), ctx.kinds(), ctx.sums(),
                         what(ex, b));
                 bindType = boundAt(decided, declared, value, ctx);
-            }
-            if (function != null && b.handover() == null) {
-                bindType = ctx.functions().given(function.id(), b.argument(), bindType);
-                gives.set(b.argument(), bindType);
             }
             values[i] = value;
             read[i] = new AppliedArgument(CoreBinders.of(b.binder()), bindType,
@@ -1381,7 +1378,7 @@ public final class Elaborator {
                         Core.standingAs(f.read, bindType));
             }
         }
-        for (int i = 0; function == null && i < read.length; i++) {
+        for (int i = 0; i < read.length; i++) {
             // A function may have had a variable be more than the values did, and the body is read
             // with what is handed to it at what the variable is.
             if (parameters[i] != null) {
@@ -1401,21 +1398,6 @@ public final class Elaborator {
             // the callee's body binds under that spelling.
             Hir.Bound b = ex.bound().get(i);
             inner = inner.binding(b.binder(), read[i].bindType(), b.value(), env.values());
-            naming(b.binder(), b.value(), ctx);
-        }
-        if (function != null) {
-            Map<Integer, Hir.RetType> handed = new HashMap<>();
-            ex.given().forEach(g -> handed.put(g.argument(), g.declaredType()));
-            ex.bound().stream().filter(b -> b.handover() != null)
-                    .forEach(b -> handed.put(b.argument(), b.declaredType()));
-            handed.forEach((argument, declared) -> {
-                // Given a function there, it takes one of the type declared and not of that one's.
-                Type takes = decided.zonk(TypeOps.resolveParamType(declared));
-                if (states(takes)) {
-                    gives.set(argument, ctx.functions().given(function.id(), argument, takes));
-                }
-            });
-            ctx.functions().applied(function, ex.application(), gives, ctx.within());
         }
         return new Applied(decided, arguments, inner, held);
     }
@@ -1442,19 +1424,6 @@ public final class Elaborator {
         return HelperInliner.isComposed(b.binder().name())
                 ? "argument " + (b.argument() + 1) + " of " + shown(ex)
                 : argument(ex, b.binder().name());
-    }
-
-    /** How many arguments the call {@code ex} is of writes. Read off their places: a lambda the copy
-     *  still names is among those given and those bound. */
-    private static int argumentsWritten(Hir.Expansion ex) {
-        int written = 0;
-        for (Hir.Bound each : ex.bound()) {
-            written = Math.max(written, each.argument() + 1);
-        }
-        for (Hir.Given each : ex.given()) {
-            written = Math.max(written, each.argument() + 1);
-        }
-        return written;
     }
 
     /** In the order they are written, save that one answering a lambda comes after the rest: it is

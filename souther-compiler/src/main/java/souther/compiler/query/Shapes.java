@@ -157,7 +157,8 @@ public final class Shapes {
             try {
                 return Answer.of(
                         InvariantSettled.settle(expandable.value(), scope.value(),
-                                declarationKinds(db), published));
+                                declarationKinds(db), published,
+                                () -> Bodies.publishedTo(db, name, InliningPolicy.DISCHARGE)));
             } catch (CompileException e) {
                 return Answer.absent(e);
             }

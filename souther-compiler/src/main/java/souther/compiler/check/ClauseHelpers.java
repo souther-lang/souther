@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SequencedSet;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -59,16 +60,20 @@ public final class ClauseHelpers {
      * nothing of the module that declared it. The names are written qualified first, because that is
      * the spelling the table is keyed by — {@link HelperNames#qualifyImportsIn} does it again for the
      * bodies below, and says the same thing both times.
+     *
+     * <p>{@code keptStanding} is the same offer with the language's own operations left standing,
+     * which is what the type of a function a helper binds is read against ({@link FunctionTypes}).
      */
     static SettledClauses withSettledInvariants(Hir.Module m, Symbols symbols,
                                                 DeclarationKinds kinds,
-                                                ClosedImports published) {
+                                                ClosedImports published,
+                                                Supplier<ClosedImports> keptStanding) {
         // Settling runs while what these declarations say is still being worked out, so what is read
         // here is which form each one is — settled when the module was indexed — and which cases a
         // sum lists, settled where its names resolved. Asking what one says is refused rather than
         // answered with nothing.
         Hir.Module settled = settled(m, symbols, PublishedDeclarations.THE_ONE_THAT_MAKES_THEM,
-                kinds);
+                kinds, keptStanding);
         HelperInliner inliner = HelperInliner.forModule(settled, published, symbols.library(),
                 ValueAtAReference.SHARED_PER_REGION);
         Map<TypeKey, SequencedSet<CopyTarget>> copiedBy = new LinkedHashMap<>();
@@ -130,7 +135,7 @@ public final class ClauseHelpers {
             DeclarationKinds kinds, DeclarationNewtypes newtypes,
             ClosedImports published) {
         Hir.Module m = expandable.module();
-        Hir.Module settled = settled(m, symbols, declarations, kinds);
+        Hir.Module settled = settled(m, symbols, declarations, kinds, () -> published);
         HelperInliner inliner = HelperInliner.forHelpers(m.name(), HelperInliner.helpersOf(settled),
                 published, InliningPolicy.DISCHARGE, symbols.library(),
                 ValueAtAReference.SHARED_PER_REGION);
@@ -192,12 +197,14 @@ public final class ClauseHelpers {
      * qualified — what both representations are expanded from, so neither reads a table the other
      * would key differently. */
     static Hir.Module settled(Hir.Module m, Symbols symbols, PublishedDeclarations published,
-                              DeclarationKinds kinds) {
+                              DeclarationKinds kinds, Supplier<ClosedImports> imports) {
         // Read off the scope and what it was handed, never off the compilation's answers: this is
         // what a declaration's clauses are settled from on the way to what the declaration says,
         // and those answers are read off what the declarations say.
-        return HelperNames.withQualifiedInvariants(HelperParams.settle(m, symbols,
-                DeclarationAccess.asWritten(symbols, published, kinds), Map.of()));
+        DeclarationAccess declarations = DeclarationAccess.asWritten(symbols, published, kinds);
+        return HelperNames.withQualifiedInvariants(FunctionTypes.writtenOnHelpers(
+                HelperParams.settle(m, symbols, declarations, Map.of()), symbols, declarations,
+                imports));
     }
 
     /**

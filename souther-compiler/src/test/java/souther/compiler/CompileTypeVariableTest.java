@@ -431,7 +431,7 @@ class CompileTypeVariableTest {
                 partial let call (seed: 'a, f: ('a) -> 'b, g: ('b) -> 'a): List<'b> = call(seed, f, g)
                 partial let use (n: Int) = call([], x -> [x], x -> x)
                 """).diagnostic().code());
-        assertEquals("E1807", refused("""
+        assertEquals("E1806", refused("""
                 let applied (seed: 'a, f: ('a) -> 'a): 'a = List.fold((acc, n) -> f(acc), seed, [1])
                 let read (n: Int) = applied([], x -> [x])
                 """).diagnostic().code());

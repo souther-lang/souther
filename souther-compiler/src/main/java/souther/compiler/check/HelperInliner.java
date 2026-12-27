@@ -115,6 +115,8 @@ public final class HelperInliner {
     private boolean valuesAreMethods = false;
     /** Whether a value this module declares is built as a reference to its template. */
     private boolean valuesAreTemplates = false;
+    /** Which calls stand as they are written, or null for an expansion. */
+    private Predicate<ReachName.Declaration> signed = null;
     /** Which references to a value are left as the reference, for a body being closed. */
     private ValuesLeftNamed valuesStayNamed = ValuesLeftNamed.NONE;
 
@@ -516,6 +518,15 @@ public final class HelperInliner {
                                              java.util.function.Function<ValueName, Object> constants) {
         this.settledValues = settled;
         this.settledConstants = constants;
+        return this;
+    }
+
+    /**
+     * The same, leaving a call of what {@code signed} answers for standing on what it declares, and
+     * every function a binding holds standing where it is bound.
+     */
+    HelperInliner leavingStanding(Predicate<ReachName.Declaration> signed) {
+        this.signed = signed;
         return this;
     }
 
@@ -1757,6 +1768,10 @@ public final class HelperInliner {
                 // lambda the author wrote and a named function read as a value are the same block by
                 // the time either gets here, and a `let` should not tell them apart.
                 Hir.Expr value = inline(li.value());
+                if (signed != null) {
+                    yield new Hir.LetIn(li.binder(), value, li.declaredType(), li.annotated(),
+                            li.opens(), inline(li.body()), li.pos(), li.region());
+                }
                 // A binding that holds a function, read into another binding: the second names the
                 // same function, so it is registered under it. Nothing is copied — what a name means
                 // is what it was given, and here it was given a binding.
@@ -1886,7 +1901,8 @@ public final class HelperInliner {
         // holds is not one, whatever it is called
         ReachName.Declaration reaches =
                 callee == null ? null : callee.reachesADeclaration();
-        boolean standing = reaches != null && graph.recurses(reaches);
+        boolean standing = reaches != null
+                && (graph.recurses(reaches) || (signed != null && signed.test(reaches)));
         List<Hir.Expr> args = new ArrayList<>();
         // The walk applies its step where the walk stands, so a lambda named there is written out as
         // an application of it is. Everything else left standing is handed the one function a name
