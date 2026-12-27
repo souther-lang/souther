@@ -70,12 +70,12 @@ class AStringIsWrittenAsALiteralByTheLexerAloneTest {
     /** Every member that spells a literal by hand, the lexer's writer among them. */
     private static synchronized List<String> spelling() {
         if (found == null) {
-            found = List.copyOf(whoSpellsOne());
+            found = whoSpellsOne();
         }
         return found;
     }
 
-    private static TreeSet<String> whoSpellsOne() {
+    private static List<String> whoSpellsOne() {
         TreeSet<String> out = new TreeSet<>();
         for (ClassModel owner : COMPILED.all()) {
             String name = owner.thisClass().asInternalName();
@@ -90,7 +90,7 @@ class AStringIsWrittenAsALiteralByTheLexerAloneTest {
                 }
             }
         }
-        return out;
+        return List.copyOf(out);
     }
 
     /** Whether {@code instruction} concatenates a value between two quotes. */
