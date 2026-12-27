@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -212,6 +213,49 @@ class CompileLetAnnotationTest {
         Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
         Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
         assertEquals(42L, out.get("v"));
+    }
+
+    // Whatever form the function has, and whether or not its uses say what it takes, the type written
+    // on the binding is one it may have wherever leaving it off is taken.
+    @Test
+    void aFunctionTypeIsWrittenOnAnyFormOfAFunctionOrLeftOff() {
+        String[] forms = {"inc", "if c then inc else inc", "if c then inc else (x -> x - 1)",
+                "match o with\n        | Some n -> inc\n        | None -> inc",
+                "{\n        let k = inc\n        k\n    }",
+                "{\n        let k = if c then inc else inc\n        k\n    }"};
+        StringBuilder src = new StringBuilder("module demo\n");
+        for (String form : forms) {
+            for (String before : List.of("", "\n    let v = inc(1)")) {
+                for (String written : List.of("", ": (Int) -> Int")) {
+                    src.append("""
+                            let use%d (c: Bool, o: Option<Int>): Int = {
+                                let inc = x -> x + 1%s
+                                let step%s = %s
+                                step(1)
+                            }
+                            """.formatted(src.length(), before, written, form));
+                }
+            }
+        }
+        assertDoesNotThrow(() -> Compiler.compile(src.toString()));
+    }
+
+    // And it is held to what is written: under another function type or an ordinary one, a choice of
+    // names is shown as the function it is.
+    @Test
+    void aFunctionTypeWrittenOnAChoiceOfNamesIsHeldToThem() {
+        for (String written : List.of("(Int) -> String", "Int")) {
+            Diagnostic d = diagnosticOf("""
+                    module demo
+                    let use (c: Bool): Int = {
+                        let inc = x -> x + 1
+                        let v = inc(1)
+                        let step: %s = if c then inc else inc
+                        v
+                    }
+                    """.formatted(written));
+            assertEquals("E1317", d.code(), written);
+        }
     }
 
     // A sum annotation widens a case value to its sum, so the body's `match` sees both arms.

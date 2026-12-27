@@ -852,22 +852,32 @@ public final class Elaborator {
         Type annotation = annotatedType(li, ctx.symbols());
         Core elaborated;
         Type type;
-        if (annotation instanceof Type.FnOf declared && producesFunction(value)) {
+        // What is written on the binding is asked first, whatever form the value has. Whether its
+        // uses could say what it takes is a question only of one nothing is written on.
+        if (annotation instanceof Type.FnOf declared) {
             // the written type says what the function takes, so nothing has to be read off
             // the applications — which is what a function passed on rather than applied has
             // none of, and what a function applied only inside a lambda cannot give
             elaborated = elaborateFunctionValue(value, declared, env, ctx);
             checkLetAnnotation(li, declared, elaborated.type(), ctx.kinds(), ctx.sums());
             type = declared;
-        } else if (!(value instanceof Hir.Var) && !(annotation instanceof Type.OptionOf)
+        } else if (annotation != null) {
+            // An ordinary type does not describe a function. A lambda has no type of its own to
+            // show beside it; a name of one is read below and shown as what it is.
+            if (producesFunction(value) && !(annotation instanceof Type.OptionOf)) {
+                throw functionAnnotation(li);
+            }
+            // the written type is the value's expected type, so an empty collection bound here
+            // takes its element/value type from the annotation rather than staying a bottom
+            elaborated = elaborate(value, env, ctx, annotation);
+            checkLetAnnotation(li, annotation, elaborated.type(), ctx.kinds(), ctx.sums());
+            type = annotation;
+        } else if (!(value instanceof Hir.Var)
                 && arityOfOneTakingWhatItIsGiven(value, ctx).isPresent()) {
             // a function bound to a local that could not be inlined (e.g. chosen by an `if`):
             // it is a first-class function value. A name is the function it names, and its
             // declaration says what it takes. A lambda's parameter types are unannotated,
             // so infer them from how the body applies it (spec §blocks).
-            if (annotation != null) {
-                throw functionAnnotation(li);   // an ordinary type does not describe a function
-            }
             List<Type> paramTypes = declaredTakes(value, env, ctx);
             if (paramTypes == null) {
                 elaborated = takingWhatItsUsesGive(li, env, ctx);
@@ -875,12 +885,6 @@ public final class Elaborator {
                 elaborated = elaborateFunctionValueOfUnknownAnswer(value, paramTypes, env, ctx);
             }
             type = elaborated.type();
-        } else if (annotation != null) {
-            // the written type is the value's expected type, so an empty collection bound here
-            // takes its element/value type from the annotation rather than staying a bottom
-            elaborated = elaborate(value, env, ctx, annotation);
-            checkLetAnnotation(li, annotation, elaborated.type(), ctx.kinds(), ctx.sums());
-            type = annotation;
         } else {
             elaborated = elaborate(value, env, ctx, li.declaredType() == null ? null
                     : stated(TypeOps.resolveParamType(li.declaredType())));
