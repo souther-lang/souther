@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import static java.util.Map.entry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -21,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * reported as covered. That holds however the rule reaches the fork: through another name of a
  * function, one chosen as it runs, a list or an arm's name. What a value handed to such a function
  * decides is the function's own fork, and so is one the body makes from what the function answered.
+ * Which parameter arrived with what is a matter of the parameter and not of its name: one named as
+ * another round it is, or standing in a copy, is read as it would be under a name of its own.
  */
 class ARuleHandedToAFunctionTheBodyBindsIsNotSaidTest {
 
@@ -82,6 +85,48 @@ class ARuleHandedToAFunctionTheBodyBindsIsNotSaidTest {
                 let f = (p, x) -> p(x)
                 if f(minor, a) then 1 else 0
             }
+            behavior shadowed : (a: Int) -> Int
+            let shadowed (a) = {
+                let f: ((Int) -> Bool) -> (Int) -> Int =
+                    if a < 0 then p -> q -> 0
+                    else p -> p -> if p < 18 then 1 else 0
+                let g = f(minor)
+                g(a)
+            }
+            behavior shadowedRule : (a: Int) -> Int
+            let shadowedRule (a) = {
+                let f: ((Int) -> Bool) -> (Int) -> Int =
+                    if a < 0 then p -> q -> 0
+                    else p -> {
+                        let k = p
+                        p -> if k(p) then 1 else 0
+                    }
+                let g = f(minor)
+                g(a)
+            }
+            let shadows (n: Int): ((Int) -> Bool) -> (Int) -> Int =
+                p -> p -> if p < n then 1 else 0
+            behavior shadowedInAHelper : (a: Int) -> Int
+            let shadowedInAHelper (a) = {
+                let g = shadows(18)(minor)
+                g(a)
+            }
+            behavior insideItself : (a: Int) -> Int
+            let insideItself (a) = {
+                let f: (Int, (Int) -> Int, Int) -> Int = (y, h, x) -> {
+                    let r = h(x)
+                    if y < 18 then r else 0
+                }
+                f(a, y -> f(y, z -> 1, y), a)
+            }
+            example shadowed
+                | "one" : (1) -> 1
+            example shadowedRule
+                | "one" : (1) -> 1
+            example shadowedInAHelper
+                | "one" : (1) -> 1
+            example insideItself
+                | "one" : (1) -> 1
             example alias
                 | "one" : (1) -> 1
             example lambda
@@ -110,9 +155,13 @@ class ARuleHandedToAFunctionTheBodyBindsIsNotSaidTest {
                 .forEach((behavior, said) -> countedAndNot.put(behavior,
                         List.of(said.arms().counted(), said.arms().exclusions().size())));
 
-        assertEquals(new TreeMap<>(Map.of("alias", List.of(0, 1), "lambda", List.of(0, 1),
-                "through", List.of(0, 1), "chosen", List.of(2, 1), "listed", List.of(0, 1),
-                "listedByName", List.of(0, 1), "arm", List.of(0, 2), "value", List.of(2, 0),
-                "answered", List.of(2, 0))), countedAndNot);
+        assertEquals(new TreeMap<>(Map.ofEntries(
+                entry("alias", List.of(0, 1)), entry("lambda", List.of(0, 1)),
+                entry("through", List.of(0, 1)), entry("chosen", List.of(2, 1)),
+                entry("listed", List.of(0, 1)), entry("listedByName", List.of(0, 1)),
+                entry("arm", List.of(0, 2)), entry("value", List.of(2, 0)),
+                entry("answered", List.of(2, 0)), entry("shadowed", List.of(4, 0)),
+                entry("shadowedRule", List.of(2, 1)), entry("shadowedInAHelper", List.of(2, 0)),
+                entry("insideItself", List.of(2, 0)))), countedAndNot);
     }
 }

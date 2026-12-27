@@ -21,10 +21,8 @@ import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 import souther.compiler.types.WrittenOwner;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1566,10 +1564,9 @@ public final class CoverageSites {
          *  ({@link #closed}). */
         private final Map<BindingId, Core> boundTo = new HashMap<>();
 
-        /** The type each copy the walk went into binds a name at, by the copy and the name. */
-        private final Map<BindingOwner, Map<String, Type>> boundByACopy = new HashMap<>();
-        /** The function values the walk stands in, innermost first. */
-        private final Deque<Core.Block> functionValues = new ArrayDeque<>();
+        /** The type of what arrived at each parameter of a lambda in force where the walk stands,
+         *  by the binding the source wrote: of the copy or the function value the walk is in. */
+        private final Map<BindingId, Type> arrivedAt = new HashMap<>();
 
         /** Every name the body being walked binds somewhere inside it, which a parameter of the body
          *  is not. */
@@ -1603,38 +1600,35 @@ public final class CoverageSites {
          * function: another application of that lambda may have handed it another.
          */
         private DecidedBy decidedAt(SourceConstructOrigin fork, List<BindingOwner> within) {
-            return decisions.at(fork).lambdas().stream().allMatch(each -> isData(each, within))
+            return decisions.at(fork).lambdaParameters().stream().allMatch(this::isData)
                     ? CoverageSites.decidedAt(fork, within, decisions, supplied)
                     : DecidedBy.NOT_SAID;
         }
 
-        /**
-         * Whether what arrived at {@code parameter} is known to hold no function. Read off the type
-         * it was bound at: by the copy of its lambda the fork stands in, or by the function value
-         * the lambda stands as, where it was applied by nothing the body shows. Every function value
-         * round the fork taking one of that name is asked, since they do not say which lambda each
-         * is.
-         */
-        private boolean isData(DecisionSource.LambdaParameter parameter,
-                               List<BindingOwner> within) {
-            for (BindingOwner owner : within) {
-                SuppliedRules.ToALambda copy = supplied.copyOf(parameter.lambda(), owner);
-                if (copy != null) {
-                    Type type = copy.binds().contains(parameter.name())
-                            ? boundByACopy.getOrDefault(owner, Map.of()).get(parameter.name())
-                            : null;
-                    return type != null && !Type.holdsAFunction(type);
+        /** Walks where {@code binders} hold what is of {@code types}. What was in force is again
+         *  after it: a copy of a lambda may stand inside another of the same one. */
+        private void where(List<Core.Binder> binders, List<Type> types, Runnable walk) {
+            List<Type> outer = new ArrayList<>();
+            for (int i = 0; i < binders.size(); i++) {
+                outer.add(arrivedAt.put(supplied.asWritten(binders.get(i).binding()),
+                        types.get(i)));
+            }
+            walk.run();
+            for (int i = 0; i < binders.size(); i++) {
+                BindingId written = supplied.asWritten(binders.get(i).binding());
+                if (outer.get(i) == null) {
+                    arrivedAt.remove(written);
+                } else {
+                    arrivedAt.put(written, outer.get(i));
                 }
             }
-            List<Type> types = new ArrayList<>();
-            for (Core.Block each : functionValues) {
-                for (int i = 0; i < each.params().size(); i++) {
-                    if (each.params().get(i).name().equals(parameter.name())) {
-                        types.add(each.paramTypes().get(i));
-                    }
-                }
-            }
-            return !types.isEmpty() && types.stream().noneMatch(Type::holdsAFunction);
+        }
+
+        /** Whether what arrived at {@code parameter} is known to hold no function. A function an
+         *  expansion was handed is bound to nothing, so there nothing says so. */
+        private boolean isData(BindingId parameter) {
+            Type type = arrivedAt.get(parameter);
+            return type != null && !Type.holdsAFunction(type);
         }
 
         /** A number for every walk met, in the order they were met, after every other place. */
@@ -2674,10 +2668,8 @@ public final class CoverageSites {
                         handed.add(li.binder().binding());
                     }
                     boundTo.put(li.binder().binding(), li.value());
-                    // The first of a name is what the copy opens with; any after it is the body's.
-                    boundByACopy.computeIfAbsent(li.binder().binding().owner(),
-                            _ -> new HashMap<>()).putIfAbsent(li.binder().name(), li.bindType());
-                    walk(structural.take(new CoreStructure.Edge.LetBody(), li.body()), inside);
+                    Core body = structural.take(new CoreStructure.Edge.LetBody(), li.body());
+                    where(List.of(li.binder()), List.of(li.bindType()), () -> walk(body, inside));
                 }
                 // A function value, and its arms are arms: what is written here runs when whatever
                 // this is handed to applies it, and the rows that make that happen go through them.
@@ -2689,9 +2681,8 @@ public final class CoverageSites {
                 case Core.Block b -> {
                     boolean outside = repeating;
                     repeating = true;
-                    functionValues.push(b);
-                    walk(structural.take(new CoreStructure.Edge.BlockBody(), b.body()), inside);
-                    functionValues.pop();
+                    Core body = structural.take(new CoreStructure.Edge.BlockBody(), b.body());
+                    where(b.params(), b.paramTypes(), () -> walk(body, inside));
                     repeating = outside;
                 }
                 case Core.ListLit lit -> {

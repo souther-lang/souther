@@ -291,9 +291,9 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
         rules.restsOn(cond, answersOn, bound, named, on);
         List<String> supplied = rules.inTheOrderDeclared(on);
         out.putIfAbsent(fork, supplied.isEmpty()
-                ? new DecisionSource.Own(rules.ofLambdas(on))
+                ? new DecisionSource.Own(rules.ofLambdasAt(on))
                 : new DecisionSource.Supplied(declaration, supplied,
-                        rules.isTheirVerdict(cond, verdicts), rules.ofLambdas(on)));
+                        rules.isTheirVerdict(cond, verdicts), rules.ofLambdasAt(on)));
     }
 
     /**
@@ -301,24 +301,24 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
      * that carry one, by binding to the slot each stands at among all the parameters, and the names
      * of all the parameters by slot. Inside a lambda, every parameter of it too, at the slots after
      * those: nothing here is written of what one takes, so whether it carries a rule is asked where
-     * its type is known ({@link DecisionSource#lambdas}).
+     * its type is known ({@link DecisionSource#lambdaParameters}).
      */
     private record Rules(Map<BindingId, Integer> byBinding, List<String> inOrder,
-                         List<DecisionSource.LambdaParameter> ofLambdas) {
+                         List<BindingId> ofLambdas) {
 
         Rules within(Hir.Block lambda) {
             Map<BindingId, Integer> wider = new LinkedHashMap<>(byBinding);
-            List<DecisionSource.LambdaParameter> deeper = new ArrayList<>(ofLambdas);
+            List<BindingId> deeper = new ArrayList<>(ofLambdas);
             for (Hir.Binder each : lambda.params()) {
                 wider.put(each.binding(), inOrder.size() + deeper.size());
-                deeper.add(new DecisionSource.LambdaParameter(lambda.rule(), each.name()));
+                deeper.add(each.binding());
             }
             return new Rules(wider, inOrder, deeper);
         }
 
         /** The parameters of lambdas at {@code slots}. */
-        Set<DecisionSource.LambdaParameter> ofLambdas(Set<Integer> slots) {
-            Set<DecisionSource.LambdaParameter> out = new LinkedHashSet<>();
+        Set<BindingId> ofLambdasAt(Set<Integer> slots) {
+            Set<BindingId> out = new LinkedHashSet<>();
             for (int each = 0; each < ofLambdas.size(); each++) {
                 if (slots.contains(inOrder.size() + each)) {
                     out.add(ofLambdas.get(each));

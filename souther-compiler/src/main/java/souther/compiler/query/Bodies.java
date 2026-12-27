@@ -104,7 +104,6 @@ import souther.compiler.coverage.NumberingIdentity;
 import souther.compiler.coverage.RunBodies;
 import souther.compiler.coverage.SuppliedRules;
 import souther.compiler.sites.SemanticSnapshot;
-import souther.compiler.types.BindingOwner;
 import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.ReachName;
@@ -4672,8 +4671,7 @@ public final class Bodies {
         // about a fork does not have to know which behavior's check happened to reach it.
         Map<SourceConstructOrigin,
                 DecisionSource> decisions = new LinkedHashMap<>();
-        Map<BindingOwner,
-                SuppliedRules.Handed> supplied = new LinkedHashMap<>();
+        SuppliedRules.Builder supplied = new SuppliedRules.Builder();
         for (String behavior : elaborating) {
             Answer<CheckedBody> core = db.ask(new CheckedBehavior(name, behavior));
             if (!core.present()) {
@@ -4689,7 +4687,7 @@ public final class Bodies {
                 analysed.put(behavior, core.value().analysis());
             }
             decisions.putAll(core.value().decisions().byFork());
-            supplied.putAll(core.value().supplied().byExpansion());
+            supplied.and(core.value().supplied());
         }
         // A value emitted as a method of its own is a body a run passes through, and what it
         // compares and forks on is among the places of this module however many behaviors call it.
@@ -4721,7 +4719,7 @@ public final class Bodies {
                     throw new IllegalStateException("`" + name + "." + fn.name() + "` is emitted"
                             + " as a method and its body did not come out");
                 }
-                supplied.putAll(lowered.value().supplied().byExpansion());
+                supplied.and(lowered.value().supplied());
             }
         }
         // Who decides at each fork of these bodies is read for them as well, against what the
@@ -4746,7 +4744,7 @@ public final class Bodies {
         // which is true and is not what the author of a mistyped model needs.
         DecisionSources read =
                 new DecisionSources(decisions);
-        SuppliedRules handed = new SuppliedRules(supplied);
+        SuppliedRules handed = supplied.built();
         // Whose module these bodies are, said once and here: this is where a module's name and
         // its trees are both in hand for the first and only time, and everything below takes
         // the pair rather than two things to put together again.

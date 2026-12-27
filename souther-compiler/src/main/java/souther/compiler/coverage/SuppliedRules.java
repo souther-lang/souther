@@ -1,5 +1,6 @@
 package souther.compiler.coverage;
 
+import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.RuleOrigin;
 import souther.compiler.types.WrittenOwner;
@@ -7,7 +8,6 @@ import souther.compiler.types.ValueName;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Which rule each expansion was handed, by the parameter it was handed to.
@@ -21,18 +21,22 @@ import java.util.Set;
  * per hand-over, the second is owed a row that establishes what the first already did. Two call
  * sites writing the same expression are two rules — the author wrote two, and nothing here says they
  * agree.
+ *
+ * <p>{@code lambdaParameters} is the other half, for a lambda, which is no declaration and may be
+ * handed a rule at each application: each binding an expansion made for a parameter of one, against
+ * the binding the source wrote. What arrived there is the type of the one the expansion made, and
+ * which parameter it is a reader could only guess at by its name.
  */
-public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
+public record SuppliedRules(Map<BindingOwner, Handed> byExpansion,
+                            Map<BindingId, BindingId> lambdaParameters) {
 
     /** Nothing recorded, which is what a body handing no rule to anything comes to. */
-    public static final SuppliedRules NONE = new SuppliedRules(Map.of());
+    public static final SuppliedRules NONE = new SuppliedRules(Map.of(), Map.of());
 
     public SuppliedRules {
         byExpansion = Map.copyOf(byExpansion);
+        lambdaParameters = Map.copyOf(lambdaParameters);
     }
-
-    /** What one copy was handed, by what it is a copy of. */
-    public sealed interface Handed {}
 
     /**
      * What one copy of a declaration was handed.
@@ -43,30 +47,18 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
      * finds whichever copy spells one that way, which is the innermost one as often as the right
      * one.
      */
-    public record ToADeclaration(souther.compiler.types.ReachName.Declaration declaration,
-                                 Map<String, RuleIdentity> rules) implements Handed {
+    public record Handed(souther.compiler.types.ReachName.Declaration declaration,
+                         Map<String, RuleIdentity> rules) {
 
-        public ToADeclaration {
+        public Handed {
             rules = Map.copyOf(rules);
-        }
-    }
-
-    /**
-     * That a copy is one of {@code lambda}, and which of its parameters it {@code binds}: the copy
-     * opens with a binding of each, whose type says what arrived there. A function handed to any
-     * other stands in the copy where the parameter was read.
-     */
-    public record ToALambda(RuleOrigin lambda, Set<String> binds) implements Handed {
-
-        public ToALambda {
-            binds = Set.copyOf(binds);
         }
     }
 
     /** What {@code expansion} was handed at {@code parameter}, or null where it was handed none. */
     public RuleIdentity at(BindingOwner expansion, String parameter) {
-        return byExpansion.get(expansion) instanceof ToADeclaration handed
-                ? handed.rules().get(parameter) : null;
+        Handed handed = byExpansion.get(expansion);
+        return handed == null ? null : handed.rules().get(parameter);
     }
 
     /** Which declaration {@code expansion} is a copy of, or null where nothing here says.
@@ -74,21 +66,21 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
      *  {@link DecisionSource.Supplied#declaration} is, so the two are compared as identities and
      *  not as two spellings that happen to agree. */
     public souther.compiler.types.ReachName.Declaration declarationOf(BindingOwner expansion) {
-        return byExpansion.get(expansion) instanceof ToADeclaration handed
-                ? handed.declaration() : null;
+        Handed handed = byExpansion.get(expansion);
+        return handed == null ? null : handed.declaration();
     }
 
-    /** What {@code expansion} says where it is a copy of {@code lambda}, or null where it is a copy
-     *  of anything else. */
-    public ToALambda copyOf(RuleOrigin lambda, BindingOwner expansion) {
-        return (byExpansion.get(expansion) instanceof ToALambda copy
-                && copy.lambda().equals(lambda)) ? copy : null;
+    /** The binding the source wrote for the one {@code binding} is a copy of, where that is a
+     *  parameter of a lambda, and {@code binding} itself where nothing here says it is a copy. */
+    public BindingId asWritten(BindingId binding) {
+        return lambdaParameters.getOrDefault(binding, binding);
     }
 
     /** What is being built while a body is read. */
     public static final class Builder {
 
         private final Map<BindingOwner, Handed> byExpansion = new LinkedHashMap<>();
+        private final Map<BindingId, BindingId> lambdaParameters = new LinkedHashMap<>();
 
         /** Says that {@code expansion} is a copy of {@code declaration} and was handed {@code rule}
          *  at {@code parameter}. */
@@ -96,16 +88,26 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
                            String parameter, RuleIdentity rule) {
             Map<String, RuleIdentity> rules = new LinkedHashMap<>();
             rules.put(parameter, rule);
-            if (byExpansion.get(expansion) instanceof ToADeclaration already) {
+            Handed already = byExpansion.get(expansion);
+            if (already != null) {
                 rules.putAll(already.rules());
             }
-            byExpansion.put(expansion, new ToADeclaration(declaration, rules));
+            byExpansion.put(expansion, new Handed(declaration, rules));
         }
 
-        /** Says that {@code expansion} is a copy of {@code lambda} that {@code binds} those of its
-         *  parameters. */
-        public void copies(BindingOwner expansion, RuleOrigin lambda, Set<String> binds) {
-            byExpansion.put(expansion, new ToALambda(lambda, binds));
+        /** Says that {@code made} is the binding of a copy for {@code parameter}, one of a
+         *  lambda's: as the source wrote it, or as an earlier copy bound it. */
+        public void binds(BindingId made, BindingId parameter) {
+            lambdaParameters.put(made, lambdaParameters.getOrDefault(parameter, parameter));
+        }
+
+        /** The same, where {@code from} is a copy's binding for one, and nothing where it is any
+         *  other binding. */
+        public void moved(BindingId from, BindingId to) {
+            BindingId parameter = lambdaParameters.get(from);
+            if (parameter != null) {
+                lambdaParameters.put(to, parameter);
+            }
         }
 
         /**
@@ -124,8 +126,14 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
             }
         }
 
+        /** Says all {@code of} does. */
+        public void and(SuppliedRules of) {
+            byExpansion.putAll(of.byExpansion());
+            lambdaParameters.putAll(of.lambdaParameters());
+        }
+
         public SuppliedRules built() {
-            return byExpansion.isEmpty() ? NONE : new SuppliedRules(byExpansion);
+            return new SuppliedRules(byExpansion, lambdaParameters);
         }
     }
 

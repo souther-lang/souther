@@ -1,6 +1,6 @@
 package souther.compiler.coverage;
 
-import souther.compiler.types.RuleOrigin;
+import souther.compiler.types.BindingId;
 
 import java.util.Set;
 
@@ -14,7 +14,7 @@ import java.util.Set;
  * <p>A declaration's fork either rests on one or more of the rules it was handed or it does not, and
  * both are things this reading establishes. It may rest on a parameter of a lambda in the body too,
  * and what one of those is handed is no declaration's to say: which they are is said here
- * ({@link #lambdas}), and whether what arrived there is a rule is asked where its type is.
+ * ({@link #lambdaParameters}), and whether what arrived there is a rule is asked where its type is.
  *
  * <p>Rests on, and not applies: a fork can test what another helper answered out of a rule without
  * applying the rule itself, and a reading that asked the narrower question called that fork the
@@ -25,20 +25,18 @@ import java.util.Set;
 public sealed interface DecisionSource {
 
     /**
-     * The parameters of lambdas the fork stands in that it rests on. Whoever applies such a lambda
-     * decides wherever one of them carries a function, and each application may hand it another.
+     * The parameters of lambdas the fork stands in that it rests on, each the binding the source
+     * wrote. Whoever applies such a lambda decides wherever one of them carries a function, and each
+     * application may hand it another.
      */
-    Set<LambdaParameter> lambdas();
-
-    /** The parameter {@code name} of the lambda {@code lambda} is. */
-    record LambdaParameter(RuleOrigin lambda, String name) {}
+    Set<BindingId> lambdaParameters();
 
     /** No parameter of the declaration decides: what it is given is what its rule reads and not the
      *  rule. */
-    record Own(Set<LambdaParameter> lambdas) implements DecisionSource {
+    record Own(Set<BindingId> lambdaParameters) implements DecisionSource {
 
         public Own {
-            lambdas = Set.copyOf(lambdas);
+            lambdaParameters = Set.copyOf(lambdaParameters);
         }
     }
 
@@ -76,11 +74,11 @@ public sealed interface DecisionSource {
     record Supplied(souther.compiler.types.ReachName.Declaration declaration,
                     java.util.List<String> parameters,
                     boolean byTheirVerdict,
-                    Set<LambdaParameter> lambdas) implements DecisionSource {
+                    Set<BindingId> lambdaParameters) implements DecisionSource {
 
         public Supplied {
             parameters = java.util.List.copyOf(parameters);
-            lambdas = Set.copyOf(lambdas);
+            lambdaParameters = Set.copyOf(lambdaParameters);
             if (parameters.size() != Set.copyOf(parameters).size()) {
                 throw new IllegalArgumentException(
                         "a parameter is named once: " + parameters);
