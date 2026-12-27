@@ -105,23 +105,20 @@ final class SignatureApplication {
         return decided;
     }
 
-    /** What the functions given are weighed with. */
-    FunctionsGiven.Decisions decisions() {
-        return decided.with(enclosing);
+    /** What the functions given are weighed with, in a body whose functions take what
+     *  {@code functions} settles, null being none. */
+    FunctionsGiven.Decisions decisions(OneTypeForABinding functions) {
+        return decided.with(enclosing, functions);
     }
 
     /**
-     * Settles what the application says of its variables before any function argument is typed.
+     * Settles what the application says of its variables before any function argument is typed: what
+     * the value arguments state, all of them together ({@link OneTypeForAVariable}). A variable
+     * written at several of them is decided by all, whichever is written first.
      *
-     * <ol>
-     *   <li>What the context expects of the result, where the signature takes a function at all. A
-     *       variable a function parameter mentions has to be decided before that function is typed,
-     *       and where no argument decides it the position the call stands in is the only thing that
-     *       does.</li>
-     *   <li>What the value arguments state, all of them together ({@link OneTypeForAVariable}). A
-     *       variable written at several of them is decided by all, whichever is written first; one
-     *       the context decided stays at that, and says what it left open.</li>
-     * </ol>
+     * <p>Where the signature takes a function, what the position the application stands in takes is
+     * kept beside that, for a variable the functions grow or the values leave open
+     * ({@link FunctionsGiven}).
      *
      * <p>Whether each argument fits is not said here: that is required of each once the application
      * is settled, by whoever has the argument in hand.
@@ -132,8 +129,9 @@ final class SignatureApplication {
      */
     void settleByValues(Type expected, IntFunction<Type> stated) {
         List<Type> params = signature.params();
-        if (params.stream().anyMatch(Type.FnOf.class::isInstance)) {
-            expect(expected);
+        if (expected != null && params.stream().anyMatch(Type.FnOf.class::isInstance)) {
+            decided.standsWhereTaken(signature.result(), expected, enclosing.kinds(),
+                    enclosing.sums());
         }
         // Each value argument is asked once, here, in the order it is written: typing one can decide
         // a variable of the application it stands in, so a second reading is a second answer.
@@ -165,6 +163,12 @@ final class SignatureApplication {
     /** {@code declared} with what is decided written into it, what is not left standing. */
     Type at(Type declared) {
         return decided.zonk(declared);
+    }
+
+    /** {@code declared} as the position the application stands in has it be, and as it was decided
+     *  where that says nothing. */
+    Type whereItStands(Type declared) {
+        return decided.whereTaken(declared);
     }
 
     /** What the application takes each argument as. */

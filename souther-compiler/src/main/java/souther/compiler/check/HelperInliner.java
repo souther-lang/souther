@@ -51,6 +51,7 @@ import java.util.OptionalInt;
 import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -1999,7 +2000,8 @@ public final class HelperInliner {
         // stamp says that is what it is doing, so nothing downstream reads the call as the place the
         // code is written.
         DeclaringCode declaring = whereTheBodyIs(call, helper);
-        Copy copy = new Copy(helper.writtenBody(), ours, supplied);
+        Copy copy = new Copy(helper.writtenBody(), ours, supplied,
+                writing.scopedLambdas()::containsKey);
         // What was proved of the bindings this body has, said again of the ones the copy gives them.
         // The body being copied is one already expanded — a lambda registered here is registered
         // with its calls spliced in — so the operation that proved anything of it is gone from what
@@ -2885,7 +2887,8 @@ public final class HelperInliner {
         ExpansionSite site = siteOf(at, call);
         BindingOwner mine = new BindingOwner.Expansion(writing.enclosing(), applied, at);
         Hir.Expr written = value.definition().writtenBody();
-        Copy copy = new Copy(written, new Hir.Binders(mine), supplied);
+        Copy copy = new Copy(written, new Hir.Binders(mine), supplied,
+                writing.scopedLambdas()::containsKey);
         provenance.carriedAcross(copy.renaming());
         Renaming renaming = new Renaming(Map.of(), copy, null, null);
         Hir.Expr body = insideThisCopy(mine,
@@ -3717,6 +3720,9 @@ public final class HelperInliner {
         /** Which owner in the body being copied became which here. */
         private final Map<BindingOwner, BindingOwner> owners = new HashMap<>();
 
+        /** The expansions standing in it, each here before any that stands inside it. */
+        private final Set<BindingOwner> applications = new HashSet<>();
+
         /** The minter for each of those, so a copy's bindings are numbered among that copy's. */
         private final Map<BindingOwner, Hir.Binders> minters = new HashMap<>();
 
@@ -3738,20 +3744,36 @@ public final class HelperInliner {
          *                expansion has already written its arguments from it, and the body's direct
          *                bindings are numbered after those rather than over them
          */
-        private Copy(Hir.Expr body, Hir.Binders binders, SuppliedRules.Builder supplied) {
+        private Copy(Hir.Expr body, Hir.Binders binders, SuppliedRules.Builder supplied,
+                     Predicate<BindingId> inScope) {
             this.supplied = supplied;
+            this.inScope = inScope;
             this.root = binders.owner();
             minters.put(root, binders);
-            eachBinder(body, binder ->
-                    mine.put(binder.id(),
-                            mintedFor(binder.id().owner()).binder(binder.name(), binder.pos())
-                                    .id()));
+            eachBinder(body, binder -> minted(binder.id(), binder.name(), binder.pos()),
+                    expansion -> {
+                        applications.add(expansion.application());
+                        ownerOf(expansion.application());
+                    });
+        }
+
+        /** This copy's binding for {@code original}, one the body has. */
+        private BindingId minted(BindingId original, String name, SourcePos pos) {
+            BindingId here = mine.get(original);
+            if (here == null) {
+                here = mintedFor(original.owner()).binder(name, pos).id();
+                mine.put(original, here);
+            }
+            return here;
         }
 
         private final BindingOwner root;
 
         /** Which rules each expansion was handed, which an expansion moved here carries with it. */
         private final SuppliedRules.Builder supplied;
+
+        /** Whether a binding holds a lambda in scope where the copy is written. */
+        private final Predicate<BindingId> inScope;
 
         /**
          * This copy's owner for one the body has.
@@ -3764,7 +3786,8 @@ public final class HelperInliner {
          * to becomes this copy's root; an expansion written under that becomes the same expansion
          * under what its own owner became. So a helper whose calls were spliced in before it was
          * reached keeps the tree of copies it holds, one deeper, rather than having all of it land
-         * in one place.
+         * in one place. What an expansion applied goes with it where that is a function the body
+         * binds, so the uses of one copy's function are not taken for another's.
          */
         BindingOwner ownerOf(BindingOwner original) {
             BindingOwner moved = owners.get(original);
@@ -3774,7 +3797,8 @@ public final class HelperInliner {
             BindingOwner made = switch (original) {
                 case BindingOwner.Expansion it -> {
                     BindingOwner.Expansion under =
-                            new BindingOwner.Expansion(ownerOf(it.within()), it.expanded(), it.at());
+                            new BindingOwner.Expansion(ownerOf(it.within()), applied(it.expanded()),
+                                    it.at());
                     supplied.moved(it, under);
                     yield under;
                 }
@@ -3788,6 +3812,37 @@ public final class HelperInliner {
             };
             owners.put(original, made);
             return made;
+        }
+
+        /** What an expansion in the body applied, here. A function every read of which was expanded
+         *  leaves no binder in the body, so the body does not say whether it bound one. One bound
+         *  outside is in scope where the copy is written, and one the body bound no longer is. */
+        private ValueName applied(ValueName expanded) {
+            return expanded instanceof ValueName.Local local && !inScope.test(local.id())
+                    ? new ValueName.Local(local.name(), minted(local.id(), local.name(), null))
+                    : expanded;
+        }
+
+        /**
+         * The same, for a type an expansion in the body was written against. A variable belongs to
+         * the application that decides it, so one of an expansion that is copied is the copy's, and
+         * two copies decide it separately. One of an application the body stands in is no part of
+         * the body and is left as it is.
+         */
+        Hir.RetType of(Hir.RetType declared) {
+            if (declared == null) {
+                return null;
+            }
+            Type type = TypeOps.resolveParamType(declared);
+            Type here = of(type);
+            return here.equals(type) ? declared : Hir.RetType.of(here, declared.pos());
+        }
+
+        private Type of(Type type) {
+            return type instanceof Type.MetaVar variable
+                    && applications.contains(variable.application())
+                    ? new Type.MetaVar(ownerOf(variable.application()), variable.spelling())
+                    : Type.mapChildren(type, this::of);
         }
 
         /** The minter for what {@code original} became, one per owner so that two copies of one
@@ -3913,13 +3968,15 @@ public final class HelperInliner {
     }
 
     /**
-     * Every binder written inside {@code e}, itself included where {@code e} is one.
+     * Every binder written inside {@code e}, itself included where {@code e} is one, and every
+     * expansion standing in it, each before what it holds.
      *
      * <p>The node kinds that introduce a binding are named here and nowhere else in this pass, so a
      * kind added later is added once. The walk into the children is {@link Hir#forEachChild}, which
      * is exhaustive over the expression kinds, so a new one cannot be missed.
      */
-    private static void eachBinder(Hir.Expr e, java.util.function.Consumer<Hir.Binder> f) {
+    private static void eachBinder(Hir.Expr e, java.util.function.Consumer<Hir.Binder> f,
+                                   java.util.function.Consumer<Hir.Expansion> expansions) {
         switch (e) {
             case Hir.LetIn li -> f.accept(li.binder());
             // What was given to a function parameter is walked here although it is not a slot: it is
@@ -3927,8 +3984,9 @@ public final class HelperInliner {
             // copy of this body has to move its binders along with the rest, or the copy would name
             // a binding that stayed behind.
             case Hir.Expansion ex -> {
+                expansions.accept(ex);
                 ex.bound().forEach(b -> f.accept(b.binder()));
-                ex.given().forEach(g -> eachBinder(g.value(), f));
+                ex.given().forEach(g -> eachBinder(g.value(), f, expansions));
             }
             case Hir.Block b -> b.params().forEach(f);
             case Hir.IfConstructed ic -> f.accept(ic.binder());
@@ -3941,7 +3999,7 @@ public final class HelperInliner {
             }
             default -> { }
         }
-        forEachChild(e, child -> eachBinder(child, f));
+        forEachChild(e, child -> eachBinder(child, f, expansions));
     }
 
     /**
@@ -4036,25 +4094,27 @@ public final class HelperInliner {
                 yield new Hir.LetIn(renaming.copy().of(li.binder()), value, li.declaredType(), li.annotated(),
                         li.opens(), body, renaming.at(li.pos()), renaming.over(li.region()));
             }
-            // A body already expanded once, being copied into another caller. The signature comes
-            // along as it stands: what its variables stand for is settled while each copy is typed,
-            // from that copy's own arguments, so two copies decide separately without the variables
-            // having to be minted again here.
+            // A body already expanded once, being copied into another caller.
             case Hir.Expansion ex -> {
+                // What this copy of the expansion wrote, from the one place an owner is moved. Kept
+                // as it was, the two copies of one already-expanded body would say they wrote into
+                // the same place while their bindings had gone to two. The variables of its
+                // signature go with it, so each copy decides them from its own arguments.
+                Copy copy = renaming.copy();
                 List<Hir.Bound> bound = new ArrayList<>();
                 for (Hir.Bound b : ex.bound()) {
-                    bound.add(b.with(renaming.copy().of(b.binder()), rename(b.value(), renaming)));
+                    bound.add(new Hir.Bound(copy.of(b.binder()), copy.of(b.declaredType()),
+                            rename(b.value(), renaming), b.argument(), b.handover()));
                 }
                 List<Hir.Given> given = new ArrayList<>();
                 for (Hir.Given g : ex.given()) {
-                    given.add(g.with(rename(g.value(), renaming)));
+                    given.add(new Hir.Given(g.handover(), copy.of(g.declaredType()),
+                            rename(g.value(), renaming), g.applied(), copy.of(g.arrivesAs()),
+                            g.argument()));
                 }
-                // What this copy of the expansion wrote, from the one place an owner is moved. Kept
-                // as it was, the two copies of one already-expanded body would say they wrote into
-                // the same place while their bindings had gone to two.
                 yield new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(),
-                        renaming.copy().ownerOf(ex.application()), ex.at(), bound, given,
-                        ex.declaredReturn(), rename(ex.body(), renaming),
+                        copy.ownerOf(ex.application()), ex.at(), bound, given,
+                        copy.of(ex.declaredReturn()), rename(ex.body(), renaming),
                         renaming.at(ex.pos()), renaming.over(ex.region()));
             }
             // A copy of a build is a build of the same value for the same region: which one it is

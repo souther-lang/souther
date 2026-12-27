@@ -112,6 +112,56 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         assertEquals(Set.of("A", "B"), new HashSet<>((Collection<?>) out.get("held")));
     }
 
+    /** A step orders what it is given by the sum the position the fold stands in names, whichever sum
+     *  the fold began with and however the fold is compiled. The two sums place the cases in the
+     *  two orders, so the first of a sorted list says which was taken; and a value answered as one
+     *  and standing as the other is no number of either. */
+    @Test
+    void theSumThePositionNamesIsTheOneAStepReadsAt() throws Exception {
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
+                data Out = { list: S, set: S, isA: Bool }
+
+                behavior run : (r: In) -> Out constructs Out
+
+                let first (a: S): S = a
+                let t (r: In): T = B
+                let run (r) = {
+                    let set: S = Set.fold((acc, x) ->
+                        Option.withDefault(first(acc), List.get(0, List.sort([acc, A]))), t(r), r.st)
+                    let list: S = List.fold((acc, x) ->
+                        Option.withDefault(first(acc), List.get(0, List.sort([acc, A]))), t(r), r.xs)
+                    Out { list = list, set = set, isA = (match set with | A -> true | B -> false) }
+                }
+                """), getClass().getClassLoader());
+
+        Map<?, ?> out = run(loader, Map.of("o", "B", "xs", List.of("B"), "st", List.of("B"),
+                "ts", List.of(), "sa", List.of(), "m", Map.of()));
+
+        assertEquals(Map.of("list", "A", "set", "A", "isA", true), out);
+    }
+
+    /** Two sums of the same cases count them in two orders, so a value made as one and standing as
+     *  the other is no one number, and a body deciding by it is read as any other. */
+    @Test
+    void aValueOfOneSumStandingAsAnotherIsDecidedBy() {
+        assertDoesNotThrow(() -> Compiler.compile("""
+                module demo
+
+                data A
+                data B
+                data S = A | B
+                data T = B | A
+                data In = { s: S, st: Set<Int> }
+                data Out = { v: Bool }
+
+                behavior run : (r: In) -> Out constructs Out
+
+                let same (x: S): S = x
+                let folded (r: In): T = Set.fold((acc, n) -> same(acc), r.s, r.st)
+                let run (r) = Out { v = (match folded(r) with | A -> true | B -> false) }
+                """));
+    }
+
     /** What a function accumulates is known only when it answers no more than it is told: over a pair
      *  it moves along, each reading grows one of the two. */
     @Test
@@ -185,6 +235,42 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 """));
     }
 
+    /** Trying a function at one sum leaves nothing for the next, so the order two sums are declared
+     *  in is not the one that would do. */
+    @Test
+    void theOrderSumsAreDeclaredInDecidesNothing() {
+        for (String sums : List.of("data S = A | B | C\ndata T = A | B | D\n",
+                "data T = A | B | D\ndata S = A | B | C\n")) {
+            String fold = """
+                    module demo
+
+                    data A
+                    data B
+                    data C
+                    data D
+                    %slet f (ns: Set<Int>)%s = Set.fold((a, n) -> B, A, ns)
+                    """;
+            assertDoesNotThrow(() -> Compiler.compile(fold.formatted(sums, ": S")), sums);
+            assertDoesNotThrow(() -> Compiler.compile(fold.formatted(sums, ": T")), sums);
+            assertThrows(CompileException.class,
+                    () -> Compiler.compile(fold.formatted(sums, "")), sums);
+        }
+    }
+
+    /** What a function declares it takes is said however the function is written, and a value of the
+     *  application is held to it. */
+    @Test
+    void aDeclaredFunctionSaysWhatItTakesHoweverItIsWritten() {
+        for (String given : List.of("ints", "if c then ints else ints", "p",
+                "if c then p else p")) {
+            assertEquals("E1812", refused("""
+                    let ints (x: List<Int>): Bool = true
+                    let f (c: Bool, p: (List<Int>) -> Bool): List<List<String>> =
+                        List.filter(%s, [[]])
+                    """.formatted(given)).diagnostic().code(), given);
+        }
+    }
+
     @Test
     void aFunctionOfAnotherNumberOfParametersIsRefused() {
         for (String given : List.of("List.filter(p, [1])", "List.filter((if c then p else p), [1])",
@@ -216,6 +302,13 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 "Set.fold((acc, x) -> t, s, st)")) {
             assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = List.sort([" + fold
                     + "])\n").diagnostic().code(), fold);
+        }
+        for (String fold : List.of("List.fold((acc, n) -> %s, s, [1])",
+                "Set.fold((acc, x) -> %s, s, st)", "List.foldRight((n, acc) -> %s, s, [1])",
+                "Map.updateIfPresent(\"k\", acc -> %s, Map.insert(\"k\", s, Map.empty))")) {
+            assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = " + fold.formatted(
+                    "if List.length(List.sort([acc])) == 1 then t else t") + "\n")
+                    .diagnostic().code(), fold);
         }
         for (String uses : List.of("(sorted(s), sorted(t))", "(sorted(t), sorted(s))")) {
             assertEquals("E1816", refused("""

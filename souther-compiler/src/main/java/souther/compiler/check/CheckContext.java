@@ -36,8 +36,8 @@ import java.util.Map;
  * those. A reading with a compilation at hand is handed one; a reading that has none says so with
  * {@link ReachedValueLocations#NOT_HELD} where it builds this.
  *
- * <p>{@code functions} is what the functions bound in the body being read take, and null where what
- * is read is no whole body.
+ * <p>{@code functions} is what the functions bound in the body being read take, and null where no
+ * body is being read yet.
  */
 public record CheckContext(Symbols symbols, DeclarationAccess declarations,
                            ReachedValueLocations reachedLocations,

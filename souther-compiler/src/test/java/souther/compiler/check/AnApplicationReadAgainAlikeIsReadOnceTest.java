@@ -1,0 +1,117 @@
+package souther.compiler.check;
+
+import souther.compiler.Compiler;
+import souther.compiler.DefaultStdlib;
+import souther.compiler.ast.Hir;
+import souther.compiler.core.Core;
+import souther.compiler.diag.SourcePos;
+import souther.compiler.types.ApplicationOrigin;
+import souther.compiler.types.BindingId;
+import souther.compiler.types.BindingOwner;
+import souther.compiler.types.ReachName;
+import souther.compiler.types.SourceConstruct;
+import souther.compiler.types.SourceConstructOrigin;
+import souther.compiler.types.SourceReferenceOrigin;
+import souther.compiler.types.Type;
+import souther.compiler.types.ValueName;
+import souther.compiler.types.WrittenOwner;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+/**
+ * An application met again in the reading of one body is what it was read as before, where nothing
+ * its answer is read off has changed, and is worked out anew where something has.
+ */
+class AnApplicationReadAgainAlikeIsReadOnceTest {
+
+    private static final SourcePos POS = new SourcePos(1, 1);
+    private static final BindingOwner BODY = new BindingOwner.OfValue("m", "f");
+    private static final BindingId ARGUMENT = new BindingId(BODY, 0);
+    private static final BindingId FUNCTION = new BindingId(BODY, 1);
+
+    /** {@code Bool.not(x)}, {@code x} being what {@link #ARGUMENT} binds. */
+    private static final Hir.Expr APPLICATION = Hir.Apply.synthetic("Bool.not",
+            new ReachName.OfLibrary(ValueName.Stdlib.operation("Bool", "not")),
+            new SourceReferenceOrigin(new WrittenOwner.Body("m", "f"), 0),
+            new ApplicationOrigin.Written(SourceConstructOrigin.written(
+                    new WrittenOwner.Body("m", "f"), 0, SourceConstruct.CALL)),
+            List.of(Hir.Var.respelled("x", new ReachName.InScope(
+                    new ValueName.Local("x", ARGUMENT)), null, POS, null)), POS, null);
+
+    private final OneTypeForABinding functions =
+            new OneTypeForABinding(DeclarationKinds.NONE, SumCases.NONE);
+    private final CheckContext ctx = CheckContext.of(Symbols.none(DefaultStdlib.get()),
+            PublishedDeclarations.NONE, DeclarationKinds.NONE).settling(functions);
+    private int readings;
+
+    private void read(Type argument, Type given) {
+        Scope env = Scope.of(Map.of(ARGUMENT, new Scope.Binding("x", argument)));
+        ApplicationsRead.of(APPLICATION, env, ctx, null, () -> {
+            readings++;
+            if (given != null) {
+                functions.given(FUNCTION, 0, given);
+            }
+            return new Core.Bool(true, Type.BOOL, POS);
+        });
+    }
+
+    @Test
+    void itIsReadOnceForEachTypeItsNamesStandFor() {
+        read(Type.BOOL, null);
+        read(Type.BOOL, null);
+        assertEquals(1, readings);
+
+        read(Type.INT, null);
+        read(Type.BOOL, null);
+        assertEquals(2, readings);
+    }
+
+    /** And what it said of a function is said again, where that was put back in between. */
+    @Test
+    void itIsReadOnceForAllThatIsKnownOfAFunctionItAskedOf() {
+        Runnable unread = functions.mark();
+        read(Type.BOOL, Type.INT);
+        unread.run();
+        assertEquals(List.of(Type.NEVER), functions.takes(FUNCTION, 1));
+        unread.run();
+
+        read(Type.BOOL, Type.INT);
+        assertEquals(1, readings);
+        assertEquals(List.of(Type.INT), functions.takes(FUNCTION, 1));
+
+        unread.run();
+        functions.given(FUNCTION, 0, Type.STRING);
+        read(Type.BOOL, Type.INT);
+        assertEquals(2, readings, "the function was known to take something else");
+    }
+
+    /** Each step is read at what its position names, at the case it is given and at each sum of that
+     *  before it is known what it takes. Were the one inside it read anew each time, eleven of them
+     *  would be read more often than anything waits for. */
+    @Test
+    void oneStandingInAnotherIsNotReadManyTimesAsOftenAtEachLevel() {
+        String step = "s";
+        for (int level = 0; level < 11; level++) {
+            step = "List.fold((a%d, n%d) -> { let u%d: W = %s\n match a%d with | A -> B | B -> A }, A, [1])"
+                    .formatted(level, level, level, step, level);
+        }
+        String model = """
+                module demo
+                data A
+                data B
+                data C
+                data S = A | B
+                data T = B | A
+                data W = A | B | C
+                let f (s: S, t: T): W = %s
+                """.formatted(step);
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> Compiler.compile(model));
+    }
+}

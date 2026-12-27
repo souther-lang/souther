@@ -12,7 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * What one application of a signature has decided about the variables it left open.
@@ -31,8 +34,18 @@ final class Substitution {
 
     private final Map<Type.MetaVar, Type> decided = new LinkedHashMap<>();
     private final Map<Type.MetaVar, WhatIsSaidOfAVariable> said = new LinkedHashMap<>();
+    /** What the position this application stands in takes each of its variables as. */
+    private final Map<Type.MetaVar, Type> expected = new LinkedHashMap<>();
+    /** Whether the functions given do not hold at what that position says. */
+    private boolean namesNothing;
+    /** What each accumulated variable was where each application handing it on began. */
+    private final Map<Type.MetaVar, Map<BindingOwner, Type>> handed = new HashMap<>();
+    /** One for every application standing inside the outermost, since reading one writes to those
+     *  around it. */
+    private final WrittenOver writtenOver;
     private final BindingOwner mine;
     private final Substitution enclosing;
+    private long asked;
 
     /** The decisions of one application, and of the applications it stands inside. A variable
      * belongs to the application that instantiated it, so a reading of one this expansion did not
@@ -40,10 +53,33 @@ final class Substitution {
     Substitution(BindingOwner mine, Substitution enclosing) {
         this.mine = mine;
         this.enclosing = enclosing;
+        this.writtenOver = enclosing == null ? new WrittenOver() : enclosing.writtenOver;
     }
 
     Substitution() {
         this(null, null);
+    }
+
+    /** Every write to what is decided is made here. */
+    private <K, V> void write(Map<K, V> in, K key, V now) {
+        writtenOver.write(in, key, now);
+    }
+
+    /** What puts everything decided back as it is now, here and in every application this one stands
+     *  inside. A reading that is tried, or that fails, decides nothing. */
+    Runnable mark() {
+        return writtenOver.mark();
+    }
+
+    /** What puts back as it is now all that reading a part of a body leaves behind: what is decided
+     *  in the applications {@code around} it and what {@code functions} settles, null being none. */
+    static Runnable markTheBody(Substitution around, OneTypeForABinding functions) {
+        Runnable decided = around == null ? () -> { } : around.mark();
+        Runnable settled = functions == null ? () -> { } : functions.mark();
+        return () -> {
+            decided.run();
+            settled.run();
+        };
     }
 
     /** How many applications one standing inside those {@code around} is of stands inside. */
@@ -60,12 +96,27 @@ final class Substitution {
         if (mine == null || m.application().equals(mine) || enclosing == null) {
             return this;
         }
+        enclosing.asked++;
         return enclosing.owning(m);
     }
 
     private Type at(Type.MetaVar m) {
         Type here = decided.get(m);
-        return here != null || enclosing == null ? here : enclosing.at(m);
+        if (here != null || enclosing == null || m.application().equals(mine)) {
+            return here;
+        }
+        enclosing.asked++;
+        return enclosing.at(m);
+    }
+
+    /** How often an application standing inside this one asked something of it or of one it stands
+     *  inside. A reading that adds nothing to that is the same whatever is decided here. */
+    long askedFromInside() {
+        long all = 0;
+        for (Substitution each = this; each != null; each = each.enclosing) {
+            all += each.asked;
+        }
+        return all;
     }
 
     /**
@@ -152,8 +203,8 @@ final class Substitution {
                 addVariables(declared.get(i), unread);
                 for (Type.MetaVar variable : unread) {
                     Substitution owner = owning(variable);
-                    owner.decided.remove(variable);
-                    owner.said.remove(variable);
+                    write(owner.decided, variable, null);
+                    write(owner.said, variable, null);
                 }
             }
         }
@@ -183,28 +234,120 @@ final class Substitution {
     }
 
     /**
-     * Has each variable of {@code declared} be what {@code expected}, which is what the position the
-     * application stands in takes, says of it ({@link WhatIsSaidOfAVariable#expectedAs}). Asked
-     * before anything is given. What does not go with {@code declared} says nothing of any of them,
-     * and neither does a position of it that is still open: the reading is tried, and only one that
-     * goes is kept.
+     * Has each variable of {@code declared} be what {@code position}, which is what the position the
+     * application stands in takes, says of it. Asked before anything is given, by a reader that is
+     * given nothing after it but what goes with that.
      */
-    void expect(Type declared, Type expected, DeclarationKinds kinds, SumCases sums) {
+    void expect(Type declared, Type position, DeclarationKinds kinds, SumCases sums) {
+        standsWhereTaken(declared, position, kinds, sums);
+        List.copyOf(expected.keySet()).forEach(m -> name(m, kinds, sums));
+    }
+
+    /**
+     * Says that the position the application stands in takes {@code declared} as {@code position},
+     * which decides nothing until a variable is {@linkplain #name named} by it. What does not go
+     * with {@code declared} says nothing of any variable in it, and neither does a position of it
+     * that is still open: the reading is tried, and only one that goes is kept. A variable of an
+     * application around this one is not this position's to say.
+     */
+    void standsWhereTaken(Type declared, Type position, DeclarationKinds kinds, SumCases sums) {
         Substitution tried = new Substitution();
-        Type position = zonk(expected);
-        if (tried.decide(declared, position, kinds, sums) instanceof Fit.Disagrees
-                || tried.hold(declared, position, kinds, sums) instanceof Fit.Disagrees) {
+        Type taken = zonk(position);
+        if (tried.decide(declared, taken, kinds, sums) instanceof Fit.Disagrees
+                || tried.hold(declared, taken, kinds, sums) instanceof Fit.Disagrees) {
             return;
         }
         Set<Type.MetaVar> variables = new LinkedHashSet<>();
         addVariables(declared, variables);
         for (Type.MetaVar m : variables) {
-            if (tried.at(m) != null && !tried.open(m)) {
-                Type at = tried.zonk(m);
-                said.put(m, WhatIsSaidOfAVariable.expectedAs(at));
-                decided.put(m, at);
+            if (owning(m) == this && tried.at(m) != null && !tried.open(m)) {
+                write(expected, m, tried.zonk(m));
             }
         }
+    }
+
+    /** Has the position the application stands in name {@code variable}
+     *  ({@link WhatIsSaidOfAVariable#named}), and answers whether that moved it. */
+    boolean name(Type variable, DeclarationKinds kinds, SumCases sums) {
+        if (!(variable instanceof Type.MetaVar m) || !expected.containsKey(m)
+                || (at(m) != null && open(m))) {
+            return false;
+        }
+        Type before = at(m);
+        say(m, saidOf(m).named(kinds, sums));
+        return !Objects.equals(at(m), before);
+    }
+
+    /** Has the position the application stands in say nothing of any variable: the functions given
+     *  do not hold at what it says. */
+    private void nameNothing() {
+        namesNothing = true;
+        writtenOver.wrote(() -> namesNothing = false);
+    }
+
+    /** {@code declared} with what the position the application stands in takes each variable as
+     *  written into it, whatever is decided of that one, and what is decided of any other. */
+    Type whereTaken(Type declared) {
+        return zonk(TypeOps.substituteMetas(declared, expected));
+    }
+
+    /**
+     * What the body answering {@code declared} is told it answers, the application standing where
+     * {@code position} is taken: what is decided, and what that position says of what is not. Where
+     * that leaves something open, all that the position takes, or null where it says nothing.
+     */
+    Type told(Type declared, Type position) {
+        Type at = zonk(declared);
+        Type told = namesNothing ? at : TypeOps.substituteMetas(at, expected);
+        return !open(told) ? told : namesNothing ? null : position;
+    }
+
+    /** What has been said of {@code m}, which is this application's. */
+    private WhatIsSaidOfAVariable saidOf(Type.MetaVar m) {
+        WhatIsSaidOfAVariable so = said.get(m);
+        Type held = at(m);
+        return so != null ? so : WhatIsSaidOfAVariable.standingAt(
+                held == null ? null : zonk(held), expected.get(m));
+    }
+
+    private void say(Type.MetaVar m, WhatIsSaidOfAVariable now) {
+        write(said, m, now);
+        if (now.type() != null) {
+            write(decided, m, now.type());
+        }
+    }
+
+    /** Everything said of {@code variable}, which is this application's. The type it comes to does
+     *  not say what decided it, so this is what another reading of the application begins with. */
+    WhatIsSaidOfAVariable allSaidOf(Type.MetaVar variable) {
+        return saidOf(variable);
+    }
+
+    /** Has {@code variable}, which is this application's, begin with {@code said}. */
+    void beginWith(Type.MetaVar variable, WhatIsSaidOfAVariable said) {
+        say(variable, said);
+    }
+
+    /** Says that {@code application} hands on what {@code variable} is now, to what answers it. */
+    void handedBy(BindingOwner application, Type variable) {
+        if (variable instanceof Type.MetaVar m) {
+            Substitution owner = owning(m);
+            Map<BindingOwner, Type> now = new HashMap<>(owner.handed.getOrDefault(m, Map.of()));
+            now.put(application, zonk(m));
+            write(owner.handed, m, now);
+        }
+    }
+
+    /** Whether an application handed on any variable of this one. */
+    boolean handedOnAny() {
+        return !handed.isEmpty();
+    }
+
+    /** Whether an application last handed {@code variable} on when it was not all it is. */
+    boolean handedAtLess(Type variable) {
+        Type now = zonk(variable);
+        return variable instanceof Type.MetaVar m && owning(m).handed.getOrDefault(m, Map.of())
+                .values().stream().anyMatch(at -> !at.equals(now));
     }
 
     private static void addVariables(Type t, Set<Type.MetaVar> to) {
@@ -240,10 +383,7 @@ final class Substitution {
             weighed.forEach(reading -> read(zonk(held), reading, within));
             within.forEach((variable, said) -> settle(variable, said, fits, kinds, sums));
         } else if (!weighed.isEmpty()) {
-            WhatIsSaidOfAVariable variable = owner.said.computeIfAbsent(m,
-                    _ -> WhatIsSaidOfAVariable.standingAt(held == null ? null : zonk(held)));
-            variable.weigh(weighed, kinds, sums, fits);
-            owner.decided.put(m, variable.type());
+            owner.say(m, owner.saidOf(m).weigh(weighed, kinds, sums, fits));
         }
         for (Type each : open) {
             Type at = zonk(each);
@@ -254,7 +394,7 @@ final class Substitution {
             // gives the same question.
             if (now.equals(m) || BottomInfer.answersNoValue(now)) {
                 if (!Type.mentions(at, m::equals)) {
-                    owner.decided.put(m, at);
+                    owner.tie(m, at);
                 }
             } else if (open(now) && !now.equals(at)) {
                 // Both are what this one is, so they are one: which was met first decides nothing.
@@ -262,15 +402,45 @@ final class Substitution {
                 read(now, new OneTypeForAVariable.Reading(at, false,
                         readings.getFirst().argument()), tied);
                 tied.forEach((variable, said) -> settle(variable, said, fits, kinds, sums));
+                Type one = zonk(m);
+                Type other = zonk(at);
+                // Where one holds the other they are not one, and what holds both while the
+                // variable inside is nothing is the one that holds the other.
+                if (open(one) && holdsMore(other, one, kinds, sums)
+                        && !Type.mentions(other, m::equals)) {
+                    owner.tie(m, other);
+                }
             }
         }
     }
 
+    /** Has {@code m} stand for {@code open}, which is of variables still open. What was said of it
+     *  before was of nothing, and what it stands for says that. */
+    private void tie(Type.MetaVar m, Type open) {
+        write(decided, m, open);
+        write(said, m, null);
+    }
+
+    /** Whether {@code more} takes {@code less} and not the other way, what is open being nothing. */
+    private boolean holdsMore(Type more, Type less, DeclarationKinds kinds, SumCases sums) {
+        Type most = toBottom(more);
+        Type least = toBottom(less);
+        return TypeOps.assignable(least, most, kinds, sums)
+                && !TypeOps.assignable(most, least, kinds, sums);
+    }
+
     /**
      * Decides {@code variable} by what the functions given it answer it by
-     * ({@link WhatIsSaidOfAVariable#grow}), answering for each how it goes with the rest.
+     * ({@link WhatIsSaidOfAVariable#grow}), answering for each how it goes with the rest. Of several
+     * sums that take them all it is the narrowest.
      */
     List<Fit> grow(Type variable, List<Type> answers, EnclosingSums enclosing) {
+        return grow(variable, answers, enclosing, enclosing::narrowest);
+    }
+
+    /** The same, {@code which} choosing among the sums that take them all. */
+    private List<Fit> grow(Type variable, List<Type> answers, EnclosingSums enclosing,
+                           Function<List<Type>, Type> which) {
         List<Type> at = answers.stream().map(this::zonk).toList();
         if (!(variable instanceof Type.MetaVar m) || at.stream().anyMatch(this::open)
                 || (owning(m).at(m) != null && open(m))) {
@@ -284,23 +454,18 @@ final class Substitution {
         Type held = owner.at(m);
         if (held instanceof Type.MetaVar same) {
             // The two are one variable, and what was said of it is kept with the other.
-            return grow(same, answers, enclosing);
+            return grow(same, answers, enclosing, which);
         }
-        WhatIsSaidOfAVariable said = owner.said.computeIfAbsent(m,
-                _ -> WhatIsSaidOfAVariable.standingAt(held == null ? null : zonk(held)));
-        said.grow(at, enclosing, fits);
-        if (said.type() != null) {
-            owner.decided.put(m, said.type());
-        }
+        owner.say(m, owner.saidOf(m).grow(at, enclosing, which, fits));
         return List.of(fits);
     }
 
     /**
      * Says that values are bound at what was decided so far. What is read from here on moves
-     * nothing they said, and says what they left open ({@link WhatIsSaidOfAVariable#stand}).
+     * nothing they said, and says what they left open ({@link WhatIsSaidOfAVariable#standing}).
      */
     void stand() {
-        said.values().forEach(WhatIsSaidOfAVariable::stand);
+        Map.copyOf(said).forEach((m, so) -> write(said, m, so.standing()));
     }
 
     /** {@code t} with every variable this has decided written into it. One still open is left
@@ -314,9 +479,55 @@ final class Substitution {
     }
 
     /** What the functions this application is given are weighed with, a case being taken as one of
-     *  {@code enclosing} where it is more than that case. */
-    FunctionsGiven.Decisions with(EnclosingSums enclosing) {
+     *  {@code enclosing} where it is more than that case, in a body whose functions take what
+     *  {@code functions} settles, null being none. */
+    FunctionsGiven.Decisions with(EnclosingSums enclosing, OneTypeForABinding functions) {
         return new FunctionsGiven.Decisions() {
+            @Override
+            public Runnable mark() {
+                return Substitution.this.mark();
+            }
+
+            @Override
+            public Runnable markTheBody() {
+                return Substitution.markTheBody(Substitution.this, functions);
+            }
+
+            @Override
+            public Supplier<Runnable> readApart() {
+                if (functions == null) {
+                    return () -> () -> { };
+                }
+                Runnable unsaid = functions.mark();
+                int before = functions.said();
+                return () -> {
+                    Runnable again = functions.saidSince(before);
+                    unsaid.run();
+                    return again;
+                };
+            }
+
+            @Override
+            public boolean name(Type variable) {
+                return Substitution.this.name(variable, enclosing.kinds(), enclosing.sums());
+            }
+
+            @Override
+            public void nameNothing() {
+                Substitution.this.nameNothing();
+            }
+
+            @Override
+            public boolean holds(Type declared, Type is) {
+                return hold(declared, is, enclosing.kinds(), enclosing.sums())
+                        instanceof Fit.Fits;
+            }
+
+            @Override
+            public Type settled(Type declared) {
+                return settle(declared);
+            }
+
             @Override
             public Type at(Type declared) {
                 return zonk(declared);
@@ -328,8 +539,9 @@ final class Substitution {
             }
 
             @Override
-            public List<Fit> grow(Type variable, List<Type> answers) {
-                return Substitution.this.grow(variable, answers, enclosing);
+            public List<Fit> grow(Type variable, List<Type> answers,
+                                  Function<List<Type>, Type> which) {
+                return Substitution.this.grow(variable, answers, enclosing, which);
             }
 
             @Override

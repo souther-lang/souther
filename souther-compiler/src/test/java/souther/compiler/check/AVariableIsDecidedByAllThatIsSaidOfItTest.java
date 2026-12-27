@@ -2,6 +2,7 @@ package souther.compiler.check;
 
 import souther.compiler.check.OneTypeForAVariable.Answer;
 import souther.compiler.check.OneTypeForAVariable.Reading;
+import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
@@ -248,6 +249,45 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         assertEquals(Type.INT, decided.zonk(beside));
     }
 
+    /** A reading put back leaves what was said before it, here and around it, and what is said after
+     *  is weighed with that alone. */
+    @Test
+    void aReadingPutBackSaysNothing() {
+        BindingOwner around = new BindingOwner.OfValue("m", "f");
+        BindingOwner inside = new BindingOwner.OfValue("m", "g");
+        Type.MetaVar outer = new Type.MetaVar(around, "a");
+        Type.MetaVar inner = new Type.MetaVar(inside, "a");
+        Substitution decided = new Substitution(around, null);
+        Substitution within = new Substitution(inside, decided);
+        decided.decide(outer, S, KINDS, SUMS);
+
+        Runnable tried = decided.mark();
+        within.decide(outer, T, KINDS, SUMS);
+        within.decide(inner, A, KINDS, SUMS);
+        assertEquals(EITHER, decided.zonk(outer));
+        tried.run();
+
+        assertEquals(S, decided.zonk(outer));
+        assertTrue(within.open(inner));
+        decided.decide(outer, S, KINDS, SUMS);
+        assertEquals(S, decided.zonk(outer), "the other name is not among what was said");
+    }
+
+    /** What a use in a reading put back gave a function is not among what the function takes. */
+    @Test
+    void aUseInAReadingPutBackGivesAFunctionNothing() {
+        BindingId function = new BindingId(new BindingOwner.OfValue("m", "f"), 0);
+        OneTypeForABinding functions = new OneTypeForABinding(KINDS, SUMS);
+        functions.given(function, 0, A);
+
+        Runnable read = functions.mark();
+        assertEquals(S, functions.given(function, 0, S));
+        read.run();
+
+        assertEquals(List.of(A), functions.takes(function, 1));
+        assertEquals(T, functions.given(function, 0, T), "and not the cases of both");
+    }
+
     /** What a value holding nothing left open is what the functions say of it, all of them. */
     @Test
     void whatAnEmptyValueLeftOpenTheFunctionsSayTogether() {
@@ -290,7 +330,12 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         }
 
         @Override
-        public List<List<Type>> saysItTakes() {
+        public Type triedAt(Type.FnOf told) {
+            return readAt(told);
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes(boolean contested) {
             return takes == null ? List.of() : List.of(List.of(takes));
         }
     }
@@ -312,7 +357,7 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                 Scope.NONE, new EnclosingSums(KINDS, SUMS,
                         type -> type.equals(A) ? List.of(S) : List.of()));
         applied.settleByValues(expected, from::get);
-        FunctionsGiven.decideBy(List.of(functions), applied.decisions());
+        FunctionsGiven.decideBy(List.of(functions), applied.decisions(null));
         Type at = applied.at(VAR);
         return at.equals(VAR) ? null : at;
     }
@@ -396,6 +441,69 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         assertEquals(B, decidedFrom(B, step(null)));
     }
 
+    /** A function that reads only where it is told it takes one of {@code at}. */
+    private record ReadingOnlyAt(Set<Type> at, Type answers) implements FunctionsGiven.Given {
+        @Override
+        public Type.FnOf declared() {
+            return fn(VAR, VAR);
+        }
+
+        @Override
+        public Type own() {
+            return null;
+        }
+
+        @Override
+        public Type readAt(Type.FnOf takes) {
+            Type told = takes.params().getFirst();
+            return at.contains(told) ? fn(told, answers) : null;
+        }
+
+        @Override
+        public Type triedAt(Type.FnOf takes) {
+            return readAt(takes);
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes(boolean contested) {
+            return List.of();
+        }
+    }
+
+    /** Two functions sharing a variable have a case be one sum they both read at and that takes what
+     *  each of them answers, whichever of them is written first. */
+    @Test
+    void functionsSharingAVariableGrowACaseToOneSumTogether() {
+        Type c = data("C");
+        Type wide = data("Wide");
+        DeclarationKinds kinds = key -> key.name().equals("Wide")
+                ? DeclarationKind.SUM : KINDS.of(key);
+        SumCases sums = sum -> sum.equals(name("Wide"))
+                ? new SumCases.NonEnumeration(List.of(name("A"), name("B"), name("C")))
+                : SUMS.of(sum);
+        ReadingOnlyAt answersB = new ReadingOnlyAt(Set.of(S, wide), B);
+        ReadingOnlyAt answersC = new ReadingOnlyAt(Set.of(S, wide), c);
+        ReadingOnlyAt onlyNarrow = new ReadingOnlyAt(Set.of(S), B);
+
+        for (List<Type> declared : List.of(List.of(S, wide), List.of(wide, S))) {
+            EnclosingSums enclosing = new EnclosingSums(kinds, sums,
+                    type -> type.equals(A) ? declared : List.of());
+            assertEquals(wide, grownFromA(enclosing, answersB, answersC));
+            assertEquals(wide, grownFromA(enclosing, answersC, answersB));
+            assertEquals(S, grownFromA(enclosing, answersB, answersB), "and no wider than it must");
+            assertEquals(S, grownFromA(enclosing, onlyNarrow, answersC),
+                    "the one sum both read at, which the answer of one is then held to");
+            assertEquals(S, grownFromA(enclosing, answersC, onlyNarrow));
+        }
+    }
+
+    private static Type grownFromA(EnclosingSums enclosing, FunctionsGiven.Given... functions) {
+        Substitution decided = new Substitution();
+        decided.decide(VAR, A, enclosing.kinds(), enclosing.sums());
+        FunctionsGiven.decideBy(List.of(functions), decided.with(enclosing, null));
+        return decided.zonk(VAR);
+    }
+
     /** One answering what it is given inside a list would be told something deeper each time. */
     @Test
     void aFunctionThatNeverAnswersWhatItIsToldIsNotReadForEver() {
@@ -418,7 +526,12 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
             }
 
             @Override
-            public List<List<Type>> saysItTakes() {
+            public Type triedAt(Type.FnOf takes) {
+                return readAt(takes);
+            }
+
+            @Override
+            public List<List<Type>> saysItTakes(boolean contested) {
                 return List.of();
             }
         };
@@ -426,7 +539,7 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         decided.decide(VAR, Type.list(Type.NOTHING), KINDS, SUMS);
 
         FunctionsGiven.decideBy(List.of(wrapping),
-                decided.with(EnclosingSums.none(KINDS, SUMS)));
+                decided.with(EnclosingSums.none(KINDS, SUMS), null));
 
         assertEquals(List.of(Type.list(Type.NOTHING)), told);
     }

@@ -1548,7 +1548,7 @@ final class Terms {
         // Read where it is going to be an answer, and not before: what a value is called is a walk
         // of the whole expression, and a value of a type the domain carries nothing of takes no atom
         // however it was written.
-        return carriesANumber(e) ? atomOfIdentity(subjectOf(e, at), e.type(), e, at) : null;
+        return carriesANumber(e, at) ? atomOfIdentity(subjectOf(e, at), e.type(), e, at) : null;
     }
 
     /**
@@ -1588,7 +1588,8 @@ final class Terms {
         if (size != null) {
             return new Position(key, size);
         }
-        return new Position(key, carriesANumber(e) ? atomOfIdentity(key, e.type(), e, at) : null);
+        return new Position(key,
+                carriesANumber(e, at) ? atomOfIdentity(key, e.type(), e, at) : null);
     }
 
     /** What a position is called, and the atom it is — either may be absent. */
@@ -1606,9 +1607,19 @@ final class Terms {
      *
      * <p>A string is a carrier and counts nothing: its values are ordered and stand no measurable
      * distance apart, which is a difference the carrier already answers.
+     *
+     * <p>A value standing as another type is called what it is called where it was made, and is one
+     * number: the one it is counted as there. Two enumerations of the same cases count them in two
+     * orders, so where one stands as the other, under a name given it or not, the position is no
+     * number of this value.
      */
-    private boolean carriesANumber(Core e) {
-        return carriesANumber(e.type());
+    private boolean carriesANumber(Core e, Denotations at) {
+        if (!carriesANumber(e.type())) {
+            return false;
+        }
+        Carrier here = carrierOf(e.type());
+        return !(here instanceof Carrier.Ordinal)
+                || here.equals(Carrier.ofValue(given(e, at).value().type(), declarations()));
     }
 
     /** The same, of a type a caller already holds. */

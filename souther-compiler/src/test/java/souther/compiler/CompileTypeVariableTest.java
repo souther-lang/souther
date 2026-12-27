@@ -283,6 +283,22 @@ class CompileTypeVariableTest {
             assertEquals("E1317", refused(callee
                     + "partial let use (n: Int) = ignore(x -> 1, x -> true)\n").diagnostic().code());
             refused(callee + "partial let use (n: Int): List<String> = ignore(x -> 1, x -> 1)\n");
+            for (String given : List.of("x -> true, x -> List.length(x)",
+                    "x -> List.length(x), x -> true")) {
+                assertEquals("E1317", refused(callee + "partial let use (n: Int) = ignore(" + given
+                        + ")\n").diagnostic().code(), "it reads at nothing, and is not passed over");
+            }
+        }
+    }
+
+    /** Functions that part leave the variable they answer open, and that is no answer they all go
+     *  with, whether the callee is expanded or left standing. */
+    @Test
+    void functionsThatPartOverAVariableNothingElseSaysAreRefused() {
+        for (String callee : List.of("let beside (f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = []\n",
+                "partial let beside (f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = beside(f, g)\n")) {
+            assertEquals("E1317", refused(callee
+                    + "partial let use (n: Int) = beside(x -> A, x -> 1)\n").diagnostic().code());
         }
     }
 

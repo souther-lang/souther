@@ -12,7 +12,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * The functions one application is given, read for what they say of its variables once the values
@@ -30,6 +33,10 @@ import java.util.function.Predicate;
  * grows the accumulator its seed began, and every function taking that variable is then read again.
  * Every reader of a declared signature has that from here.
  *
+ * <p>Which sum a case is taken as, and whether the position the application stands in names a
+ * variable, are chosen here and once for a variable: by all the functions that take it, each of
+ * which has to read at what is chosen. What is only tried on the way to that decides nothing.
+ *
  * <p>A function of another number of parameters than is declared says nothing of any variable: no
  * position of it lines up with one of the declaration's. Refusing it is the caller's, which holds
  * each function to what is declared.
@@ -45,8 +52,15 @@ final class FunctionsGiven {
     private final Set<Integer> untold = new LinkedHashSet<>();
     /** What each was last read taking, whether or not it read at that. */
     private final Map<Integer, Type.FnOf> readTaking = new HashMap<>();
+    /** The type each was at that, null where it did not read. */
+    private final Map<Integer, Type> readAs = new HashMap<>();
+    /** What says again what each said, where it was last read, of the functions bound in the body.
+     *  A reading another takes the place of said it of a type the function does not take. */
+    private final Map<Integer, Runnable> said = new TreeMap<>();
     /** The accumulating ones that did not read at what they were last told. */
     private final Set<Integer> stuck = new LinkedHashSet<>();
+    /** What the ones read taking nothing where that is open were declared to take then. */
+    private final Map<Integer, List<Type>> takingNothing = new HashMap<>();
     private final Set<Position> asked = new HashSet<>();
 
     private FunctionsGiven(List<? extends Given> given, Decisions decisions) {
@@ -65,8 +79,32 @@ final class FunctionsGiven {
         List<Fit> decide(List<Type> declared, List<Type> actual);
 
         /** Decides {@code variable} by what the functions given it answer it by
-         *  ({@link WhatIsSaidOfAVariable#grow}), answering how each goes with the rest. */
-        List<Fit> grow(Type variable, List<Type> answers);
+         *  ({@link WhatIsSaidOfAVariable#grow}), {@code which} choosing among the sums that take
+         *  them all, answering how each goes with the rest. */
+        List<Fit> grow(Type variable, List<Type> answers, Function<List<Type>, Type> which);
+
+        /** Has the position the application stands in name {@code variable}, and answers whether that
+         *  moved it ({@link WhatIsSaidOfAVariable#named}). */
+        boolean name(Type variable);
+
+        /** Has that position say nothing of any variable. */
+        void nameNothing();
+
+        /** Whether what is of type {@code is} may stand where {@code declared} is written. */
+        boolean holds(Type declared, Type is);
+
+        /** {@code declared} as it leaves the application, what nothing decided being the bottom. */
+        Type settled(Type declared);
+
+        /** What puts what is decided back as it is now. */
+        Runnable mark();
+
+        /** What puts that back and all else a reading of the body leaves behind. */
+        Runnable markTheBody();
+
+        /** Begins reading a function, and answers what ends that: it takes back what the reading
+         *  said of the functions bound in the body, and answers what says it again. */
+        Supplier<Runnable> readApart();
 
         /** The sums a case may be taken as where it does not stand as what it is. */
         EnclosingSums enclosing();
@@ -85,9 +123,15 @@ final class FunctionsGiven {
          *  functions says settles it. */
         Type readAt(Type.FnOf takes);
 
+        /** What {@link #readAt} would answer, it being left as it was last read. */
+        Type triedAt(Type.FnOf takes);
+
         /** What it says it takes at each of its parameters, where nothing beside it does: one entry
-         *  for each function it may turn out to be, null at a position one says nothing of. */
-        List<List<Type>> saysItTakes();
+         *  for each function it may turn out to be, null at a position one says nothing of. What a
+         *  declaration it names takes is said always. A lambda declares nothing, and what its body
+         *  reads is said only where that is {@code contested}, another function saying something of
+         *  what it takes too. */
+        List<List<Type>> saysItTakes(boolean contested);
     }
 
     /** One parameter of one of the functions. */
@@ -103,9 +147,56 @@ final class FunctionsGiven {
     /**
      * Reads {@code given} and decides by them, answering how what each says goes with the rest.
      * Stops at a round that does not go together.
+     *
+     * <p>The position the application stands in names every variable they are declared with, where
+     * each of them holds at what that has it be. Where one does not, that position names none of
+     * them, and what the application answers is held to it as any value is.
      */
     static List<Fit> decideBy(List<? extends Given> given, Decisions decisions) {
-        return given.isEmpty() ? List.of() : new FunctionsGiven(given, decisions).decide();
+        if (given.isEmpty()) {
+            return List.of();
+        }
+        Set<Type> variables = new LinkedHashSet<>();
+        given.forEach(each -> variables.addAll(variablesIn(each.declared(), _ -> true)));
+        Runnable unnamed = decisions.mark();
+        boolean moved = false;
+        for (Type variable : variables) {
+            moved |= decisions.name(variable);
+        }
+        FunctionsGiven deciding = new FunctionsGiven(given, decisions);
+        List<Fit> fits = deciding.decide();
+        if (moved && !deciding.holds()) {
+            unnamed.run();
+            decisions.nameNothing();
+            deciding = new FunctionsGiven(given, decisions);
+            fits = deciding.decide();
+        }
+        deciding.said.values().forEach(Runnable::run);
+        return fits;
+    }
+
+    /** Whether one declared as one of {@code declared} accumulates {@code variable}. */
+    static boolean grown(List<Type.FnOf> declared, Type variable) {
+        return declared.stream().anyMatch(each -> accumulates(each)
+                && each.result().equals(variable));
+    }
+
+    /** Whether each function reads at what is decided, and is what it is declared as there. */
+    private boolean holds() {
+        for (int i = 0; i < given.size(); i++) {
+            Type.FnOf declared = given.get(i).declared();
+            Type is = given.get(i).own();
+            if (is == null && decisions.at(declared) instanceof Type.FnOf takes
+                    && readTaking.get(i) instanceof Type.FnOf last
+                    && (last.params().equals(takes.params())
+                            || takes.params().equals(takingNothing.get(i)))) {
+                is = readAs.get(i);
+            }
+            if (is == null || !decisions.holds(declared, is)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<Fit> decide() {
@@ -167,34 +258,55 @@ final class FunctionsGiven {
     /** Has what an accumulating function did not read at, where that is a case, be a sum the case may
      *  be taken as, and answers whether a variable moved. */
     private boolean growWhatIsStuck() {
+        Set<Type> variables = new LinkedHashSet<>();
+        stuck.forEach(i -> variables.add(given.get(i).declared().result()));
         boolean moved = false;
-        for (int i : List.copyOf(stuck)) {
-            Type variable = given.get(i).declared().result();
+        for (Type variable : variables) {
             Type at = decisions.at(variable);
-            Type sum = sumReadAt(i, variable, decisions.enclosing().of(at));
+            Type sum = sumOf(variable, decisions.enclosing().of(at));
             if (sum != null) {
-                decisions.grow(variable, List.of(sum));
+                decisions.grow(variable, List.of(sum), _ -> null);
                 moved |= !at.equals(decisions.at(variable));
             }
         }
         return moved;
     }
 
-    /** Which of {@code sums} what the {@code i}th accumulates is, or null where nothing says: the
-     *  narrowest it reads at and answers a value of, and where it answers more than each, the
-     *  narrowest it reads at. Where there is one, there is nothing to tell apart. */
-    private Type sumReadAt(int i, Type variable, List<Type> sums) {
+    /** Which of {@code sums} {@code variable} is, or null where nothing says: the narrowest that
+     *  every function taking it reads at and those accumulating it answer a value of, and where they
+     *  answer more than each, the narrowest they read at. Where there is one, there is nothing to
+     *  tell apart. */
+    private Type sumOf(Type variable, List<Type> sums) {
         if (sums.size() < 2) {
             return sums.isEmpty() ? null : sums.getFirst();
         }
         List<Type> reads = new ArrayList<>();
         List<Type> answers = new ArrayList<>();
         for (Type sum : sums) {
-            Type.FnOf takes = (Type.FnOf) decisions.at(
-                    written(given.get(i).declared(), variable, sum));
-            if (given.get(i).readAt(takes) instanceof Type.FnOf is) {
+            Runnable untried = decisions.markTheBody();
+            boolean read = true;
+            boolean answered = true;
+            for (int i = 0; read && i < given.size(); i++) {
+                Type.FnOf declared = given.get(i).declared();
+                if (declared.params().stream().noneMatch(p -> Type.mentions(p, variable::equals))) {
+                    continue;
+                }
+                Type.FnOf takes = (Type.FnOf) decisions.at(written(declared, variable, sum));
+                Type own = given.get(i).own();
+                if (own == null) {
+                    own = given.get(i).triedAt(takes);
+                } else if (!(own instanceof Type.FnOf has) || !decisions.holds(
+                        Type.fn(takes.params(), has.result()), has)) {
+                    own = null;
+                }
+                read = own instanceof Type.FnOf;
+                answered &= own instanceof Type.FnOf is && (!declared.result().equals(variable)
+                        || decisions.enclosing().takes(sum, is.result()));
+            }
+            untried.run();
+            if (read) {
                 reads.add(sum);
-                if (decisions.enclosing().takes(sum, is.result())) {
+                if (answered) {
                     answers.add(sum);
                 }
             }
@@ -209,12 +321,22 @@ final class FunctionsGiven {
     }
 
     /** Reads every function left, something of what it takes being open: it may answer the same
-     *  whatever that is. */
+     *  whatever that is, or read only where that is nothing, as it is where nothing says it. */
     private void readTheRest(Round round) {
+        List<Integer> left = new ArrayList<>();
         for (int i = 0; i < given.size(); i++) {
-            if (decisions.at(given.get(i).declared()) instanceof Type.FnOf takes) {
+            Type.FnOf takes = (Type.FnOf) decisions.at(given.get(i).declared());
+            if (!takes.params().equals(takingNothing.get(i))) {
                 read(round, i, takes);
+                if (given.get(i).own() == null && readAs.get(i) == null) {
+                    left.add(i);
+                }
             }
+        }
+        for (int i : round.isEmpty() ? left : List.<Integer>of()) {
+            Type.FnOf declared = given.get(i).declared();
+            takingNothing.put(i, ((Type.FnOf) decisions.at(declared)).params());
+            read(round, i, (Type.FnOf) decisions.settled(declared));
         }
     }
 
@@ -241,8 +363,14 @@ final class FunctionsGiven {
         unread.remove(i);
         stuck.remove(i);
         Type.FnOf declared = given.get(i).declared();
+        Runnable unread = decisions.mark();
+        Supplier<Runnable> apart = decisions.readApart();
         Type read = given.get(i).readAt(takes);
+        said.put(i, apart.get());
+        readAs.put(i, read);
         if (read == null) {
+            said.remove(i);
+            unread.run();
             if (accumulates(declared)) {
                 stuck.add(i);
             }
@@ -300,7 +428,7 @@ final class FunctionsGiven {
                 continue;
             }
             List<List<Type>> says = given.get(i).own() instanceof Type.FnOf own
-                    ? List.of(own.params()) : given.get(i).saysItTakes();
+                    ? List.of(own.params()) : given.get(i).saysItTakes(contested(i));
             for (List<Type> takes : says) {
                 for (int p : open) {
                     if (takes.get(p) != null) {
@@ -309,6 +437,13 @@ final class FunctionsGiven {
                 }
             }
         }
+    }
+
+    /** Whether another function says something of a variable the {@code i}th does and nothing has
+     *  settled. */
+    private boolean contested(int i) {
+        return contesting(given.stream().map(Given::declared).toList(), this::undecided)
+                .contains(i);
     }
 
     /**
@@ -337,7 +472,7 @@ final class FunctionsGiven {
         return Collections.unmodifiableSet(contesting);
     }
 
-    private static Set<Type> variablesIn(Type type, Predicate<Type> wanted) {
+    static Set<Type> variablesIn(Type type, Predicate<Type> wanted) {
         Set<Type> variables = new HashSet<>();
         Type.mentions(type, t -> {
             if (t instanceof Type.MetaVar && wanted.test(t)) {
@@ -390,7 +525,8 @@ final class FunctionsGiven {
             boolean together = write(of, decisions.decide(declared, actual));
             for (Map.Entry<Type, Map<Integer, Type>> each : accumulated.entrySet()) {
                 together &= write(List.copyOf(each.getValue().keySet()),
-                        decisions.grow(each.getKey(), List.copyOf(each.getValue().values())));
+                        decisions.grow(each.getKey(), List.copyOf(each.getValue().values()),
+                                sums -> sumOf(each.getKey(), sums)));
             }
             return together;
         }

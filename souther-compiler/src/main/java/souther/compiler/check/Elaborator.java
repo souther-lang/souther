@@ -34,9 +34,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -150,7 +152,7 @@ public final class Elaborator {
      * empty collection has its accumulator pinned by context before the step is checked.
      */
     public static Core elaborate(Hir.Expr e, Scope env, CheckContext ctx, Type expected) {
-        if (ctx.functions() == null && e instanceof Hir.LetIn) {
+        if (ctx.functions() == null) {
             return elaborateWhole(e, env, ctx, expected);
         }
         try {
@@ -250,7 +252,8 @@ public final class Elaborator {
                 yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
                         Core.standingAs(bound.value(), bound.type()), body, body.type(), li.pos());
             }
-            case Hir.Expansion ex -> expansion(ex, env, ctx, expected);
+            case Hir.Expansion ex -> ApplicationsRead.of(ex, env, ctx, expected,
+                    () -> expansion(ex, env, ctx, expected));
             // A build of a value elaborates as the value does, in the copy the build is: the walk
             // is where the copy it stands in is known, and the node says which build this is.
             case Hir.ValueBuild build -> materialisedValue(build, ctx);
@@ -324,7 +327,8 @@ public final class Elaborator {
                 default -> throw notAValue(v, env, ctx);
             };
             case Hir.FieldAccess fa -> elaborateFieldAccess(fa, env, ctx);
-            case Hir.Apply call -> CallElaborator.elaborateCall(call, env, ctx, decided(expected));
+            case Hir.Apply call -> ApplicationsRead.of(call, env, ctx, expected,
+                    () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
             case Hir.Binary bin -> BinaryElaborator.elaborateBinary(bin, env, ctx, expected);
             case Hir.NewData nd -> {
                 if (!(nd.typeName() instanceof Hir.Name.Denoting built)) {
@@ -1025,23 +1029,39 @@ public final class Elaborator {
      *
      * <p>The order is not an accident. Once the arguments have been read, a variable still open
      * cannot appear in any parameter that became a binding — if it did, that binding's value would
-     * have decided it — so nothing in scope holds a type this could still change, and the
-     * substitution stays inside this call. What remains open is in the result or in a function
-     * parameter, and neither is in scope as a value.
+     * have decided it. What remains open is in the result or in a function parameter, and neither is
+     * in scope as a value. One a function accumulates may still come to more, and then the body is
+     * read again.
      *
      * <p>What it produces is the bindings it always produced. Grouping them is a statement about
      * typing, not about what runs.
      */
     private static Core expansion(Hir.Expansion ex, Scope env, CheckContext ctx, Type expected) {
-        Applied applied = arguments(ex, env, ctx);
+        return expansion(ex, env, ctx, expected, Map.of());
+    }
+
+    /**
+     * The same, each variable of {@code grown} beginning with all that a reading of the body before
+     * this one said of it.
+     *
+     * <p>A function that accumulates is applied inside the body, so what it answers may have the
+     * variable be more than the body was read at. The body is then read at that, which is what holds
+     * the function to taking all that it accumulates. What the reading at less left behind is of a
+     * type the variable is not, and is put back. Each reading begins at more than the one before it
+     * and at a type that is whole, and there is an end to those.
+     */
+    private static Core expansion(Hir.Expansion ex, Scope env, CheckContext ctx, Type expected,
+                                  Map<Type.MetaVar, WhatIsSaidOfAVariable> grown) {
+        Runnable unread = Substitution.markTheBody(env.decisions(), ctx.functions());
+        Applied applied = arguments(ex, env, ctx, expected, grown);
         Substitution decided = applied.decided();
         Scope inner = applied.inner();
         Type declaredResult = declaredResult(ex);
         // The declaration is what an empty collection inside the body has to go on: at a call site
         // that expects nothing concrete, nothing else says what it holds. Pushed in only once this
-        // application has settled it — before that it names variables, and a variable states no type.
-        Type want = declaredResult != null && !decided.open(declaredResult)
-                ? decided.zonk(declaredResult) : expected;
+        // application has settled it — before that it names variables, and a variable states no type
+        // but what the call site expects of it.
+        Type want = declaredResult == null ? expected : decided.told(declaredResult, expected);
         // Everything the copy holds stands in this expansion, which is what a fork inside it needs
         // in order to say which copy it is — the call site is here and nowhere below.
         Core body = elaborate(ex.body(), inner.deciding(decided), ctx.inside(ex.application(), ex.callee(), ex.at()), want);
@@ -1053,6 +1073,11 @@ public final class Elaborator {
                     && f.type() instanceof Type.FnOf is) {
                 decided.grow(declared.result(), List.of(is.result()), enclosing(ctx));
             }
+        }
+        Map<Type.MetaVar, WhatIsSaidOfAVariable> more = readAtLess(ex, decided, grown);
+        if (!more.isEmpty()) {
+            unread.run();
+            return expansion(ex, env, ctx, expected, more);
         }
         if (declaredResult != null) {
             if (ex.handover() != null) {
@@ -1097,6 +1122,34 @@ public final class Elaborator {
         return applied.wrap(Core.standingAs(body, type), type, ex.pos());
     }
 
+    /** All that is said of each variable that a function given to {@code ex} accumulates, where the
+     *  body applied that function at less than the variable came to and has not been read beginning
+     *  at that, as {@code grown} says. */
+    private static Map<Type.MetaVar, WhatIsSaidOfAVariable> readAtLess(
+            Hir.Expansion ex, Substitution decided,
+            Map<Type.MetaVar, WhatIsSaidOfAVariable> grown) {
+        if (!decided.handedOnAny()) {
+            return Map.of();
+        }
+        Map<Type.MetaVar, WhatIsSaidOfAVariable> more = new LinkedHashMap<>();
+        Stream.concat(ex.bound().stream().map(Hir.Bound::declaredType),
+                        ex.given().stream().map(Hir.Given::declaredType))
+                .filter(Objects::nonNull).map(TypeOps::resolveParamType).forEach(type -> {
+                    if (type instanceof Type.FnOf declared && FunctionsGiven.accumulates(declared)
+                            && declared.result() instanceof Type.MetaVar variable
+                            && variable.application().equals(ex.application())
+                            && decided.handedAtLess(variable)
+                            && Substitution.settled(decided.zonk(variable))) {
+                        WhatIsSaidOfAVariable now = decided.allSaidOf(variable);
+                        if (!(grown.get(variable) instanceof WhatIsSaidOfAVariable before)
+                                || !before.type().equals(now.type())) {
+                            more.put(variable, now);
+                        }
+                    }
+                });
+        return Collections.unmodifiableMap(more);
+    }
+
     /** What reading this application's arguments decided, and the scope its body is read in. */
     private record Applied(Substitution decided, List<AppliedArgument> arguments, Scope inner,
                            List<HeldFunction> functions) {
@@ -1137,9 +1190,16 @@ public final class Elaborator {
      * nothing about the arguments, so the two readers of an expansion come through here rather than
      * each doing this again. That a helper answers a function is not a reason for its own parameters
      * to go unchecked.
+     *
+     * <p>{@code expected} is what the position the application stands in takes, or null, and
+     * {@code grown} all that a reading before this one had said of a variable.
      */
-    private static Applied arguments(Hir.Expansion ex, Scope env, CheckContext ctx) {
+    private static Applied arguments(Hir.Expansion ex, Scope env, CheckContext ctx, Type expected,
+                                     Map<Type.MetaVar, WhatIsSaidOfAVariable> grown) {
         Substitution decided = new Substitution(ex.application(), env.decisions());
+        if (expected != null && declaredResult(ex) instanceof Type result && takesAFunction(ex)) {
+            decided.standsWhereTaken(result, expected, ctx.kinds(), ctx.sums());
+        }
         AppliedArgument[] read = new AppliedArgument[ex.bound().size()];
         // A function a name reaches takes what its declaration says. Any other takes what its uses
         // say, each held to that.
@@ -1176,6 +1236,10 @@ public final class Elaborator {
         }
         List<Fit> fits = decided.decideTogether(Arrays.asList(parameters),
                 Arrays.asList(arrives), ctx.kinds(), ctx.sums());
+        grown.forEach(decided::beginWith);
+        if (accumulates(ex)) {
+            decided.handedBy(ex.application(), declaredResult(ex));
+        }
         decided.stand();
         List<GivenFunction> functions = new ArrayList<>();
         for (int i : order) {
@@ -1199,12 +1263,15 @@ public final class Elaborator {
             Type bindType = value.type();
             if (declared != null) {
                 refuse(fits.get(i), b.value(), what(ex, b));
-                bindType = heldTo(decided, declared, ex, b, value, ctx);
+                hold(decided, declared, b.value(), value.type(), ctx.kinds(), ctx.sums(),
+                        what(ex, b));
+                bindType = boundAt(decided, declared, value, ctx);
             }
             if (function != null && b.handover() == null) {
                 bindType = ctx.functions().given(function.id(), b.argument(), bindType);
                 gives.set(b.argument(), bindType);
             }
+            values[i] = value;
             read[i] = new AppliedArgument(CoreBinders.of(b.binder()), bindType,
                     Core.standingAs(value, bindType));
         }
@@ -1219,6 +1286,17 @@ public final class Elaborator {
                         : f.read.type();
                 read[f.at] = new AppliedArgument(CoreBinders.of(f.bound.binder()), bindType,
                         Core.standingAs(f.read, bindType));
+            }
+        }
+        for (int i = 0; function == null && i < read.length; i++) {
+            // A function may have had a variable be more than the values did, and the body is read
+            // with what is handed to it at what the variable is.
+            if (parameters[i] != null) {
+                Type bindType = boundAt(decided, parameters[i], values[i], ctx);
+                if (!bindType.equals(read[i].bindType())) {
+                    read[i] = new AppliedArgument(read[i].binder(), bindType,
+                            Core.standingAs(values[i], bindType));
+                }
             }
         }
         List<AppliedArgument> arguments = List.of(read);
@@ -1248,15 +1326,18 @@ public final class Elaborator {
         return new Applied(decided, arguments, inner, held);
     }
 
-    /**
-     * What an argument is bound at, once this application has decided what it takes there.
-     *
-     * <p>The argument is held to everything the declaration states, whether or not the callee's body
-     * ever reads it, and however many variables stand inside it.
-     */
-    private static Type heldTo(Substitution decided, Type declared, Hir.Expansion ex, Hir.Bound b,
-                               Core value, CheckContext ctx) {
-        hold(decided, declared, b.value(), value.type(), ctx.kinds(), ctx.sums(), what(ex, b));
+    /** Whether what {@code ex} applies declares a parameter taking a function. */
+    private static boolean takesAFunction(Hir.Expansion ex) {
+        return Stream.concat(ex.bound().stream().map(Hir.Bound::declaredType),
+                        ex.given().stream().map(Hir.Given::declaredType))
+                .anyMatch(type -> type != null
+                        && TypeOps.resolveParamType(type) instanceof Type.FnOf);
+    }
+
+    /** What {@code value} is bound at where {@code declared} is written, as far as this application
+     *  has decided what it takes there. */
+    private static Type boundAt(Substitution decided, Type declared, Core value,
+                                CheckContext ctx) {
         Type required = decided.zonk(declared);
         return states(required)
                 ? carriedType(required, value.type(), ctx.kinds(), ctx.sums()) : value.type();
@@ -1350,40 +1431,39 @@ public final class Elaborator {
                 // List<'a>` answers a list of what the function takes — so what the function says
                 // about a variable is what that variable is at every other position of the call.
                 all.add(new GivenFunction(declared, g.value(), argument(ex, "a function"), arrives,
-                        decided, env, ctx));
+                        g.applied(), decided, env, ctx));
             } else if (inSight(g.value(), env, ctx)) {
                 (g.applied() ? applied : all).add(new GivenFunction(declared, g.value(),
-                        argument(ex, "a function"), null, decided, env, ctx));
+                        argument(ex, "a function"), null, g.applied(), decided, env, ctx));
             }
         }
         // A lambda the callee applies is read at that application, and one application after
-        // another. What several functions say of one variable is said together, so where another
-        // says something of it too this reads the lambda ahead of that, for what it answers alone.
-        // One that may grow a case to its sum is read ahead by itself: what it takes is then more
-        // than what the callee applies it to.
+        // another. It is read ahead of that where what the callee applies it to does not say what it
+        // takes: where another function says something of a variable it does, where it may have a
+        // case be more than that, where the position the call stands in names what it takes, and
+        // where nothing but its own declaration says that.
         List<GivenFunction> read = all;
+        FunctionsGiven.Decisions decisions = decided.with(enclosing(ctx), ctx.functions());
         if (!applied.isEmpty()) {
             List<GivenFunction> every = new ArrayList<>(all);
             every.addAll(applied);
+            List<Type.FnOf> declared = every.stream().map(GivenFunction::declared).toList();
             // One a value settled is still open to a function that answers what it is given.
-            Set<Type> grown = new HashSet<>();
-            for (GivenFunction each : every) {
-                if (FunctionsGiven.accumulates(each.declared)) {
-                    grown.add(each.declared.result());
-                }
-            }
-            Set<Integer> contesting = FunctionsGiven.contesting(
-                    every.stream().map(GivenFunction::declared).toList(),
-                    variable -> grown.contains(variable)
+            Set<Integer> contesting = FunctionsGiven.contesting(declared, variable ->
+                    FunctionsGiven.grown(declared, variable)
                             || !Substitution.settled(decided.zonk(variable)));
             read = new ArrayList<>(all);
             for (int i = all.size(); i < every.size(); i++) {
-                if (contesting.contains(i) || growsACase(every.get(i).declared, decided, ctx)) {
-                    read.add(every.get(i));
+                GivenFunction each = every.get(i);
+                if (contesting.contains(i) || growsACase(each.declared, decided, ctx)
+                        || takesWhatIsNamed(each.declared, decisions)
+                        || (!settledParameters(each.declared, decided)
+                                && declaredTakes(each.function, env, ctx) != null)) {
+                    read.add(each);
                 }
             }
         }
-        List<Fit> fits = FunctionsGiven.decideBy(read, decided.with(enclosing(ctx)));
+        List<Fit> fits = FunctionsGiven.decideBy(read, decisions);
         for (int i = 0; i < all.size(); i++) {
             refuse(fits.get(i), all.get(i).function, all.get(i).what);
         }
@@ -1406,6 +1486,29 @@ public final class Elaborator {
                 decided.zonk(declared.result()), at -> !enclosing(ctx).of(at).isEmpty());
     }
 
+    private static boolean settledParameters(Type.FnOf declared, Substitution decided) {
+        return declared.params().stream().map(decided::zonk).allMatch(Substitution::settled);
+    }
+
+    /**
+     * Whether the position the application stands in names a variable that a function declared as
+     * {@code each} takes as anything but what the values came to. One it does not move is named by it
+     * all the same, there being nothing of the functions to ask.
+     */
+    private static boolean takesWhatIsNamed(Type.FnOf each, FunctionsGiven.Decisions decisions) {
+        boolean moves = false;
+        for (Type taken : each.params()) {
+            for (Type variable : FunctionsGiven.variablesIn(taken, _ -> true)) {
+                Runnable unnamed = decisions.mark();
+                if (decisions.name(variable)) {
+                    moves = true;
+                    unnamed.run();
+                }
+            }
+        }
+        return moves;
+    }
+
     /**
      * A function an expansion is given, as far as it has been read. One bound to a name is bound at
      * what is read here, and any other is read for what it says and held to what the callee declares.
@@ -1416,6 +1519,8 @@ public final class Elaborator {
         private final Hir.Expr function;
         private final String what;
         private final Type own;
+        /** Whether the callee may apply it, and so give it what it takes. */
+        private final boolean applied;
         private final Hir.Bound bound;
         private final int at;
         private final Substitution decided;
@@ -1432,11 +1537,12 @@ public final class Elaborator {
         private RuntimeException failed;
 
         private GivenFunction(Type.FnOf declared, Hir.Expr function, String what, Type own,
-                              Substitution decided, Scope env, CheckContext ctx) {
+                              boolean applied, Substitution decided, Scope env, CheckContext ctx) {
             this.declared = declared;
             this.function = function;
             this.what = what;
             this.own = own;
+            this.applied = applied;
             this.bound = null;
             this.at = -1;
             this.decided = decided;
@@ -1451,6 +1557,7 @@ public final class Elaborator {
             this.declared = declared;
             this.function = bound.value();
             this.what = what;
+            this.applied = true;
             this.bound = bound;
             this.at = at;
             this.decided = decided;
@@ -1493,16 +1600,34 @@ public final class Elaborator {
         }
 
         @Override
-        public List<List<Type>> saysItTakes() {
-            return Elaborator.saysItTakes(function, declared.params().size(),
+        public Type triedAt(Type.FnOf takes) {
+            boolean readOpenBefore = readOpen;
+            Core readBefore = read;
+            Type isBefore = is;
+            List<Type> readTakingBefore = readTaking;
+            RuntimeException failedBefore = failed;
+            Type tried = readAt(takes);
+            readOpen = readOpenBefore;
+            read = readBefore;
+            is = isBefore;
+            readTaking = readTakingBefore;
+            failed = failedBefore;
+            return tried;
+        }
+
+        /** One the callee gives nothing is asked for itself: its body is all that says what it
+         *  takes. */
+        @Override
+        public List<List<Type>> saysItTakes(boolean contested) {
+            return Elaborator.saysItTakes(function, contested || !applied,
+                    declared.params().size(),
                     ((Type.FnOf) decided.zonk(declared)).result(), env, ctx);
         }
 
         private void readGiven(Type.FnOf takes) {
             readTaking = takes.params();
             Substitution.ToldWhatIsOpen open = new Substitution.ToldWhatIsOpen(takes);
-            is = open.back(elaborateFunctionValueOfUnknownAnswer(function, open.told().params(),
-                    env, ctx).type());
+            is = open.back(elaborateFunctionValue(function, open.told(), env, ctx).type());
         }
 
         private void readBound(Type takes) {
@@ -1526,7 +1651,8 @@ public final class Elaborator {
             if (own != null || (is != null && (takes.params().equals(readTaking) || !reads))) {
                 return;
             }
-            if (reads && failed != null && takes.params().equals(readTaking)) {
+            // One nothing says the parameters of was read taking nothing, last of all.
+            if (failed != null && (!reads || takes.params().equals(readTaking))) {
                 throw failed;
             }
             if (bound != null) {
@@ -1536,8 +1662,7 @@ public final class Elaborator {
             }
         }
 
-        /** Holds it to what the callee declares, and leaves it to be held again after the body. One
-         *  nothing says the parameters of, itself included, is not read and not held. */
+        /** Holds it to what the callee declares, and leaves it to be held again after the body. */
         private void hold(List<HeldFunction> held) {
             Type type = own != null ? own : is;
             if (type != null) {
@@ -1664,20 +1789,22 @@ public final class Elaborator {
 
     /**
      * What a function given to a call says it takes, for where nothing beside it settles that: what
-     * the declaration it names wrote, and for a lambda what its body reads each parameter as. One
-     * entry for each function a choice may come to, null at a position its body says nothing of.
+     * the declaration it names wrote, and for a lambda, asked only where what it takes is
+     * {@code contested}, what its body reads each parameter as. One entry for each function a choice
+     * may come to, null at a position its body says nothing of.
      */
-    static List<List<Type>> saysItTakes(Hir.Expr function, int params, Type answers, Scope env,
-                                        CheckContext ctx) {
+    static List<List<Type>> saysItTakes(Hir.Expr function, boolean contested, int params,
+                                        Type answers, Scope env, CheckContext ctx) {
         List<Type> declares = declaredTakes(function, env, ctx);
         if (declares != null) {
             return declares.size() == params ? List.of(declares) : List.of();
         }
         if (!(function instanceof Hir.Block lambda)) {
             return answeredBy(function).stream()
-                    .flatMap(each -> saysItTakes(each, params, answers, env, ctx).stream()).toList();
+                    .flatMap(each -> saysItTakes(each, contested, params, answers, env, ctx)
+                            .stream()).toList();
         }
-        if (lambda.params().size() != params) {
+        if (!contested || lambda.params().size() != params) {
             return List.of();
         }
         List<Type> says = new ArrayList<>();
@@ -1884,6 +2011,8 @@ public final class Elaborator {
                     ? null : closed(takenBy(block.named(), env, ctx));
             case Hir.Expansion ex -> declaredFunction(ex) instanceof Type.FnOf declared
                     ? declared.params() : declaredTakes(ex.body(), env, ctx);
+            case Hir.Var.Denoting name when name.denotes() instanceof ValueName.Local local
+                    && env.typeOf(local.id()) instanceof Type.FnOf is -> closed(is.params());
             default -> {
                 List<Hir.Expr> answered = answeredBy(value);
                 List<Type> first = answered.isEmpty() ? null
@@ -2020,7 +2149,7 @@ public final class Elaborator {
 
     /** Refuses {@code operand} where what it says of a variable does not go with what else is said
      *  of it. */
-    private static void refuse(Fit fit, Hir.Expr operand, String what) {
+    static void refuse(Fit fit, Hir.Expr operand, String what) {
         if (fit instanceof Fit.Disagrees d) {
             throw CompileException.of(Diagnostic
                             .at(operand.reportedAt())

@@ -1952,11 +1952,6 @@ public interface Hir {
         public Bound with(Expr rewritten) {
             return new Bound(binder, declaredType, rewritten, argument, handover);
         }
-
-        /** The same argument, bound as {@code renamed} and holding {@code rewritten}. */
-        public Bound with(Binder renamed, Expr rewritten) {
-            return new Bound(renamed, declaredType, rewritten, argument, handover);
-        }
     }
 
     /**

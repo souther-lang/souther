@@ -62,7 +62,8 @@ class WhoMayBuildAFormNoPublishedResolutionHasTest {
      *
      * <p>A metavariable is made by the three that apply a signature: {@code Elaborator} leaves
      * one where a signature's variable is not yet decided, {@code HelperInliner} leaves one for
-     * each variable of the helper it is copying, and {@code SignatureApplication} makes one for each
+     * each variable of the helper it is copying, its {@code Copy} moving those of an expansion the
+     * copied body already holds, and {@code SignatureApplication} makes one for each
      * variable of a signature applied where the call is left standing. The first two run over a
      * module this compile is checking, and every one they make is decided or read as nothing before
      * that elaboration ends. The third writes none into a tree at all: they stand in the signature it
@@ -73,6 +74,7 @@ class WhoMayBuildAFormNoPublishedResolutionHasTest {
             "souther/compiler/check/Elaborator builds souther/compiler/types/Type$MetaVar",
             "souther/compiler/check/HelperInliner builds souther/compiler/ast/Hir$Expansion",
             "souther/compiler/check/HelperInliner builds souther/compiler/types/Type$MetaVar",
+            "souther/compiler/check/HelperInliner$Copy builds souther/compiler/types/Type$MetaVar",
             "souther/compiler/check/HelperNames builds souther/compiler/ast/Hir$Expansion",
             "souther/compiler/check/SignatureApplication builds souther/compiler/types/Type$MetaVar");
 

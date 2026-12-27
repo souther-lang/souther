@@ -59,6 +59,12 @@ final class OneTypeForABinding {
     /** Whether a function came to take more in this reading, or in the refused one it goes on
      *  from. */
     private boolean learned;
+    /** What this reading of the body wrote over in what is above. */
+    private final WrittenOver writtenOver = new WrittenOver();
+    /** What this reading of the body said here, in the order it did, each as what says it again. */
+    private final List<Runnable> said = new ArrayList<>();
+    private boolean sayingAgain;
+    private ApplicationsRead applications = new ApplicationsRead(this);
 
     OneTypeForABinding(DeclarationKinds kinds, SumCases sums) {
         this.kinds = kinds;
@@ -108,6 +114,65 @@ final class OneTypeForABinding {
         anyLambda = false;
         learned = goingOn && learned;
         this.goingOn = goingOn;
+        writtenOver.keep();
+        said.clear();
+        applications = new ApplicationsRead(this);
+    }
+
+    /** What the applications of the body were read as in this reading of it. */
+    ApplicationsRead applications() {
+        return applications;
+    }
+
+    /** How much was said here so far, for {@link #saidSince}. */
+    int said() {
+        return said.size();
+    }
+
+    /** What says again all that was said here since {@code before} of it had been. */
+    Runnable saidSince(int before) {
+        List<Runnable> since = List.copyOf(said.subList(before, said.size()));
+        return () -> {
+            boolean already = sayingAgain;
+            sayingAgain = true;
+            since.forEach(Runnable::run);
+            sayingAgain = already;
+        };
+    }
+
+    /** Notes that the application being read asks of the function {@code function} binds, which one
+     *  whose reading is only said again did when it was read. */
+    private void asks(BindingId function) {
+        if (!sayingAgain) {
+            applications.asks(function);
+        }
+    }
+
+    /** All an answer about one function is read off: what its uses so far say it {@code takes} and
+     *  {@code gave} it at each parameter, and what it stands as a value {@code taking}, or null
+     *  where it does not. */
+    record Known(List<Type> takes, List<Set<Type>> gave, List<Type> standing) {}
+
+    /** What is known of the function {@code binding} binds. */
+    Known known(BindingId binding) {
+        List<Type> takes = settled.getOrDefault(binding, List.of());
+        Standing value = standing.get(binding);
+        return new Known(takes, IntStream.range(0, takes.size())
+                .mapToObj(i -> gave.getOrDefault(new Parameter(binding, i), Set.of())).toList(),
+                value == null ? null : value.takes());
+    }
+
+    /** Says one more thing here, {@code again} being what says it once more. */
+    private void saying(Runnable again) {
+        said.add(again);
+        writtenOver.wrote(said::removeLast);
+    }
+
+    /** What puts back what every use met so far said, for a part of the body whose reading is
+     *  dropped. What a function answers at given types is the same whenever it is read, and stays;
+     *  so does that there is one whose uses say what it takes. */
+    Runnable mark() {
+        return writtenOver.mark();
     }
 
     boolean goingOn() {
@@ -134,29 +199,46 @@ final class OneTypeForABinding {
      * ({@link #known}), nor by a type holding the one it is given as ({@link #endless}).
      */
     Type given(BindingId binding, int position, Type given) {
+        asks(binding);
+        saying(() -> given(binding, position, given));
         anyLambda = true;
-        List<Type> takes = settled.computeIfAbsent(binding, _ -> new ArrayList<>());
-        while (takes.size() <= position) {
-            takes.add(Type.NEVER);
+        List<Type> takes = settled.getOrDefault(binding, List.of());
+        Type took = position < takes.size() ? takes.get(position) : Type.NEVER;
+        if (position >= takes.size()) {
+            settle(binding, position, Type.NEVER);
         }
-        Type took = takes.get(position);
         boolean taken = known(took) && TypeOps.assignable(given, took, kinds, sums);
         if (took.equals(given) || !known(given)
                 || !(taken || (TypeOps.assignable(took, given, kinds, sums)
                         && !endless(took, given)))) {
             return taken ? took : given;
         }
-        Set<Type> every = gave.computeIfAbsent(new Parameter(binding, position),
-                _ -> new LinkedHashSet<>());
-        every.add(given);
-        Type now = OneTypeForAVariable.of(every.stream()
+        Parameter parameter = new Parameter(binding, position);
+        Set<Type> every = new LinkedHashSet<>(gave.getOrDefault(parameter, Set.of()));
+        if (every.add(given)) {
+            writtenOver.write(gave, parameter, every);
+        }
+        Type now = every.size() == 1 ? given : OneTypeForAVariable.of(every.stream()
                 .map(each -> new OneTypeForAVariable.Reading(each, false, position)).toList(),
                 kinds, sums).type();
         if (!now.equals(took)) {
-            takes.set(position, now);
-            learned = true;
+            settle(binding, position, now);
+            if (!learned) {
+                learned = true;
+                writtenOver.wrote(() -> learned = false);
+            }
         }
         return now;
+    }
+
+    /** Has the function {@code binding} holds take {@code now} at {@code position}. */
+    private void settle(BindingId binding, int position, Type now) {
+        List<Type> takes = new ArrayList<>(settled.getOrDefault(binding, List.of()));
+        while (takes.size() <= position) {
+            takes.add(Type.NEVER);
+        }
+        takes.set(position, now);
+        writtenOver.write(settled, binding, takes);
     }
 
     /**
@@ -190,22 +272,38 @@ final class OneTypeForABinding {
      *  expanded. */
     void applied(ValueName.Local function, BindingOwner application, List<Type> takes,
                  List<BindingOwner> within) {
-        uses.put(application, new Use(function.id(), function.name(), takes, true,
+        use(application, new Use(function.id(), function.name(), List.copyOf(takes), true,
                 new Place.OfApplication(application, within)));
+    }
+
+    /** Says {@code use} is a use, held under {@code as}. */
+    private void use(Object as, Use use) {
+        asks(use.function());
+        saying(() -> use(as, use));
+        writtenOver.write(uses, as, use);
+    }
+
+    /** Says {@code function} stands as a value. */
+    private void stands(Standing function) {
+        BindingId binding = function.li().binder().id();
+        asks(binding);
+        saying(() -> stands(function));
+        writtenOver.write(standing, binding, function);
     }
 
     /** Says the function {@code li} binds is read as a value taking {@code takes}, and what it
      *  {@code answers} where it is read taking anything else. */
     void standsTaking(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> answers) {
         Hir.Binder binder = li.binder();
-        standing.put(binder.id(), new Standing(li, takes, answers, new HashMap<>()));
-        uses.put(binder.id(), new Use(binder.id(), binder.name(), takes, true,
+        stands(new Standing(li, takes, answers, new HashMap<>()));
+        use(binder.id(), new Use(binder.id(), binder.name(), takes, true,
                 new Place.At(binder.pos())));
     }
 
     /** Says {@code name} names what {@code of} holds. */
     void names(BindingId name, BindingId of) {
-        named.put(name, named.getOrDefault(of, of));
+        saying(() -> names(name, of));
+        writtenOver.write(named, name, named.getOrDefault(of, of));
     }
 
     /**
@@ -224,13 +322,17 @@ final class OneTypeForABinding {
             return null;
         }
         Standing function = standing.get(named.getOrDefault(local.id(), local.id()));
-        if (function == null || (!goingOn && function.known())) {
+        if (function == null) {
+            return null;
+        }
+        asks(function.li().binder().id());
+        if (!goingOn && function.known()) {
             return null;
         }
         List<Type> given = gives.get();
         Hir.Binder binder = function.li().binder();
         boolean fits = given.size() == function.takes().size();
-        uses.put(new Object(), new Use(binder.id(), binder.name(),
+        use(new Object(), new Use(binder.id(), binder.name(),
                 fits ? given : function.takes(), false, new Place.At(v.pos())));
         if (!fits) {
             throw CompileException.of(Diagnostic.at(v.pos())

@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 /**
@@ -336,7 +337,7 @@ public final class CallElaborator {
                 call.answered().denotes(), new Type.FnOf(params, kept.result()), env.decisions(),
                 Elaborator.enclosing(ctx));
         applied.settleByValues(expected, i -> ca.type(i, params.get(i)));
-        requireValueArgs(call, ca, applied);
+        requireValueArgs(call, ca, applied, applied::at);
         settledByFunctions(call, null, ca, applied, env, ctx);
         // Every argument stands as what the signature settled it to be taken as, which is known once
         // every argument has been read.
@@ -689,10 +690,14 @@ public final class CallElaborator {
                     + " with " + args.size() + " argument(s) against " + params.size());
         }
         applied.settleByValues(expected, i -> ca.type(i, params.get(i)));
-        requireValueArgs(call, ca, applied);
+        requireValueArgs(call, ca, applied, applied::at);
         try {
             settledByFunctions(call, declared, ca, applied, env, ctx);
         } catch (CompileException stepError) {
+            // A function told what a value here is does not read, and that value is not what the
+            // position the call stands in has it be: the value is what is wrong, and the function
+            // was written for the other.
+            requireValueArgs(call, ca, applied, applied::whereItStands);
             int seed = BottomInfer.untypedEmptySeed(ctx.symbols().library(), args, applied);
             if (seed < 0 || !BottomInfer.reportsUnresolvedBottom(stepError)) {
                 throw stepError;
@@ -729,13 +734,18 @@ public final class CallElaborator {
                         ctx));
             }
         }
-        for (int i : FunctionsGiven.contesting(steps.stream().map(StepGiven::declared).toList(),
-                variable -> !Substitution.settled(applied.at(variable)))) {
-            steps.get(i).contesting = true;
-        }
-        FunctionsGiven.decideBy(steps, applied.decisions());
+        List<Fit> fits = FunctionsGiven.decideBy(steps, applied.decisions(ctx.functions()));
         for (StepGiven step : steps) {
             ca.put(step.argument, step.settled());
+        }
+        for (int i = 0; i < steps.size(); i++) {
+            StepGiven step = steps.get(i);
+            // Functions that part leave what they answer open, and open it takes any answer: there
+            // is no settlement the rest of the arguments could show this one not to go with.
+            if (applied.decided().open(step.declared.result())) {
+                Elaborator.refuse(fits.get(i), call.args().get(step.argument),
+                        argument(step.argument, call));
+            }
         }
     }
 
@@ -749,8 +759,6 @@ public final class CallElaborator {
         private final SignatureApplication applied;
         private final Scope env;
         private final CheckContext ctx;
-        /** Whether another function says something of a variable this one does and no value settled. */
-        private boolean contesting;
         private Core read;
         /** What it was last read taking, and what was wrong where it did not read at that. */
         private Type.FnOf readAt;
@@ -810,10 +818,21 @@ public final class CallElaborator {
             }
         }
 
-        /** Asked only where another function has to agree with it. One alone is read as it is. */
         @Override
-        public List<List<Type>> saysItTakes() {
-            return !contesting ? List.of() : Elaborator.saysItTakes(call.args().get(argument),
+        public Type triedAt(Type.FnOf takes) {
+            Core readBefore = read;
+            Type.FnOf readAtBefore = readAt;
+            CompileException failedBefore = failed;
+            Type is = readAt(takes);
+            read = readBefore;
+            readAt = readAtBefore;
+            failed = failedBefore;
+            return is;
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes(boolean contested) {
+            return Elaborator.saysItTakes(call.args().get(argument), contested,
                     declared.params().size(), applied.at(declared.result()), env, ctx);
         }
     }
@@ -821,14 +840,15 @@ public final class CallElaborator {
     /** Each value argument held to the parameter it was given to, at its own position — the
      * refusal {@link SignatureApplication#settleByValues} leaves to whoever has the argument in
      * hand. Held and not placed: a function argument read afterwards may settle further a variable
-     * the parameter reads. A variable no value settled is shown as the declaration writes it. */
+     * the parameter reads. What a parameter takes is {@code takes}'s to say, and a variable it leaves
+     * open is shown as the declaration writes it. */
     private static void requireValueArgs(Hir.Apply call, CallArgs ca,
-                                         SignatureApplication applied) {
+                                         SignatureApplication applied, UnaryOperator<Type> takes) {
         List<Type> params = applied.signature().params();
         for (int i = 0; i < params.size(); i++) {
             Type param = params.get(i);
             if (!(param instanceof Type.FnOf)) {
-                ca.fits(i, Elaborator.asDeclared(applied.at(param)), argument(i, call));
+                ca.fits(i, Elaborator.asDeclared(takes.apply(param)), argument(i, call));
             }
         }
     }
