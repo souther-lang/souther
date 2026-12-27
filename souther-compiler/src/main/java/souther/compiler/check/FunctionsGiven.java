@@ -76,7 +76,7 @@ final class FunctionsGiven {
      * Stops at a round that does not go together.
      */
     static List<Fit> decideBy(List<? extends Given> given, Decisions decisions) {
-        return new FunctionsGiven(given, decisions).decide();
+        return given.isEmpty() ? List.of() : new FunctionsGiven(given, decisions).decide();
     }
 
     private List<Fit> decide() {
@@ -202,6 +202,9 @@ final class FunctionsGiven {
      * of them says something of too. What any other says is weighed against no function's.
      */
     static Set<Integer> contesting(List<Type.FnOf> declared, Predicate<Type> undecided) {
+        if (declared.size() < 2) {
+            return Set.of();
+        }
         Set<Type> seen = new HashSet<>();
         Set<Type> contested = new HashSet<>();
         for (Type.FnOf each : declared) {

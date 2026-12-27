@@ -96,7 +96,10 @@ final class OneTypeForAVariable {
      * is held to afterwards. What is said here is that there is no type to hold them to.
      */
     static Answer of(List<Reading> readings, DeclarationKinds kinds, SumCases sums) {
-        Type type = together(readings, kinds, sums);
+        // Most variables are said one thing of, and there is nothing to weigh that against.
+        Type first = readings.getFirst().type();
+        Type type = readings.stream().skip(1).allMatch(reading -> first.equals(reading.type()))
+                ? first : together(readings, kinds, sums);
         if (type != null) {
             return new Answer(type, null, readings.size());
         }
