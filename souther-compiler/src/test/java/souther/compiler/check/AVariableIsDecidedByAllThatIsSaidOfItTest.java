@@ -307,9 +307,9 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
 
     /** And where the position the application stands in takes it as {@code expected}. */
     private static Type decidedFrom(Type expected, List<Type> from, Fn... functions) {
-        SignatureApplication applied = SignatureApplication.ofHeld(new Type.FnOf(
+        SignatureApplication applied = SignatureApplication.ofHeld(null, new Type.FnOf(
                 Stream.concat(from.stream().map(_ -> VAR), Stream.of(fn(VAR, VAR))).toList(), VAR),
-                null, new EnclosingSums(KINDS, SUMS,
+                Scope.NONE, new EnclosingSums(KINDS, SUMS,
                         type -> type.equals(A) ? List.of(S) : List.of()));
         applied.settleByValues(expected, from::get);
         FunctionsGiven.decideBy(List.of(functions), applied.decisions());

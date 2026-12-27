@@ -34,10 +34,15 @@ import java.util.Map;
  *
  * <p>{@code readAgain} says that what is read here will be read once more when more is known, so a
  * check that needs another reading of its own is left to that one ({@link #toBeReadAgain}).
+ *
+ * <p>{@code variablesOpen} says that the body is one every use of its definition expands, so that a
+ * variable the definition wrote is whatever each expansion makes it and no type yet. In a body
+ * emitted as it stands, as a recursive helper's is, it is a type a caller chooses and the body may
+ * not.
  */
 public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
                     Map<String, StandingSignature> standing, Substitution decisions,
-                    BoundValues values, boolean readAgain) {
+                    BoundValues values, boolean readAgain, boolean variablesOpen) {
 
     public Scope {
         bindings = BindingMap.from(bindings);
@@ -46,13 +51,13 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
     /** A scope for a caller that has decisions in force and no values to carry. */
     public Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
                  Map<String, StandingSignature> standing, Substitution decisions) {
-        this(bindings, visible, standing, decisions, BoundValues.NONE, false);
+        this(bindings, visible, standing, decisions, BoundValues.NONE, false, false);
     }
 
     /** This scope for a reading that is made again when what it left open is known. Reading what is
      *  inside twice in each of the two would double at every level one such reading holds another. */
     Scope toBeReadAgain() {
-        return new Scope(bindings, visible, standing, decisions, values, true);
+        return new Scope(bindings, visible, standing, decisions, values, true, variablesOpen);
     }
 
     /**
@@ -64,13 +69,17 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
      * it, and reads them from here rather than deciding them again.
      */
     public Scope deciding(Substitution decided) {
-        return new Scope(bindings, visible, standing, decided, values, readAgain);
+        return new Scope(bindings, visible, standing, decided, values, readAgain, variablesOpen);
     }
 
     /** One binding in force: what it is, and what it is called. */
     public record Binding(String name, Type type) {}
 
     public static final Scope NONE = new Scope(Map.of(), Map.of(), Map.of(), null);
+
+    /** {@link #NONE} for the body of a definition every use expands ({@link #variablesOpen}). */
+    static final Scope OF_WHAT_IS_EXPANDED = new Scope(Map.of(), Map.of(), Map.of(), null,
+            BoundValues.NONE, false, true);
 
     /** The bindings a body starts with — a helper's parameters, a declaration's fields. */
     public static Scope of(Map<BindingId, Binding> bindings) {
@@ -82,14 +91,14 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
      * by here is not always a name that may be written here. */
     public Scope reaching(Map<String, StandingSignature> standingCalls) {
         return new Scope(bindings, visible, Map.copyOf(standingCalls), decisions, values,
-                readAgain);
+                readAgain, variablesOpen);
     }
 
     /** The same, with declarations an author can name here without a binding — an injected behavior
      * a block captured, reached by the name it is declared under. */
     public Scope naming(Map<String, Type> declarations) {
         return new Scope(bindings, Map.copyOf(declarations), standing, decisions, values,
-                readAgain);
+                readAgain, variablesOpen);
     }
 
     /**
@@ -140,7 +149,7 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
 
     public Scope with(BindingId binding, String name, Type type) {
         return new Scope(BindingMap.from(bindings).with(binding, new Binding(name, type)), visible,
-                standing, decisions, values, readAgain);
+                standing, decisions, values, readAgain, variablesOpen);
     }
 
 
@@ -161,7 +170,7 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
     public Scope binding(Hir.Binder binder, Type type, Hir.Expr value, BoundValues definedAt) {
         return new Scope(BindingMap.from(bindings).with(binder.id(), new Binding(binder.name(), type)),
                 visible, standing, decisions, values.binding(binder, value, definedAt),
-                readAgain);
+                readAgain, variablesOpen);
     }
 
     /** What the names in force are called — for a diagnostic that offers what the author might have

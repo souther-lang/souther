@@ -334,6 +334,22 @@ class CompileTypeVariableTest {
         refused(swap.formatted("\"no\""));
     }
 
+    /** A function a body was given, applied to what the declaration did not say it takes. Where every
+     *  use expands the body, the expansion says what the variable is and holds the function to it. A
+     *  body emitted once is every caller's, and may not choose for them. */
+    @Test
+    void aBodyMayChooseWhatItWasGivenTakesOnlyWhereEveryUseExpandsIt() {
+        String asks = "%slet asks (p: ('b) -> Bool, n: Int): Bool = %s\n";
+        String expanded = asks.formatted("", "p(1)");
+        String emitted = asks.formatted("partial ", "if n == 0 then p(1) else asks(p, n - 1)");
+        String onAnInt = "partial let use (n: Int) = asks(x -> x > 1, n)\n";
+
+        assertDoesNotThrow(() -> compileCore(SEVERAL + expanded + onAnInt));
+        assertEquals("E1317", refused(expanded + "let use (n: Int) = asks(takesS, n)\n")
+                .diagnostic().code());
+        assertEquals("E1317", refused(emitted + onAnInt).diagnostic().code());
+    }
+
     /** The names a position writes for one variable are weighed together: where they are two, the
      *  variable has neither, and neither's order, wherever each is written. */
     @Test

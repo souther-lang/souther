@@ -29,12 +29,16 @@ final class SignatureApplication {
     private final Type.FnOf signature;
     private final Substitution decided;
     private final EnclosingSums enclosing;
+    /** The variable of the enclosing body each of this application's was made from, where one left
+     *  open leaves as that. */
+    private final Map<Type.MetaVar, Type> written;
 
     private SignatureApplication(Type.FnOf signature, Substitution decided,
-                                 EnclosingSums enclosing) {
+                                 EnclosingSums enclosing, Map<Type.MetaVar, Type> written) {
         this.signature = signature;
         this.decided = decided;
         this.enclosing = enclosing;
+        this.written = written;
     }
 
     /**
@@ -46,29 +50,50 @@ final class SignatureApplication {
      */
     static SignatureApplication ofDeclaration(ValueName callee, Type.FnOf declared,
                                               Substitution around, EnclosingSums enclosing) {
+        return anew(callee, declared, around, enclosing, false);
+    }
+
+    /**
+     * An application of the function {@code binding} holds in {@code env}, of type {@code held}. It
+     * is one function and not a declaration of many: a variable in its type is of the declaration
+     * whose body this is.
+     *
+     * <p>In a body emitted as it stands that variable is a type like any other, and the application
+     * settles nothing of it. In one every use expands, it is whatever each expansion makes it
+     * ({@link Scope#variablesOpen}), so what the application gives there is taken for what it is, and
+     * where the application says nothing of it, it leaves as the variable it was.
+     */
+    static SignatureApplication ofHeld(ValueName binding, Type.FnOf held, Scope env,
+                                       EnclosingSums enclosing) {
+        return env.variablesOpen()
+                ? anew(binding, held, env.decisions(), enclosing, true)
+                : new SignatureApplication(held, new Substitution(null, env.decisions()), enclosing,
+                        Map.of());
+    }
+
+    /** An application over variables made for it, each one left open leaving it as the bottom, or as
+     *  the variable it was made from where {@code leavesAsWritten}. */
+    private static SignatureApplication anew(ValueName callee, Type.FnOf declared,
+                                             Substitution around, EnclosingSums enclosing,
+                                             boolean leavesAsWritten) {
         BindingOwner mine = new BindingOwner.Synthesized(new BindingOwner.OfValue(
                 callee instanceof ValueName.OfAModule at ? at.module() : "", callee.name()),
                 BindingOwner.Pass.APPLICATION, Substitution.depth(around));
         Map<String, Type> made = new HashMap<>();
+        Map<Type.MetaVar, Type> written = new HashMap<>();
         Type.mentions(declared, t -> {
-            if (t instanceof Type.Var v) {
-                made.computeIfAbsent(v.name(), name -> new Type.MetaVar(mine, name));
+            if (t instanceof Type.Var v && !made.containsKey(v.name())) {
+                Type.MetaVar variable = new Type.MetaVar(mine, v.name());
+                made.put(v.name(), variable);
+                if (leavesAsWritten) {
+                    written.put(variable, v);
+                }
             }
             return false;   // a collector, not a test: every position is visited
         });
         return new SignatureApplication(made.isEmpty() ? declared
                 : (Type.FnOf) TypeOps.substitute(declared, made),
-                new Substitution(mine, around), enclosing);
-    }
-
-    /**
-     * An application of a function a binding holds, of type {@code held}. It is one function and not
-     * a declaration of many: a variable in its type is the enclosing declaration's, which no
-     * application of the function settles.
-     */
-    static SignatureApplication ofHeld(Type.FnOf held, Substitution around,
-                                       EnclosingSums enclosing) {
-        return new SignatureApplication(held, new Substitution(null, around), enclosing);
+                new Substitution(mine, around), enclosing, written);
     }
 
     /** What is applied, its variables being this application's. */
@@ -154,13 +179,20 @@ final class SignatureApplication {
 
     /** {@code declared} as it leaves the application ({@link Substitution#settle}). */
     Type settled(Type declared) {
-        return decided.settle(declared);
+        return decided.settle(asWritten(declared));
+    }
+
+    /** {@code declared} with what is decided written into it, and what is not standing as the
+     *  variable it was made from, where that is how one leaves. */
+    private Type asWritten(Type declared) {
+        Type at = decided.zonk(declared);
+        return written.isEmpty() ? at : TypeOps.substituteMetas(at, written);
     }
 
     /** {@code declared} as it leaves the application, each variable left open standing as what
      *  {@code as} has for its spelling. */
     Type leaving(Type declared, Map<String, Type> as) {
-        Type at = decided.zonk(declared);
+        Type at = asWritten(declared);
         Map<Type.MetaVar, Type> open = new HashMap<>();
         Type.mentions(at, t -> {
             if (t instanceof Type.MetaVar m && as.containsKey(m.spelling())) {

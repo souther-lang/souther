@@ -116,7 +116,7 @@ public final class HelperTyping {
                         throw new IllegalStateException("`" + h.name() + "` is checked standalone as"
                                 + " `" + inliner.moduleName() + "`'s own, and its role is " + role);
             };
-            Scope env = Scope.NONE;
+            Scope env = recursive ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED;
             List<Integer> inferred = new ArrayList<>();
             for (int i = 0; i < h.params().size(); i++) {
                 Hir.FnParam p = h.params().get(i);
@@ -480,7 +480,7 @@ public final class HelperTyping {
                                 DeclarationAccess declarations,
                                 ReachedValueLocations reachedLocations,
                                 Map<String, StandingSignature> recursiveHelperFns) {
-        Scope env = Scope.NONE;
+        Scope env = recursiveHelperFns.containsKey(h.name()) ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED;
         List<Integer> open = new ArrayList<>();
         for (int i = 0; i < h.params().size(); i++) {
             Hir.FnParam p = h.params().get(i);

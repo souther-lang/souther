@@ -1006,7 +1006,8 @@ public final class CallElaborator {
             // force does not.
             StandingSignature declared = env.standingOn(callee.denotes(), callee.reaches());
             SignatureApplication applied = declared == null
-                    ? SignatureApplication.ofHeld(fn, env.decisions(), Elaborator.enclosing(ctx))
+                    ? SignatureApplication.ofHeld(callee.denotes(), fn, env,
+                            Elaborator.enclosing(ctx))
                     : SignatureApplication.ofDeclaration(callee.denotes(), fn, env.decisions(),
                             Elaborator.enclosing(ctx));
             applySignature(call, applied, declared, ca, expected, env, ctx);

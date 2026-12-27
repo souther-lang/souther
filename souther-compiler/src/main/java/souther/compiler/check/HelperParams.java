@@ -169,7 +169,7 @@ final class HelperParams {
                                     Map<ValueName.Behavior, ReqSig> reqSigs,
                                     Map<String, StandingSignature> recursiveHelperFns) {
         List<Integer> open = new ArrayList<>();
-        Scope env = Scope.NONE;
+        Scope env = Scope.OF_WHAT_IS_EXPANDED;
         Hir.Expr body;
         try {
             for (int i = 0; i < h.params().size(); i++) {
@@ -1033,7 +1033,7 @@ final class HelperParams {
             EnclosingSums none = EnclosingSums.none(kinds, sums);
             ValueName callee = call.answered().denotes();
             SignatureApplication applied = callee instanceof ValueName.Local
-                    ? SignatureApplication.ofHeld(sig, env.decisions(), none)
+                    ? SignatureApplication.ofHeld(callee, sig, env, none)
                     : SignatureApplication.ofDeclaration(callee, sig, env.decisions(), none);
             List<Type> params = applied.signature().params();
             try {
