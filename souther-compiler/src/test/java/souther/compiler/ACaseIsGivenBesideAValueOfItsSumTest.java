@@ -112,6 +112,32 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         assertEquals(Set.of("A", "B"), new HashSet<>((Collection<?>) out.get("held")));
     }
 
+    /** What a function accumulates is known only when it answers no more than it is told: over a pair
+     *  it moves along, each reading grows one of the two. */
+    @Test
+    void aFunctionIsReadUntilWhatItAccumulatesGrowsNoMore() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let overNothing (n: Int): S =
+                    List.fold((acc, x) -> match acc with | A -> B | B -> A, A, [])
+                let matching (m: Map<String, A>): Map<String, S> =
+                    Map.updateIfPresent("k", x -> match x with | A -> B | B -> A, m)
+                let along (xs: List<S>): (S, S) = List.fold((acc, x) -> {
+                    let (a, b) = acc
+                    (x, a)
+                }, (A, A), xs)
+                """));
+    }
+
+    /** What the callee applies it to is a case, and what it takes is the sum its answer grows that
+     *  to. */
+    @Test
+    void aFunctionTakingACaseIsRefusedWhereItsAnswerGrowsIt() {
+        assertEquals("E1317", refused("""
+                let toS (x: A): S = B
+                let f (m: Map<String, A>): Map<String, S> = Map.updateIfPresent("k", toS, m)
+                """).diagnostic().code());
+    }
+
     /** What several positions of a value say nothing of, a function given says. */
     @Test
     void whatAnEmptyListInsideAnotherHoldsIsTheFunctionsToSay() {

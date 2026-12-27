@@ -1356,6 +1356,8 @@ public final class Elaborator {
         // A lambda the callee applies is read at that application, and one application after
         // another. What several functions say of one variable is said together, so where another
         // says something of it too this reads the lambda ahead of that, for what it answers alone.
+        // One that may grow a case to its sum is read ahead by itself: what it takes is then more
+        // than what the callee applies it to.
         List<GivenFunction> read = all;
         if (!applied.isEmpty()) {
             List<GivenFunction> every = new ArrayList<>(all);
@@ -1372,8 +1374,7 @@ public final class Elaborator {
                     variable -> grown.contains(variable) || !settled(decided.zonk(variable)));
             read = new ArrayList<>(all);
             for (int i = all.size(); i < every.size(); i++) {
-                if (contesting.contains(i)) {
-                    every.get(i).ahead = true;
+                if (contesting.contains(i) || growsACase(every.get(i).declared, decided, ctx)) {
                     read.add(every.get(i));
                 }
             }
@@ -1402,7 +1403,23 @@ public final class Elaborator {
         for (int i = 0; i < all.size(); i++) {
             refuse(fits.get(i), all.get(i).function, all.get(i).what);
         }
+        for (int i = all.size(); i < read.size(); i++) {
+            // Where the callee applies it, it is held to what it is given there, which may be less
+            // than the variable grew to. What it answers amiss is said there, in the callee's words.
+            if (fits.get(i) instanceof Fit.Fits
+                    && FunctionsGiven.accumulates(read.get(i).declared)) {
+                read.get(i).settle();
+            }
+        }
         return all;
+    }
+
+    /** Whether a function declared as this may have a case in what {@code decided} says of the
+     *  variable it accumulates be the sum of that case. */
+    private static boolean growsACase(Type.FnOf declared, Substitution decided,
+                                      CheckContext ctx) {
+        return FunctionsGiven.accumulates(declared) && Type.mentions(
+                decided.zonk(declared.result()), at -> enclosing(at, ctx) != null);
     }
 
     /**
@@ -1420,10 +1437,11 @@ public final class Elaborator {
         private final Substitution decided;
         private final Scope env;
         private final CheckContext ctx;
-        /** Whether it is read ahead of the application that types and reports it. */
-        private boolean ahead;
         private boolean readOpen;
+        /** What it was read as, where it is bound to a name. */
         private Core read;
+        /** The type it was read at, or null where it was not or did not read. */
+        private Type is;
         /** What it was last read taking, whether or not it read at that. */
         private List<Type> readTaking;
         /** What was wrong where it did not. */
@@ -1458,7 +1476,7 @@ public final class Elaborator {
                 this.own = null;
             } else {
                 readBound(decided.zonk(declared));
-                this.own = read.type();
+                this.own = is;
             }
         }
 
@@ -1475,20 +1493,16 @@ public final class Elaborator {
         @Override
         public Type readAt(Type.FnOf takes) {
             try {
-                if (ahead) {
-                    return elaborateFunctionValueOfUnknownAnswer(function, takes.params(), env,
-                            ctx).type();
-                }
                 if (bound != null) {
                     readBound(takes);
                 } else {
                     readGiven(takes);
                 }
-                return read.type();
+                return is;
             } catch (CompileException | Unanswerable e) {
                 // Where it is read once more, at what the application came to or where the callee
                 // applies it, is where what is wrong with it is said.
-                read = null;
+                is = null;
                 failed = e;
                 return null;
             }
@@ -1500,9 +1514,26 @@ public final class Elaborator {
                     ((Type.FnOf) decided.zonk(declared)).result(), env, ctx);
         }
 
+        /** What of {@code takes} is open is this application's to decide, and stands for any type
+         *  while the function is read: an application inside it holds no variable of this one. */
         private void readGiven(Type.FnOf takes) {
             readTaking = takes.params();
-            read = elaborateFunctionValueOfUnknownAnswer(function, readTaking, env, ctx);
+            Map<Type.MetaVar, Type> any = new HashMap<>();
+            Map<String, Type> back = new HashMap<>();
+            Type.mentions(takes, t -> {
+                if (t instanceof Type.MetaVar open && !any.containsKey(open)) {
+                    // Named by the application too, one inside the function having its own.
+                    Type.Var stands = new Type.Var(open.application() + " " + open.spelling(),
+                            true);
+                    any.put(open, stands);
+                    back.put(stands.name(), open);
+                }
+                return false;   // a collector, not a test: every position is visited
+            });
+            List<Type> told = any.isEmpty() ? readTaking : readTaking.stream()
+                    .map(taken -> TypeOps.substituteMetas(taken, any)).toList();
+            Type answered = elaborateFunctionValueOfUnknownAnswer(function, told, env, ctx).type();
+            is = any.isEmpty() ? answered : TypeOps.substituteVars(answered, back);
         }
 
         private void readBound(Type takes) {
@@ -1511,6 +1542,7 @@ public final class Elaborator {
             readOpen = position instanceof Type.FnOf fn
                     && !fn.params().stream().allMatch(Elaborator::states);
             read = elaborate(function, readOpen ? env.toBeReadAgain() : env, ctx, position);
+            is = read.type();
             if (!(read.type() instanceof Type.FnOf || read.type() instanceof Type.Never
                     || read.type() instanceof Type.Erroneous)) {
                 throw aValueWhereAFunctionIsTaken(bound.handover(), function);
@@ -1522,7 +1554,7 @@ public final class Elaborator {
             Type.FnOf takes = (Type.FnOf) decided.zonk(declared);
             boolean reads = bound != null
                     || takes.params().stream().allMatch(Elaborator::settled);
-            if (own != null || (read != null && (takes.params().equals(readTaking) || !reads))) {
+            if (own != null || (is != null && (takes.params().equals(readTaking) || !reads))) {
                 return;
             }
             if (reads && failed != null && takes.params().equals(readTaking)) {
@@ -1538,10 +1570,10 @@ public final class Elaborator {
         /** Holds it to what the callee declares, and leaves it to be held again after the body. One
          *  nothing says the parameters of, itself included, is not read and not held. */
         private void hold(List<HeldFunction> held) {
-            Type is = own != null ? own : read == null ? null : read.type();
-            if (is != null) {
-                Elaborator.hold(decided, declared, function, is, ctx.kinds(), ctx.sums(), what);
-                held.add(new HeldFunction(declared, function, is, what, readOpen));
+            Type type = own != null ? own : is;
+            if (type != null) {
+                Elaborator.hold(decided, declared, function, type, ctx.kinds(), ctx.sums(), what);
+                held.add(new HeldFunction(declared, function, type, what, readOpen));
             }
         }
     }

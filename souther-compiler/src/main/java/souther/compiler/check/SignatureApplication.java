@@ -96,16 +96,16 @@ final class SignatureApplication {
 
     /**
      * What is said of a signature's variables after {@code bind}, which stands as it is wherever it
-     * says something. What each step comes to is written there.
+     * says something and moves only by what accumulates there ({@link #grow}). What each step comes
+     * to is written there.
      */
     static final class After implements FunctionsGiven.Decisions {
 
         private final Map<String, Type> bind;
         private final DeclarationKinds kinds;
         private final SumCases sums;
-        private final Map<String, WhatIsSaidOfAVariable> variables = new HashMap<>();
-
         private final UnaryOperator<Type> enclosing;
+        private final Map<String, WhatIsSaidOfAVariable> variables = new HashMap<>();
 
         After(Map<String, Type> bind, DeclarationKinds kinds, SumCases sums,
               UnaryOperator<Type> enclosing) {

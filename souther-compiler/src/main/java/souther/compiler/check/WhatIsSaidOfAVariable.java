@@ -79,6 +79,9 @@ final class WhatIsSaidOfAVariable {
      */
     void grow(List<Type> answers, DeclarationKinds kinds, SumCases sums,
               UnaryOperator<Type> enclosing, Fit[] fits) {
+        if (type != null && answers.stream().allMatch(type::equals)) {
+            return;
+        }
         List<OneTypeForAVariable.Reading> all = new ArrayList<>(said);
         if (stands != null) {
             all.add(new OneTypeForAVariable.Reading(stands, false, EARLIER));

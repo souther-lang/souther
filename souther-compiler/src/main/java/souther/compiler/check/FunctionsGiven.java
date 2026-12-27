@@ -5,6 +5,7 @@ import souther.compiler.types.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,7 +27,8 @@ import java.util.function.Predicate;
  * as and what is settled, and never from where it is written.
  *
  * <p>One that {@linkplain #accumulates answers a variable it is given} may move it, as a fold's step
- * grows the accumulator its seed began. Every reader of a declared signature has that from here.
+ * grows the accumulator its seed began, and every function taking that variable is then read again.
+ * Every reader of a declared signature has that from here.
  *
  * <p>A function of another number of parameters than is declared says nothing of any variable: no
  * position of it lines up with one of the declaration's. Refusing it is the caller's, which holds
@@ -37,12 +39,14 @@ final class FunctionsGiven {
     private final List<? extends Given> given;
     private final Decisions decisions;
     private final Fit[] fits;
-    /** The ones whose answer waits on what they take. */
+    /** The ones whose answer waits on what they take, and that have not been read. */
     private final Set<Integer> unread = new LinkedHashSet<>();
     /** The ones with a type of their own that have not been held to what is settled there. */
     private final Set<Integer> untold = new LinkedHashSet<>();
-    /** The accumulating ones that did not read at what they were told, and what that was. */
-    private final Map<Integer, Type.FnOf> stuck = new LinkedHashMap<>();
+    /** What each was last read taking, whether or not it read at that. */
+    private final Map<Integer, Type.FnOf> readTaking = new HashMap<>();
+    /** The accumulating ones that did not read at what they were last told. */
+    private final Set<Integer> stuck = new LinkedHashSet<>();
     private final Set<Position> asked = new HashSet<>();
 
     private FunctionsGiven(List<? extends Given> given, Decisions decisions) {
@@ -132,6 +136,9 @@ final class FunctionsGiven {
             if (round.isEmpty()) {
                 readTheRest(round);
             }
+            if (round.isEmpty() && growWhatIsStuck()) {
+                continue;
+            }
             if (round.isEmpty() || !round.decide()) {
                 return List.of(fits);
             }
@@ -139,9 +146,9 @@ final class FunctionsGiven {
         }
     }
 
-    /** Reads every function whose parameters are settled. */
+    /** Reads every function whose parameters are settled, and has not been read taking those. */
     private void readWhatIsSettled(Round round) {
-        for (int i : List.copyOf(unread)) {
+        for (int i = 0; i < given.size(); i++) {
             Type.FnOf takes = settledParameters(i);
             if (takes != null) {
                 read(round, i, takes);
@@ -158,50 +165,74 @@ final class FunctionsGiven {
         }
     }
 
-    /** Has the functions that could not be read at a case read again at the sum it is taken as, and
-     *  answers whether there is one to read. One stuck at what has moved since is read at that. */
+    /** Has what an accumulating function did not read at, where that is a case, be the sum the case is
+     *  taken as, and answers whether a variable moved. */
     private boolean growWhatIsStuck() {
-        boolean again = false;
-        for (Map.Entry<Integer, Type.FnOf> each : stuck.entrySet()) {
-            Type.FnOf declared = given.get(each.getKey()).declared();
-            if (each.getValue().equals(decisions.at(declared))) {
-                Type sum = decisions.enclosing(decisions.at(declared.result()));
-                if (sum == null) {
-                    continue;
-                }
-                decisions.grow(declared.result(), List.of(sum));
-                if (each.getValue().equals(decisions.at(declared))) {
-                    continue;   // nothing moved, so it would read no better now
-                }
+        boolean moved = false;
+        for (int i : stuck) {
+            Type variable = given.get(i).declared().result();
+            Type at = decisions.at(variable);
+            Type sum = decisions.enclosing(at);
+            if (sum != null) {
+                decisions.grow(variable, List.of(sum));
+                moved |= !at.equals(decisions.at(variable));
             }
-            unread.add(each.getKey());
-            again = true;
         }
-        stuck.clear();
-        return again;
+        return moved;
     }
 
-    /** Reads every function left, of which nothing says what it takes: it may answer the same
+    /** Reads every function left, something of what it takes being open: it may answer the same
      *  whatever that is. */
     private void readTheRest(Round round) {
-        for (int i : List.copyOf(unread)) {
+        for (int i = 0; i < given.size(); i++) {
             if (decisions.at(given.get(i).declared()) instanceof Type.FnOf takes) {
                 read(round, i, takes);
             }
         }
     }
 
+    /**
+     * Reads the {@code i}th taking what {@code takes} says, where it has no type of its own and was
+     * not read taking that last. What a variable is moves as functions are read, and what one read
+     * before that answered is of what the variable was.
+     *
+     * <p>A variable moves up a type of one shape finitely often. What has no end is a function
+     * answering what it is given inside something more, each reading leaving open what the next fills
+     * in, so one told something deeper that is still open is not read at that.
+     */
     private void read(Round round, int i, Type.FnOf takes) {
+        if (given.get(i).own() != null) {
+            return;
+        }
+        Type.FnOf before = readTaking.get(i);
+        if (before != null && (takes.params().equals(before.params())
+                || (depth(takes) > depth(before)
+                        && !takes.params().stream().allMatch(Elaborator::settled)))) {
+            return;
+        }
+        readTaking.put(i, takes);
         unread.remove(i);
+        stuck.remove(i);
         Type.FnOf declared = given.get(i).declared();
         Type read = given.get(i).readAt(takes);
         if (read == null) {
             if (accumulates(declared)) {
-                stuck.put(i, takes);
+                stuck.add(i);
             }
         } else if (Type.ofOneShape(declared, read)) {
             round.answers(i, read);
         }
+    }
+
+    /** How many types deep what {@code function} takes is. */
+    private static int depth(Type.FnOf function) {
+        return function.params().stream().mapToInt(FunctionsGiven::depthOf).max().orElse(0);
+    }
+
+    private static int depthOf(Type type) {
+        int[] deepest = {0};
+        Type.forEachChild(type, child -> deepest[0] = Math.max(deepest[0], depthOf(child)));
+        return deepest[0] + 1;
     }
 
     /** What the {@code i}th is declared as, where all it takes is settled, and null otherwise. */

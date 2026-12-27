@@ -301,6 +301,40 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         assertEquals(B, decidedFrom(B, step(null)));
     }
 
+    /** One answering what it is given inside a list would be told something deeper each time. */
+    @Test
+    void aFunctionThatNeverAnswersWhatItIsToldIsNotReadForEver() {
+        List<Type> told = new ArrayList<>();
+        FunctionsGiven.Given wrapping = new FunctionsGiven.Given() {
+            @Override
+            public Type.FnOf declared() {
+                return fn(VAR, VAR);
+            }
+
+            @Override
+            public Type own() {
+                return null;
+            }
+
+            @Override
+            public Type readAt(Type.FnOf takes) {
+                told.add(takes.params().getFirst());
+                return fn(takes.params().getFirst(), Type.list(takes.params().getFirst()));
+            }
+
+            @Override
+            public List<List<Type>> saysItTakes() {
+                return List.of();
+            }
+        };
+        Map<String, Type> bind = new HashMap<>(Map.of("a", Type.list(Type.NOTHING)));
+
+        FunctionsGiven.decideBy(List.of(wrapping),
+                new SignatureApplication.After(bind, KINDS, SUMS, _ -> null));
+
+        assertEquals(List.of(Type.list(Type.NOTHING)), told);
+    }
+
     /** No position of such a function lines up with one of the declaration's. */
     @Test
     void aFunctionOfAnotherNumberOfParametersSaysNothing() {

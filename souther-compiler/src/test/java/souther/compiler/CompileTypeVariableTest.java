@@ -258,6 +258,19 @@ class CompileTypeVariableTest {
                 """));
     }
 
+    /** A value settles no variable a step may grow: what is said beside the step is said with it,
+     *  where the callee applies each of them apart. */
+    @Test
+    void whatAStepGrowsIsWeighedWithTheFunctionBesideIt() {
+        String callee = """
+                let each (x: 'a, f: ('a) -> 'a, g: ('a) -> 'a): List<'a> = [f(x), g(x)]
+                """;
+        for (String given : List.of("x -> s, x -> B", "x -> B, x -> s")) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL + callee
+                    + "let use (s: S): List<S> = each(A, " + given + ")\n"), given);
+        }
+    }
+
     /** What a function answers decides its own variable, though nothing says what it takes, whether
      *  the callee is expanded or left standing. */
     @Test
@@ -271,6 +284,24 @@ class CompileTypeVariableTest {
                     + "partial let use (n: Int) = ignore(x -> 1, x -> true)\n").diagnostic().code());
             refused(callee + "partial let use (n: Int): List<String> = ignore(x -> 1, x -> 1)\n");
         }
+    }
+
+    /** A function read before a variable it takes grew is read again at what that grew to, whatever
+     *  else it takes stays open and wherever it is written among the others. */
+    @Test
+    void aFunctionIsReadAgainWhereWhatItTakesGrew() {
+        assertDoesNotThrow(() -> compileCore(SEVERAL + """
+                let ident (x: 'z): 'z = x
+                let unseen (f: ('a) -> 'b): List<'b> = []
+                let beside (x: 'a, f: ('a, 'b) -> 'a): List<'b> = []
+                let firstTaking (p: ('a, 'b) -> 'b, q: ('b) -> 'a, r: ('a) -> 'a): List<'b> = []
+                let lastTaking (r: ('a) -> 'a, q: ('b) -> 'a, p: ('a, 'b) -> 'b): List<'b> = []
+
+                let open (n: Int) = unseen(ident)
+                let grown (s: S) = beside(B, (x, y) -> s)
+                let ahead (s: S) = firstTaking((x, y) -> x, x -> B, x -> s)
+                let behind (s: S) = lastTaking(x -> s, x -> B, (x, y) -> x)
+                """));
     }
 
     @Test
