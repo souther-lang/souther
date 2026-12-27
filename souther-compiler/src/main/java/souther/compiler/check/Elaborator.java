@@ -1121,6 +1121,15 @@ public final class Elaborator {
                 type = body.type();   // the declaration is wrong, and is reported against the helper
             }
         }
+        for (HeldFunction f : applied.functions()) {
+            Type takes = decided.zonk(f.declared());
+            if (f.readOpen() && states(takes)) {
+                elaborate(f.function(), env, ctx, takes);
+            } else {
+                hold(decided, f.declared(), f.function(), f.type(), ctx.kinds(), ctx.sums(),
+                        f.what());
+            }
+        }
         if (Type.mentions(type, x -> x instanceof Type.MetaVar)) {
             // The expansion is where its variables live and die. One leaving here would be a type
             // nothing below can read: neither what may be assigned to what, nor what to emit for it,
@@ -1132,7 +1141,8 @@ public final class Elaborator {
     }
 
     /** What reading this application's arguments decided, and the scope its body is read in. */
-    private record Applied(Substitution decided, List<AppliedArgument> arguments, Scope inner) {
+    private record Applied(Substitution decided, List<AppliedArgument> arguments, Scope inner,
+                           List<HeldFunction> functions) {
 
         /** {@code body} under the bindings the arguments became, wrapped innermost-first so the
          * value parameters bind in declared order. */
@@ -1149,6 +1159,17 @@ public final class Elaborator {
      * at in the callee's body — the one {@code inner} holds it at, which a declared sum parameter
      * makes wider than the value. */
     private record AppliedArgument(Core.Binder binder, Type bindType, Core value) {}
+
+    /**
+     * A function an application was given, of {@code type} where {@code declared} is written. A
+     * variable no value decided may come to more as the body is read, and then a function that took
+     * what it stood at may not take what it stands at, so each is held again once the body is read.
+     *
+     * <p>{@code readOpen} is whether it was read here while what it takes was open. Its type is then
+     * that variable's and says nothing of its own, so it is read again at what the variable came to.
+     */
+    private record HeldFunction(Type declared, Hir.Expr function, Type type, String what,
+                                boolean readOpen) {}
 
     /**
      * The arguments of one application, read against the signature it instantiated.
@@ -1188,6 +1209,7 @@ public final class Elaborator {
         List<Fit> fits = decided.decideTogether(Arrays.asList(parameters),
                 Arrays.asList(arrives), ctx.kinds(), ctx.sums());
         decided.stand();
+        List<HeldFunction> held = new ArrayList<>();
         for (int i : order) {
             Hir.Bound b = ex.bound().get(i);
             Type declared = b.declaredType() == null ? null
@@ -1214,6 +1236,10 @@ public final class Elaborator {
                                 : decided.decide(declared, bindType, ctx.kinds(), ctx.sums()),
                         b.value(), what(ex, b));
                 bindType = heldTo(decided, declared, ex, b, value, ctx);
+                if (b.handover() != null) {
+                    held.add(new HeldFunction(declared, b.value(), value.type(), what(ex, b),
+                            !states(value.type())));
+                }
             }
             if (function != null && b.handover() == null) {
                 bindType = ctx.functions().given(function.id(), b.argument(), bindType);
@@ -1246,8 +1272,8 @@ public final class Elaborator {
             });
             ctx.functions().applied(function, ex.application(), gives, ctx.within());
         }
-        givenFunctions(ex, decided, env, ctx);
-        return new Applied(decided, arguments, inner);
+        givenFunctions(ex, decided, env, ctx, held);
+        return new Applied(decided, arguments, inner, held);
     }
 
     /**
@@ -1312,7 +1338,7 @@ public final class Elaborator {
      * carry one of them and drop the other.
      */
     private static void givenFunctions(Hir.Expansion ex, Substitution decided, Scope env,
-                                       CheckContext ctx) {
+                                       CheckContext ctx, List<HeldFunction> held) {
         List<Hir.Given> stating = new ArrayList<>();
         List<Type> receive = new ArrayList<>();
         List<Type> arriving = new ArrayList<>();
@@ -1362,6 +1388,8 @@ public final class Elaborator {
             refuse(fits.get(i), function, argument(ex, "a function"));
             hold(decided, receive.get(i), function, arriving.get(i), ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
+            held.add(new HeldFunction(receive.get(i), function, arriving.get(i),
+                    argument(ex, "a function"), false));
         }
         for (Hir.Given g : written) {
             Type.FnOf declared = (Type.FnOf) TypeOps.resolveParamType(g.declaredType());
@@ -1372,6 +1400,8 @@ public final class Elaborator {
             Core function = elaborateFunctionValueOfUnknownAnswer(g.value(), takes, env, ctx);
             constrain(decided, declared, g.value(), function.type(), ctx.kinds(), ctx.sums(),
                     argument(ex, "a function"));
+            held.add(new HeldFunction(declared, g.value(), function.type(),
+                    argument(ex, "a function"), false));
         }
     }
 

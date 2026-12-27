@@ -341,7 +341,7 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                         ? null : TypeOps.resolveParamType(bound.declaredType()));
                 arrived.add(of(bound.value()));
             }
-            if (!settles(decided, declared, arrived) || !admitted(ex, decided, declared, arrived)) {
+            if (!settles(ex, decided, declared, arrived) ||!admitted(ex, decided, declared, arrived)) {
                 return null;
             }
             Map<BindingId, BindingEvidence> outer = new LinkedHashMap<>();
@@ -379,10 +379,22 @@ public record DeclaredTypeReading(DeclarationFacts facts,
 
         /** What each argument says about the variables the declaration carries. Nothing where two
          *  readings of one variable do not go together, which leaves an application nothing can be
-         *  built from — what the deciding says of itself. */
-        private boolean settles(Substitution decided, List<Type> declared, List<Type> arrived) {
-            return decided.decideTogether(declared, arrived, kinds(), sums()).stream()
-                    .allMatch(Fit.Fits.class::isInstance);
+         *  built from — what the deciding says of itself. The values decide together and a function
+         *  after them, so one not read here leaves what they settled. */
+        private boolean settles(Hir.Expansion ex, Substitution decided, List<Type> declared,
+                                List<Type> arrived) {
+            List<Type> ofValues = new ArrayList<>();
+            List<Type> ofFunctions = new ArrayList<>();
+            for (int i = 0; i < declared.size(); i++) {
+                boolean function = ex.bound().get(i).handover() != null;
+                ofValues.add(function ? null : declared.get(i));
+                ofFunctions.add((function && arrived.get(i) != null) ? declared.get(i) : null);
+            }
+            List<Fit> fits = new ArrayList<>(
+                    decided.decideTogether(ofValues, arrived, kinds(), sums()));
+            decided.stand();
+            fits.addAll(decided.decideTogether(ofFunctions, arrived, kinds(), sums()));
+            return fits.stream().allMatch(Fit.Fits.class::isInstance);
         }
 
         /**
@@ -627,10 +639,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
             // What an argument not read here says of a variable may be more than the rest do. A
             // function's is not weighed with theirs, and leaves what they settled.
             for (Type unread : unstated) {
-                bindings.entrySet().removeIf(settled ->
-                        OneTypeForAVariable.mayBeMore(settled.getValue())
-                                && Type.mentions(unread, t -> t instanceof Type.Var v
-                                        && v.name().equals(settled.getKey())));
+                bindings.keySet().removeIf(settled -> Type.mentions(unread,
+                        t -> t instanceof Type.Var v && v.name().equals(settled)));
             }
             return new Settlement.Settled(bindings);
         }

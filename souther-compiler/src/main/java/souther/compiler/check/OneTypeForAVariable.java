@@ -137,17 +137,6 @@ final class OneTypeForAVariable {
         throw new IllegalStateException("readings that come to no type come to " + before);
     }
 
-    /**
-     * Whether another argument could have the variable stand for more than {@code type}, which is
-     * what a reader that could not read every argument has to know before it says {@code type}. A
-     * type that names no data and leaves nothing open is what the variable is whatever stands
-     * beside it, or there is no application.
-     */
-    static boolean mayBeMore(Type type) {
-        return Type.mentions(type, t -> TypeOps.isDataLike(t) || t instanceof Type.Open
-                || BottomInfer.answersNoValue(t));
-    }
-
     /** The readings on one side that say what a value is. */
     private static List<Reading> saying(List<Reading> readings, boolean taken) {
         return readings.stream().filter(r -> r.taken() == taken

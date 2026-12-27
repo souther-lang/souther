@@ -177,19 +177,17 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
 
     /** An argument the reader could not read may hold more, so nothing is said where it could. */
     @Test
-    void anUnreadArgumentLeavesOpenWhatItCouldMakeMoreOf() {
+    void anUnreadArgumentLeavesOpenWhatItIsWrittenIn() {
         Type.MetaVar variable = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "a");
-        List<Type> unread = new ArrayList<>();
-        unread.add(A);
+        Type.MetaVar beside = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
+        List<Type> unread = new ArrayList<>(List.of(Type.INT, Type.INT));
         unread.add(null);
+        Substitution decided = new Substitution();
 
-        Substitution ofData = new Substitution();
-        ofData.decideTogether(List.of(variable, Type.option(variable)), unread, KINDS, SUMS);
-        assertTrue(ofData.open(variable));
+        decided.decideTogether(List.of(variable, beside, Type.option(variable)), unread, KINDS,
+                SUMS);
 
-        unread.set(0, Type.INT);
-        Substitution ofInt = new Substitution();
-        ofInt.decideTogether(List.of(variable, Type.option(variable)), unread, KINDS, SUMS);
-        assertEquals(Type.INT, ofInt.zonk(variable));
+        assertTrue(decided.open(variable), "an `Int` may stand beside a union it is a member of");
+        assertEquals(Type.INT, decided.zonk(beside));
     }
 }

@@ -34,9 +34,11 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 /**
@@ -756,8 +758,10 @@ public final class CallElaborator {
                 i -> ca.type(i, signature.params().get(i)), ctx.kinds(), ctx.sums());
         requireValueArgs(call, signature.params(), ca, bind);
         try {
+            Set<Integer> read = answersTogether(call, signature, declared, ca, bind, env, ctx);
             for (int i = 0; i < args.size(); i++) {
-                if (signature.params().get(i) instanceof Type.FnOf declaredStep) {
+                if (signature.params().get(i) instanceof Type.FnOf declaredStep
+                        && !read.contains(i)) {
                     ca.put(i, Elaborator.resolveStepBinding(call.written(),
                             handedTo(call, declared, i), declaredStep, args.get(i), bind, env,
                             ctx));
@@ -782,6 +786,44 @@ public final class CallElaborator {
             throw CompileException.of(b.say(new NameMessage.TheElementTypeCannotBeInferredHere()).build());
         }
         return new Applied(signature, bind);
+    }
+
+    /**
+     * Where a call is given several functions, settles together what those say of a variable no value
+     * decided: the functions whose own parameters are already settled, by what each answers. Answers
+     * which arguments it read, each of which stands as it was read and is held to the settlement with
+     * the rest ({@link #materialized}).
+     */
+    private static Set<Integer> answersTogether(Hir.Apply call, Type.FnOf signature,
+                                                StandingSignature declared, CallArgs ca,
+                                                Map<String, Type> bind, Scope env,
+                                                CheckContext ctx) {
+        List<Type> params = signature.params();
+        if (params.stream().filter(Type.FnOf.class::isInstance).count() < 2) {
+            return Set.of();
+        }
+        Set<Integer> read = new HashSet<>();
+        List<Type> results = new ArrayList<>();
+        List<Type> answers = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            if (params.get(i) instanceof Type.FnOf step
+                    && TypeOps.substitute(step, bind) instanceof Type.FnOf takes
+                    && takes.params().stream().noneMatch(CallElaborator::open)
+                    && open(takes.result())) {
+                Core function = Elaborator.elaborateBlockArg(call.written(),
+                        handedTo(call, declared, i), call.args().get(i), takes, env, ctx);
+                ca.put(i, function);
+                read.add(i);
+                results.add(step.result());
+                answers.add(((Type.FnOf) function.type()).result());
+            }
+        }
+        SignatureApplication.settle(results, answers, bind, ctx.kinds(), ctx.sums());
+        return read;
+    }
+
+    private static boolean open(Type t) {
+        return Type.mentions(t, each -> each instanceof Type.Open);
     }
 
     /** Each value argument held to the parameter it was given to, at its own position — the

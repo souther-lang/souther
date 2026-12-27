@@ -121,8 +121,9 @@ final class Substitution {
      * decides nothing. Answers for each what {@link #decide} does of one.
      *
      * <p>A null in {@code declared} is a position nothing was written for, and one in {@code actual}
-     * an argument the caller could not read. What that one says may be more than the rest do, so a
-     * variable it could make more of is left open.
+     * an argument the caller could not read. What that one says may be more than the rest do — an
+     * {@code Int} may stand beside a union it is a member of — so a variable written there is left
+     * open.
      */
     List<Fit> decideTogether(List<Type> declared, List<Type> actual, DeclarationKinds kinds,
                              SumCases sums) {
@@ -162,9 +163,7 @@ final class Substitution {
         now.forEach((variable, readings) -> settle(variable, readings, fits, kinds, sums));
         for (Type.MetaVar variable : unread) {
             Substitution owner = owning(variable);
-            Type held = owner.decided.get(variable);
-            if (held != null && !owner.standing.contains(variable)
-                    && OneTypeForAVariable.mayBeMore(held)) {
+            if (!owner.standing.contains(variable)) {
                 owner.decided.remove(variable);
             }
         }
@@ -191,7 +190,7 @@ final class Substitution {
             // What the reading stands for, not how it was written: a variable another application
             // decided is that decision here.
             Type at = zonk(reading.type());
-            (stands || open(at) ? after : weighed).add(
+            ((stands || open(at)) ? after : weighed).add(
                     new OneTypeForAVariable.Reading(at, reading.taken(), reading.argument()));
         }
         if (!weighed.isEmpty()) {

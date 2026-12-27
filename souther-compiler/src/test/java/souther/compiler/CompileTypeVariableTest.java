@@ -198,6 +198,14 @@ class CompileTypeVariableTest {
             let both (x: 'a, f: ('a) -> Bool, y: 'a): Bool = f(x) && f(y)
             let either (f: (Int) -> 'a, g: (Int) -> 'a, c: Bool): 'a = if c then f(1) else g(1)
             let keep (x: 'a, f: (Int) -> 'a): 'a = x
+            data T = B | A
+            let makesT (n: Int): T = B
+            let first (f: (Int) -> 'a, g: ('a) -> Bool): 'a = f(1)
+            let firstOf (g: ('a) -> Bool, f: (Int) -> 'a): 'a = f(1)
+            partial let pick (f: (Int) -> 'a, g: (Int) -> 'a, n: Int): 'a =
+                if n == 0 then f(1) else pick(f, g, n - 1)
+            partial let picks (f: (Int) -> List<'a>, g: (Int) -> List<'a>, n: Int): List<'a> =
+                if n == 0 then f(1) else picks(f, g, n - 1)
             partial let after (x: 'a, y: 'a, z: 'a, n: Int): 'a = if n == 0 then z else after(x, y, z, n - 1)
             """;
 
@@ -230,6 +238,47 @@ class CompileTypeVariableTest {
             assertDoesNotThrow(() -> compileCore(SEVERAL
                     + "let use (s: S, c: Bool): S = either(" + functions + ", c)\n"), functions);
         }
+    }
+
+    /** What a function takes is held to what the functions beside it answer, read before the callee's
+     *  body or in it, and whether or not the body applies it. */
+    @Test
+    void aFunctionTakingLessThanAnotherAnswersIsRefused() {
+        for (String answers : new String[] {"makesS", "n -> s",
+                "(if c then makesS else makesS)"}) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL
+                    + "let use (s: S, c: Bool) = first(" + answers + ", takesS)\n"), answers);
+            assertThrows(CompileException.class, () -> compileCore(SEVERAL
+                    + "let use (s: S, c: Bool) = first(" + answers + ", takesA)\n"), answers);
+            assertDoesNotThrow(() -> compileCore(SEVERAL
+                    + "let use (s: S, c: Bool) = firstOf((if c then takesS else takesS), "
+                    + answers + ")\n"), answers);
+            for (String takes : new String[] {"takesA else takesA", "takesS else takesA",
+                    "(x -> takesA(x)) else (x -> true)"}) {
+                assertThrows(CompileException.class, () -> compileCore(SEVERAL
+                        + "let use (s: S, c: Bool) = firstOf((if c then " + takes + "), "
+                        + answers + ")\n"), takes + ", " + answers);
+            }
+        }
+    }
+
+    /** A call left standing takes what its functions answer together as an expanded one does, and
+     *  names no sum none of them does. */
+    @Test
+    void whatTwoFunctionsAnswerACallLeftStandingIsTakenTogether() {
+        for (String functions : new String[] {"makesA, makesT", "makesT, makesA",
+                "n -> A, makesT"}) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL
+                    + "partial let use (n: Int): List<T> = List.sort([pick(" + functions
+                    + ", 1)])\n"), functions);
+        }
+        for (String functions : new String[] {"n -> [A], n -> [s]", "n -> [s], n -> [A]"}) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL
+                    + "partial let use (s: S): List<S> = picks(" + functions + ", 1)\n"),
+                    functions);
+        }
+        assertThrows(CompileException.class, () -> compileCore(SEVERAL
+                + "partial let use (n: Int) = pick(m -> A, m -> B, 1)\n"));
     }
 
     /** A value is bound at what the values say, and a function answering more is not given there. */
