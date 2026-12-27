@@ -61,7 +61,7 @@ public final class JvmExampleRuns {
         return ExampleVerifier.evaluating(asked.forExamples(), asked.symbols(), asked.sums(),
                 asked.kinds(), asked.fieldTypes(),
                 asked.signatures(),
-                image.program(), image.published(), asked.requirements(), image.around(),
+                image.program(), image.published(), asked.requirements(), image.loader(),
                 asked.definitions(), deadline, asked.policy(), answering,
                 asked.ensured());
     }

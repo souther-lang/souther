@@ -509,13 +509,6 @@ public final class Backend {
                             case IMPLEMENTED -> {
                                 // Bodies arrive with their helper calls already inlined (the Lower
                                 // stage, ADR-0021), and are emitted as-is.
-                                SpecImplementation.Implemented implemented =
-                                        implementations.get(spec.name());
-                                if (implemented == null) {
-                                    throw new IllegalStateException("`" + named + "` was"
-                                            + " classified as implemented but has no"
-                                            + " implementation to emit");
-                                }
                                 // The logic, where this elaboration entitles a class for it. What
                                 // it entitles is the emission, and it is asked here rather than
                                 // worked out beside it — so what is emitted and what the
@@ -523,7 +516,9 @@ public final class Backend {
                                 // it holds are not that question: a body may be here for a
                                 // behavior whose implementation this image may not carry, and a
                                 // composition has no body at all.
-                                if (checked.emits().contains(spec.name())) {
+                                if (checked.emitsTheImplementationOf(spec.name())) {
+                                    SpecImplementation.Implemented implemented =
+                                            implementations.get(spec.name());
                                     // What this emitter takes, said here rather than by the
                                     // reading that divided the parameters: an editor reads a
                                     // definition whose parameters do not line up and answers what
@@ -584,7 +579,7 @@ public final class Backend {
                         // composition applies its stages by constructing their implementations, so
                         // one whose stage is not in this image is a class referencing a class
                         // nothing emitted.
-                        if (checked.emits().contains(pipe.name())) {
+                        if (checked.emitsTheImplementationOf(pipe.name())) {
                             out.put(new GeneratedClass.BehaviorImpl(module.name(), pipe.name()),
                                     b.generatePipe(pipe, composedOf(compositions, named), sigs,
                                             behaviorDeps));
@@ -1579,6 +1574,12 @@ public final class Backend {
      * module built under 42, whose decoders hand on JDK maps, hands another module a collection its
      * classes refuse to read.
      *
+     * <p>Version 44 changes what a published definition may be written with. Its body and the clauses
+     * naming it travel as source, and that source may make an optional anywhere an expression stands,
+     * {@code Some(e)} and {@code None}, and may spread any expression into a construction. A reader of
+     * 43 refuses each where it is written, in a text its author did not write and cannot edit, so a
+     * module written under 44 is refused by it before its text is read.
+     *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a
      * behavior's class and methods, how one is held and built, a type's layout and codecs. It does
@@ -1589,7 +1590,7 @@ public final class Backend {
      * {@code [#a-published-module-agrees-with-what-it-copied]}). An edit to a declaration moves
      * that and not this; an edit to a rule moves this.
      */
-    public static final int BOUNDARY_VERSION = 43;
+    public static final int BOUNDARY_VERSION = 44;
 
     /** Emits the class a module's own declarations are published on, carrying {@code declarations}.
      * What it says is the caller's; that it is built like every other generated class — the same Java

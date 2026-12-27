@@ -3,8 +3,10 @@ package souther.compiler.query;
 import souther.compiler.execute.jvm.JvmProgramImage;
 import souther.compiler.execute.jvm.JvmProgramImages;
 import souther.compiler.generated.EvaluationArtifact;
+import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.ClassFileImage;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -22,15 +24,36 @@ import java.util.Map;
 final class QueryJvmProgramImages implements JvmProgramImages {
 
     private final Db db;
+    /**
+     * The loader each module's classes stand in, one for every reading of it.
+     *
+     * <p>Every source that writes a row about a module reads its program, and a loader for each
+     * would define the module's classes once for every one of them. One is held for as long as the
+     * store keeps the answer it is over ({@link #dropWhatTheStoreDropped}).
+     */
+    private final Map<String, LoaderOverClasses<ClassLoader>> compileTime = new HashMap<>();
+    private final Map<String, LoaderOverClasses<MemoryClassLoader>> evaluated = new HashMap<>();
 
     QueryJvmProgramImages(Db db) {
         this.db = db;
     }
 
+    /** Lets go of every loader over an answer the store no longer keeps. */
+    void dropWhatTheStoreDropped() {
+        compileTime.keySet().removeIf(module -> !db.isComputed(new Output.Linked(module)));
+        evaluated.keySet().removeIf(module -> !db.isComputed(evaluationOf(module)));
+    }
+
+    private Output.EvaluationLinked evaluationOf(String module) {
+        return new Output.EvaluationLinked(module, Adequacy.armsAsked(db));
+    }
+
     @Override
     public ClassLoader compileTimeLoader(String module) {
         Map<String, ClassFileImage> classes = db.ask(new Output.Linked(module)).value();
-        return classes == null ? null : Output.loader(db, classes);
+        return classes == null ? null
+                : compileTime.computeIfAbsent(module, _ -> new LoaderOverClasses<>())
+                        .of(classes, () -> Output.loader(db, classes));
     }
 
     /**
@@ -42,15 +65,16 @@ final class QueryJvmProgramImages implements JvmProgramImages {
      */
     @Override
     public JvmProgramImage evaluating(String module) {
-        EvaluationArtifact program =
-                db.ask(new Output.EvaluationLinked(module, Adequacy.armsAsked(db))).value();
+        EvaluationArtifact program = db.ask(evaluationOf(module)).value();
         if (program == null) {
             return null;
         }
+        MemoryClassLoader loader = evaluated.computeIfAbsent(module, _ -> new LoaderOverClasses<>())
+                .of(program.classes(), () -> new MemoryClassLoader(program.classes(),
+                        Output.evaluationLoader(db)));
         // Read when something has to be held to a declaration rather than now: a compile's own
         // answers are of the module being evaluated by being of this compile of it, and every
         // answer a run has today is one of those.
-        return new JvmProgramImage(program, Output.evaluationLoader(db),
-                () -> Output.declarationsRead(db));
+        return new JvmProgramImage(program, loader, () -> Output.declarationsRead(db));
     }
 }

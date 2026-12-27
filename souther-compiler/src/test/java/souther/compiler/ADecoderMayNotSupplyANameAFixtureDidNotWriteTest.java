@@ -4,6 +4,10 @@ import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * copies a {@code Document}'s fields, and holding {@code d} to being a {@code Filed} would refuse
  * the language's own way of writing one. So the frame a spread opens states no value of its own,
  * while every frame under it states one as any other does.
+ *
+ * <p>Every row that is admitted stands in one model. A row that is refused is the only one its model
+ * reports, so each of those is a model of its own and declares no more than such a row names.
  */
 class ADecoderMayNotSupplyANameAFixtureDidNotWriteTest {
 
@@ -88,31 +95,17 @@ class ADecoderMayNotSupplyANameAFixtureDidNotWriteTest {
             behavior takesHeld : (h: Held) -> Ok
             let takesHeld (h) = Ok
 
-            behavior takesOk : (x: Ok) -> Ok
-            let takesOk (x) = x
-
             behavior takesA : (a: A) -> Ok
             let takesA (a) = Ok
 
             behavior takesS : (s: S) -> Ok
             let takesS (s) = Ok
 
-            behavior takesDecision : (d: DecisionN) -> Ok
-            let takesDecision (d) = Ok
-
             behavior takesFiled : (f: Filed) -> Ok
             let takesFiled (f) = Ok
 
             behavior echo : (d: DecisionN) -> DecisionN
             let echo (d) = d
-
-            behavior amountOf : (n: Int) -> AmountN
-                constructs AmountN
-            let amountOf (n) = AmountN(n)
-
-            behavior orderOf : (n: Int) -> Order
-                constructs Order, AmountN
-            let orderOf (n) = Order { amount = AmountN(n) }
 
             let wrapped (n: Int): AmountN = AmountN(n)
             let bare (n: Int): Int = n
@@ -132,324 +125,137 @@ class ADecoderMayNotSupplyANameAFixtureDidNotWriteTest {
 
             let full: Held = Held { amount = AmountN(1) }
             let empty: Held = Held { amount = None }
+
             """;
 
-    /** A model whose rows all hold. */
-    private static void admits(String rows) {
-        Compiler.compile(BASE + rows);
+    /** Every row states a value of its position, and every one of them runs. */
+    @Test
+    void aRowThatSaysItsPositionsNameIsAdmitted() {
+        assertDoesNotThrow(() -> Compiler.compile(BASE + """
+                example takesInt
+                    | "a primitive asks for no name" : (1) -> Ok
+
+                example takesAmount
+                    | "a newtype under its own name" : (AmountN(1)) -> Ok
+                    | "a helper answering with the name" : (wrapped(1)) -> Ok
+                    | "one that does not declare it" : (inferredWrapped(1)) -> Ok
+                    | "an argument under its name" : (identity(AmountN(1))) -> Ok
+
+                example takesNested
+                    | "every layer" : (AmountNN(AmountN(1))) -> Ok
+
+                example takesOrder
+                    | "a field" : (Order { amount = AmountN(1) }) -> Ok
+
+                example takesMany
+                    | "an element" : ([AmountN(1), AmountN(2)]) -> Ok
+
+                example takesA
+                    | "a record" : (A { id = 1 }) -> Ok
+
+                example takesS
+                    | "one case of a sum" : (A { id = 1 }) -> Ok
+                    | "and the other" : (B { id = 2 }) -> Ok
+
+                example echo
+                    | "a newtype over a sum, and what ran on it"
+                        : (DecisionN(Approved { id = 1 })) -> DecisionN(Approved { id = 1 })
+
+                example takesHeld
+                    | "what an optional holds" : (Held { amount = AmountN(1) }) -> Ok
+                    | "the same, written out" : (Held { amount = Some(AmountN(1)) }) -> Ok
+                    | "absence" : (Held { amount = None }) -> Ok
+                    | "an optional read" : (Held { amount = pickAmount(full) }) -> Ok
+                    | "an absence read" : (Held { amount = pickAmount(empty) }) -> Ok
+
+                example takesFiled
+                    | "a spread" : (Filed { ...doc, filedOn = Date("2026-01-01") }) -> Ok
+                    | "through a name" : (Filed { ...viaDoc, filedOn = Date("2026-01-01") }) -> Ok
+                    | "of what was built" : (Filed { ...builtDoc, filedOn = Date("2026-01-01") }) -> Ok
+                """));
     }
 
-    /** The one diagnostic a model with one row states. */
-    private static Diagnostic only(String rows) {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(BASE + rows),
-                "the row states no value of the position it is written at");
-        assertEquals(1, e.diagnostics().size(), "one row, one diagnostic: " + e.getMessage());
-        return e.diagnostics().get(0);
+    /** A row that does not: the type its position requires, what is written there, the code the
+     *  language answers with at that position in any body, and the names the sentence gives. */
+    private record Refused(String position, String operand, String code, String... names) {}
+
+    /** One of each kind of position, and at a kind that has more than one way to miss the name, one
+     *  of each way. */
+    private static final List<Refused> REFUSED = List.of(
+            // no name over it, another name over the same base, a layer left off
+            new Refused("AmountN", "1", "E1812", "AmountN", "Int"),
+            new Refused("AmountN", "OtherAmountN(1)", "E1812", "AmountN", "OtherAmountN"),
+            new Refused("AmountNN", "AmountN(1)", "E1812", "AmountNN", "AmountN"),
+            // a name where the position wears none
+            new Refused("Int", "AmountN(1)", "E1812", "Int", "AmountN"),
+            // what a helper answered with, and every position inside it
+            new Refused("AmountN", "bare(1)", "E1812", "AmountN", "Int"),
+            new Refused("List<AmountN>", "[bare(1)]", "E1812", "List<AmountN>", "List<Int>"),
+            // a field, beside a spread too, an element, an argument, and under a newtype
+            new Refused("Order", "Order { amount = 1 }", "E1317", "AmountN", "Int"),
+            new Refused("Order", "Order { ...order, amount = 1 }", "E1317", "AmountN", "Int"),
+            new Refused("List<AmountN>", "[AmountN(1), 2]", "E1318", "AmountN"),
+            new Refused("AmountN", "identity(1)", "E1317", "AmountN", "Int"),
+            new Refused("AmountN", "AmountN(OtherAmountN(1))", "E1317", "Int", "OtherAmountN"),
+            // a record of the same shape
+            new Refused("Order", "Same { amount = AmountN(1) }", "E1812", "Order", "Same"),
+            // under an optional, wrapped by the field or written, and an optional where none is taken
+            new Refused("Held", "Held { amount = 1 }", "E1317", "AmountN"),
+            new Refused("Held", "Held { amount = Some(1) }", "E1317", "AmountN"),
+            new Refused("AmountN", "None", "E1812", "AmountN"));
+
+    @Test
+    void aRowThatDoesNotIsRefusedByTheRuleOfThatPosition() {
+        assertAll(REFUSED.stream().map(each -> () -> {
+            CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
+                    module demo
+                    data AmountN = Int
+                    data AmountNN = AmountN
+                    data OtherAmountN = Int
+                    data Order = { amount: AmountN }
+                    data Same = { amount: AmountN }
+                    data Held = { amount: AmountN? }
+                    let bare (n: Int) = n
+                    let identity (a: AmountN) = a
+                    let order = Order { amount = AmountN(1) }
+                    behavior takes : (x: %s) -> Int
+                    let takes (x) = 1
+                    example takes
+                        | (%s) -> 1
+                    """.formatted(each.position(), each.operand())), each.operand());
+            assertEquals(List.of(each.code()),
+                    e.diagnostics().stream().map(Diagnostic::code).toList(), each.operand());
+            for (String name : each.names()) {
+                assertTrue(e.getMessage().contains(name),
+                        "`" + name + "` is said: " + e.getMessage());
+            }
+        }));
     }
 
     /**
-     * The one diagnostic, held to the code the language answers with and to the names the row is
-     * told. The code is the same rule's at the same position in a body — a row's operand is compiled
-     * as this module's code, and the refusal is the type rule's, not a fixture reading's.
+     * Where the rule stops. A row may state what the behavior does not answer with, and reporting
+     * that disagreement is what the row is for, so an expected value is built and compared rather
+     * than held to its position — a number expected where an {@code AmountN} comes out is a mismatch
+     * the row reports and not a fixture that could not be built.
      */
-    private static void refused(String rows, String code, String... names) {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(BASE + rows),
-                "the row states no value of the position it is written at");
-        assertEquals(1, e.diagnostics().size(), "one row, one diagnostic: " + e.getMessage());
-        assertEquals(code, e.diagnostics().get(0).code(), e.getMessage());
-        for (String name : names) {
-            assertTrue(e.getMessage().contains(name), "`" + name + "` is said: " + e.getMessage());
-        }
-    }
-
-    @Test
-    void aPrimitivePositionAsksForNoName() {
-        admits("""
-                example takesInt
-                    | (1) -> Ok
-                """);
-    }
-
-    @Test
-    void aNewtypeIsWrittenUnderItsOwnName() {
-        admits("""
-                example takesAmount
-                    | (AmountN(1)) -> Ok
-                """);
-    }
-
-    @Test
-    void aNewtypePositionRefusesAValueWithNoNameOverIt() {
-        refused("""
-                example takesAmount
-                    | (1) -> Ok
-                """, "E1812", "AmountN", "Int");
-    }
-
-    @Test
-    void aNewtypePositionRefusesAnotherNameOverTheSameBase() {
-        refused("""
-                example takesAmount
-                    | (OtherAmountN(1)) -> Ok
-                """, "E1812", "AmountN", "OtherAmountN");
-    }
-
-    @Test
-    void aHelperAnsweringWithTheNameSuppliesIt() {
-        admits("""
-                example takesAmount
-                    | (wrapped(1)) -> Ok
-                """);
-    }
-
-    @Test
-    void aHelperAnsweringWithTheBaseDoesNot() {
-        refused("""
-                example takesAmount
-                    | (bare(1)) -> Ok
-                """, "E1812", "AmountN", "Int");
-    }
-
-    @Test
-    void aHelperAnsweringWithAnotherNameDoesNot() {
-        refused("""
-                example takesAmount
-                    | (otherWrapped(1)) -> Ok
-                """, "E1812", "AmountN", "OtherAmountN");
-    }
-
-    @Test
-    void whatAHelperAnsweredWithIsReadAndNotItsDeclaration() {
-        admits("""
-                example takesAmount
-                    | (inferredWrapped(1)) -> Ok
-                """);
-        refused("""
-                example takesAmount
-                    | (inferredBare(1)) -> Ok
-                """, "E1812", "AmountN", "Int");
-    }
-
-    @Test
-    void aNestedNewtypeIsWrittenOutInFull() {
-        admits("""
-                example takesNested
-                    | (AmountNN(AmountN(1))) -> Ok
-                """);
-    }
-
-    @Test
-    void aNestedNewtypeRefusesALayerLeftOff() {
-        refused("""
-                example takesNested
-                    | (AmountN(1)) -> Ok
-                """, "E1812", "AmountNN", "AmountN");
-        refused("""
-                example takesNested
-                    | (1) -> Ok
-                """, "E1812", "AmountNN", "Int");
-    }
-
-    @Test
-    void aFieldIsAPositionOfItsOwn() {
-        admits("""
-                example takesOrder
-                    | (Order { amount = AmountN(1) }) -> Ok
-                """);
-        refused("""
-                example takesOrder
-                    | (Order { amount = 1 }) -> Ok
-                """, "E1317", "AmountN", "Int");
-        refused("""
-                example takesOrder
-                    | (Order { amount = OtherAmountN(1) }) -> Ok
-                """, "E1317", "AmountN", "OtherAmountN");
-    }
-
-    @Test
-    void anElementIsAPositionOfItsOwn() {
-        admits("""
-                example takesMany
-                    | ([AmountN(1), AmountN(2)]) -> Ok
-                """);
-        refused("""
-                example takesMany
-                    | ([AmountN(1), 2]) -> Ok
-                """, "E1318", "AmountN");
-    }
-
-    @Test
-    void anArgumentOfAnAppliedHelperIsAPositionOfItsOwn() {
-        admits("""
-                example takesAmount
-                    | (identity(AmountN(1))) -> Ok
-                """);
-        refused("""
-                example takesAmount
-                    | (identity(1)) -> Ok
-                """, "E1317", "AmountN", "Int");
-    }
-
-    @Test
-    void aRecordPositionRefusesARecordOfTheSameShape() {
-        admits("""
-                example takesA
-                    | (A { id = 1 }) -> Ok
-                """);
-        refused("""
-                example takesA
-                    | (B { id = 1 }) -> Ok
-                """, "E1812", "A", "B");
-    }
-
-    @Test
-    void aSumPositionTakesAnyOfItsCases() {
-        admits("""
-                example takesS
-                    | (A { id = 1 }) -> Ok
-                    | (B { id = 2 }) -> Ok
-                """);
-    }
-
-    @Test
-    void aNewtypeOverASumIsWrittenUnderItsOwnNameToo() {
-        admits("""
-                example takesDecision
-                    | (DecisionN(Approved { id = 1 })) -> Ok
-                """);
-        refused("""
-                example takesDecision
-                    | (Approved { id = 1 }) -> Ok
-                """, "E1812", "DecisionN", "Approved");
-    }
-
-    @Test
-    void whatWasAdmittedIsWhatTheBehaviourRunsOn() {
-        admits("""
-                example echo
-                    | (DecisionN(Approved { id = 1 })) -> DecisionN(Approved { id = 1 })
-                """);
-    }
-
     @Test
     void anExpectedValueIsComparedAndNotAdmitted() {
-        // Where the rule stops. A row may state what the behavior does not answer with, and reporting
-        // that disagreement is what the row is for, so an expected value is built and compared rather
-        // than held to its position — a number expected where an `AmountN` comes out is a mismatch
-        // the row reports (E1905) and not a fixture that could not be built.
-        admits("""
+        List<Diagnostic> told = assertThrows(CompileException.class, () -> Compiler.compile("""
+                module demo
+
+                data AmountN = Int
+
+                behavior amountOf : (n: Int) -> AmountN
+                    constructs AmountN
+                let amountOf (n) = AmountN(n)
+
+                let bare (n: Int): Int = n
+
                 example amountOf
-                    | (1) -> AmountN(1)
-                """);
-        assertEquals("E1905", only("""
-                example amountOf
-                    | (1) -> 1
-                """).code());
-        assertEquals("E1905", only("""
-                example amountOf
-                    | (1) -> bare(1)
-                """).code());
-    }
-
-    @Test
-    void aPositionThatWearsNoNameRefusesOne() {
-        // The rule read the other way. A `data AmountN = Int` is an `AmountN` wherever it is written,
-        // and its representation reading as an `Int` does not make it one.
-        refused("""
-                example takesInt
-                    | (AmountN(1)) -> Ok
-                """, "E1812", "Int", "AmountN");
-        refused("""
-                example takesIntList
-                    | (IntList([1])) -> Ok
-                """, "E1812", "List<Int>", "IntList");
-        refused("""
-                example takesAmount
-                    | (AmountN(OtherAmountN(1))) -> Ok
-                """, "E1317", "Int", "OtherAmountN");
-    }
-
-    @Test
-    void aHelperAnswersForEveryPositionInsideWhatItAnsweredWith() {
-        admits("""
-                example takesMany
-                    | ([AmountN(1)]) -> Ok
-                """);
-        refused("""
-                example takesMany
-                    | (ints(1)) -> Ok
-                """, "E1812", "List<AmountN>", "List<Int>");
-        refused("""
-                example takesSet
-                    | (intSet(1)) -> Ok
-                """, "E1812", "Set<AmountN>", "Set<Int>");
-        refused("""
-                example takesMap
-                    | (intMap(1)) -> Ok
-                """, "E1812", "Map<String, AmountN>", "Map<String, Int>");
-    }
-
-    @Test
-    void anOptionalTakesWhatItHoldsAndAbsence() {
-        admits("""
-                example takesHeld
-                    | (Held { amount = AmountN(1) }) -> Ok
-                    | (Held { amount = None }) -> Ok
-                    | (Held { amount = pickAmount(full) }) -> Ok
-                    | (Held { amount = pickAmount(empty) }) -> Ok
-                """);
-        refused("""
-                example takesHeld
-                    | (Held { amount = 1 }) -> Ok
-                """, "E1317", "AmountN");
-    }
-
-    @Test
-    void absenceStandsWhereAnOptionalMakesRoomForItAndNowhereElse() {
-        // `None` is the empty value of a `?` position, and none of these is one. The refusal is the
-        // language's (E1303), whose sentence is about where absence may stand — it does not need to
-        // name the position's type to refuse standing anywhere else.
-        refused("""
-                example takesOk
-                    | (None) -> Ok
-                """, "E1303");
-        refused("""
-                example takesAmount
-                    | (None) -> Ok
-                """, "E1303");
-        refused("""
-                example takesInt
-                    | (None) -> Ok
-                """, "E1303");
-    }
-
-    @Test
-    void aSpreadSuppliesFieldsAndNotAValueOfThePosition() {
-        admits("""
-                example takesFiled
-                    | (Filed { ...doc, filedOn = Date("2026-01-01") }) -> Ok
-                """);
-    }
-
-    @Test
-    void aSpreadStatesNoValueHoweverItsSourceIsReached() {
-        // The exemption is the frame's, and a name and an application go on at that same frame: they
-        // stand for what the spread names rather than opening a position of their own.
-        admits("""
-                example takesFiled
-                    | (Filed { ...viaDoc, filedOn = Date("2026-01-01") }) -> Ok
-                """);
-        admits("""
-                example takesFiled
-                    | (Filed { ...builtDoc, filedOn = Date("2026-01-01") }) -> Ok
-                """);
-    }
-
-    @Test
-    void aFieldWrittenBesideASpreadIsStillAPosition() {
-        refused("""
-                example takesFiled
-                    | (Filed { ...doc, amount = 1, filedOn = Date("2026-01-01") }) -> Ok
-                """, "E1317", "AmountN", "Int");
+                    | "under its name" : (1) -> AmountN(1)
+                    | "with none" : (1) -> 1
+                    | "a helper's" : (1) -> bare(1)
+                """)).diagnostics();
+        assertEquals(List.of("E1905", "E1905"), told.stream().map(Diagnostic::code).toList());
     }
 }

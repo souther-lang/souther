@@ -89,7 +89,8 @@ public final class CoverageSites {
      */
     private static DecidedBy decidedAt(SourceConstructOrigin fork, List<BindingOwner> within,
                                        DecisionSources decisions, SuppliedRules supplied) {
-        if (!(decisions.at(fork) instanceof DecisionSource.Supplied by)) {
+        DecisionSource source = decisions.at(fork);
+        if (!(source instanceof DecisionSource.Supplied by)) {
             return DecidedBy.THE_DECLARATION;
         }
         // The rules this copy was handed, asked of the copy it is and of the parameters the
@@ -1563,6 +1564,10 @@ public final class CoverageSites {
          *  ({@link #closed}). */
         private final Map<BindingId, Core> boundTo = new HashMap<>();
 
+        /** The type of what arrived at each parameter of a lambda in force where the walk stands,
+         *  by the binding the source wrote: of the copy or the function value the walk is in. */
+        private final Map<BindingId, Type> arrivedAt = new HashMap<>();
+
         /** Every name the body being walked binds somewhere inside it, which a parameter of the body
          *  is not. */
         private final Set<BindingId> boundInTheBody = new HashSet<>();
@@ -1587,6 +1592,43 @@ public final class CoverageSites {
             this.decisions = decisions;
             this.supplied = supplied;
             this.theWalk = theWalk;
+        }
+
+        /**
+         * Which rule the fork {@code fork}, standing in the copies {@code within}, decides by. Not
+         * said where a parameter of a lambda it rests on is not known to have been handed no
+         * function: another application of that lambda may have handed it another.
+         */
+        private DecidedBy decidedAt(SourceConstructOrigin fork, List<BindingOwner> within) {
+            return decisions.at(fork).lambdaParameters().stream().allMatch(this::isData)
+                    ? CoverageSites.decidedAt(fork, within, decisions, supplied)
+                    : DecidedBy.NOT_SAID;
+        }
+
+        /** Walks where {@code binders} hold what is of {@code types}. What was in force is again
+         *  after it: a copy of a lambda may stand inside another of the same one. */
+        private void where(List<Core.Binder> binders, List<Type> types, Runnable walk) {
+            List<Type> outer = new ArrayList<>();
+            for (int i = 0; i < binders.size(); i++) {
+                outer.add(arrivedAt.put(supplied.asWritten(binders.get(i).binding()),
+                        types.get(i)));
+            }
+            walk.run();
+            for (int i = 0; i < binders.size(); i++) {
+                BindingId written = supplied.asWritten(binders.get(i).binding());
+                if (outer.get(i) == null) {
+                    arrivedAt.remove(written);
+                } else {
+                    arrivedAt.put(written, outer.get(i));
+                }
+            }
+        }
+
+        /** Whether what arrived at {@code parameter} is known to hold no function. A function an
+         *  expansion was handed is bound to nothing, so there nothing says so. */
+        private boolean isData(BindingId parameter) {
+            Type type = arrivedAt.get(parameter);
+            return type != null && !Type.holdsAFunction(type);
         }
 
         /** A number for every walk met, in the order they were met, after every other place. */
@@ -2626,7 +2668,8 @@ public final class CoverageSites {
                         handed.add(li.binder().binding());
                     }
                     boundTo.put(li.binder().binding(), li.value());
-                    walk(structural.take(new CoreStructure.Edge.LetBody(), li.body()), inside);
+                    Core body = structural.take(new CoreStructure.Edge.LetBody(), li.body());
+                    where(List.of(li.binder()), List.of(li.bindType()), () -> walk(body, inside));
                 }
                 // A function value, and its arms are arms: what is written here runs when whatever
                 // this is handed to applies it, and the rows that make that happen go through them.
@@ -2638,7 +2681,8 @@ public final class CoverageSites {
                 case Core.Block b -> {
                     boolean outside = repeating;
                     repeating = true;
-                    walk(structural.take(new CoreStructure.Edge.BlockBody(), b.body()), inside);
+                    Core body = structural.take(new CoreStructure.Edge.BlockBody(), b.body());
+                    where(b.params(), b.paramTypes(), () -> walk(body, inside));
                     repeating = outside;
                 }
                 case Core.ListLit lit -> {
@@ -2676,7 +2720,7 @@ public final class CoverageSites {
                     // calls of one library combinator are one fork inlined twice and are not one
                     // thing to cover, and what tells them apart is the rule each was handed.
                     DecidedBy decided =
-                            decidedAt(iff.origin(), iff.expansion(), decisions, supplied);
+                            decidedAt(iff.origin(), iff.expansion());
                     DraftArm then =
                             armOf(HELD, iff, iff.occurrence(), 0, iff.then(), inside, decided);
                     walk(structural.take(new CoreStructure.Edge.IfThen(), iff.then()), inside);
@@ -2700,7 +2744,7 @@ public final class CoverageSites {
                     // A subject the caller's rule answered is a decision the caller made, and its
                     // arms are one obligation per rule handed in.
                     DecidedBy decided =
-                            decidedAt(m.origin(), m.expansion(), decisions, supplied);
+                            decidedAt(m.origin(), m.expansion());
                     DraftArm[] arms = new DraftArm[m.cases().size()];
                     for (int i = 0; i < m.cases().size(); i++) {
                         Core.Case arm = m.cases().get(i);
@@ -2737,7 +2781,7 @@ public final class CoverageSites {
                     built.requireExhausted();
                     // And what an attempted construction decides by is the value it is given.
                     DecidedBy decided =
-                            decidedAt(ic.origin(), ic.expansion(), decisions, supplied);
+                            decidedAt(ic.origin(), ic.expansion());
                     DraftArm[] arms = new DraftArm[1 + ic.els().size()];
                     arms[0] = armOf(BUILT, ic, ic.occurrence(), 0, ic.then(), inside, decided);
                     walk(structural.take(new CoreStructure.Edge.ConstructedThen(), ic.then()),

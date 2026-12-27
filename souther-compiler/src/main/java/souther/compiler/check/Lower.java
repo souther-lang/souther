@@ -7,10 +7,9 @@ import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.ValueName;
 
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
@@ -88,7 +87,7 @@ public final class Lower {
      * neither is fully inlined at its call sites and never emitted, so nothing asks for it here.
      */
     public static Expansion<Hir.FnDef> body(Hir.FnDef fn, HelperInliner inliner, boolean recursive) {
-        return body(fn, inliner, recursive, Set.of());
+        return body(fn, inliner, recursive, Map.of());
     }
 
     /**
@@ -108,11 +107,12 @@ public final class Lower {
 
     /**
      * The same, for a behavior's implementation, told what its behavior declares in {@code depends
-     * on} — the names that arrive as the {@code let}'s trailing parameters (spec §depends-on). A
-     * helper has none, and neither has a recursive helper's own body.
+     * on} — the names that arrive as the {@code let}'s trailing parameters (spec §depends-on), and
+     * how many inputs each of those behaviors takes. A helper has none, and neither has a
+     * recursive helper's own body.
      */
     public static Expansion<Hir.FnDef> body(Hir.FnDef fn, HelperInliner inliner, boolean recursive,
-                                            Set<String> dependencies) {
+                                            Map<String, Integer> dependencies) {
         sharing(inliner);
         Hir.Expr expanded = recursive
                 ? inliner.inlineRecursiveBody(fn)
@@ -160,11 +160,13 @@ public final class Lower {
     /** Which bindings the {@code depends on} names are: the trailing parameters that carry them. A
      * name in the body is one of them only when it was answered with that binding — a binding in force
      * wins over the declaration it shadows (spec §fn-rules), so the spelling alone does not say. */
-    private static Set<BindingId> dependencies(Hir.FnDef fn, Set<String> dependencies) {
-        Set<BindingId> bindings = new HashSet<>();
+    private static Map<BindingId, Integer> dependencies(Hir.FnDef fn,
+                                                        Map<String, Integer> dependencies) {
+        Map<BindingId, Integer> bindings = new HashMap<>();
         for (Hir.FnParam p : fn.params()) {
-            if (dependencies.contains(p.name())) {
-                bindings.add(p.binder().id());
+            Integer takes = dependencies.get(p.name());
+            if (takes != null) {
+                bindings.put(p.binder().id(), takes);
             }
         }
         return bindings;

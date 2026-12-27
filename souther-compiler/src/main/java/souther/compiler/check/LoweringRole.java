@@ -19,7 +19,8 @@ import java.util.Set;
  * a module publishes for a value, a declaration another module wrote — this is that answer carried
  * over. Where it does not, this is what decides it: a {@code let} the module wrote is a behavior's
  * implementation where a behavior of its name declares it, a value where it has no parameter list,
- * and a helper otherwise.
+ * and a helper otherwise. One an attached file wrote is a value or a helper and never an
+ * implementation: it is there for the rows, and what a behavior does is the model's to say.
  *
  * <p>Nothing here reads a graph. Whether a definition recurses in some representation is a fact
  * about the declarations in reach of that representation, and a value is a value in every one of
@@ -49,15 +50,18 @@ public sealed interface LoweringRole
             case DefinitionRole.TakenOn(ReachName.Declaration reachedAs) ->
                     definition.params().isEmpty() ? new ValueDeclaredElsewhere(reachedAs)
                             : new Helper(reachedAs);
-            case DefinitionRole.Ordinary _, DefinitionRole.AttachedValue _ -> {
-                if (implementsABehavior) {
-                    yield new Behavior(new ValueName.Behavior(module, definition.name()));
-                }
-                ValueName.Helper declared = new ValueName.Helper(module, definition.name());
-                yield definition.params().isEmpty() ? new ValueHome(declared)
-                        : new Helper(new ReachName.Own(declared));
-            }
+            case DefinitionRole.Ordinary _ -> implementsABehavior
+                    ? new Behavior(new ValueName.Behavior(module, definition.name()))
+                    : valueOrHelper(definition, module);
+            case DefinitionRole.AttachedDefinition _ -> valueOrHelper(definition, module);
         };
+    }
+
+    /** What a {@code let} that implements no behavior runs as, which its parameter list says. */
+    private static Emitted valueOrHelper(Hir.FnDef definition, String module) {
+        ValueName.Helper declared = new ValueName.Helper(module, definition.name());
+        return definition.params().isEmpty() ? new ValueHome(declared)
+                : new Helper(new ReachName.Own(declared));
     }
 
     /**

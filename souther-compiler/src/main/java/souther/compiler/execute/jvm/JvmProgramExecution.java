@@ -19,7 +19,6 @@ import souther.compiler.examples.RowTrial;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.ExampleExecution;
 import souther.compiler.execute.RowTrials;
-import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
@@ -90,7 +89,7 @@ public final class JvmProgramExecution implements ProgramExecution {
                 asked.kinds(),
                 asked.fieldTypes(),
                 asked.signatures(), image.program(), image.published(), asked.requirements(),
-                image.around(), asked.definitions(), keeping(asked), asked.policy(),
+                image.loader(), asked.definitions(), keeping(asked), asked.policy(),
                 // What applies a behavior here is what this compile emitted. A compile has nothing
                 // else to run a row against; something supplied from outside one arrives through
                 // the same seam and brings its own classes.
@@ -118,7 +117,7 @@ public final class JvmProgramExecution implements ProgramExecution {
                 asked.sums(),
                 asked.kinds(),
                 asked.fieldTypes(),
-                asked.signatures(), image.program().classes(), image.around(), asked.definitions(),
+                asked.signatures(), image.loader(), asked.definitions(),
                 source, keeping(asked), asked.policy(), asked.ensured()));
     }
 
@@ -139,7 +138,7 @@ public final class JvmProgramExecution implements ProgramExecution {
                         reading.definitions())));
         return new StatementReading.Read(ExampleStatements.disagreements(asked.forExamples(),
                 asked.symbols(), asked.sums(), asked.kinds(), asked.fieldTypes(),
-                asked.signatures(), image.program().classes(), image.around(),
+                asked.signatures(), image.loader(),
                 asked.definitions(), keeping(asked), asked.policy(), asked.ensured(),
                 declaring));
     }
@@ -152,7 +151,7 @@ public final class JvmProgramExecution implements ProgramExecution {
         return image == null ? null
                 : FixtureReader.constructing(asked.forExamples(), asked.symbols(),
                         asked.sums(), asked.kinds(), asked.fieldTypes(),
-                        image.program().classes(), image.around(), asked.definitions());
+                        image.loader(), asked.definitions());
     }
 
     @Override
@@ -163,8 +162,7 @@ public final class JvmProgramExecution implements ProgramExecution {
         }
         return RowTrial.over(asked.forExamples(), asked.symbols(), asked.sums(), asked.kinds(),
                 asked.fieldTypes(),
-                image.program().classes(),
-                image.around(), asked.definitions(), image.program().implementations(),
+                image.loader(), asked.definitions(), image.program().implementations(),
                 asked.signatures(), asked.ensured(),
                 image.program().probes(), asked.policy());
     }
@@ -222,7 +220,7 @@ public final class JvmProgramExecution implements ProgramExecution {
                     outcomes.put(each.name(), new ConstantOutcome.NotEvaluatedHere()));
             return outcomes;
         }
-        ClassLoader loader = new MemoryClassLoader(image.program().classes(), image.around());
+        ClassLoader loader = image.loader();
         Deadline deadline = deadlines.forThisCompile(policy.compilerTimeout());
         Map<String, Object> built = new HashMap<>();
         for (ValueBuild.Step each : asked.inOrder()) {

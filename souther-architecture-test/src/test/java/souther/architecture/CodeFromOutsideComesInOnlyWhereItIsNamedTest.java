@@ -104,15 +104,7 @@ class CodeFromOutsideComesInOnlyWhereItIsNamedTest {
             // A loader over images, which only the code generator makes, made wherever a
             // compile's classes are run.
             new WayIn("souther/compiler/query/Output", MEMORY + "#<init>", Kind.CLASS_LOADING),
-            new WayIn("souther/compiler/examples/ExampleStatements", MEMORY + "#<init>",
-                    Kind.CLASS_LOADING),
-            new WayIn("souther/compiler/examples/ExampleVerifier", MEMORY + "#<init>",
-                    Kind.CLASS_LOADING),
-            new WayIn("souther/compiler/examples/FixtureReader", MEMORY + "#<init>",
-                    Kind.CLASS_LOADING),
-            new WayIn("souther/compiler/examples/RowTrial", MEMORY + "#<init>",
-                    Kind.CLASS_LOADING),
-            new WayIn("souther/compiler/execute/jvm/JvmProgramExecution", MEMORY + "#<init>",
+            new WayIn("souther/compiler/query/QueryJvmProgramImages", MEMORY + "#<init>",
                     Kind.CLASS_LOADING),
             new WayIn("souther/bench/Generated", MEMORY + "#<init>", Kind.CLASS_LOADING),
             new WayIn("souther/cli/backend/BackendCommand",

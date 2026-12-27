@@ -7,15 +7,15 @@ module souther.option
 // `Maybe.map`/`Maybe.withDefault` and F#'s `Option.map`/`Option.defaultValue` do.
 //
 // Argument order follows F#/Elm (spec §pipe): the option — the value being consumed — comes last, so
-// it threads through the pipe. `Option` stays non-surface (spec §algebraic-types): the caller never
-// names `Option<T>` nor builds a `Some`; the optional is inferred and unnamed as it flows here.
+// it threads through the pipe. A caller may name `Option<T>` and write `Some(e)` and `None`
+// (spec §algebraic-types), and need not: the optional is inferred as it flows here.
 //
 // `withDefault` only reads an option (a `match`, no construction), so it is an ordinary helper, expanded
-// inline at its call site like `Map.updateOrInsert`. `map` must build a fresh `Some (f v)`, and `Option` is not
-// surface-writable — a body cannot construct one — so `map` is a compiler built-in (like `List.get` /
-// `List.find`), not a helper here; its signature is `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
-// `andThen` is intentionally absent: its step would have to return an `Option`, which no user lambda can
-// build under the non-surface rule (spec §algebraic-types).
+// inline at its call site like `Map.updateOrInsert`. `map` builds a fresh `Some (f v)` and is a
+// compiler built-in (like `List.get` / `List.find`), not a helper here; its signature is
+// `map(f: ('a) -> 'b, opt: Option<'a>) : Option<'b>`.
+// There is no `andThen`: a step that answers an optional is read with a `match`, whose arms
+// write `Some(e)` and `None`.
 let map (f: ('a) -> 'b, opt: Option<'a>): Option<'b> = intrinsic "option.map"
 
 let withDefault (default: 'a, opt: Option<'a>): 'a =

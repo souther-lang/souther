@@ -52,7 +52,7 @@ public final class RecursionChecker {
                         .forDischarge(settledValues);
         Type declared = helper.declaredReturn() == null
                 ? null : TypeOps.successType(helper.declaredReturn());
-        Core typed = Elaborator.elaborate(helper.writtenBody(), env.reaching(recursiveHelperFns),
+        Core typed = Elaborator.elaborateWhole(helper.writtenBody(), env.reaching(recursiveHelperFns),
                 context, declared);
         return new Typed(typed, parameters);
     }

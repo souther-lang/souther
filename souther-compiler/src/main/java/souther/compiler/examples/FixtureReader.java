@@ -38,7 +38,6 @@ import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.types.LeafScalar;
 import souther.compiler.types.Type;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
@@ -137,7 +136,7 @@ public final class FixtureReader {
     public static BoundaryValues constructing(souther.compiler.check.Prepared.ForExamples module,
                                               Symbols symbols, SumCases sums,
                                             DeclarationKinds kinds, FieldTypes fields,
-                                            Map<String, ClassFileImage> classes, ClassLoader parent,
+                                            MemoryClassLoader loader,
                                             Map<String, Hir.FnDef> values) {
         // A reader is the whole of it. There are no rows, so nothing runs on a worker and no budget is
         // read; what a behavior takes and what stands in for what it depends on are not questions about
@@ -148,7 +147,6 @@ public final class FixtureReader {
         // measuring, and a reader bound into it once would be a session spanning all of them. It is
         // the loader that is shared, and has to be — it caches the classes it has defined and loaded,
         // and a stand-in's class is defined once.
-        MemoryClassLoader loader = new MemoryClassLoader(classes, parent);
         return new BoundaryValues() {
 
             @Override
@@ -546,6 +544,12 @@ public final class FixtureReader {
                 ? named.type() : null;
     }
 
+    /** Whether an application is {@code Some(e)}, the optional that holds what it is given. */
+    private static boolean isPresent(Hir.Apply c) {
+        return c.answered() != null && ValueName.Builtin.SOME.equals(c.answered().denotes())
+                && c.args().size() == 1;
+    }
+
     /** Whether an application is a newtype's construction written in call form (ADR-0032). */
     private boolean constructsANewtype(Hir.Apply c) {
         TypeSymbol built = constructs(c);
@@ -639,6 +643,9 @@ public final class FixtureReader {
     /** The arm an expected names, as it was written — what a row that names no case of the target is
      * told it wrote. Which case it stands for is {@link #constructedCase}. */
     String expectedArm(Hir.Expr expected) {
+        if (expected instanceof Hir.LetIn let) {
+            return expectedArm(let.body());   // what a spread of an expression is written as
+        }
         if (expected instanceof Hir.Var v) {
             return v.name();
         }
@@ -937,6 +944,9 @@ public final class FixtureReader {
             // The three that go on at this same position, so what this frame is read under travels
             // with them: a name stands for a body, a `let` for its own body, and an application for
             // the value it answers with.
+            // `Some(e)` stands where an optional does, and the neutral form of an optional that
+            // holds something is what it holds — the same a value written on its own there reads as.
+            case Hir.Apply c when isPresent(c) -> raw(c.args().getFirst(), at, admission);
             case Hir.Apply c when composedElementWise(c) -> elementWise(c, at, admission);
             case Hir.Apply c -> collectionOrNewtype(c, at, admission);
             case Hir.Var v -> named(v, at, admission);
@@ -1115,6 +1125,7 @@ public final class FixtureReader {
                     new Stated.Name(nd.typeName().answered().type());
             case Hir.Var v -> statedByName(v);
             case Hir.Apply c when constructsANewtype(c) -> caseNamed(constructs(c));
+            case Hir.Apply c when isPresent(c) -> states(c.args().getFirst());
             // `Date("…")` is a temporal, and `Set.fromList([…])` a collection: values under no name.
             // Whether the first of those builds anything is {@link ValueName.Stdlib#constructs},
             // which is the one place that says so — and it is what this asks, so a module's own
@@ -1154,7 +1165,7 @@ public final class FixtureReader {
         }
         return switch (v.denotes()) {
             case ValueName.OfType of -> new Stated.Name(of.type());
-            case ValueName.Builtin b when b.name().equals("None") -> ABSENCE;
+            case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) -> ABSENCE;
             // `Map.empty` / `Set.empty`: the empty collection, under no name.
             case ValueName.Stdlib.Operation lib
                     when symbols.library().isEmptyCollectionValue(lib) ->
@@ -1219,7 +1230,7 @@ public final class FixtureReader {
         return switch (v.denotes()) {
             // `None` maps to a null, which the optional decoder reads as the absent optional
             // (spec §absence-is-written-as-null, absent/null -> None), the same as omitting a `T?` field
-            case ValueName.Builtin b when b.name().equals("None") -> null;
+            case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) -> null;
             case ValueName.OfType named
                     when symbols.declaredNode(named.type()) instanceof Hir.UnitData ->
                     unitInput(named.type(), at);

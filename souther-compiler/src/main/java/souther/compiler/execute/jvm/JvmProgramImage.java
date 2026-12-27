@@ -1,6 +1,7 @@
 package souther.compiler.execute.jvm;
 
 import souther.compiler.generated.EvaluationArtifact;
+import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.meta.PublishedClasses;
 
 import java.util.function.Supplier;
@@ -15,16 +16,17 @@ import java.util.function.Supplier;
  *
  * @param program      the classes to run, with what the compile implemented among them, from the one
  *                     emission that decided both
- * @param around       what the program is resolved against — the path's classes, defined here and
- *                     counted on the way in, so one binary name is one type
+ * @param loader       what those classes are defined in, over the path's classes, defined here and
+ *                     counted on the way in, so one binary name is one type. One for the program,
+ *                     so that every reading of it is of the same classes and they are defined once
  * @param published    what this compile can read declarations of, asked for only if an answer has to
  *                     be held to something
  */
-public record JvmProgramImage(EvaluationArtifact program, ClassLoader around,
+public record JvmProgramImage(EvaluationArtifact program, MemoryClassLoader loader,
                               Supplier<PublishedClasses> published) {
 
     public JvmProgramImage {
-        if (program == null || around == null || published == null) {
+        if (program == null || loader == null || published == null) {
             throw new IllegalArgumentException("a program to run is all three");
         }
     }

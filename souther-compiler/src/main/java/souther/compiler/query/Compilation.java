@@ -63,7 +63,7 @@ public final class Compilation {
      * <p>Named for the machine it is of. What a compilation holds for the JVM is not the general
      * shape of holding something for a backend, and a second one would want the name.
      */
-    private final JvmProgramImages jvmProgramImages = new QueryJvmProgramImages(db);
+    private final QueryJvmProgramImages jvmProgramImages = new QueryJvmProgramImages(db);
     /**
      * And what this compilation's own rows are run under.
      *
@@ -79,11 +79,9 @@ public final class Compilation {
     private final ChosenJvmExampleDeadlines jvmExampleDeadlines = new ChosenJvmExampleDeadlines();
     /** Which source each id was, for a caller that identifies sources by index. */
     private final Map<SourceId, Integer> indexOfId = new LinkedHashMap<>();
-    /** The sources this compilation currently has, so one that goes away can be forgotten. */
-    private final Set<SourceId> held = new LinkedHashSet<>();
     /** The loader over the classes as they were when it was made, which says for itself whether the
      *  one it has is still a loader over what there is. */
-    private final LoaderOverClasses loader = new LoaderOverClasses();
+    private final LoaderOverClasses<ClassLoader> loader = new LoaderOverClasses<>();
 
     private Compilation(CompileTerms terms) {
         // What the one asking for this compile said it is held to and what day it is, set before
@@ -210,7 +208,6 @@ public final class Compilation {
         c.db.set(new Front.Ids(), byId.keySet().stream().map(SourceId::new).toList());
         c.db.set(new Front.Broken(), Set.copyOf(broken));
         c.db.set(new Front.Path(), path);
-        c.held.addAll(byId.keySet().stream().map(SourceId::new).toList());
         return c;
     }
 
@@ -218,7 +215,8 @@ public final class Compilation {
      * The same workspace as it now is: every source as it now reads, which modules the caller is
      * still holding back, and the day rows are now written on.
      *
-     * <p>Nothing is thrown away. A source whose text is unchanged is unchanged, and an answer that
+     * <p>What is dropped is what is kept of a source or a module no longer here, and what nothing
+     * has asked for in a long while. A source whose text is unchanged is unchanged, and an answer that
      * comes out the same as before leaves everything that read it alone — so what this costs is what
      * the edit actually reached.
      *
@@ -232,35 +230,41 @@ public final class Compilation {
      * it over when the compilation is made, and one whose policy changes makes another.
      */
     public void update(Map<String, String> byId, Set<String> broken, LocalDate writtenOn) {
+        // Not stopped part way: what stopped the last walk is not what this is for.
+        db.abandonWhen(Abandonment.NEVER);
+        Set<SourceId> left = new LinkedHashSet<>(sourceIds());
+        Set<String> declared = modulesDeclared();
+        Set<String> gone = modulesNamed();
         db.set(new Front.Day(), new Today(writtenOn));
-        // A source that is gone is forgotten, along with the module it declared. Which module that
-        // was has to be read before the layout is told the source is gone.
-        for (SourceId gone : List.copyOf(held)) {
-            if (!byId.containsKey(gone.value())) {
-                db.forget(gone, moduleDeclaredBy(gone));
-                held.remove(gone);
-            }
-        }
         for (Map.Entry<String, String> e : byId.entrySet()) {
             db.set(new Front.Text(new SourceId(e.getKey())), e.getValue());
         }
         db.set(new Front.Ids(), byId.keySet().stream().map(SourceId::new).toList());
         db.set(new Front.Broken(), Set.copyOf(broken));
-        held.addAll(byId.keySet().stream().map(SourceId::new).toList());
+        left.removeAll(sourceIds());
+        // A module rows are still written for is gone all the same where its declaration is.
+        Set<String> declares = modulesDeclared();
+        Set<String> names = modulesNamed();
+        gone.removeIf(each -> (declared.contains(each) ? declares : names).contains(each));
+        db.forget(left, gone);
+        db.dropWhatNothingAsks();
+        jvmProgramImages.dropWhatTheStoreDropped();
     }
 
-    /** The module {@code id} declares, as this compilation currently has it. */
-    private String moduleDeclaredBy(SourceId id) {
+    /** Every module a source of this compilation declares, as it now reads. */
+    private Set<String> modulesDeclared() {
         Front.Layout.Of layout = db.ask(new Front.Layout()).value();
-        if (layout == null) {
-            return null;
+        return layout == null ? Set.of() : layout.idOfModule().keySet();
+    }
+
+    /** Those, and every module one writes rows for. */
+    private Set<String> modulesNamed() {
+        Front.Layout.Of layout = db.ask(new Front.Layout()).value();
+        Set<String> named = new LinkedHashSet<>(modulesDeclared());
+        if (layout != null) {
+            named.addAll(layout.exampleFilesOf().keySet());
         }
-        for (Map.Entry<String, SourceId> e : layout.idOfModule().entrySet()) {
-            if (e.getValue().equals(id)) {
-                return e.getKey();
-            }
-        }
-        return null;
+        return named;
     }
 
     /** A compile of one of the compiler's own core sources, which may take a reserved name. */
@@ -418,7 +422,8 @@ public final class Compilation {
     }
 
     /**
-     * The sources that wrote any of {@code module}'s example rows or fakes, in order.
+     * The sources that wrote any of {@code module}'s example rows or fakes, or a {@code let} for
+     * them, in order.
      *
      * <p>The fakes as well as the rows, because a source that wrote only a fake still has something
      * said about it: a fake that answers otherwise than a row records is reported at both, and the

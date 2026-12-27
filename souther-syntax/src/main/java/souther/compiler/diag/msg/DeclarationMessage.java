@@ -1,6 +1,7 @@
 package souther.compiler.diag.msg;
 
 import souther.compiler.diag.DiagnosticCode;
+import souther.compiler.diag.Localizable;
 
 /** What a declaration, a composition and the JVM's own limits say. */
 public sealed interface DeclarationMessage extends Message {
@@ -22,7 +23,10 @@ public sealed interface DeclarationMessage extends Message {
             implements DeclarationMessage, Supporting {}
 
     @Code(DiagnosticCode.E1024)
-    record ItCannotBeHeldAsAValueHere(String name, String what) implements DeclarationMessage, Reported {}
+    record ItCannotBeHeldAsAValueHere(String name, Localizable what)
+            implements DeclarationMessage, Reported {}
+
+    record TakeItThroughDependsOn(String behavior) implements DeclarationMessage, Supporting {}
 
     @Code(DiagnosticCode.E1817)
     record ItNeedsANumericElement(String call, souther.compiler.diag.Localizable needs, String element) implements DeclarationMessage, Reported {}
@@ -59,14 +63,9 @@ public sealed interface DeclarationMessage extends Message {
     record NullIsNotPartOfTheLanguage() implements DeclarationMessage, Reported {}
 
     @Code(DiagnosticCode.E1303)
-    record NothingHereIsAskingForNone() implements DeclarationMessage, Reported {}
+    record SomeIsWrittenWithTheValueItHolds() implements DeclarationMessage, Reported {}
 
-    record MakeAbsenceACaseOfItsOwnSum() implements DeclarationMessage, Supporting {}
-
-    @Code(DiagnosticCode.E1303)
-    record SomeIsNotACall() implements DeclarationMessage, Reported {}
-
-    record WriteTheValueOnItsOwn() implements DeclarationMessage, Supporting {}
+    record HandOverAFunctionThatWritesIt() implements DeclarationMessage, Supporting {}
 
     @Code(DiagnosticCode.E1305)
     record AnInjectedBehaviorConstructsWhatIsKept(String behavior, String data) implements DeclarationMessage, Reported {}

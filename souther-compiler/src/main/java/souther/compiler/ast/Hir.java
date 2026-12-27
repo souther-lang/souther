@@ -1084,6 +1084,15 @@ public interface Hir {
             return new RetType(cases, pos);
         }
 
+        /** {@code type}, which nobody wrote, as a written type. A function type is written as one
+         *  at every depth, so that {@link #asFn} answers of it as of one the source writes. */
+        public static RetType of(Type type, SourcePos pos) {
+            return new RetType(List.of(type instanceof Type.FnOf fn
+                    ? new FnType(fn.params().stream().map(each -> of(each, pos)).toList(),
+                            of(fn.result(), pos), pos)
+                    : TypeRef.of(type, pos)), pos);
+        }
+
         /** The terms as they were written. */
         public List<TypeTerm> cases() {
             return cases;
@@ -1893,8 +1902,12 @@ public interface Hir {
      * something else is reported in those terms. Null for every other callee, a block bound by a
      * {@code let} among them: that one is handed over by name, and what its binding says it is
      * is read against the parameter at the call ({@link Given#arrivesAs}).
+     *
+     * <p>{@code applies} is the function a name reaches, where that is what the callee holds
+     * ({@link Block#named}), and null for every other callee.
      */
-    record Expansion(ValueName callee, FunctionHandover handover, BindingOwner application,
+    record Expansion(ValueName callee, NamedFunction applies, FunctionHandover handover,
+                     BindingOwner application,
                      ExpansionSite at, List<Bound> bound, List<Given> given,
                      RetType declaredReturn, Expr body, SourcePos pos, Region region)
             implements Expr {
@@ -1928,17 +1941,21 @@ public interface Hir {
 
     /** A value argument. It becomes a binding, so the body reads a name rather than the argument's
      * text, and the callee's declared type for it comes along. {@code argument} is which argument
-     * of the call it is, counted in the order the call writes them. */
-    record Bound(Binder binder, RetType declaredType, Expr value, int argument) {
+     * of the call it is, counted in the order the call writes them. {@code handover} says the
+     * parameter it was handed to where that takes a function, and is null where it takes a value:
+     * a function a name or a lambda does not write is worked out once, as any argument is, and what
+     * it is worked out to be is what says it is a function. */
+    record Bound(Binder binder, RetType declaredType, Expr value, int argument,
+                 FunctionHandover handover) {
 
         /** The same argument, holding {@code rewritten}. */
         public Bound with(Expr rewritten) {
-            return new Bound(binder, declaredType, rewritten, argument);
+            return new Bound(binder, declaredType, rewritten, argument, handover);
         }
 
         /** The same argument, bound as {@code renamed} and holding {@code rewritten}. */
         public Bound with(Binder renamed, Expr rewritten) {
-            return new Bound(renamed, declaredType, rewritten, argument);
+            return new Bound(renamed, declaredType, rewritten, argument, handover);
         }
     }
 
@@ -1951,11 +1968,12 @@ public interface Hir {
      * wants of the position, and what the function handed to it is — and reading them against each
      * other is what the boundary is for.
      *
-     * <p>{@code applied} is whether the callee's body still reaches it. Where it does, the body is
-     * where this argument is typed and what the signature said is checked by that application, as it
-     * is for a function written in place. Where it does not — the callee named a function parameter
-     * and never used it — the body says nothing about it at all, and this is the only place it can
-     * be held to the type the callee declared for it.
+     * <p>{@code applied} is whether the callee's body applies it under what the signature said.
+     * Where it does, the body is where this argument is typed and what the signature said is checked
+     * by that application, as it is for a function written in place. Where it does not, this is the
+     * only place it can be held to the type the callee declared for it: the callee applied the
+     * parameter nowhere, or was given one name at two of its parameters, whose applications do not
+     * say which of the two they are of.
      *
      * <p>{@code argument} is which argument of the call it is, counted in the order the call writes
      * them. Which arguments are functions and which are values is the callee's to say, so what the
@@ -1981,8 +1999,11 @@ public interface Hir {
      *
      * <p>The spelling and not the occurrence. A report about a function handed over points at the
      * function, which the author wrote; the call is only quoted.
+     *
+     * <p>{@code argument} is which argument of the call the parameter is, and {@code order} the
+     * names of every parameter as the callee declares them, or null where no declaration does.
      */
-    record FunctionHandover(String parameter, String call) {}
+    record FunctionHandover(String parameter, String call, int argument, List<String> order) {}
 
     /** A list literal {@code [e1, e2, ...]} (one or more elements of the same type).
      *
@@ -3116,7 +3137,7 @@ public interface Hir {
                 });
                 Expr body = atExpr.apply(ex.body());
                 yield bound == ex.bound() && body == ex.body() ? ex
-                        : new Expansion(ex.callee(), ex.handover(), ex.application(), ex.at(),
+                        : new Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
                                 bound, ex.given(), ex.declaredReturn(), body, ex.pos(),
                                 ex.region());
             }

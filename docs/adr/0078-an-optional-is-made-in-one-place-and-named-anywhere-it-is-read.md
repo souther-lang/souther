@@ -1,6 +1,8 @@
 # ADR-0078: An optional is made in one place and named anywhere it is read
 
-Status: Accepted. Revises ADR-0011 for `Option` (its `Never` and `Unit` decisions stand). Amended
+Status: Accepted. Revised by ADR-0132 on where an optional is made: `Some(e)` and `None` are
+expressions, and the boundary rules below stand.
+Revises ADR-0011 for `Option` (its `Never` and `Unit` decisions stand). Amended
 (2026-08-08) — a behavior's boundary is struck from the positions where the type may be written, and
 the prohibition on the output side is read off the boundary's shape rather than off the whole output
 type. The list below was drawn up by asking where a model reads an optional, which does not separate

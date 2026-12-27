@@ -46,7 +46,7 @@ public final class CarriedDefinitions {
             behaviorNames.add(b.name());
         }
         // What may be carried is what the model declares. The resolved module is wider than that:
-        // an attached file's values join the module its rows join, and an attached file does not
+        // an attached file's `let`s join the module its rows join, and an attached file does not
         // add to what the model compiles to — so a `let` only it declares has no source here to
         // carry. Asked of the definition, which is where that is recorded.
         Map<String, Hir.FnDef> own = new LinkedHashMap<>();

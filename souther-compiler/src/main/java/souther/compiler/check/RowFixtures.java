@@ -201,7 +201,7 @@ public final class RowFixtures {
             // keep in step, and the rule that forgot to consult one asked whether the name was
             // authored instead — which is true of any definition another module wrote.
             Type given = position.contextual();
-            Hir.RetType answers = given == null ? null : retTypeOf(given, operand.pos());
+            Hir.RetType answers = given == null ? null : Hir.RetType.of(given, operand.pos());
             Hir.FnDef wrapped = new Hir.FnDef(WrittenName.synthetic(name, operand.pos()),
                     surface.name(), List.of(), answers, new Hir.FnBody.Written(operand),
                     new Hir.Modifiers(true, true), new DefinitionRole.RowValue(position),
@@ -209,10 +209,6 @@ public final class RowFixtures {
             out.put(name, Desugared.Fn.desugar(wrapped, newtypes).read());
         }
         return new Emitted(out, methods);
-    }
-
-    private static Hir.RetType retTypeOf(Type type, souther.compiler.diag.SourcePos pos) {
-        return Hir.RetType.of(List.of(Hir.TypeRef.of(type, pos)), pos);
     }
 
     /** Whether an expression is a bare name standing for a declared type — the form an expectation

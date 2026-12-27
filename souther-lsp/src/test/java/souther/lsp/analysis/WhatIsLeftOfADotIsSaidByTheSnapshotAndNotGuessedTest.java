@@ -147,7 +147,7 @@ class WhatIsLeftOfADotIsSaidByTheSnapshotAndNotGuessedTest {
                     depends on price
 
                 let submit (request, price) = price.
-                """, NO_SUCH_NAME);
+                """, NO_SUCH_FIELD);
 
         Type.FnOf takes = assertInstanceOf(Type.FnOf.class,
                 assertInstanceOf(MemberReceiver.Value.class, probed.receiver()).type().type());

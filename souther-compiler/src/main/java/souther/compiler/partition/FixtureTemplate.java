@@ -185,7 +185,7 @@ public record FixtureTemplate(FixtureText spelled, Hir.Expr value, FixtureText m
 
     /** The absent optional, which the language names rather than any module. */
     public static FixtureTemplate none() {
-        ValueName.Builtin none = new ValueName.Builtin("None");
+        ValueName.Builtin none = ValueName.Builtin.NONE;
         return new FixtureTemplate("None",
                 Hir.Var.denoting(WrittenName.synthetic("None", NOWHERE),
                         new ReachName.InScope(none)));

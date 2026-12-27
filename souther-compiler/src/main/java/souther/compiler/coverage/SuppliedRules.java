@@ -1,5 +1,6 @@
 package souther.compiler.coverage;
 
+import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.RuleOrigin;
 import souther.compiler.types.WrittenOwner;
@@ -20,14 +21,21 @@ import java.util.Map;
  * per hand-over, the second is owed a row that establishes what the first already did. Two call
  * sites writing the same expression are two rules — the author wrote two, and nothing here says they
  * agree.
+ *
+ * <p>{@code lambdaParameters} is the other half, for a lambda, which is no declaration and may be
+ * handed a rule at each application: each binding an expansion made for a parameter of one, against
+ * the binding the source wrote. What arrived there is the type of the one the expansion made, and
+ * which parameter it is a reader could only guess at by its name.
  */
-public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
+public record SuppliedRules(Map<BindingOwner, Handed> byExpansion,
+                            Map<BindingId, BindingId> lambdaParameters) {
 
     /** Nothing recorded, which is what a body handing no rule to anything comes to. */
-    public static final SuppliedRules NONE = new SuppliedRules(Map.of());
+    public static final SuppliedRules NONE = new SuppliedRules(Map.of(), Map.of());
 
     public SuppliedRules {
         byExpansion = Map.copyOf(byExpansion);
+        lambdaParameters = Map.copyOf(lambdaParameters);
     }
 
     /**
@@ -62,21 +70,44 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
         return handed == null ? null : handed.declaration();
     }
 
+    /** The binding the source wrote for the one {@code binding} is a copy of, where that is a
+     *  parameter of a lambda, and {@code binding} itself where nothing here says it is a copy. */
+    public BindingId asWritten(BindingId binding) {
+        return lambdaParameters.getOrDefault(binding, binding);
+    }
+
     /** What is being built while a body is read. */
     public static final class Builder {
 
-        private final Map<BindingOwner, souther.compiler.types.ReachName.Declaration> of =
-                new LinkedHashMap<>();
-        private final Map<BindingOwner, Map<String, RuleIdentity>> byExpansion =
-                new LinkedHashMap<>();
+        private final Map<BindingOwner, Handed> byExpansion = new LinkedHashMap<>();
+        private final Map<BindingId, BindingId> lambdaParameters = new LinkedHashMap<>();
 
         /** Says that {@code expansion} is a copy of {@code declaration} and was handed {@code rule}
          *  at {@code parameter}. */
         public void handed(BindingOwner expansion, souther.compiler.types.ReachName.Declaration declaration,
                            String parameter, RuleIdentity rule) {
-            of.putIfAbsent(expansion, declaration);
-            byExpansion.computeIfAbsent(expansion, _ -> new LinkedHashMap<>())
-                    .putIfAbsent(parameter, rule);
+            Map<String, RuleIdentity> rules = new LinkedHashMap<>();
+            rules.put(parameter, rule);
+            Handed already = byExpansion.get(expansion);
+            if (already != null) {
+                rules.putAll(already.rules());
+            }
+            byExpansion.put(expansion, new Handed(declaration, rules));
+        }
+
+        /** Says that {@code made} is the binding of a copy for {@code parameter}, one of a
+         *  lambda's: as the source wrote it, or as an earlier copy bound it. */
+        public void binds(BindingId made, BindingId parameter) {
+            lambdaParameters.put(made, lambdaParameters.getOrDefault(parameter, parameter));
+        }
+
+        /** The same, where {@code from} is a copy's binding for one, and nothing where it is any
+         *  other binding. */
+        public void moved(BindingId from, BindingId to) {
+            BindingId parameter = lambdaParameters.get(from);
+            if (parameter != null) {
+                lambdaParameters.put(to, parameter);
+            }
         }
 
         /**
@@ -89,19 +120,20 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
          * for the owner it now stands in.
          */
         public void moved(BindingOwner from, BindingOwner to) {
-            Map<String, RuleIdentity> rules = byExpansion.get(from);
-            if (rules != null) {
-                rules.forEach((parameter, rule) -> handed(to, of.get(from), parameter, rule));
+            Handed handed = byExpansion.get(from);
+            if (handed != null) {
+                byExpansion.putIfAbsent(to, handed);
             }
         }
 
+        /** Says all {@code of} does. */
+        public void and(SuppliedRules of) {
+            byExpansion.putAll(of.byExpansion());
+            lambdaParameters.putAll(of.lambdaParameters());
+        }
+
         public SuppliedRules built() {
-            if (byExpansion.isEmpty()) {
-                return NONE;
-            }
-            Map<BindingOwner, Handed> out = new LinkedHashMap<>();
-            byExpansion.forEach((owner, rules) -> out.put(owner, new Handed(of.get(owner), rules)));
-            return new SuppliedRules(out);
+            return new SuppliedRules(byExpansion, lambdaParameters);
         }
     }
 

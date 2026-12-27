@@ -589,11 +589,11 @@ public interface Ast {
             this(written, declaredIn, params, declaredReturn, body, Modifiers.NONE, pos);
         }
 
-        /** The same declaration read as what an attached file wrote it as: a value for the rows
-         *  beside it to name, which the model neither publishes nor may reach. */
-        public FnDef asAnAttachedValue() {
+        /** The same declaration read as what an attached file wrote it as: a definition for the rows
+         *  beside it to use, which the model neither publishes nor may reach. */
+        public FnDef asAnAttachedDefinition() {
             return new FnDef(written, declaredIn, params, declaredReturn, body, modifiers,
-                    DefinitionRole.AttachedValue.INSTANCE, pos);
+                    DefinitionRole.AttachedDefinition.INSTANCE, pos);
         }
 
         /**

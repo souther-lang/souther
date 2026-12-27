@@ -45,11 +45,16 @@ public record BehaviorBodies(String module, Map<String, BehaviorImplementation> 
      * Without one it is Souther's to write and not written where it declares {@code depends on},
      * which takes its dependencies as arguments of a {@code let} (spec §depends-on,
      * §unwritten-behavior), and what Java supplies where it does not (spec §injected-behavior).
+     *
+     * <p>A {@code let} of the model's. One an attached file declares is for the rows written beside
+     * it, and whether a behavior has a body is not theirs to say.
      */
     public static BehaviorBodies fromSource(Ast.Module module) {
         Set<String> defined = new LinkedHashSet<>();
         for (Ast.FnDef fn : module.fns()) {
-            defined.add(fn.name());
+            if (fn.role().isTheModels()) {
+                defined.add(fn.name());
+            }
         }
         Map<String, BehaviorImplementation> states = new LinkedHashMap<>();
         for (Ast.BehaviorDef behavior : module.behaviors()) {

@@ -154,6 +154,12 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
                 data Colour = Red | Green
                 """),
 
+        /** What the values a body may name were settled as. */
+        A_VALUE_DECLARED_BESIDE("""
+
+                let spare = 3
+                """),
+
         /** The definitions a module writes to run its rows. */
         A_ROW_WRITTEN_BESIDE("""
 
@@ -393,7 +399,8 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
         metEitherWay(out, Bodies.SettledFn.class, Bodies.SettledByName.class,
                 Edit.A_BEHAVIOR_BESIDE_STATING_A_RULE,
                 Edit.A_BEHAVIOR_BESIDE_TAKING_A_REQUIREMENT, Edit.A_BEHAVIOR_DECLARED_BESIDE,
-                Edit.A_RECURSIVE_HELPER_BESIDE, Edit.A_ROW_WRITTEN_BESIDE);
+                Edit.A_RECURSIVE_HELPER_BESIDE, Edit.A_VALUE_DECLARED_BESIDE,
+                Edit.A_ROW_WRITTEN_BESIDE);
         metEitherWay(out,Bodies.Stated.class, Bodies.StatedContracts.class,
                 Edit.A_BEHAVIOR_BESIDE_STATING_A_RULE);
         projection(out, Names.Declaration.class, Names.Declarations.class,
@@ -417,6 +424,8 @@ class EveryIndexAQuestionAboutOneDefinitionReadsIsCutTest {
                 Edit.A_BEHAVIOR_BESIDE_STATING_A_RULE);
         equalUnderASiblingEdit(out, Bodies.CheckedBehavior.class, Bodies.ReqSigs.class,
                 Edit.A_BEHAVIOR_BESIDE_TAKING_A_REQUIREMENT);
+        equalUnderASiblingEdit(out, Bodies.CheckedBehavior.class, Bodies.ValuesTheModelNames.class,
+                Edit.A_VALUE_DECLARED_BESIDE);
         equalUnderASiblingEdit(out, Names.Definition.class, Names.Unbuilt.class,
                 Edit.A_DECLARATION_BESIDE_THAT_CANNOT_BE_BUILT);
         equalUnderASiblingEdit(out, Shapes.ClausesExpandedFor.class,

@@ -42,7 +42,7 @@ class CompileValueEqualityMatrixTest {
             behavior go : (r: Req) -> Out
                 constructs Out, Row, Amount
             let go (r) = {
-                // an optional is read, never built (E1303), so the two come out of a Map
+                // the two optionals come out of a Map, so each is one a run made
                 let oa = Map.get("k", Map.insert("k", r.a, Map.empty))
                 let ob = Map.get("k", Map.insert("k", r.b, Map.empty))
                 let sa = Set.fromList([r.a])

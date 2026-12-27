@@ -5,6 +5,7 @@ import souther.compiler.diag.Primary;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
@@ -273,11 +274,10 @@ class CompileExposedValueTest {
         for (String kept : List.of(
                 "let use (n) = List.fold((acc, f) -> f(acc), n, [inc, inc])",
                 "let use (n) = (if n > 0 then inc else inc)(n)")) {
-            CompileException e = assertThrows(CompileException.class,
-                    () -> Compiler.compile(head + kept));
-            assertTrue(e.diagnostics().stream().noneMatch(d ->
+            Compilation c = Compilation.ofSource(head + kept, "shop");
+            assertTrue(ACompiledModel.diagnosticsOf(c).stream().noneMatch(d ->
                             d.said() instanceof HelperMessage.TheValuesFunctionTypeIsNotWritten),
-                    e.getMessage());
+                    kept);
         }
 
         BytesClassLoader loader = new BytesClassLoader(

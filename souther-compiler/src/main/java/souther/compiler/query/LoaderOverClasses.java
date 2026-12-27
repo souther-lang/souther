@@ -27,11 +27,11 @@ import java.util.function.Supplier;
  * that keeps a loader over classes that were built again is exactly the one no ordinary edit
  * reaches. Here it is a unit two class sets can be handed.
  */
-final class LoaderOverClasses {
+final class LoaderOverClasses<L extends ClassLoader> {
 
     /** The classes the loader below was made over, or null where there is no loader yet. */
     private Map<String, ClassFileImage> over;
-    private ClassLoader loader;
+    private L loader;
 
     /**
      * The loader over {@code classes}: the one already held where those are still the classes, and
@@ -42,11 +42,11 @@ final class LoaderOverClasses {
      * leave the two saying different things, and the next ask would read that as a loader it
      * already has — handing out the one from before the edit.
      */
-    ClassLoader of(Map<String, ClassFileImage> classes, Supplier<ClassLoader> build) {
+    L of(Map<String, ClassFileImage> classes, Supplier<L> build) {
         if (loader != null && theSameClasses(over, classes)) {
             return loader;
         }
-        ClassLoader built = build.get();
+        L built = build.get();
         over = classes;
         loader = built;
         return built;

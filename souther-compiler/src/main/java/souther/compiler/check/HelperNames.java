@@ -268,7 +268,7 @@ public final class HelperNames {
             any |= value != g.value();
             given.add(value == g.value() ? g : g.with(value));
         }
-        return any ? new Hir.Expansion(ex.callee(), ex.handover(), ex.application(), ex.at(),
+        return any ? new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
                 ex.bound(), given, ex.declaredReturn(), ex.body(), ex.pos(), ex.region()) : e;
     }
 

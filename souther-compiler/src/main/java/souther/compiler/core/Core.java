@@ -1623,12 +1623,12 @@ public sealed interface Core {
 
     record ListLit(List<Core> elements, Type type, SourcePos pos) implements Core {}
 
-    /** A value given to a {@code ?} field, wrapped (spec §algebraic-types). Construction of a data is the one
-     * place an optional is made, so this node has no surface form: {@code Some(...)} is not a call
-     * anyone can write, and the type it produces is never named (ADR-0011). */
+    /** The optional holding a value: written {@code Some(e)}, or a value given to a {@code ?} field
+     * (spec §algebraic-types). The two are one node, so nothing below says which of them was
+     * written. */
     record OptionSome(Core value, Type type, SourcePos pos) implements Core {}
 
-    /** {@code None} given to a {@code ?} field: the empty optional. */
+    /** {@code None}: the empty optional. */
     record OptionNone(Type type, SourcePos pos) implements Core {}
 
     /** A tuple {@code (e1, e2, ...)} (ADR-0036); the backend emits it as an {@code Object[]}. */

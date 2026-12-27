@@ -1932,10 +1932,9 @@ public final class Formatter {
             Place place = memberPlace(run, c);
             TokenDoc written;
             if (c.kind() == SyntaxKind.SPREAD_MEMBER) {
-                // `...c` or `...c.address`
                 written = TokenDoc.node(c.kind(), concat(
                         TokenDoc.token(SyntaxKind.SPREAD, "..."), GAP,
-                        dottedName(idents(c))));
+                        childAt(place, c.firstExpressionChild(), Opening.NONE)));
             } else {
                 var value = c.firstExpressionChildOpt();
                 written = TokenDoc.node(c.kind(),

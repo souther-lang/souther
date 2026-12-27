@@ -32,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -284,6 +285,10 @@ public final class Db implements StoreWork {
     }
 
     private final Map<Filed, Memo> memos = new HashMap<>();
+    /** How much {@link #dropWhatNothingAsks} last left, and the revision this had grown by half of
+     *  it at, or nought where it has not. */
+    private int keptWhenDropped;
+    private long halfGrownAt;
     /**
      * Whether whoever set this walk going has since stopped wanting the answer. Asked where a
      * question is about to be answered and nowhere else, so a walk stops between two questions and
@@ -422,24 +427,58 @@ public final class Db implements StoreWork {
     }
 
     /**
-     * Drops everything kept about a source that is no longer part of this compilation — its text,
-     * and every answer that was about it or about the module it declared.
+     * Drops everything kept about sources and modules that are no longer part of this compilation.
      *
-     * <p>A store lives as long as the workspace does, so what it keeps about a file it will never be
-     * asked about again is held for nothing. Dropping an answer is always safe: the next question
+     * <p>A store lives as long as the workspace does, so what it keeps about a module it will never
+     * be asked about again is held for nothing. Dropping an answer is always safe: the next question
      * that wants it computes it.
+     *
+     * <p>Two sets, because neither says the other. A source that stays may stop declaring the module
+     * it did, and a module may stay when a source that declared it goes, another declaring it too.
      */
-    public void forget(SourceId sourceId, String moduleName) {
-        set(new Front.Text(sourceId), null);
-        // Dropping by module name is exact, not approximate. Every question about a module reads its
-        // declaring source through the workspace layout, and the layout names one source per module
-        // however many claim it — so while this source was the module, every answer about that module
-        // was an answer about this source. A source that claimed a name it did not get is passed a
-        // null module name and takes nothing else with it.
-        memos.keySet().removeIf(filed -> sourceId.equals(filed.key().sourceId())
-                || (moduleName != null && moduleName.equals(filed.key().module())));
-        hasSpoken.removeIf(key -> !isComputed(key));
-        spoke.removeIf(key -> !isComputed(key));
+    public void forget(Set<SourceId> sources, Set<String> modules) {
+        if (sources.isEmpty() && modules.isEmpty()) {
+            return;   // most edits: nothing to look through the store for
+        }
+        sources.forEach(gone -> set(new Front.Text(gone), null));
+        drop(filed -> (filed.key().sourceId() != null && sources.contains(filed.key().sourceId()))
+                || (filed.key().module() != null && modules.contains(filed.key().module())));
+    }
+
+    /**
+     * Drops the answers nothing asks for any more, once this store has grown to twice what it held
+     * when it last did.
+     *
+     * <p>A question names what it is about — a behavior, a value, an import — and an edit that
+     * renames that leaves the old question with nobody to ask it. Nothing says so when it happens,
+     * and an answer the last walk did not reach may be one the next walk wants, the last having been
+     * stopped part way. So what is dropped is what no walk has reached over the second half of that
+     * growth, however many edits it took.
+     *
+     * <p>The second half and not all of it. What an edit in that stretch left behind is kept until
+     * the next time, and is counted in what the next growth is measured from: over all of it that
+     * would be as much as was held before, and each time would start from more than the last. Over
+     * half, what is held stays within four times what is being asked.
+     */
+    public void dropWhatNothingAsks() {
+        int holds = memos.size();
+        if (keptWhenDropped == 0) {
+            keptWhenDropped = holds;
+        } else if (halfGrownAt == 0) {
+            halfGrownAt = holds > keptWhenDropped + keptWhenDropped / 2 ? revision : 0;
+        } else if (holds > 2 * keptWhenDropped) {
+            long since = halfGrownAt;
+            drop(filed -> !(filed.key() instanceof Input) && memos.get(filed).verifiedAt() < since);
+            keptWhenDropped = memos.size();
+            halfGrownAt = 0;
+        }
+    }
+
+    private void drop(Predicate<Filed> gone) {
+        if (memos.keySet().removeIf(gone)) {
+            hasSpoken.removeIf(key -> !isComputed(key));
+            spoke.removeIf(key -> !isComputed(key));
+        }
     }
 
     /**

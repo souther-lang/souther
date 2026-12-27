@@ -13,8 +13,12 @@ import souther.compiler.types.ValueName;
  *
  * <p>The two namespaces are projections of one decision now, so the middle answer is the same
  * answer in both. What parts it from the third is whether anything has been said yet: a name that
- * stands for nothing was accounted for on the import line, and a name nothing here writes still
- * owes the reader a report.
+ * stands for nothing is accounted for, and a name nothing here writes still owes the reader a
+ * report.
+ *
+ * <p>{@link Reaches} is a promise to every reader below: the declaration it names is one the reader
+ * of that body is given. So a name that is refused where it is written stands for nothing, whatever
+ * declaration its spelling is of.
  */
 public sealed interface Reach {
 
@@ -30,11 +34,11 @@ public sealed interface Reach {
 
     /**
      * In scope and reaching nothing: a name an import line that could not do its job stands in
-     * for.
+     * for, or one an attached file declares written in the model.
      *
-     * <p>What is wrong was reported on that line, so a use of the name says nothing more — it is
-     * read as a name nothing answered and the traversal goes on past it. This is the answer that is
-     * already accounted for.
+     * <p>What is wrong has been reported, on that line or at the name, so nothing more is said — it
+     * is read as a name nothing answered and the traversal goes on past it. This is the answer that
+     * is already accounted for.
      */
     record StandsForNothing() implements Reach {}
 

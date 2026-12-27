@@ -2,10 +2,12 @@ package souther.compiler.coverage;
 
 import souther.compiler.ast.Hir;
 import souther.compiler.check.HelperEntry;
+import souther.compiler.check.TypeOps;
 import souther.compiler.stdlib.Stdlib;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.SourceConstructOrigin;
+import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
@@ -26,11 +28,11 @@ import java.util.WeakHashMap;
  * arms of {@code List.filter} are decided by whatever rule this call site supplied, and two calls
  * supplying two rules are two rules, neither of them exercised by a row through the other.
  *
- * <p>Which of the two a fork is, is written in the declaration. A parameter of function type is the
- * caller handing in a rule; a parameter of any other type is the caller handing in data for the
- * declaration's own rule to read. {@code atLeast(18, x)} and {@code atLeast(65, y)} are one fork
- * deciding one way about two numbers, and {@code decide(b: Bool)} is one fork however many bodies
- * call it — the argument is not the rule.
+ * <p>Which of the two a fork is, is written in the declaration. A parameter of a type holding a
+ * function is the caller handing in a rule; a parameter of any other type is the caller handing in
+ * data for the declaration's own rule to read. {@code atLeast(18, x)} and {@code atLeast(65, y)} are
+ * one fork deciding one way about two numbers, and {@code decide(b: Bool)} is one fork however many
+ * bodies call it — the argument is not the rule.
  *
  * <p>So this is a fact about a declaration and not about a tree that ran. Worked out from the shape
  * of a condition after expansion instead, the two are not tellable apart at all: the argument has
@@ -185,8 +187,18 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
         if (!(fn.body() instanceof Hir.FnBody.Written written)) {
             return;
         }
-        forks(written.expr(), declaration, Rules.of(fn), answersOn, new LinkedHashMap<>(),
-                NamedCallables.NONE, Set.of(), out);
+        forks(written.expr(), declaration, Rules.of(fn), answersOn,
+                new LinkedHashMap<>(), NamedCallables.NONE, Set.of(), out);
+    }
+
+    /**
+     * Whether {@code param} is of a type that holds a function, itself or in a list, an optional or
+     * a tuple. What the caller hands to one is the rule the body decides by; what it hands to any
+     * other is what that rule reads.
+     */
+    private static boolean carriesARule(Hir.FnParam param) {
+        return param.type() != null
+                && Type.holdsAFunction(TypeOps.resolveParamType(param.type()));
     }
 
     /**
@@ -195,7 +207,8 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
      * <p>Carried down rather than taken again at the fork. A rule bound to a name a line above the
      * fork that reads it is in force there and nowhere in the condition, so a reading that started
      * afresh at each fork found the name and not what it stands for — and called a fork the caller
-     * decides the declaration's own.
+     * decides the declaration's own. A name an arm gives to what was matched or built is one of
+     * them.
      *
      * <p>{@code verdicts} are the names in force that stand for nothing but what the rules
      * answered, which a condition reading one is settled by the same as one applying the rule.
@@ -213,10 +226,28 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
             // may fail by the value it is given — so a rule the caller supplied reaches all three
             // the same way. Left out, the arms of a `match` over a rule the caller wrote were one
             // obligation however many rules were handed in.
-            case Hir.Match match -> said(match.origin(), match.scrutinee(), declaration, rules,
-                    answersOn, bound, named, verdicts, out);
-            case Hir.IfConstructed made -> said(made.origin(), made.construct(), declaration, rules,
-                    answersOn, bound, named, verdicts, out);
+            case Hir.Match match -> {
+                said(match.origin(), match.scrutinee(), declaration, rules, answersOn, bound,
+                        named, verdicts, out);
+                forks(match.scrutinee(), declaration, rules, answersOn, bound, named, verdicts,
+                        out);
+                match.cases().forEach(arm -> forks(arm.body(), declaration, rules, answersOn,
+                        rules.holding(arm.binding(), match.scrutinee(), answersOn, bound, named),
+                        named, verdicts, out));
+                return;
+            }
+            case Hir.IfConstructed made -> {
+                said(made.origin(), made.construct(), declaration, rules, answersOn, bound,
+                        named, verdicts, out);
+                forks(made.construct(), declaration, rules, answersOn, bound, named, verdicts,
+                        out);
+                forks(made.then(), declaration, rules, answersOn,
+                        rules.holding(made.binder(), made.construct(), answersOn, bound, named),
+                        named, verdicts, out);
+                made.els().forEach(arm -> forks(arm.body(), declaration, rules, answersOn, bound,
+                        named, verdicts, out));
+                return;
+            }
             // The guards of a comprehension are forks of the lowering rather than of the source, and
             // the lowering runs after the rule has been substituted in. Read here, where the rule is
             // still a parameter: read afterwards, a guard resting on a rule the caller supplied is a
@@ -227,19 +258,21 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
                             answersOn, bound, named, verdicts, out);
                 }
             }
-            case Hir.LetIn let when let.binder() != null && let.binder().binding() != null -> {
-                Set<Integer> holds = new LinkedHashSet<>();
-                rules.restsOn(let.value(), answersOn, bound, named, holds);
+            case Hir.LetIn let -> {
                 forks(let.value(), declaration, rules, answersOn, bound, named, verdicts, out);
-                Map<BindingId, Set<Integer>> wider = new LinkedHashMap<>(bound);
-                wider.put(let.binder().binding(), holds);
                 Set<BindingId> widerVerdicts = verdicts;
                 if (rules.isTheirVerdict(let.value(), verdicts)) {
                     widerVerdicts = new LinkedHashSet<>(verdicts);
                     widerVerdicts.add(let.binder().binding());
                 }
-                forks(let.body(), declaration, rules, answersOn, wider,
+                forks(let.body(), declaration, rules, answersOn,
+                        rules.holding(let.binder(), let.value(), answersOn, bound, named),
                         named.and(let.binder().binding(), let.value()), widerVerdicts, out);
+                return;
+            }
+            case Hir.Block lambda -> {
+                forks(lambda.body(), declaration, rules.within(lambda), answersOn, bound, named,
+                        verdicts, out);
                 return;
             }
             default -> { }
@@ -256,16 +289,59 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
                              Map<SourceConstructOrigin, DecisionSource> out) {
         Set<Integer> on = new LinkedHashSet<>();
         rules.restsOn(cond, answersOn, bound, named, on);
-        out.putIfAbsent(fork, on.isEmpty() ? DecisionSource.OWN
-                : new DecisionSource.Supplied(declaration, rules.inTheOrderDeclared(on),
-                        rules.isTheirVerdict(cond, verdicts)));
+        List<String> supplied = rules.inTheOrderDeclared(on);
+        out.putIfAbsent(fork, supplied.isEmpty()
+                ? new DecisionSource.Own(rules.ofLambdasAt(on))
+                : new DecisionSource.Supplied(declaration, supplied,
+                        rules.isTheirVerdict(cond, verdicts), rules.ofLambdasAt(on)));
     }
 
     /**
-     * The rules one declaration was handed: its function parameters, by binding to the slot each
-     * stands at among all the parameters, and the names of all the parameters by slot.
+     * What a fork of one declaration may be handed its rule by: the parameters of the declaration
+     * that carry one, by binding to the slot each stands at among all the parameters, and the names
+     * of all the parameters by slot. Inside a lambda, every parameter of it too, at the slots after
+     * those: nothing here is written of what one takes, so whether it carries a rule is asked where
+     * its type is known ({@link DecisionSource#lambdaParameters}).
      */
-    private record Rules(Map<BindingId, Integer> byBinding, List<String> inOrder) {
+    private record Rules(Map<BindingId, Integer> byBinding, List<String> inOrder,
+                         List<BindingId> ofLambdas) {
+
+        Rules within(Hir.Block lambda) {
+            Map<BindingId, Integer> wider = new LinkedHashMap<>(byBinding);
+            List<BindingId> deeper = new ArrayList<>(ofLambdas);
+            for (Hir.Binder each : lambda.params()) {
+                wider.put(each.binding(), inOrder.size() + deeper.size());
+                deeper.add(each.binding());
+            }
+            return new Rules(wider, inOrder, deeper);
+        }
+
+        /** The parameters of lambdas at {@code slots}. */
+        Set<BindingId> ofLambdasAt(Set<Integer> slots) {
+            Set<BindingId> out = new LinkedHashSet<>();
+            for (int each = 0; each < ofLambdas.size(); each++) {
+                if (slots.contains(inOrder.size() + each)) {
+                    out.add(ofLambdas.get(each));
+                }
+            }
+            return Collections.unmodifiableSet(out);
+        }
+
+        /** {@code bound}, with {@code binder} holding what {@code value} comes to, where there is
+         *  one. */
+        Map<BindingId, Set<Integer>> holding(Hir.Binder binder, Hir.Expr value,
+                                             AnswerDependencies answersOn,
+                                             Map<BindingId, Set<Integer>> bound,
+                                             NamedCallables named) {
+            if (binder == null) {
+                return bound;
+            }
+            Set<Integer> holds = new LinkedHashSet<>();
+            restsOn(value, answersOn, bound, named, holds);
+            Map<BindingId, Set<Integer>> wider = new LinkedHashMap<>(bound);
+            wider.put(binder.binding(), holds);
+            return wider;
+        }
 
         /** The parameters at {@code slots}, named, in the order the declaration names them. */
         List<String> inTheOrderDeclared(Set<Integer> slots) {
@@ -284,14 +360,11 @@ public record DecisionSources(Map<SourceConstructOrigin, DecisionSource> byFork,
             for (int slot = 0; slot < fn.params().size(); slot++) {
                 Hir.FnParam param = fn.params().get(slot);
                 inOrder.add(param.name());
-                // A parameter of function type, and no other. What the caller hands to one is the
-                // rule this body decides by; what it hands to the rest is what that rule reads.
-                if (param.type() != null && param.type().asFn() != null
-                        && param.binder() != null && param.binder().binding() != null) {
+                if (carriesARule(param) && param.binder() != null && param.binder().binding() != null) {
                     byBinding.put(param.binder().binding(), slot);
                 }
             }
-            return new Rules(byBinding, inOrder);
+            return new Rules(byBinding, inOrder, List.of());
         }
 
         /**

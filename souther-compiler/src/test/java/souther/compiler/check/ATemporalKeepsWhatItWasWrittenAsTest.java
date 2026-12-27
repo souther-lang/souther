@@ -44,7 +44,7 @@ class ATemporalKeepsWhatItWasWrittenAsTest {
         return assertInstanceOf(Core.Temporal.class,
                 Elaborator.elaborate(call, Scope.NONE,
                         CheckContext.of(Symbols.none(DefaultStdlib.get()),
-                                PublishedDeclarations.NONE, DeclarationKinds.NONE)));
+                                PublishedDeclarations.NONE, DeclarationKinds.NONE), null));
     }
 
     /** The construction the author wrote arrives on the value it was folded into. */

@@ -473,7 +473,7 @@ construction-member = field-initializer | record-spread ;
 
 @node field-initializer = identifier, [ "=", expression[+Lambda] ] ;
 
-@node record-spread = "...", identifier, { ".", identifier } ;
+@node record-spread = "...", expression[+Lambda] ;
 (* end::record-literal[] *)
 
 (* tag::if[] *)

@@ -313,10 +313,6 @@ public final class SpecChecker {
         }
 
         Scope env = Scope.NONE;
-        for (Hir.FnParam p : fn.params()) {
-            Elaborator.rejectBuiltinShadow(p.name(), p.pos());
-        }
-        Elaborator.rejectBuiltinShadowing(fn.writtenBody());
         for (SpecImplementation.ParameterBinding.AnInput input : implemented.declaredInputs()) {
             env = env.with(input.written().binder(),
                     TypeOps.successType(input.declared().type()));
@@ -343,7 +339,7 @@ public final class SpecChecker {
 
         // push the declared output type into the body so a body that is directly an empty collection
         // (or a construction whose field is one) takes the declared type rather than a bottom
-        Core answered = Elaborator.elaborate(body, tenv, typing, output);
+        Core answered = Elaborator.elaborateWhole(body, tenv, typing, output);
         Type rt = answered.type();
         if (!TypeOps.assignable(rt, output, kinds, sums)) {
             throw CompileException.of(Diagnostic
@@ -459,7 +455,7 @@ public final class SpecChecker {
                         .withCallees(calleeSigs)
                         .withDependencies(dependsOn).forDischarge(settledValues);
         Core dischargeBody = discharge == null ? null
-                : Elaborator.elaborate(discharge.body(), tenv, dischargeContext, output);
+                : Elaborator.elaborateWhole(discharge.body(), tenv, dischargeContext, output);
         // What each value the body builds means, typed once for the value and not once for each
         // body that builds it ({@link TemplateChecker}).
         ValueTemplates templates = discharge == null ? ValueTemplates.NONE

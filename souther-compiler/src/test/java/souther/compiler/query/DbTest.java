@@ -396,7 +396,7 @@ class DbTest {
         Db db = new Db().set(new Text("a.sou"), "x");
         assertEquals("reads(of:x)", db.ask(new ReadsGone("a.sou")).value());
 
-        db.forget(new SourceId("gone.sou"), "gone");
+        db.forget(Set.of(new SourceId("gone.sou")), Set.of("gone"));
         db.set(new Text("a.sou"), "y");
 
         assertEquals("reads(of:y)", db.ask(new ReadsGone("a.sou")).value());
@@ -404,6 +404,37 @@ class DbTest {
         assertEquals(2, runs("ofGone"));
         assertEquals(2, runs("readsGone"));
         assertEquals(Set.of(new OfGone("a.sou")), db.dependenciesOf(new ReadsGone("a.sou")));
+    }
+
+    /** A question about a name, which is asked for as long as something is called that. */
+    record Named(String name) implements Key<String> {
+        @Override
+        public Answer<String> compute(Db db) {
+            return Answer.of(name + db.ask(new Text("edited")).value());
+        }
+    }
+
+    /**
+     * A store edited for as long as a workspace is open holds what is asked of it and not every
+     * question it was ever asked, and what every walk asks for is worked out once.
+     */
+    @Test
+    void whatNothingAsksAnyMoreIsNotHeldForever() {
+        Db db = new Db();
+        db.set(new Text("kept"), "x");
+        db.set(new Text("unread"), "y");
+        int most = 0;
+        for (int edit = 0; edit < 1_000; edit++) {
+            db.set(new Text("edited"), "x".repeat(edit % 7));
+            db.ask(new Length("kept"));
+            db.ask(new Named("name" + edit));
+            db.dropWhatNothingAsks();
+            most = Math.max(most, db.everyAnswer().size());
+        }
+
+        assertTrue(most <= 40, "held " + most);
+        assertEquals(1, runs("length:kept"));
+        assertEquals("y", db.ask(new Text("unread")).value());
     }
 
     /** Two files joined, so an edit to one can be watched for its effect on the other. */

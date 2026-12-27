@@ -734,6 +734,11 @@ public sealed interface Type extends SettledAnswer permits Type.Leaf, Type.Compo
         };
     }
 
+    /** Whether a value of {@code type} is a function or holds one. */
+    static boolean holdsAFunction(Type type) {
+        return mentions(type, each -> each instanceof FnOf);
+    }
+
     /** Whether {@code t}, or any type nested inside it, satisfies {@code p}. Tests {@code t} itself
      * first, then descends through {@link #forEachChild}, so it reaches every position a rewrite
      * would write and no other. A {@link Leaf} ends the walk — a {@code Union}'s members are names,

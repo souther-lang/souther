@@ -417,6 +417,7 @@ final class IndexEdges {
     static Map<Part, WhatAComponentHolds> whatEachComponentHolds() {
         Map<Part, WhatAComponentHolds> out = new LinkedHashMap<>();
         holds(out, Bodies.Expanding.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
+        holds(out, Bodies.ExpandingTheModel.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Bodies.ImportedDefinitions.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Bodies.RecursiveCallSigs.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
         holds(out, Bodies.WrittenIntoBody.class, "policy", WhatAComponentHolds.HOW_TO_READ_IT);
@@ -441,6 +442,7 @@ final class IndexEdges {
         names(out, Adequacy.InputsOf.class, "behavior");
         names(out, Adequacy.ReadsOf.class, "behavior");
         names(out, Bodies.BehaviorAritiesForBody.class, "fn");
+        names(out, Bodies.DependencyArities.class, "fn");
         names(out, Bodies.BehaviorsReached.class, "behavior");
         names(out, Bodies.BodyForInvariantDischarge.class, "fn");
         names(out, Bodies.CalleeSigsForBody.class, "behavior");

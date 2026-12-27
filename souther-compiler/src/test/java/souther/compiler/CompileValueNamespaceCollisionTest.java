@@ -1,10 +1,14 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,21 +81,21 @@ class CompileValueNamespaceCollisionTest {
         assertTrue(e.getMessage().contains("In"), e.getMessage());
     }
 
-    /** {@code None} is the language's own name for the empty optional, so a module cannot take it. */
+    /**
+     * {@code Some} and {@code None} are the language's own names, so a module cannot take one —
+     * refused where it is declared, whether or not anything names it.
+     */
     @Test
-    void aValueMayNotBeNamedLikeABuiltin() {
+    void nothingMayBeNamedLikeABuiltin() {
         CompileException e = refused("""
                 module demo
 
-                data In = { n: Int }
-
                 let None = 1
-
-                behavior go : (i: In) -> In
-                let go (i) = In { n = i.n + None }
+                behavior Some : (n: Int) -> Int
                 """);
 
-        assertTrue(e.getMessage().contains("None"), e.getMessage());
+        assertEquals(List.of("E1019", "E1019"),
+                e.diagnostics().stream().map(Diagnostic::code).toList(), e.getMessage());
     }
 
     @Test

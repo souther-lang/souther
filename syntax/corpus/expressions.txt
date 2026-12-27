@@ -221,9 +221,32 @@ let f = billing.Invoice { ...draft.lines, total = 500m, note }
     (identifier)
     (construction
       (qualified-name (identifier) (identifier))
-      (record-spread (identifier) (identifier))
+      (record-spread (field-access (variable (identifier)) (identifier)))
       (field-initializer (identifier) (decimal-literal))
       (field-initializer (identifier)))))
+
+================================================================================
+what a construction spreads is any expression
+================================================================================
+
+let f = Invoice { ...base, ...draft(1), ...if a then b else c, total = 1 }
+
+--------------------------------------------------------------------------------
+
+(source-file
+  (let-definition
+    (identifier)
+    (construction
+      (qualified-name (identifier))
+      (record-spread (variable (identifier)))
+      (record-spread
+        (application (variable (identifier)) (argument-list (integer-literal))))
+      (record-spread
+        (if-expression
+          (variable (identifier))
+          (variable (identifier))
+          (variable (identifier))))
+      (field-initializer (identifier) (integer-literal)))))
 
 ================================================================================
 literals

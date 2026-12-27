@@ -226,54 +226,21 @@ class CompileOptionMatchTest {
     }
 
     @Test
-    void someCannotBeBuilt() {
-        // An optional is read, never built: `Some(x)` is not a call the model can write. It used to
-        // land on E1401 and advise a Java binding, which is the wrong way out (issue #166).
+    void someIsWrittenWithTheValueItHolds() {
+        // `Some` is no function, so it is not handed over as one: what is handed over is a function
+        // that writes it.
         String src = """
                 module demo
                 data Id = String
-                data Trip = { id: Id }
-                behavior f : (t: Trip) -> Trip
-                let f (t) = Some(t.id)
+                data Trip = { ids: List<Id> }
+                behavior f : (t: Trip) -> Trip constructs Trip
+                let f (t) = Trip { ids = List.filterMap(Some, t.ids) }
                 """;
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
         assertEquals("E1303", e.code(), e.getMessage());
         String out = new HumanRenderer(false).render(e.diagnostic(),
                 new SourceContext("demo.sou", src, SourceLayout.of(src)), Locale.ENGLISH);
-        assertTrue(out.contains("Some"), out);
-        assertFalse(out.contains("Java"), "a Java binding does not build an optional either: " + out);
-    }
-
-    @Test
-    void noneCannotBeWritten() {
-        String src = """
-                module demo
-                data Id = String
-                data Trip = { id: Id }
-                behavior f : (t: Trip) -> Trip
-                let f (t) = None
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertEquals("E1303", e.code(), e.getMessage());
-        String out = new HumanRenderer(false).render(e.diagnostic(),
-                new SourceContext("demo.sou", src, SourceLayout.of(src)), Locale.ENGLISH);
-        assertTrue(out.contains("None"), out);
-    }
-
-    @Test
-    void theHintPointsAtASumOfTheModelsOwn() {
-        // Where the absence is the model's own, the way out is a case of its own sum or a 0-or-1
-        // list, not a way to name `Option`.
-        String src = """
-                module demo
-                data Id = String
-                data Trip = { id: Id }
-                behavior f : (t: Trip) -> Trip
-                let f (t) = None
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        String out = new HumanRenderer(false).render(e.diagnostic(),
-                new SourceContext("demo.sou", src, SourceLayout.of(src)), Locale.ENGLISH);
-        assertTrue(out.contains("flatMap"), out);
+        assertTrue(out.contains("x -> Some(x)"), out);
+        assertFalse(out.contains("Java"), "a Java binding does not write an optional: " + out);
     }
 }

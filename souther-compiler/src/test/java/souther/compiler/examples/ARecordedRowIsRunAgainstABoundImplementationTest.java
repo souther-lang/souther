@@ -2,6 +2,7 @@ package souther.compiler.examples;
 
 import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.execute.jvm.JvmDeadlines;
+import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.ArmObservation;
 import org.junit.jupiter.api.AfterAll;
@@ -463,7 +464,7 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
                 artifact,
                 declarationsOf(c),
                 c.db().ask(new Bodies.Requirements(name)).value(),
-                parent,
+                new MemoryClassLoader(artifact.classes(), parent),
                 c.db().ask(new Bodies.ModuleDefinitions(name)).value(),
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,

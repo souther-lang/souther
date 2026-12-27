@@ -17,15 +17,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * An {@code examples for} file declares the values its own rows name.
+ * An {@code examples for} file declares the {@code let}s its own rows use.
  *
  * <p>The file exists so that rows which would make the model source long can live beside it, and a row may
- * name a value rather than restate everything inside it. Those two did not meet: the file could hold only
- * examples, so a fixture a row named had to be declared in the model file — the file the rows exercise
- * rather than the one they are written in, which is the opposite of what the companion is for (issue #210).
- *
- * <p>A value is a {@code let} with no parameter list. A {@code let} with parameters is a helper, which is a
- * method the target module emits, and a companion file does not add to what the model compiles to.
+ * name a value, or call a helper that builds one, rather than restate everything inside it. What a row is
+ * written in terms of is declared where the row is, and not in the file the rows exercise.
  */
 class ExampleFileValuesTest {
 
@@ -95,18 +91,15 @@ class ExampleFileValuesTest {
     }
 
     @Test
-    void aHelperIsStillNotSomethingAnExamplesFileHolds() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of(MODEL, """
-                        examples for f25
+    void aRowCallsAHelperItsOwnFileDeclares() {
+        assertDoesNotThrow(() -> Compiler.compileModules(List.of(MODEL, """
+                examples for f25
 
-                        let twice (n: Int): Int = n * 2
+                let input (n: Int): In = In { n = n }
 
-                        example run
-                            | "x" : (In { n = 1 }) -> Out { m = 1 }
-                        """)));
-        assertEquals("E1906", e.diagnostic().code());
-        assertInstanceOf(ExampleMessage.AnExamplesFileHoldsOnlyExamples.class, e.diagnostic().said());
+                example run
+                    | "x" : (input(1)) -> Out { m = 1 }
+                """)));
     }
 
     @Test

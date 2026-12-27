@@ -5,6 +5,7 @@ import souther.compiler.ast.Hir;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the modules one module imports publish to it, each definition closed by the module that
@@ -20,15 +21,19 @@ import java.util.Map;
  * @param policy      what each body here was expanded under where it was written
  * @param definitions each definition under the qualified name a reader reaches it by, in the order
  *                    they were handed over
+ * @param unread      the modules imported from whose definitions could not be read, so that what is
+ *                    not among {@code definitions} can be told from what no module publishes
  */
-public record ClosedImports(InliningPolicy policy, Map<String, Hir.FnDef> definitions) {
+public record ClosedImports(InliningPolicy policy, Map<String, Hir.FnDef> definitions,
+                            Set<String> unread) {
 
     public ClosedImports {
         definitions = Collections.unmodifiableMap(new LinkedHashMap<>(definitions));
+        unread = Set.copyOf(unread);
     }
 
     /** No definitions, for a module that imports nothing or whose imports could not be read. */
     public static ClosedImports none(InliningPolicy policy) {
-        return new ClosedImports(policy, Map.of());
+        return new ClosedImports(policy, Map.of(), Set.of());
     }
 }

@@ -21,7 +21,7 @@ import souther.compiler.RecordOfTheBuilding;
  *
  * <p>A role answers which rules apply to a definition. Some definitions are the model's — one the
  * module wrote, and one another module declared and this one emits — and others are made by this
- * compilation for its own purposes: a value a row writes at a position, the value an attached
+ * compilation for its own purposes: a value a row writes at a position, a definition an attached
  * file declares for its rows, and the entry a module publishes for a value another module calls.
  * {@link #isTheModels} is what a rule about declarations asks, and a rule that differs between
  * the compilation's own definitions asks which of them it is. A definition another module declared
@@ -54,23 +54,25 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
     }
 
     /**
-     * A value an attached file declares, for the rows written beside it to name.
+     * A value or a helper an attached file declares, for the rows written beside it to use.
      *
-     * <p>An {@code examples for} file's values join the module its rows join, so from resolution
-     * onwards they sit among the module's own definitions under one set of names. What tells them
+     * <p>An {@code examples for} file's definitions join the module its rows join, so from
+     * resolution onwards they sit among the module's own under one set of names. What tells them
      * apart is this, and not where their text is: whether a jar of the module happens to carry a
      * slice for one is how the artifact is written, and the question every rule here asks is whose
-     * the declaration is.
+     * the declaration is. Nor is it whether one takes parameters, which is the shape of a definition
+     * and says nothing about whose it is.
      *
-     * <p>Two rules read it. Such a value is not published — the model compiles to nothing of the
-     * attached file, so there is no source of it in a jar to carry. And the model may not name one
-     * (spec §an-attached-files-values-are-for-its-rows): the file is for the rows and the values
-     * they name, and a model that reached into it would be a model its fixtures hold up.
+     * <p>What follows from it is that the model is the same with the attached file and without. Such
+     * a definition is not published, so there is no source of it in a jar to carry. The model may not
+     * name one (spec §an-attached-files-values-are-for-its-rows): a model that reached into the
+     * file would be a model its fixtures hold up. And it implements no behavior, so a behavior the
+     * model leaves unimplemented is one whatever its rows are written with.
      */
-    record AttachedValue() implements DefinitionRole {
+    record AttachedDefinition() implements DefinitionRole {
 
         /** The one of these there is, for the same reason {@link Ordinary#INSTANCE} is. */
-        public static final AttachedValue INSTANCE = new AttachedValue();
+        public static final AttachedDefinition INSTANCE = new AttachedDefinition();
 
         @Override
         public boolean isTheModels() {

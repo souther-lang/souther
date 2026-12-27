@@ -10,6 +10,7 @@ import souther.compiler.diag.Diagnostic;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -76,11 +77,9 @@ class HighValueDiagnosticTest {
 
     @Test
     void foldOverEmptySeedWithNoContextPointsAtTheSeed() {
-        // No expected type reaches the fold: its value is bound to a local the source left
-        // un-annotated, so the accumulator's value type is genuinely unknown. The error must point at
-        // the empty seed and say how to type it — annotate the binding (issue #71) or move the fold
-        // into a typed position — not at the arithmetic deep inside the inlined Map.updateOrInsert (issue #70,
-        // the misleading-location half).
+        // No expected type reaches the fold, since the binding it feeds states none, and the step
+        // reads what the accumulator holds before it answers anything. The error points at the empty
+        // seed and says how to type it, not at the arithmetic the unknown value reached.
         String source = """
                 module demo
                 import List ( fold )
@@ -88,14 +87,35 @@ class HighValueDiagnosticTest {
                 data Out = { m: Map<String, Int> }
                 behavior run : (i: In) -> Out constructs Out
                 let run (i) = {
-                    let counts = fold((acc, k) -> Map.updateOrInsert(k, 1, n -> n + 1, acc), Map.empty, i.keys)
+                    let counts = fold((acc, k) -> match Map.get(k, acc) with | Some n -> Map.insert(k, n + 1, acc) | None -> Map.insert(k, 1, acc), Map.empty, i.keys)
                     Out { m = counts }
                 }
                 """;
         Diagnostic d = diagnosticOf(source);
         assertEquals("check.fold.seed.title", d.titleKey());
-        // the primary caret is on the Map.empty seed (line 7), not the `+` inside upsert
+        // the primary caret is on the Map.empty seed (line 7), not the `+` in the step
         assertEquals(7, WhereItSits.in(source, ((Primary.InSource) d.primary()).place().region()).start().line());
+    }
+
+    /**
+     * Where the step's answer settles what the seed holds, the step is read again at that: one that
+     * counts needs no annotation, and one that read the absent values as another type is refused.
+     */
+    @Test
+    void aSeedTheStepSettlesIsReadAtWhatItSettledOn() {
+        String model = """
+                module demo
+                let orFalse (b: Option<Bool>) : Bool = Option.withDefault(false, b)
+                behavior run : (keys: List<String>) -> Int
+                let run (keys) = {
+                    let counts = List.fold((acc, k) -> STEP, Map.empty, keys)
+                    Map.size(counts)
+                }
+                """;
+        assertDoesNotThrow(() -> Compiler.compile(
+                model.replace("STEP", "Map.updateOrInsert(k, 1, n -> n + 1, acc)")));
+        diagnosticOf(model.replace("STEP",
+                "if orFalse(Map.get(k, acc)) then acc else Map.insert(k, 1, acc)"));
     }
 
     @Test

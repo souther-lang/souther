@@ -86,12 +86,12 @@ class AnExpansionThatDidNotHappenIsARuleNotReachedTest {
     }
 
     /** As {@link #read}, of an owner that does not compile: the cycle is its own error, and the
-     *  importer's use of the names it declares is the other two. */
+     *  only one: the names it declares are still what they were declared as to the importer. */
     private static Map<String, JsonNode> readCycling(String owner) {
         Compilation compilation =
                 Compilation.ofSources(List.of(owner, IMPORTER), ModulePath.EMPTY);
         compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.refusedWith(List.of("E1022", "E1023", "E1023"), compilation);
+        ACompiledModel.refusedWith(List.of("E1022"), compilation);
         return measured(compilation);
     }
 

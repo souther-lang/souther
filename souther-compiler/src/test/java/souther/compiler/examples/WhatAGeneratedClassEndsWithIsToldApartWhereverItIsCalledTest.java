@@ -121,10 +121,10 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
         ClassDesc failing = Failing.class.describeConstable().orElseThrow();
         BoundaryValues values = FixtureReader.constructing(ASKED.forExamples(), ASKED.symbols(),
                 ASKED.sums(), ASKED.kinds(), ASKED.fieldTypes(),
-                with(new GeneratedClass.Codec(new GeneratedClass.Value(code.name())), "decoder",
+                loaderWhere("decoder",
                         in -> in.invokestatic(failing, "decoder", MethodTypeDesc.of(
                                 Decoder.class.describeConstable().orElseThrow())).areturn()),
-                getClass().getClassLoader(), ASKED.definitions());
+                ASKED.definitions());
 
         assertEquals(new BoundaryValues.Built.RanOut(),
                 values.buildAlone(code, reading(code, "the stack")).orElseThrow());
@@ -166,7 +166,7 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
         }
     }
 
-    private static ClassLoader loaderWhere(String codec, Consumer<CodeBuilder> instead) {
+    private static MemoryClassLoader loaderWhere(String codec, Consumer<CodeBuilder> instead) {
         return new MemoryClassLoader(with(codecOfCode(), codec, instead),
                 Failing.class.getClassLoader());
     }
@@ -184,11 +184,11 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
                 .ask(new Output.EvaluationLinked("g", ArmObservation.OMIT)).value();
         RowTrials trials = RowTrial.over(ASKED.forExamples(), ASKED.symbols(), ASKED.sums(),
                 ASKED.kinds(), ASKED.fieldTypes(),
-                with(codecOfCode(), "decoder", in -> in.invokestatic(
+                loaderWhere("decoder", in -> in.invokestatic(
                         Failing.class.describeConstable().orElseThrow(), "decoder",
                         MethodTypeDesc.of(Decoder.class.describeConstable().orElseThrow()))
                         .areturn()),
-                getClass().getClassLoader(), ASKED.definitions(), artifact.implementations(),
+                ASKED.definitions(), artifact.implementations(),
                 ASKED.signatures(), ASKED.ensured(), artifact.probes(), ASKED.policy());
 
         assertEquals(new RowTrials.Preparing.RanOut(Optional.empty()),
