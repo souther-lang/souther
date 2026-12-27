@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
-import java.util.function.UnaryOperator;
 
 /**
  * A declared signature applied to what stands at its parameters.
@@ -59,15 +58,15 @@ final class SignatureApplication {
      * @param expected what the position the application stands in requires of the result, or null
      *                 where the reader has no position to read
      * @param stated    what stands at each parameter, asked by position and asked once
-     * @param kinds     which form each declaration the types name was written in
-     * @param sums      what a value of each sum the types name can be
+     * @param enclosing what a case may be taken as where a function answers more than it
+     * @return what was settled, with what settled it, for the functions to be weighed with
      */
-    static Map<String, Type> settledByValues(List<Type> params, Type result, Type expected,
-                                             IntFunction<Type> stated, DeclarationKinds kinds,
-                                             SumCases sums) {
+    static After settledByValues(List<Type> params, Type result, Type expected,
+                                 IntFunction<Type> stated, EnclosingSums enclosing) {
         Map<String, Type> bind = new HashMap<>();
         if (params.stream().anyMatch(Type.FnOf.class::isInstance)) {
-            BottomInfer.pinResultTypeVars(result, expected, bind, kinds, sums);
+            BottomInfer.pinResultTypeVars(result, expected, bind, enclosing.kinds(),
+                    enclosing.sums());
         }
         // Each value argument is asked once, here, in the order it is written: typing one can decide
         // a variable of the application it stands in, so a second reading is a second answer.
@@ -75,8 +74,10 @@ final class SignatureApplication {
         for (int i = 0; i < params.size(); i++) {
             at.add(params.get(i) instanceof Type.FnOf ? null : stated.apply(i));
         }
-        settle(params, at, bind, kinds, sums);
-        return bind;
+        After settled = new After(bind, enclosing);
+        settled.decide(params, at);
+        settled.stand();
+        return settled;
     }
 
     /**
@@ -91,28 +92,38 @@ final class SignatureApplication {
      */
     static List<Fit> settle(List<Type> params, List<Type> stated, Map<String, Type> bind,
                             DeclarationKinds kinds, SumCases sums) {
-        return new After(bind, kinds, sums, _ -> null).decide(params, stated);
+        return new After(bind, EnclosingSums.none(kinds, sums)).decide(params, stated);
     }
 
     /**
-     * What is said of a signature's variables after {@code bind}, which stands as it is wherever it
-     * says something and moves only by what accumulates there ({@link #grow}). What each step comes
-     * to is written there.
+     * What is said of a signature's variables after {@code bind}, which is what the position the
+     * application stands in takes them as. That stands wherever it says something and moves only by
+     * what accumulates there ({@link #grow}). What each step comes to is written there.
      */
     static final class After implements FunctionsGiven.Decisions {
 
         private final Map<String, Type> bind;
-        private final DeclarationKinds kinds;
-        private final SumCases sums;
-        private final UnaryOperator<Type> enclosing;
+        private final EnclosingSums enclosing;
         private final Map<String, WhatIsSaidOfAVariable> variables = new HashMap<>();
 
-        After(Map<String, Type> bind, DeclarationKinds kinds, SumCases sums,
-              UnaryOperator<Type> enclosing) {
+        After(Map<String, Type> bind, EnclosingSums enclosing) {
             this.bind = bind;
-            this.kinds = kinds;
-            this.sums = sums;
             this.enclosing = enclosing;
+        }
+
+        /** What each variable is so far, written to as more is said. */
+        Map<String, Type> bind() {
+            return bind;
+        }
+
+        /** Says that values are given at what was decided so far ({@link WhatIsSaidOfAVariable#stand}). */
+        void stand() {
+            variables.values().forEach(WhatIsSaidOfAVariable::stand);
+        }
+
+        private WhatIsSaidOfAVariable of(String name) {
+            return variables.computeIfAbsent(name,
+                    _ -> WhatIsSaidOfAVariable.expectedAs(bind.get(name)));
         }
 
         @Override
@@ -143,9 +154,8 @@ final class SignatureApplication {
             Fit[] fits = new Fit[params.size()];
             Arrays.fill(fits, Fit.FITS);
             now.forEach((name, readings) -> {
-                WhatIsSaidOfAVariable variable = variables.computeIfAbsent(name,
-                        _ -> new WhatIsSaidOfAVariable(bind.get(name)));
-                variable.weigh(readings, kinds, sums, fits);
+                WhatIsSaidOfAVariable variable = of(name);
+                variable.weigh(readings, enclosing.kinds(), enclosing.sums(), fits);
                 bind.put(name, variable.type());
             });
             return List.of(fits);
@@ -157,9 +167,8 @@ final class SignatureApplication {
             Arrays.fill(fits, Fit.FITS);
             // One answering whatever it is given says nothing of what that is.
             if (declared instanceof Type.Var variable && !answers.contains(declared)) {
-                WhatIsSaidOfAVariable said = variables.computeIfAbsent(variable.name(),
-                        name -> new WhatIsSaidOfAVariable(bind.get(name)));
-                said.grow(answers, kinds, sums, enclosing, fits);
+                WhatIsSaidOfAVariable said = of(variable.name());
+                said.grow(answers, enclosing, fits);
                 if (said.type() != null) {
                     bind.put(variable.name(), said.type());
                 }
@@ -168,8 +177,8 @@ final class SignatureApplication {
         }
 
         @Override
-        public Type enclosing(Type type) {
-            return enclosing.apply(type);
+        public EnclosingSums enclosing() {
+            return enclosing;
         }
     }
 }

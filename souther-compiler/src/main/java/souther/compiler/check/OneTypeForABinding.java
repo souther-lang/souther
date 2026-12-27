@@ -13,8 +13,10 @@ import souther.compiler.types.ValueName;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -40,6 +42,9 @@ final class OneTypeForABinding {
     /** What the uses met so far, in this reading and those before it, say each function takes. It
      *  only widens. */
     private final Map<BindingId, List<Type>> settled = new HashMap<>();
+    /** What the uses that settled a parameter gave it. What it is settled as does not say which
+     *  names were among them. */
+    private final Map<Parameter, Set<Type>> gave = new HashMap<>();
     /** What this reading gave each function, in the order the uses were met. An application is held
      *  under itself, so that one read more than once is what it came to. */
     private final Map<Object, Use> uses = new LinkedHashMap<>();
@@ -59,6 +64,8 @@ final class OneTypeForABinding {
         this.kinds = kinds;
         this.sums = sums;
     }
+
+    private record Parameter(BindingId function, int position) {}
 
     /** A use of what {@code function} binds, giving it {@code given}. Where it is {@code read}, that
      *  is what the function was read as taking there. */
@@ -121,8 +128,9 @@ final class OneTypeForABinding {
 
     /**
      * What the function {@code binding} holds takes at {@code position}, now that a use gives it
-     * {@code given} there: what it took, or {@code given} where that is more. Where neither takes the
-     * other, {@code given}, and nothing is settled by it; nor by what is itself still to be known
+     * {@code given} there: what that comes to with all that uses gave it before
+     * ({@link OneTypeForAVariable}). Where neither what it took nor {@code given} takes the other,
+     * {@code given}, and nothing is settled by it; nor by what is itself still to be known
      * ({@link #known}), nor by a type holding the one it is given as ({@link #endless}).
      */
     Type given(BindingId binding, int position, Type given) {
@@ -132,15 +140,23 @@ final class OneTypeForABinding {
             takes.add(Type.NEVER);
         }
         Type took = takes.get(position);
-        if (known(took) && TypeOps.assignable(given, took, kinds, sums)) {
-            return took;
+        boolean taken = known(took) && TypeOps.assignable(given, took, kinds, sums);
+        if (took.equals(given) || !known(given)
+                || !(taken || (TypeOps.assignable(took, given, kinds, sums)
+                        && !endless(took, given)))) {
+            return taken ? took : given;
         }
-        if (known(given) && TypeOps.assignable(took, given, kinds, sums)
-                && !endless(took, given)) {
-            takes.set(position, given);
+        Set<Type> every = gave.computeIfAbsent(new Parameter(binding, position),
+                _ -> new LinkedHashSet<>());
+        every.add(given);
+        Type now = OneTypeForAVariable.of(every.stream()
+                .map(each -> new OneTypeForAVariable.Reading(each, false, position)).toList(),
+                kinds, sums).type();
+        if (!now.equals(took)) {
+            takes.set(position, now);
             learned = true;
         }
-        return given;
+        return now;
     }
 
     /**

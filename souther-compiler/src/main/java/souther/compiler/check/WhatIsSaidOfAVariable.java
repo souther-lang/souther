@@ -4,7 +4,6 @@ import souther.compiler.types.Type;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.UnaryOperator;
 
 /**
  * What an application has read of one of its variables, and the type that comes to.
@@ -13,6 +12,10 @@ import java.util.function.UnaryOperator;
  * what. Which of them it is is read off the type and never off there being one, position by
  * position, so a value that said nothing at a position leaves it to whatever is read next, and one
  * that did say is not moved there ({@link #stand}).
+ *
+ * <p>Every reading is kept, and each decision is made from all of them. The type decided does not
+ * say what decided it: the cases two sums share may be the type of a value written so, which a sum
+ * beside it names, or what is left of two names, which no reading after them chooses between.
  */
 final class WhatIsSaidOfAVariable {
 
@@ -20,16 +23,28 @@ final class WhatIsSaidOfAVariable {
     static final int EARLIER = -1;
 
     private final List<OneTypeForAVariable.Reading> said = new ArrayList<>();
+    /** What the position the application stands in takes the variable as, or null. */
+    private final Type expected;
     private Type stands;
     private Type type;
 
-    WhatIsSaidOfAVariable() {
-    }
-
-    /** A variable already standing at {@code stands}, of which nothing more has been read. */
-    WhatIsSaidOfAVariable(Type stands) {
+    private WhatIsSaidOfAVariable(Type expected, Type stands) {
+        this.expected = expected;
         this.stands = stands;
         this.type = stands;
+        if (stands != null) {
+            said.add(new OneTypeForAVariable.Reading(stands, false, EARLIER));
+        }
+    }
+
+    /** One the position the application stands in takes as {@code expected}, null being nothing. */
+    static WhatIsSaidOfAVariable expectedAs(Type expected) {
+        return new WhatIsSaidOfAVariable(expected, expected);
+    }
+
+    /** One already standing at {@code stands}, null being nothing. */
+    static WhatIsSaidOfAVariable standingAt(Type stands) {
+        return new WhatIsSaidOfAVariable(null, stands);
     }
 
     /** What the variable is, or null where nothing has been said of it. */
@@ -44,13 +59,7 @@ final class WhatIsSaidOfAVariable {
      */
     void weigh(List<OneTypeForAVariable.Reading> now, DeclarationKinds kinds, SumCases sums,
                Fit[] fits) {
-        List<OneTypeForAVariable.Reading> all = new ArrayList<>(said);
-        for (OneTypeForAVariable.Reading reading : now) {
-            // A body applying one function many times says the same of a variable each time.
-            if (!said.contains(earlier(reading))) {
-                all.add(reading);
-            }
-        }
+        List<OneTypeForAVariable.Reading> all = with(now);
         if (all.size() == said.size()) {
             return;
         }
@@ -59,10 +68,7 @@ final class WhatIsSaidOfAVariable {
         if (answer.disagrees() != null) {
             fits[all.get(answer.goTogether()).argument()] = answer.disagrees();
         }
-        for (OneTypeForAVariable.Reading reading
-                : List.copyOf(all.subList(said.size(), answer.goTogether()))) {
-            said.add(earlier(reading));
-        }
+        keep(all.subList(said.size(), answer.goTogether()));
         type = OneTypeForAVariable.completed(stands, answer.type());
     }
 
@@ -73,62 +79,56 @@ final class WhatIsSaidOfAVariable {
      * and the variable is what they come to together: a fold's accumulator is its seed and what its
      * step answers.
      *
-     * <p>Where what stands takes the answers, with what it left open filled in by them, it stays.
-     * Where they come to no type any of them names, it is the sum {@code enclosing} answers for what
-     * the variable is so far, if that takes them all.
+     * <p>Where they come to no type any of them names, it is the narrowest of the {@code enclosing}
+     * sums of what the variable is so far that takes them all. Where the position the application
+     * stands in takes what they come to, the variable is what that position says.
      */
-    void grow(List<Type> answers, DeclarationKinds kinds, SumCases sums,
-              UnaryOperator<Type> enclosing, Fit[] fits) {
+    void grow(List<Type> answers, EnclosingSums enclosing, Fit[] fits) {
         if (type != null && answers.stream().allMatch(type::equals)) {
             return;
-        }
-        List<OneTypeForAVariable.Reading> all = new ArrayList<>(said);
-        if (stands != null) {
-            all.add(new OneTypeForAVariable.Reading(stands, false, EARLIER));
         }
         List<OneTypeForAVariable.Reading> answered = new ArrayList<>();
         for (int i = 0; i < answers.size(); i++) {
             answered.add(new OneTypeForAVariable.Reading(answers.get(i), false, i));
         }
-        OneTypeForAVariable.Answer alone = OneTypeForAVariable.of(answered, kinds, sums);
-        Type filled = type == null || alone.disagrees() != null
-                ? type : OneTypeForAVariable.completed(type, alone.type());
-        if (filled != null && takes(filled, answers, kinds, sums)) {
-            become(filled);
-            return;
+        List<OneTypeForAVariable.Reading> all = with(answered);
+        OneTypeForAVariable.Answer together =
+                OneTypeForAVariable.of(all, enclosing.kinds(), enclosing.sums());
+        Type come = together.type();
+        if (together.disagrees() != null) {
+            come = enclosing.narrowest(enclosing.of(type).stream()
+                    .filter(sum -> answers.stream().allMatch(each -> enclosing.takes(sum, each)))
+                    .toList());
+            if (come == null) {
+                fits[all.get(together.goTogether()).argument()] = together.disagrees();
+                return;
+            }
+            all.add(new OneTypeForAVariable.Reading(come, false, EARLIER));
         }
-        all.addAll(answered);
-        OneTypeForAVariable.Answer together = OneTypeForAVariable.of(all, kinds, sums);
-        if (together.disagrees() == null) {
-            become(together.type());
-            return;
-        }
-        Type sum = type == null ? null : enclosing.apply(type);
-        if (sum != null && takes(sum, answers, kinds, sums)) {
-            become(sum);
-            return;
-        }
-        int parts = all.get(together.goTogether()).argument();
-        if (parts != EARLIER) {
-            fits[parts] = together.disagrees();
-        }
-    }
-
-    /** Has the variable be {@code now}, which everything read so far goes together with. */
-    private void become(Type now) {
-        OneTypeForAVariable.Reading reading = new OneTypeForAVariable.Reading(now, false, EARLIER);
-        if (!said.contains(reading)) {
-            said.add(reading);
-        }
+        keep(all.subList(said.size(), all.size()));
+        type = OneTypeForAVariable.expectedAs(expected, come, enclosing.kinds(),
+                enclosing.sums());
         if (stands != null) {
-            stands = now;
+            stands = type;
         }
-        type = now;
     }
 
-    private static boolean takes(Type type, List<Type> answers, DeclarationKinds kinds,
-                                 SumCases sums) {
-        return answers.stream().allMatch(each -> TypeOps.assignable(each, type, kinds, sums));
+    /** What was said before, and those of {@code now} that were not said then. */
+    private List<OneTypeForAVariable.Reading> with(List<OneTypeForAVariable.Reading> now) {
+        List<OneTypeForAVariable.Reading> all = new ArrayList<>(said);
+        for (OneTypeForAVariable.Reading reading : now) {
+            // A body applying one function many times says the same of a variable each time.
+            if (!said.contains(earlier(reading))) {
+                all.add(reading);
+            }
+        }
+        return all;
+    }
+
+    private void keep(List<OneTypeForAVariable.Reading> readings) {
+        for (OneTypeForAVariable.Reading reading : List.copyOf(readings)) {
+            said.add(earlier(reading));
+        }
     }
 
     /** Says that something is bound at what the variable is so far, which no later reading moves. */

@@ -332,11 +332,12 @@ public final class CallElaborator {
         if (call.args().size() != params.size()) {
             arity(call, params.size());
         }
-        Map<String, Type> bind = SignatureApplication.settledByValues(
-                params, kept.result(), expected, i -> ca.type(i, params.get(i)), ctx.kinds(),
-                ctx.sums());
+        SignatureApplication.After settled = SignatureApplication.settledByValues(
+                params, kept.result(), expected, i -> ca.type(i, params.get(i)),
+                Elaborator.enclosing(ctx));
+        Map<String, Type> bind = settled.bind();
         requireValueArgs(call, params, ca, bind);
-        settledByFunctions(call, params, null, ca, bind, env, ctx);
+        settledByFunctions(call, params, null, ca, settled, env, ctx);
         // Every argument stands as what the signature settled it to be taken as, which is known once
         // every argument has been read.
         Applied applied = new Applied(new Type.FnOf(params, kept.result()), bind);
@@ -722,12 +723,13 @@ public final class CallElaborator {
             throw new IllegalStateException("`" + call.written() + "` reached signature application"
                     + " with " + args.size() + " argument(s) against " + signature.params().size());
         }
-        Map<String, Type> bind = SignatureApplication.settledByValues(
+        SignatureApplication.After settled = SignatureApplication.settledByValues(
                 signature.params(), signature.result(), expected,
-                i -> ca.type(i, signature.params().get(i)), ctx.kinds(), ctx.sums());
+                i -> ca.type(i, signature.params().get(i)), Elaborator.enclosing(ctx));
+        Map<String, Type> bind = settled.bind();
         requireValueArgs(call, signature.params(), ca, bind);
         try {
-            settledByFunctions(call, signature.params(), declared, ca, bind, env, ctx);
+            settledByFunctions(call, signature.params(), declared, ca, settled, env, ctx);
         } catch (CompileException stepError) {
             int seed = BottomInfer.untypedEmptySeed(ctx.symbols().library(), args, signature, bind);
             if (seed < 0 || !BottomInfer.reportsUnresolvedBottom(stepError)) {
@@ -756,19 +758,23 @@ public final class CallElaborator {
      */
     private static void settledByFunctions(Hir.Apply call, List<Type> params,
                                            StandingSignature declared, CallArgs ca,
-                                           Map<String, Type> bind, Scope env, CheckContext ctx) {
+                                           SignatureApplication.After settled, Scope env,
+                                           CheckContext ctx) {
+        Map<String, Type> bind = settled.bind();
         List<StepGiven> steps = new ArrayList<>();
         for (int i = 0; i < params.size(); i++) {
             if (params.get(i) instanceof Type.FnOf step) {
                 steps.add(new StepGiven(call, i, step, handedTo(call, declared, i), bind, env, ctx));
             }
         }
-        for (int i : FunctionsGiven.contesting(steps.stream().map(StepGiven::declared).toList(),
-                variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)))) {
-            steps.get(i).contesting = true;
+        for (int i : FunctionsGiven.deciding(steps.stream().map(StepGiven::declared).toList(),
+                variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)),
+                variable -> !(variable instanceof Type.Var(String name, _))
+                        || bind.get(name) == null
+                        || Type.mentions(bind.get(name), BottomInfer::isBottom))) {
+            steps.get(i).deciding = true;
         }
-        FunctionsGiven.decideBy(steps, new SignatureApplication.After(bind, ctx.kinds(),
-                ctx.sums(), type -> Elaborator.enclosing(type, ctx)));
+        FunctionsGiven.decideBy(steps, settled);
         for (StepGiven step : steps) {
             ca.put(step.argument, step.settled());
         }
@@ -784,8 +790,8 @@ public final class CallElaborator {
         private final Map<String, Type> bind;
         private final Scope env;
         private final CheckContext ctx;
-        /** Whether another function says something of a variable this one does and no value settled. */
-        private boolean contesting;
+        /** Whether what it says it takes is asked ({@link FunctionsGiven#deciding}). */
+        private boolean deciding;
         private Core read;
         /** What it was last read taking, and what was wrong where it did not read at that. */
         private Type.FnOf readAt;
@@ -843,10 +849,10 @@ public final class CallElaborator {
             }
         }
 
-        /** Asked only where another function has to agree with it. One alone is read as it is. */
         @Override
         public List<List<Type>> saysItTakes() {
-            return !contesting ? List.of() : Elaborator.saysItTakes(call.args().get(argument), declared.params().size(),
+            return !deciding ? List.of()
+                    : Elaborator.saysItTakes(call.args().get(argument), declared.params().size(),
                     TypeOps.substitute(declared.result(), bind), env, ctx);
         }
     }

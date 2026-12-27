@@ -1046,8 +1046,7 @@ public final class Elaborator {
             // have grown, and what this one accumulates in it is grown with that.
             if (f.declared() instanceof Type.FnOf declared && FunctionsGiven.accumulates(declared)
                     && f.type() instanceof Type.FnOf is) {
-                decided.grow(declared.result(), List.of(is.result()), ctx.kinds(), ctx.sums(),
-                        at -> enclosing(at, ctx));
+                decided.grow(declared.result(), List.of(is.result()), enclosing(ctx));
             }
         }
         if (declaredResult != null) {
@@ -1167,8 +1166,7 @@ public final class Elaborator {
             List<Type> handed = IntStream.range(0, values.length)
                     .filter(i -> variable.equals(parameters[i])).mapToObj(i -> arrives[i]).toList();
             if (!handed.isEmpty()) {
-                decided.grow(variable, handed, ctx.kinds(), ctx.sums(),
-                        type -> enclosing(type, ctx));
+                decided.grow(variable, handed, enclosing(ctx));
             }
         }
         List<Fit> fits = decided.decideTogether(Arrays.asList(parameters),
@@ -1356,6 +1354,7 @@ public final class Elaborator {
         // A lambda the callee applies is read at that application, and one application after
         // another. What several functions say of one variable is said together, so where another
         // says something of it too this reads the lambda ahead of that, for what it answers alone.
+        // So is one taking what no value settled, whose own account of that is what decides it.
         // One that may grow a case to its sum is read ahead by itself: what it takes is then more
         // than what the callee applies it to.
         List<GivenFunction> read = all;
@@ -1369,12 +1368,14 @@ public final class Elaborator {
                     grown.add(each.declared.result());
                 }
             }
-            Set<Integer> contesting = FunctionsGiven.contesting(
+            Set<Integer> deciding = FunctionsGiven.deciding(
                     every.stream().map(GivenFunction::declared).toList(),
-                    variable -> grown.contains(variable) || !settled(decided.zonk(variable)));
+                    variable -> grown.contains(variable) || !settled(decided.zonk(variable)),
+                    variable -> Type.mentions(decided.zonk(variable), t ->
+                            t instanceof Type.MetaVar || t instanceof Type.Nothing));
             read = new ArrayList<>(all);
             for (int i = all.size(); i < every.size(); i++) {
-                if (contesting.contains(i) || growsACase(every.get(i).declared, decided, ctx)) {
+                if (deciding.contains(i) || growsACase(every.get(i).declared, decided, ctx)) {
                     read.add(every.get(i));
                 }
             }
@@ -1392,12 +1393,12 @@ public final class Elaborator {
 
             @Override
             public List<Fit> grow(Type variable, List<Type> answers) {
-                return decided.grow(variable, answers, ctx.kinds(), ctx.sums(), this::enclosing);
+                return decided.grow(variable, answers, enclosing());
             }
 
             @Override
-            public Type enclosing(Type type) {
-                return Elaborator.enclosing(type, ctx);
+            public EnclosingSums enclosing() {
+                return Elaborator.enclosing(ctx);
             }
         });
         for (int i = 0; i < all.size(); i++) {
@@ -1419,7 +1420,7 @@ public final class Elaborator {
     private static boolean growsACase(Type.FnOf declared, Substitution decided,
                                       CheckContext ctx) {
         return FunctionsGiven.accumulates(declared) && Type.mentions(
-                decided.zonk(declared.result()), at -> enclosing(at, ctx) != null);
+                decided.zonk(declared.result()), at -> !enclosing(ctx).of(at).isEmpty());
     }
 
     /**
@@ -1740,10 +1741,11 @@ public final class Elaborator {
                                 answers::equals));
     }
 
-    /** The sum a case is taken as where it does not stand as what it is, which is the one declared
-     *  with it, or null where there is none. */
-    static Type enclosing(Type type, CheckContext ctx) {
-        return TypeOps.enclosingSum(type, ctx.symbols(), ctx.kinds(), ctx.listed());
+    /** The sums a case may be taken as where it does not stand as what it is, which are those
+     *  declared with it. */
+    static EnclosingSums enclosing(CheckContext ctx) {
+        return new EnclosingSums(ctx.kinds(), ctx.sums(), type ->
+                TypeOps.enclosingSums(type, ctx.symbols(), ctx.kinds(), ctx.listed()));
     }
 
     /**
@@ -1755,8 +1757,7 @@ public final class Elaborator {
                                  Type declared, boolean accumulates, Hir.Expr body, Type actual,
                                  CheckContext ctx) {
         Fit said = accumulates
-                ? decided.grow(declared, List.of(actual), ctx.kinds(), ctx.sums(),
-                        type -> enclosing(type, ctx)).getFirst()
+                ? decided.grow(declared, List.of(actual), enclosing(ctx)).getFirst()
                 : decided.decide(declared, actual, ctx.kinds(), ctx.sums());
         if (said instanceof Fit.Disagrees
                 || decided.hold(declared, actual, ctx.kinds(), ctx.sums())

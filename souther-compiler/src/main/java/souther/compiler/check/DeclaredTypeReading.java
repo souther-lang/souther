@@ -9,6 +9,7 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * What declarations already say about the type of a value expression.
@@ -380,7 +382,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
         /** What each argument says about the variables the declaration carries. Nothing where two
          *  readings of one variable do not go together, which leaves an application nothing can be
          *  built from — what the deciding says of itself. The values decide together and a function
-         *  after them, so one not read here leaves what they settled. */
+         *  after them, so one not read here leaves what they settled, save the variable one both
+         *  takes and answers: its answer may have that be more than they say, so it is left open. */
         private boolean settles(Hir.Expansion ex, Substitution decided, List<Type> declared,
                                 List<Type> arrived) {
             List<Type> ofValues = new ArrayList<>();
@@ -394,6 +397,16 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                     decided.decideTogether(ofValues, arrived, kinds(), sums()));
             decided.stand();
             fits.addAll(decided.decideTogether(ofFunctions, arrived, kinds(), sums()));
+            List<Type> accumulated = Stream.concat(
+                            ex.bound().stream().filter(bound -> bound.handover() != null)
+                                    .map(Hir.Bound::declaredType),
+                            ex.given().stream().map(Hir.Given::declaredType))
+                    .filter(Objects::nonNull).map(TypeOps::resolveParamType)
+                    .filter(type -> type instanceof Type.FnOf function
+                            && FunctionsGiven.accumulates(function))
+                    .map(type -> ((Type.FnOf) type).result()).toList();
+            decided.decideTogether(accumulated, Collections.nCopies(accumulated.size(), null),
+                    kinds(), sums());
             return fits.stream().allMatch(Fit.Fits.class::isInstance);
         }
 
@@ -611,6 +624,11 @@ public record DeclaredTypeReading(DeclarationFacts facts,
             List<Type> stated = new ArrayList<>();
             List<Type> unstated = new ArrayList<>();
             for (int i = 0; i < declared.size(); i++) {
+                if (declared.get(i) instanceof Type.FnOf function
+                        && FunctionsGiven.accumulates(function)) {
+                    unstated.add(function.result());
+                    continue;
+                }
                 Type at = declared.get(i) == null ? null : of(call.args().get(i));
                 if (at != null) {
                     settling.add(declared.get(i));
@@ -624,7 +642,7 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                 // No position is read: what the declaration answers is what this reading is asking
                 // about, and there is nothing above the call requiring anything of it.
                 bindings = SignatureApplication.settledByValues(settling, answers, null,
-                        stated::get, kinds(), sums());
+                        stated::get, EnclosingSums.none(kinds(), sums())).bind();
             } catch (CompileException _) {
                 // What a variable cannot be settled to at once is a disagreement between two
                 // arguments, and what is wrong with it is reported where the call is written.
@@ -637,7 +655,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                 }
             }
             // What an argument not read here says of a variable may be more than the rest do. A
-            // function's is not weighed with theirs, and leaves what they settled.
+            // function leaves what they settled, save a variable it both takes and answers, which
+            // its answer may have be more than they say.
             for (Type unread : unstated) {
                 bindings.keySet().removeIf(settled -> Type.mentions(unread,
                         t -> t instanceof Type.Var v && v.name().equals(settled)));

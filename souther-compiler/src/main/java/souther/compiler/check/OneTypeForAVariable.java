@@ -198,6 +198,21 @@ final class OneTypeForAVariable {
         return Type.mapChildren(stands, _ -> next.next());
     }
 
+    /**
+     * What a variable that comes to {@code come} is where the position its application stands in takes
+     * it as {@code expected}, null being nothing: {@code expected} wherever that takes what the
+     * variable came to, each position a collection or a tuple holds asked on its own.
+     */
+    static Type expectedAs(Type expected, Type come, DeclarationKinds kinds, SumCases sums) {
+        if (expected == null || BottomInfer.answersNoValue(expected)) {
+            return come;
+        }
+        if (!(expected instanceof Type.FnOf) && Type.ofOneShape(expected, come)) {
+            return Type.zipped(expected, come, (one, other) -> expectedAs(one, other, kinds, sums));
+        }
+        return TypeOps.assignable(come, expected, kinds, sums) ? expected : come;
+    }
+
     /** Those of {@code types} that say what a value is. */
     private static List<Type> saying(List<Type> types) {
         return types.stream().filter(t -> !BottomInfer.answersNoValue(t)).toList();

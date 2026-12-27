@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -266,13 +267,17 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     /** What the variable comes to where values said {@code from} of it, {@code S} being the sum
      *  declared with {@code A}. */
     private static Type decidedFrom(Type from, Fn... functions) {
-        Map<String, Type> bind = new HashMap<>();
-        if (from != null) {
-            bind.put("a", from);
-        }
-        FunctionsGiven.decideBy(List.of(functions), new SignatureApplication.After(bind, KINDS,
-                SUMS, type -> type.equals(A) ? S : null));
-        return bind.get("a");
+        return decidedFrom(null, from == null ? List.of() : List.of(from), functions);
+    }
+
+    /** And where the position the application stands in takes it as {@code expected}. */
+    private static Type decidedFrom(Type expected, List<Type> from, Fn... functions) {
+        SignatureApplication.After settled = SignatureApplication.settledByValues(
+                Stream.concat(from.stream().map(_ -> VAR), Stream.of(fn(VAR, VAR))).toList(), VAR,
+                expected, from::get, new EnclosingSums(KINDS, SUMS,
+                        type -> type.equals(A) ? List.of(S) : List.of()));
+        FunctionsGiven.decideBy(List.of(functions), settled);
+        return settled.bind().get("a");
     }
 
     /** One answering the variable it takes, which it is handed next. */
@@ -291,6 +296,56 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                 Type.tuple(List.of(A, Type.list(Type.NOTHING))),
                 step(Type.tuple(List.of(S, Type.list(Type.INT))))));
         assertEquals(A, decidedFrom(A, step(Type.INT)));
+    }
+
+    /** What a step answers is weighed with all that was said before it, and not with what that came
+     *  to: two names among them leave none, whichever of them is said once more, and a position the
+     *  step grows changes nothing of one beside it. */
+    @Test
+    void aStepIsWeighedWithEveryReadingBeforeIt() {
+        assertEquals(EITHER, decidedFrom(S, step(T)));
+        assertEquals(EITHER, decidedFrom(null, List.of(S, T), step(S)));
+        assertEquals(Type.tuple(List.of(EITHER, A)), decidedFrom(Type.tuple(List.of(S, A)),
+                step(Type.tuple(List.of(T, A)))));
+        assertEquals(Type.tuple(List.of(EITHER, S)), decidedFrom(Type.tuple(List.of(S, A)),
+                step(Type.tuple(List.of(T, S)))));
+    }
+
+    /** The name the position an application stands in gives is the author's to give. */
+    @Test
+    void whatThePositionTakesNamesWhatAStepGrows() {
+        assertEquals(S, decidedFrom(S, List.of(A), step(T)));
+        assertEquals(S, decidedFrom(S, List.of(A), step(B)));
+        assertEquals(S, decidedFrom(A, List.of(A), step(S)), "and no less than was answered");
+    }
+
+    /** Two variables that are one keep what was said of either together. */
+    @Test
+    void aStepGrowsTheVariableAnotherStandsFor() {
+        BindingOwner application = new BindingOwner.OfValue("m", "f");
+        Type.MetaVar variable = new Type.MetaVar(application, "a");
+        Type.MetaVar same = new Type.MetaVar(application, "b");
+        Substitution decided = new Substitution();
+        decided.decide(variable, same, KINDS, SUMS);
+        decided.decideTogether(List.of(same, same), List.of(S, T), KINDS, SUMS);
+
+        decided.grow(variable, List.of(S), EnclosingSums.none(KINDS, SUMS));
+
+        assertEquals(EITHER, decided.zonk(variable));
+        assertEquals(EITHER, decided.zonk(same));
+    }
+
+    /** What a position takes of a variable written at several places is said by all of them. */
+    @Test
+    void whatIsExpectedAtSeveralPlacesIsWeighedTogether() {
+        for (List<Type> expected : List.of(List.of(S, T, S), List.of(S, S, T), List.of(T, S, S))) {
+            Map<String, Type> bind = new HashMap<>();
+            assertInstanceOf(Fit.Fits.class, TypeOps.unify(Type.tuple(List.of(VAR, VAR, VAR)),
+                    Type.tuple(expected), bind, KINDS, SUMS));
+            assertEquals(EITHER, bind.get("a"), () -> "of " + expected);
+        }
+        assertInstanceOf(Fit.Fits.class, TypeOps.unify(Type.tuple(List.of(VAR, VAR, VAR)),
+                Type.tuple(List.of(A, B, S)), new HashMap<>(), KINDS, SUMS));
     }
 
     /** One that does not read at a case is read at the sum declared with it, and at nothing after
@@ -330,7 +385,7 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         Map<String, Type> bind = new HashMap<>(Map.of("a", Type.list(Type.NOTHING)));
 
         FunctionsGiven.decideBy(List.of(wrapping),
-                new SignatureApplication.After(bind, KINDS, SUMS, _ -> null));
+                new SignatureApplication.After(bind, EnclosingSums.none(KINDS, SUMS)));
 
         assertEquals(List.of(Type.list(Type.NOTHING)), told);
     }
@@ -370,14 +425,17 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     }
 
     @Test
-    void aVariableIsContestedWhereTwoFunctionsSaySomethingOfIt() {
+    void aFunctionDecidesWhereAnotherSaysSomethingOfItsVariableOrNothingElseSettlesWhatItTakes() {
         Type.FnOf answers = Fn.answering(A).declared();
         Type.FnOf takes = Fn.taking(A).declared();
 
-        assertEquals(Set.of(0, 2), FunctionsGiven.contesting(
-                List.of(answers, fn(Type.INT, Type.var("b")), takes), _ -> true));
-        assertEquals(Set.of(), FunctionsGiven.contesting(List.of(answers, takes), _ -> false));
-        assertEquals(Set.of(), FunctionsGiven.contesting(List.of(fn(VAR, VAR)), _ -> true));
+        assertEquals(Set.of(0, 2), FunctionsGiven.deciding(
+                List.of(answers, fn(Type.INT, Type.var("b")), takes), _ -> true, _ -> false));
+        assertEquals(Set.of(), FunctionsGiven.deciding(List.of(answers, takes), _ -> false,
+                _ -> false));
+        assertEquals(Set.of(0), FunctionsGiven.deciding(List.of(takes), _ -> true, _ -> true));
+        assertEquals(Set.of(), FunctionsGiven.deciding(List.of(fn(VAR, VAR)), _ -> true,
+                _ -> true), "what it takes is what it answers, which reading it says");
     }
 
     /** One with a type of its own says what it takes when the others do, and no sooner. */

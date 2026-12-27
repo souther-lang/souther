@@ -92,6 +92,16 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
             let besideItsSum   = Option.withDefault(closed, List.get(0, deals.items))
             let besideAnUnread = Option.withDefault(closed,
                 if List.length(deals.items) > 0 then List.get(0, deals.items) else None)
+
+            data Kept = { deal: Deal, closed: Closed, ns: Set<Int>, byKey: Map<String, Closed> }
+
+            let kept = Kept { deal = closed, closed = closed, ns = Set.empty, byKey = Map.empty }
+
+            let foldedOverAList = List.fold((acc, n) -> kept.deal, kept.closed, ints.items)
+            let foldedOverASet  = Set.fold((acc, n) -> kept.deal, kept.closed, kept.ns)
+            let updated         = Map.updateIfPresent("k", d -> kept.deal, kept.byKey)
+            let inserted        = Map.updateOrInsert("k", kept.closed, d -> kept.deal, kept.byKey)
+            let filtered        = Set.filter(n -> n > 0, kept.ns)
             """;
 
     /** The same declarations, with a call the check refuses: what arrives at {@code costOf} is no
@@ -158,7 +168,7 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
      * was written against, so the binding the expansion wrote holds the sum.
      */
     private static final List<String> ACROSS_A_PUBLISHED_DEFINITION = List.of("""
-            module lib exposing ( Deal, Open, Closed, widened, tail, each )
+            module lib exposing ( Deal, Open, Closed, widened, tail, each, last )
 
             data Open   = { id: String }
             data Closed = { id: String, closedOn: Date }
@@ -171,10 +181,12 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
             let tail (xs: List<Int>) = List.drop(1, xs)
 
             let each (xs: List<Int>) = List.map(n -> n + 1, xs)
+
+            let last (d: Deal, c: Closed, ns: Set<Int>) = Set.fold((acc, n) -> d, c, ns)
             """, """
             module app
 
-            import lib as l ( Deal, Open, Closed, widened, tail, each )
+            import lib as l ( Deal, Open, Closed, widened, tail, each, last )
 
             data Basket = { items: List<Int> }
 
@@ -184,6 +196,7 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
             let read    = widened(closed)
             let dropped = tail(basket.items)
             let mapped  = each(basket.items)
+            let grown   = last(closed, closed, Set.empty)
             """);
 
     private final Compilation compilation = compiled();
@@ -427,6 +440,20 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
                 "written out, `List.map` states nothing this reading can settle");
         assertNull(declaredTypeAcross(ACROSS_A_PUBLISHED_DEFINITION, "app", "mapped"),
                 "and expanded into a published body it states the same nothing");
+    }
+
+    /**
+     * What a function both takes and answers is not stated by the values beside it: each of these is
+     * begun with a {@code Closed}, and its function answers a {@code Deal}. One that answers
+     * something else leaves what the values say.
+     */
+    @Test
+    void whatAFunctionMayGrowIsNotStated() {
+        for (String grows : List.of("foldedOverAList", "foldedOverASet", "updated", "inserted")) {
+            assertNull(declaredTypeOf(grows), grows);
+        }
+        assertNull(declaredTypeAcross(ACROSS_A_PUBLISHED_DEFINITION, "app", "grown"));
+        assertEquals(Type.set(Type.INT), declaredTypeOf("filtered"));
     }
 
     /** The namespace of a temporal applied builds a value of it, which the library says of itself

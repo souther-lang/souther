@@ -141,9 +141,47 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     /** What several positions of a value say nothing of, a function given says. */
     @Test
     void whatAnEmptyListInsideAnotherHoldsIsTheFunctionsToSay() {
-        assertEquals("E1812", refused("""
-                let f (p: (List<Int>) -> Bool): List<List<String>> = List.filter(p, [[]])
-                """).diagnostic().code());
+        for (String given : List.of("p", "x -> p(x)")) {
+            assertEquals("E1812", refused("""
+                    let f (p: (List<Int>) -> Bool): List<List<String>> = List.filter(%s, [[]])
+                    """.formatted(given)).diagnostic().code(), given);
+        }
+    }
+
+    /** Which sum a case grows to is said by what each holds: a declaration the program does not
+     *  use here changes nothing, whatever it is called, and where two of them would do and neither
+     *  is the other's, none is taken. */
+    @Test
+    void theSumACaseGrowsToIsTheNarrowestThatTakesWhatIsAnswered() {
+        String model = """
+                module demo
+
+                data A
+                data B
+                data C
+                data S = A | B
+                """;
+        String grown = """
+                let answered (n: Int): S = List.fold((acc, x) -> B, A, [n])
+                let matched (m: Map<String, A>): Map<String, S> =
+                    Map.updateIfPresent("k", x -> match x with | A -> B | B -> A, m)
+                """;
+        String unused = """
+                data Another = A | C
+                data Every = A | B | C
+                """;
+        assertDoesNotThrow(() -> Compiler.compile(model + unused + grown));
+        assertThrows(CompileException.class, () -> Compiler.compile("""
+                module demo
+
+                data A
+                data B
+                data C
+                data D
+                data One = A | B | C
+                data Other = A | B | D
+                let answered (n: Int) = List.fold((acc, x) -> B, A, [n])
+                """));
     }
 
     @Test
@@ -173,10 +211,27 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void valuesOfTwoEnumerationsAreOrderedByTheOneThatIsNamed() {
         assertEquals("E1816", refused("let f (r: In) = List.sort(Set.toList(Set.union(r.st, r.ts)))\n")
                 .diagnostic().code());
+        for (String fold : List.of("List.fold((acc, n) -> t, s, [1])",
+                "Set.fold((acc, x) -> t, s, st)")) {
+            assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = List.sort([" + fold
+                    + "])\n").diagnostic().code(), fold);
+        }
+        for (String uses : List.of("(sorted(s), sorted(t))", "(sorted(t), sorted(s))")) {
+            assertEquals("E1816", refused("""
+                    let f (s: S, t: T) = {
+                        let sorted = x -> List.sort([x])
+                        %s
+                    }
+                    """.formatted(uses)).diagnostic().code(), uses);
+        }
         assertDoesNotThrow(() -> Compiler.compile(MODEL + """
                 let f (r: In): List<S> = {
                     let merged: Set<S> = Set.union(r.st, r.ts)
                     List.sort(Set.toList(merged))
+                }
+                let g (s: S, t: T): List<S> = {
+                    let last: S = List.fold((acc, n) -> t, s, [1])
+                    List.sort([last])
                 }
                 """));
     }

@@ -292,32 +292,32 @@ public final class TypeOps {
         return !names.isEmpty() && sup instanceof Type.Union u && u.members().containsAll(names);
     }
 
-    /** The sum type that {@code t}'s case belongs to, or null when {@code t} is not a case of a named
-     * sum. A {@code fold} whose seed is a case ({@code PricedCart}) and whose step grows and matches the
-     * accumulator at the sum ({@code PricedCart | NotFound}) is typed at that sum, not the seed case. */
-    public static Type enclosingSum(Type t, Symbols symbols, DeclarationKinds kinds,
+    /** The sums {@code t}'s case belongs to, none when {@code t} is not a case of a named sum. A
+     * {@code fold} whose seed is a case ({@code PricedCart}) and whose step grows and matches the
+     * accumulator at the sum ({@code PricedCart | NotFound}) is typed at that sum, not the seed case.
+     * Which of several is {@link EnclosingSums}'s to say, whatever order they come in here. */
+    static List<Type> enclosingSums(Type t, Symbols symbols, DeclarationKinds kinds,
                                     ListedCases listed) {
         // A case of a primitive-headed union belongs to no named sum: nothing declares it, so no
         // module holds a sum it is a case of.
         if (!(t instanceof Type.Ref(TypeSymbol.AtModule named)) || kinds.isSum(named.key())) {
-            return null;
+            return List.of();
         }
         // A sum and its cases are declared together, so only that module can hold the sum this case
-        // belongs to. A case may belong to more than one; pick by name so the choice is deterministic
-        // across runs rather than dependent on the symbol map's iteration order. Which names are sums
-        // is asked of their form, and what a sum lists only of those.
-        TypeKey chosen = null;
+        // belongs to. Which names are sums is asked of their form, and what a sum lists only of
+        // those.
+        List<Type> enclosing = new ArrayList<>();
         for (String declared : symbols.declaredNamesIn(named.module())) {
             TypeKey at = new TypeKey(named.module(), declared);
             if (kinds.isSum(at) && listed.of(at) instanceof List<TypeSymbol> cases
-                    && cases.contains(named)
-                    && (chosen == null || declared.compareTo(chosen.name()) < 0)) {
-                chosen = at;
+                    && cases.contains(named)) {
+                // The identity is the one the declaration carries. Put together from this case's
+                // module and the sum's spelling instead, it would be an identity for whatever that
+                // address names.
+                enclosing.add(Type.ref(symbols.declaredNode(at).declares()));
             }
         }
-        // The identity is the one the declaration carries. Put together from this case's module and
-        // the sum's spelling instead, it would be an identity for whatever that address names.
-        return chosen == null ? null : Type.ref(symbols.declaredNode(chosen).declares());
+        return Collections.unmodifiableList(enclosing);
     }
 
     public static boolean isSumType(Type t, DeclarationKinds kinds) {
@@ -702,8 +702,8 @@ public final class TypeOps {
      * type variables it carries (spec §intrinsics). One type against one, as a result is read against
      * the type its position expects: what the arguments of a call say of a variable they share is
      * settled together, by {@link SignatureApplication}. A variable written at several positions of
-     * {@code param} is what they come to ({@link OneTypeForAVariable}); a composite ({@code List<'a>}, {@code Map<String, 'a>}) recurses into
-     * its element; a concrete parameter just requires the argument to be assignable. This is what
+     * {@code param} is what all of them come to ({@link OneTypeForAVariable}); a composite
+     * ({@code List<'a>}, {@code Map<String, 'a>}) recurses into its element; a concrete parameter just requires the argument to be assignable. This is what
      * monomorphises a generic intrinsic — {@code values(m: Map<String, 'a>): List<'a>} learns
      * {@code 'a} from the map so {@link #substitute} can resolve the {@code List<'a>} result.
      *
@@ -711,55 +711,47 @@ public final class TypeOps {
      * supplied either type, where it is written and what a reader is told are the caller's, and the
      * caller is what still has the expression in hand.
      *
-     * <p>A walk that does not fit settles nothing. It stops at the first position that disagrees,
-     * so whatever it had settled before that was settled by a reading it went on to refuse, and a
-     * caller reading the map afterwards cannot tell those from what was there before.
+     * <p>A walk that does not fit settles nothing: what the other positions said was said by a
+     * reading that was refused, and a caller reading the map afterwards could not tell it from what
+     * was there before.
      */
     public static Fit unify(Type param, Type arg, Map<String, Type> bindings,
                             DeclarationKinds kinds, SumCases sums) {
-        Map<String, Type> settled = new HashMap<>(bindings);
-        Fit fit = settling(param, arg, settled, kinds, sums);
-        if (fit instanceof Fit.Disagrees) {
-            return fit;
+        Map<String, List<OneTypeForAVariable.Reading>> said = new LinkedHashMap<>();
+        Fit[] parts = {Fit.FITS};
+        OneTypeForAVariable.eachPosition(param, arg, (declared, actual, taken) -> {
+            if (parts[0] instanceof Fit.Disagrees) {
+                return true;
+            }
+            if (declared instanceof Type.Var v) {
+                said.computeIfAbsent(v.name(), name -> new ArrayList<>(bindings.containsKey(name)
+                                ? List.of(new OneTypeForAVariable.Reading(bindings.get(name), false, 0))
+                                : List.of()))
+                        .add(new OneTypeForAVariable.Reading(actual, taken, 1));
+                return true;
+            }
+            if (Type.ofOneShape(declared, actual)) {
+                return false;
+            }
+            if (!(taken ? assignable(declared, actual, kinds, sums)
+                    : assignable(actual, declared, kinds, sums))) {
+                parts[0] = new Fit.Disagrees(declared, actual);
+            }
+            return true;
+        });
+        Map<String, Type> settled = new HashMap<>();
+        for (Map.Entry<String, List<OneTypeForAVariable.Reading>> each : said.entrySet()) {
+            OneTypeForAVariable.Answer answer =
+                    OneTypeForAVariable.of(each.getValue(), kinds, sums);
+            if (parts[0] instanceof Fit.Fits && answer.disagrees() != null) {
+                parts[0] = answer.disagrees();
+            }
+            settled.put(each.getKey(), answer.type());
         }
-        bindings.putAll(settled);
-        return fit;
-    }
-
-    private static Fit settling(Type param, Type arg, Map<String, Type> bindings,
-                                DeclarationKinds kinds, SumCases sums) {
-        switch (param) {
-            case Type.Var v -> {
-                Type bound = bindings.get(v.name());
-                OneTypeForAVariable.Reading reads =
-                        new OneTypeForAVariable.Reading(arg, false, 1);
-                OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(bound == null
-                        ? List.of(reads)
-                        : List.of(new OneTypeForAVariable.Reading(bound, false, 0), reads),
-                        kinds, sums);
-                if (answer.disagrees() != null) {
-                    return answer.disagrees();
-                }
-                bindings.put(v.name(), answer.type());
-            }
-            case Type.Compound p when Type.ofOneShape(p, arg) -> {
-                Fit[] disagreed = {null};
-                Type.everyPaired(p, arg, (one, other) -> {
-                    Fit at = settling(one, other, bindings, kinds, sums);
-                    disagreed[0] = at instanceof Fit.Disagrees ? at : null;
-                    return disagreed[0] == null;
-                });
-                if (disagreed[0] != null) {
-                    return disagreed[0];
-                }
-            }
-            default -> {
-                if (!assignable(arg, param, kinds, sums)) {
-                    return new Fit.Disagrees(param, arg);
-                }
-            }
+        if (parts[0] instanceof Fit.Fits) {
+            bindings.putAll(settled);
         }
-        return Fit.FITS;
+        return parts[0];
     }
 
     /**

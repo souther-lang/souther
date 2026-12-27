@@ -304,6 +304,44 @@ class CompileTypeVariableTest {
                 """));
     }
 
+    /**
+     * A known limit, against what the specification asks: the variables of a call left standing are
+     * the declaration's own and not made anew for the application, so one nothing settles is weighed
+     * as a type, and the order the functions are written in decides. The same call expanded is taken
+     * both ways. Only the core can write such a signature. Where the second of these is taken as
+     * well, this is to be held with {@link #whatTheArgumentsSayOfAVariableTheySayTogether}.
+     */
+    @Test
+    void aStandingCallWithAVariableNothingSettlesIsStillReadInTheOrderItIsWritten() {
+        String call = """
+                %slet call (p: ('b) -> 'a, q: ('b) -> 'a, n: Int): List<'a> = %s
+                partial let use (s: S) = call(%s, 0)
+                """;
+        String standing = "if n == 0 then [] else call(p, q, n - 1)";
+        for (String given : List.of("x -> x, x -> s", "x -> s, x -> x")) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL + call.formatted("", "[]", given)), given);
+        }
+        assertDoesNotThrow(() -> compileCore(SEVERAL
+                + call.formatted("partial ", standing, "x -> x, x -> s")));
+        assertEquals("E1317", refused(call.formatted("partial ", standing, "x -> s, x -> x"))
+                .diagnostic().code());
+    }
+
+    /** The names a position writes for one variable are weighed together: where they are two, the
+     *  variable has neither, and neither's order, wherever each is written. */
+    @Test
+    void whatThePositionExpectsOfSeveralIsNotReadInTheOrderItIsWritten() {
+        for (String expected : List.of("(S, T, S)", "(S, S, T)", "(T, S, S)")) {
+            assertEquals("E1816", refused("""
+                    data T = B | A
+                    partial let triple (f: ('a) -> Bool, x: 'a, n: Int): ('a, 'a, 'a) =
+                        if n == 0 then (x, x, x) else triple(f, x, n - 1)
+                    partial let use (n: Int): %s =
+                        triple(x -> List.length(List.sort([x])) > 0, A, 1)
+                    """.formatted(expected)).diagnostic().code(), expected);
+        }
+    }
+
     @Test
     void valuesThatGoTogetherAtNothingAreRefused() {
         refused("let use (n: Int) = last(A, B, A)\n");

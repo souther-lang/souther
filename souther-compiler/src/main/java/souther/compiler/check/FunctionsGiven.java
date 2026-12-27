@@ -68,9 +68,8 @@ final class FunctionsGiven {
          *  ({@link WhatIsSaidOfAVariable#grow}), answering how each goes with the rest. */
         List<Fit> grow(Type variable, List<Type> answers);
 
-        /** The sum a case is taken as where it does not stand as what it is, or null where there is
-         *  none. */
-        Type enclosing(Type type);
+        /** The sums a case may be taken as where it does not stand as what it is. */
+        EnclosingSums enclosing();
     }
 
     /** One function an application is given. */
@@ -165,20 +164,48 @@ final class FunctionsGiven {
         }
     }
 
-    /** Has what an accumulating function did not read at, where that is a case, be the sum the case is
-     *  taken as, and answers whether a variable moved. */
+    /** Has what an accumulating function did not read at, where that is a case, be a sum the case may
+     *  be taken as, and answers whether a variable moved. */
     private boolean growWhatIsStuck() {
         boolean moved = false;
-        for (int i : stuck) {
+        for (int i : List.copyOf(stuck)) {
             Type variable = given.get(i).declared().result();
             Type at = decisions.at(variable);
-            Type sum = decisions.enclosing(at);
+            Type sum = sumReadAt(i, variable, decisions.enclosing().of(at));
             if (sum != null) {
                 decisions.grow(variable, List.of(sum));
                 moved |= !at.equals(decisions.at(variable));
             }
         }
         return moved;
+    }
+
+    /** Which of {@code sums} what the {@code i}th accumulates is, or null where nothing says: the
+     *  narrowest it reads at and answers a value of, and where it answers more than each, the
+     *  narrowest it reads at. Where there is one, there is nothing to tell apart. */
+    private Type sumReadAt(int i, Type variable, List<Type> sums) {
+        if (sums.size() < 2) {
+            return sums.isEmpty() ? null : sums.getFirst();
+        }
+        List<Type> reads = new ArrayList<>();
+        List<Type> answers = new ArrayList<>();
+        for (Type sum : sums) {
+            Type.FnOf takes = (Type.FnOf) decisions.at(
+                    written(given.get(i).declared(), variable, sum));
+            if (given.get(i).readAt(takes) instanceof Type.FnOf is) {
+                reads.add(sum);
+                if (decisions.enclosing().takes(sum, is.result())) {
+                    answers.add(sum);
+                }
+            }
+        }
+        return decisions.enclosing().narrowest(answers.isEmpty() ? reads : answers);
+    }
+
+    /** {@code type} with {@code as} written for {@code variable}. */
+    private static Type written(Type type, Type variable, Type as) {
+        return type.equals(variable) ? as
+                : Type.mapChildren(type, child -> written(child, variable, as));
     }
 
     /** Reads every function left, something of what it takes being open: it may answer the same
@@ -285,13 +312,13 @@ final class FunctionsGiven {
     }
 
     /**
-     * Which of {@code declared} say something of a variable {@code undecided} holds of that another
-     * of them says something of too. What any other says is weighed against no function's.
+     * Which of {@code declared} have something to say of what the values did not settle: one taking a
+     * variable {@code leftOpen} holds of, which it does not answer, and one that says something of a
+     * variable {@code undecided} holds of that another of them says something of too. What any other
+     * says is weighed against nothing.
      */
-    static Set<Integer> contesting(List<Type.FnOf> declared, Predicate<Type> undecided) {
-        if (declared.size() < 2) {
-            return Set.of();
-        }
+    static Set<Integer> deciding(List<Type.FnOf> declared, Predicate<Type> undecided,
+                                 Predicate<Type> leftOpen) {
         Set<Type> seen = new HashSet<>();
         Set<Type> contested = new HashSet<>();
         for (Type.FnOf each : declared) {
@@ -301,13 +328,20 @@ final class FunctionsGiven {
                 }
             }
         }
-        Set<Integer> contesting = new LinkedHashSet<>();
+        Set<Integer> deciding = new LinkedHashSet<>();
         for (int i = 0; i < declared.size(); i++) {
-            if (!variablesIn(declared.get(i), contested::contains).isEmpty()) {
-                contesting.add(i);
+            if (!variablesIn(declared.get(i), contested::contains).isEmpty()
+                    || takesWithoutAnswering(declared.get(i), leftOpen)) {
+                deciding.add(i);
             }
         }
-        return Collections.unmodifiableSet(contesting);
+        return Collections.unmodifiableSet(deciding);
+    }
+
+    private static boolean takesWithoutAnswering(Type.FnOf declared, Predicate<Type> wanted) {
+        Set<Type> answered = variablesIn(declared.result(), wanted);
+        return declared.params().stream()
+                .anyMatch(p -> !answered.containsAll(variablesIn(p, wanted)));
     }
 
     private static Set<Type> variablesIn(Type type, Predicate<Type> wanted) {

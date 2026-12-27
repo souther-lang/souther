@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.UnaryOperator;
 
 /**
  * What one application of a signature has decided about the variables it left open.
@@ -193,7 +192,7 @@ final class Substitution {
         }
         if (!weighed.isEmpty() && (held == null || !open(held))) {
             WhatIsSaidOfAVariable variable = owner.said.computeIfAbsent(m,
-                    _ -> new WhatIsSaidOfAVariable(held == null ? null : zonk(held)));
+                    _ -> WhatIsSaidOfAVariable.standingAt(held == null ? null : zonk(held)));
             variable.weigh(weighed, kinds, sums, fits);
             owner.decided.put(m, variable.type());
         }
@@ -213,22 +212,25 @@ final class Substitution {
      * Decides {@code variable} by what the functions given it answer it by
      * ({@link WhatIsSaidOfAVariable#grow}), answering for each how it goes with the rest.
      */
-    List<Fit> grow(Type variable, List<Type> answers, DeclarationKinds kinds, SumCases sums,
-                   UnaryOperator<Type> enclosing) {
+    List<Fit> grow(Type variable, List<Type> answers, EnclosingSums enclosing) {
         List<Type> at = answers.stream().map(this::zonk).toList();
         if (!(variable instanceof Type.MetaVar m) || at.stream().anyMatch(this::open)
                 || (owning(m).at(m) != null && open(m))) {
             // Something is still open, which is for the deciding to tie together.
-            return decideTogether(Collections.nCopies(answers.size(), variable), answers, kinds,
-                    sums);
+            return decideTogether(Collections.nCopies(answers.size(), variable), answers,
+                    enclosing.kinds(), enclosing.sums());
         }
         Fit[] fits = new Fit[answers.size()];
         Arrays.fill(fits, Fit.FITS);
         Substitution owner = owning(m);
         Type held = owner.at(m);
+        if (held instanceof Type.MetaVar same) {
+            // The two are one variable, and what was said of it is kept with the other.
+            return grow(same, answers, enclosing);
+        }
         WhatIsSaidOfAVariable said = owner.said.computeIfAbsent(m,
-                _ -> new WhatIsSaidOfAVariable(held == null ? null : zonk(held)));
-        said.grow(at, kinds, sums, enclosing, fits);
+                _ -> WhatIsSaidOfAVariable.standingAt(held == null ? null : zonk(held)));
+        said.grow(at, enclosing, fits);
         if (said.type() != null) {
             owner.decided.put(m, said.type());
         }
