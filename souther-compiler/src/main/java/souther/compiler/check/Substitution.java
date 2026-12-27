@@ -3,8 +3,13 @@ package souther.compiler.check;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What one application of a signature has decided about the variables it left open.
@@ -22,6 +27,13 @@ import java.util.Map;
 final class Substitution {
 
     private final Map<Type.MetaVar, Type> decided = new LinkedHashMap<>();
+    /** What was said of each variable not yet {@link #standing}, which is weighed again with
+     *  whatever is said of it next. */
+    private final Map<Type.MetaVar, List<OneTypeForAVariable.Reading>> said = new LinkedHashMap<>();
+    /** The variables something was typed at, which no later reading makes more of. */
+    private final Set<Type.MetaVar> standing = new HashSet<>();
+    /** The argument of a reading weighed before, whose place is no longer in hand. */
+    private static final int EARLIER = -1;
     private final BindingOwner mine;
     private final Substitution enclosing;
 
@@ -100,30 +112,118 @@ final class Substitution {
      */
     Fit decide(Type declared, Type actual, DeclarationKinds kinds,
                SumCases sums) {
-        // Neither side is written through first. A variable already decided is still the variable
-        // this reading is about, and writing what it stands for in its place would leave nothing for
-        // a later, more definite reading to rebind — which is what a first reading carrying the
-        // bottom needs. What it was decided to is {@link #bind}'s to weigh.
-        Type left = declared;
-        Type right = actual;
-        if (left instanceof Type.MetaVar m) {
-            return bind(m, right, kinds, sums);
+        return decideTogether(List.of(declared), List.of(actual), kinds, sums).getFirst();
+    }
+
+    /**
+     * Records what every one of {@code actual} says about the variables {@code declared} carries at
+     * the same place, all of it together ({@link OneTypeForAVariable}): which is written first
+     * decides nothing. Answers for each what {@link #decide} does of one.
+     *
+     * <p>A null in {@code declared} is a position nothing was written for, and one in {@code actual}
+     * an argument the caller could not read. What that one says may be more than the rest do, so a
+     * variable it could make more of is left open.
+     */
+    List<Fit> decideTogether(List<Type> declared, List<Type> actual, DeclarationKinds kinds,
+                             SumCases sums) {
+        Map<Type.MetaVar, List<OneTypeForAVariable.Reading>> now = new LinkedHashMap<>();
+        Set<Type.MetaVar> unread = new HashSet<>();
+        for (int i = 0; i < declared.size(); i++) {
+            if (declared.get(i) == null) {
+                continue;
+            }
+            if (actual.get(i) == null) {
+                addVariables(declared.get(i), unread);
+                continue;
+            }
+            int argument = i;
+            // Neither side is written through first. A variable already decided is still the
+            // variable this reading is about, and writing what it stands for in its place would
+            // leave nothing for a later, more definite reading to rebind.
+            OneTypeForAVariable.eachPosition(declared.get(i), actual.get(i),
+                    (left, right, taken) -> {
+                        if (left instanceof Type.MetaVar m) {
+                            now.computeIfAbsent(m, _ -> new ArrayList<>())
+                                    .add(new OneTypeForAVariable.Reading(right, taken, argument));
+                            return true;
+                        }
+                        // The other side carries what this one left open: a declared `List<Int>`
+                        // read against a result still standing at a variable says what that is.
+                        if (right instanceof Type.MetaVar m) {
+                            now.computeIfAbsent(m, _ -> new ArrayList<>())
+                                    .add(new OneTypeForAVariable.Reading(left, !taken, argument));
+                            return true;
+                        }
+                        return false;
+                    });
         }
-        // The other side carries what this one left open: a declared `List<Int>` read against a
-        // result still standing at a variable says what that variable is.
-        if (right instanceof Type.MetaVar m) {
-            return bind(m, left, kinds, sums);
+        Fit[] fits = new Fit[declared.size()];
+        Arrays.fill(fits, Fit.FITS);
+        now.forEach((variable, readings) -> settle(variable, readings, fits, kinds, sums));
+        for (Type.MetaVar variable : unread) {
+            Substitution owner = owning(variable);
+            Type held = owner.decided.get(variable);
+            if (held != null && !owner.standing.contains(variable)
+                    && OneTypeForAVariable.mayBeMore(held)) {
+                owner.decided.remove(variable);
+            }
         }
-        // Position by position where the two shapes line up. Where they do not there is no variable
-        // here to decide, and whether they agree is {@link #fits}'s question.
-        // A leaf holds nothing to descend into, so nothing here decides a variable.
-        Fit[] disagreed = {null};
-        Type.everyPaired(left, right, (one, other) -> {
-            Fit at = decide(one, other, kinds, sums);
-            disagreed[0] = at instanceof Fit.Disagrees ? at : null;
-            return disagreed[0] == null;
-        });
-        return disagreed[0] != null ? disagreed[0] : Fit.FITS;
+        return List.of(fits);
+    }
+
+    private static void addVariables(Type t, Set<Type.MetaVar> to) {
+        if (t instanceof Type.MetaVar m) {
+            to.add(m);
+        }
+        Type.forEachChild(t, child -> addVariables(child, to));
+    }
+
+    /** Settles {@code m} by {@code readings} and by what was said of it before them, writing at the
+     *  place of each argument in {@code fits} what it does not go with. */
+    private void settle(Type.MetaVar m, List<OneTypeForAVariable.Reading> readings, Fit[] fits,
+                        DeclarationKinds kinds, SumCases sums) {
+        Substitution owner = owning(m);
+        Type held = owner.at(m);
+        List<OneTypeForAVariable.Reading> weighed = new ArrayList<>();
+        List<OneTypeForAVariable.Reading> after = new ArrayList<>();
+        boolean stands = owner.standing.contains(m) || (held != null && open(held));
+        for (OneTypeForAVariable.Reading reading : readings) {
+            // What the reading stands for, not how it was written: a variable another application
+            // decided is that decision here.
+            Type at = zonk(reading.type());
+            (stands || open(at) ? after : weighed).add(
+                    new OneTypeForAVariable.Reading(at, reading.taken(), reading.argument()));
+        }
+        if (!weighed.isEmpty()) {
+            List<OneTypeForAVariable.Reading> all = owner.said.computeIfAbsent(m,
+                    _ -> new ArrayList<>());
+            all.addAll(weighed);
+            OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(all, kinds, sums);
+            owner.decided.put(m, answer.type());
+            if (answer.disagrees() != null) {
+                // Where it is an earlier reading that does not go with the rest, it is these that
+                // brought the disagreement.
+                fits[answer.argument() == EARLIER ? weighed.getFirst().argument()
+                        : answer.argument()] = answer.disagrees();
+            }
+            all.replaceAll(r -> new OneTypeForAVariable.Reading(r.type(), r.taken(), EARLIER));
+        }
+        for (OneTypeForAVariable.Reading reading : after) {
+            if (follow(owner, m, reading.type(), kinds, sums) instanceof Fit.Disagrees d
+                    && fits[reading.argument()] instanceof Fit.Fits) {
+                fits[reading.argument()] = d;
+            }
+        }
+    }
+
+    /**
+     * Says that what was decided so far is what values are bound at. What is read of those
+     * variables from here on is held to them, and says only what they left open. A variable no value
+     * said anything of is still what all the functions given say of it.
+     */
+    void stand() {
+        standing.addAll(decided.keySet());
+        said.clear();
     }
 
     /** {@code t} with every variable this has decided written into it. One still open is left
@@ -158,12 +258,10 @@ final class Substitution {
         return Type.mentions(zonk(t), x -> x instanceof Type.MetaVar);
     }
 
-    private Fit bind(Type.MetaVar m, Type reading, DeclarationKinds kinds,
-                     SumCases sums) {
-        // What the reading stands for, not how it was written. A variable another application
-        // decided is that decision here, and comparing the variable itself would find every reading
-        // through one to disagree with every other.
-        Type at = zonk(reading);
+    /** One reading, {@code at}, of a variable that already stands at a type or that the reading does
+     *  not say the whole of. */
+    private Fit follow(Substitution owner, Type.MetaVar m, Type at, DeclarationKinds kinds,
+                       SumCases sums) {
         if (Type.mentions(at, m::equals)) {
             // A variable cannot stand for something it stands inside: a list of itself is a value
             // that would have to hold itself. It stays open, and the reading that said so settles
@@ -171,7 +269,6 @@ final class Substitution {
             // gives the same question.
             return Fit.FITS;
         }
-        Substitution owner = owning(m);
         Type held = owner.at(m);
         if (held == null || held instanceof Type.Nothing) {
             if (!(at instanceof Type.MetaVar other) || at(other) == null) {

@@ -699,8 +699,10 @@ public final class TypeOps {
 
     /**
      * Matches an intrinsic's declared parameter type against an actual argument type, binding any
-     * type variables it carries (spec §intrinsics). A variable binds on first sight and every later
-     * occurrence must agree; a composite ({@code List<'a>}, {@code Map<String, 'a>}) recurses into
+     * type variables it carries (spec §intrinsics). One type against one: what the value arguments of
+     * a call say of a variable they share is settled together, by {@link SignatureApplication}, and
+     * this reads what comes after them. A variable not yet settled takes what is read here and every
+     * later occurrence must agree; a composite ({@code List<'a>}, {@code Map<String, 'a>}) recurses into
      * its element; a concrete parameter just requires the argument to be assignable. This is what
      * monomorphises a generic intrinsic — {@code values(m: Map<String, 'a>): List<'a>} learns
      * {@code 'a} from the map so {@link #substitute} can resolve the {@code List<'a>} result.

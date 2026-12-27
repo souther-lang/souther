@@ -353,6 +353,11 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                     // would still be standing here.
                     Type required = declared.get(i) == null
                             ? null : decided.zonk(declared.get(i));
+                    if (required != null && arrived.get(i) != null && decided.open(required)) {
+                        // An argument not read here may have the parameter take more than what
+                        // arrived at it, so that is not what a name for it stands at.
+                        continue;
+                    }
                     outer.put(bound.binder().id(), inForce.enter(bound.binder().id(),
                             boundBy(bound, required, arrived.get(i))));
                 }
@@ -376,14 +381,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
          *  readings of one variable do not go together, which leaves an application nothing can be
          *  built from — what the deciding says of itself. */
         private boolean settles(Substitution decided, List<Type> declared, List<Type> arrived) {
-            for (int i = 0; i < declared.size(); i++) {
-                if (declared.get(i) != null && arrived.get(i) != null
-                        && decided.decide(declared.get(i), arrived.get(i), kinds(), sums())
-                                instanceof Fit.Disagrees) {
-                    return false;
-                }
-            }
-            return true;
+            return decided.decideTogether(declared, arrived, kinds(), sums()).stream()
+                    .allMatch(Fit.Fits.class::isInstance);
         }
 
         /**
@@ -598,11 +597,14 @@ public record DeclaredTypeReading(DeclarationFacts facts,
             }
             List<Type> settling = new ArrayList<>();
             List<Type> stated = new ArrayList<>();
+            List<Type> unstated = new ArrayList<>();
             for (int i = 0; i < declared.size(); i++) {
                 Type at = declared.get(i) == null ? null : of(call.args().get(i));
                 if (at != null) {
                     settling.add(declared.get(i));
                     stated.add(at);
+                } else if (declared.get(i) != null && !(declared.get(i) instanceof Type.FnOf)) {
+                    unstated.add(declared.get(i));
                 }
             }
             Map<String, Type> bindings;
@@ -621,6 +623,14 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                         kinds(), sums())) {
                     return new Settlement.Disagrees();
                 }
+            }
+            // What an argument not read here says of a variable may be more than the rest do. A
+            // function's is not weighed with theirs, and leaves what they settled.
+            for (Type unread : unstated) {
+                bindings.entrySet().removeIf(settled ->
+                        OneTypeForAVariable.mayBeMore(settled.getValue())
+                                && Type.mentions(unread, t -> t instanceof Type.Var v
+                                        && v.name().equals(settled.getKey())));
             }
             return new Settlement.Settled(bindings);
         }

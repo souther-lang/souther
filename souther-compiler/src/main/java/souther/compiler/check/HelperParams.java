@@ -1034,15 +1034,18 @@ final class HelperParams {
                 // for its reason: an argument that is not a closure binds the variables, and the
                 // closure is read against what they turned out to be — `List.fold((acc, x) -> acc + x,
                 // 0, xs)` reads its step knowing the seed said `acc` is an Int.
+                List<Type> stated = new ArrayList<>();
                 for (int i = 0; i < call.args().size(); i++) {
                     Hir.Expr arg = call.args().get(i);
-                    Type param = sig.params().get(i);
-                    if (param instanceof Type.FnOf || mentions(arg, target)) {
-                        continue;   // a closure waits for the stage below; this argument is the one
-                    }               // being typed, and typing it is the question being worked out
-                    Type actual = typed(arg, env);
-                    if (actual != null
-                            && TypeOps.unify(param, actual, bind, kinds, sums)
+                    // a closure waits for the stage below; and an argument holding the parameter is
+                    // the one being typed, and typing it is the question being worked out
+                    stated.add(sig.params().get(i) instanceof Type.FnOf || mentions(arg, target)
+                            ? null : typed(arg, env));
+                }
+                SignatureApplication.settle(sig.params(), stated, bind, kinds, sums);
+                for (int i = 0; i < stated.size(); i++) {
+                    if (stated.get(i) != null
+                            && TypeOps.unify(sig.params().get(i), stated.get(i), bind, kinds, sums)
                                     instanceof Fit.Disagrees) {
                         return sig.params();   // the call does not fit; the check reports it
                     }

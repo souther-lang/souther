@@ -84,6 +84,14 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
             let built            = Date("2026-09-30")
             let held             = List.get(0, basket.items)
             let mapped           = List.map(n -> n + 1, basket.items)
+
+            data Deals = { items: List<Deal> }
+
+            let deals = Deals { items = [] }
+
+            let besideItsSum   = Option.withDefault(closed, List.get(0, deals.items))
+            let besideAnUnread = Option.withDefault(closed,
+                if List.length(deals.items) > 0 then List.get(0, deals.items) else None)
             """;
 
     /** The same declarations, with a call the check refuses: what arrives at {@code costOf} is no
@@ -275,6 +283,19 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
     void aLibrarySignatureIsSettledByWhatTheArgumentsState() {
         assertEquals(new Type.OptionOf(Type.INT), declaredTypeOf("held"),
                 "`List.first` answers an `Option<'a>`, and the argument says what `'a` is");
+    }
+
+    /**
+     * What the arguments state is taken together, as the check takes it: a case beside a value of
+     * its sum is given as the sum. Where one of them is not read here, what the rest state may not
+     * be the whole of it, and a type the check does not settle on is not stated.
+     */
+    @Test
+    void aVariableIsStatedOnlyWhereNoArgumentLeftUnreadCouldMakeMoreOfIt() {
+        assertEquals("Deal", assertInstanceOf(Type.Ref.class, declaredTypeOf("besideItsSum"))
+                .name().name());
+        assertNull(declaredTypeOf("besideAnUnread"),
+                "a fork is not read here, and this one holds a `Deal`");
     }
 
     /**

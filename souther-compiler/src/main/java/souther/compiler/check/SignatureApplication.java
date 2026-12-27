@@ -4,6 +4,7 @@ import souther.compiler.types.Type;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
@@ -38,11 +39,9 @@ final class SignatureApplication {
      *       variable a function parameter mentions has to be decided before that function is typed,
      *       and where no argument decides it the position the call stands in is the only thing that
      *       does.</li>
-     *   <li>What each value argument states, the ones that state something first. An argument that
-     *       answers no value — an empty collection carries a bottom — says nothing about what it
-     *       holds, and letting it settle a variable would hold every other argument to the element
-     *       type of nothing. A bottom then widens to what the others settled instead of the other way
-     *       round.</li>
+     *   <li>What the value arguments state, all of them together ({@link OneTypeForAVariable}). A
+     *       variable written at several of them is decided by all, whichever is written first; one
+     *       the context decided stays at that, and says what it left open.</li>
      * </ol>
      *
      * <p>Every reader of a declared signature asks this: the call that expands one, the call that
@@ -68,29 +67,50 @@ final class SignatureApplication {
         if (params.stream().anyMatch(Type.FnOf.class::isInstance)) {
             BottomInfer.pinResultTypeVars(result, expected, bind, kinds, sums);
         }
-        // Each value argument is asked once, here, in the order it is written. What the ordering
-        // below decides is which of them settles a variable first, and nothing about how many times
-        // an argument is read: typing one can decide a variable of the application it stands in, so a
-        // second reading is a second answer, and then the argument classified and the argument
-        // unified are not the same reading of it.
-        Type[] at = new Type[params.size()];
-        List<Integer> stating = new ArrayList<>();
-        List<Integer> bottoms = new ArrayList<>();
+        // Each value argument is asked once, here, in the order it is written: typing one can decide
+        // a variable of the application it stands in, so a second reading is a second answer.
+        List<Type> at = new ArrayList<>();
         for (int i = 0; i < params.size(); i++) {
-            if (params.get(i) instanceof Type.FnOf) {
+            at.add(params.get(i) instanceof Type.FnOf ? null : stated.apply(i));
+        }
+        settle(params, at, bind, kinds, sums);
+        return bind;
+    }
+
+    /**
+     * Settles in {@code bind} what {@code stated} says of the variables {@code params} write, all of
+     * it together, null being an argument that is not read here. A variable {@code bind} already
+     * holds is one the context decided, and takes from the arguments only what that left open.
+     *
+     * <p>What the arguments settle, and not whether each fits: that is required of each argument once
+     * the substitution is complete, and required there because that is where the argument itself is in
+     * hand. Where they do not go together, the variable is what those before the disagreement came
+     * to, and the argument that disagrees does not fit it.
+     */
+    static void settle(List<Type> params, List<Type> stated, Map<String, Type> bind,
+                       DeclarationKinds kinds, SumCases sums) {
+        Map<String, List<OneTypeForAVariable.Reading>> said = new LinkedHashMap<>();
+        for (int i = 0; i < params.size(); i++) {
+            if (stated.get(i) == null) {
                 continue;
             }
-            at[i] = stated.apply(i);
-            (Type.mentions(at[i], BottomInfer::answersNoValue) ? bottoms : stating).add(i);
+            int argument = i;
+            OneTypeForAVariable.eachPosition(params.get(i), stated.get(i),
+                    (declared, actual, taken) -> {
+                        if (!(declared instanceof Type.Var variable)) {
+                            return false;
+                        }
+                        said.computeIfAbsent(variable.name(), _ -> new ArrayList<>())
+                                .add(new OneTypeForAVariable.Reading(actual, taken, argument));
+                        return true;
+                    });
         }
-        stating.addAll(bottoms);
-        // What an argument settles, and not whether it fits: that is required of each argument once
-        // the substitution is complete, and required there because that is where the argument itself
-        // is in hand. A refusal from here would name the argument in words and point at the callee,
-        // the two being as far apart as an argument list is long.
-        for (int i : stating) {
-            TypeOps.bindVars(params.get(i), at[i], bind, kinds, sums);
-        }
-        return bind;
+        said.forEach((variable, readings) -> {
+            Type type = OneTypeForAVariable.of(readings, kinds, sums).type();
+            Type held = bind.get(variable);
+            if (held == null || BottomInfer.refines(held, type, kinds, sums)) {
+                bind.put(variable, type);
+            }
+        });
     }
 }

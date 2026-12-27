@@ -29,6 +29,7 @@ import souther.compiler.types.ReferenceOrigin;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1169,37 +1170,50 @@ public final class Elaborator {
         // What it is given at each place the call writes, whatever order they are read in.
         List<Type> gives = function == null ? null
                 : new ArrayList<>(ctx.functions().takes(function.id(), argumentsWritten(ex)));
-        for (int i : lambdasLast(ex.bound())) {
+        List<Integer> order = lambdasLast(ex.bound());
+        // Every value handed to a parameter that states a type is read before any argument is held
+        // to one. A variable is what all of them say of it together, so what each is bound at, and
+        // what a function is told it takes, is known only then.
+        Core[] values = new Core[ex.bound().size()];
+        Type[] parameters = new Type[values.length];
+        Type[] arrives = new Type[values.length];
+        for (int i : order) {
             Hir.Bound b = ex.bound().get(i);
-            Type position = null;
-            if (b.declaredType() != null) {
-                // What another argument decided is what a function here is given. It is no more
-                // than what that one said to a value, which may say more.
-                Type declared = TypeOps.resolveParamType(b.declaredType());
-                position = stated(b.handover() == null ? declared : decided.zonk(declared));
-            } else if (declares != null && b.argument() < declares.size()) {
-                position = stated(declares.get(b.argument()));
-            } else if (gives != null) {
-                position = saidByUses(b.value(), gives.get(b.argument()), env, ctx);
+            if (b.declaredType() != null && b.handover() == null) {
+                parameters[i] = TypeOps.resolveParamType(b.declaredType());
+                values[i] = elaborate(b.value(), env, ctx, stated(parameters[i]));
+                arrives[i] = values[i].type();
             }
-            Core value = elaborate(b.value(), env, ctx, position);
+        }
+        List<Fit> fits = decided.decideTogether(Arrays.asList(parameters),
+                Arrays.asList(arrives), ctx.kinds(), ctx.sums());
+        decided.stand();
+        for (int i : order) {
+            Hir.Bound b = ex.bound().get(i);
+            Type declared = b.declaredType() == null ? null
+                    : TypeOps.resolveParamType(b.declaredType());
+            Core value = values[i];
+            if (value == null) {
+                Type position = null;
+                if (declared != null) {
+                    position = stated(decided.zonk(declared));
+                } else if (declares != null && b.argument() < declares.size()) {
+                    position = stated(declares.get(b.argument()));
+                } else if (gives != null) {
+                    position = saidByUses(b.value(), gives.get(b.argument()), env, ctx);
+                }
+                value = elaborate(b.value(), env, ctx, position);
+            }
             Type bindType = value.type();
             if (b.handover() != null && !(bindType instanceof Type.FnOf
                     || bindType instanceof Type.Never || bindType instanceof Type.Erroneous)) {
                 throw aValueWhereAFunctionIsTaken(b.handover(), b.value());
             }
-            if (b.declaredType() != null) {
-                Type declared = TypeOps.resolveParamType(b.declaredType());
-                // The argument is held to everything the declaration states, whether or not the
-                // callee's body ever reads it, and however many variables stand inside it.
-                constrain(decided, declared, b.value(), value.type(), ctx.kinds(), ctx.sums(),
-                        HelperInliner.isComposed(b.binder().name())
-                                ? "argument " + (b.argument() + 1) + " of " + shown(ex)
-                                : argument(ex, b.binder().name()));
-                Type required = decided.zonk(declared);
-                if (states(required)) {
-                    bindType = carriedType(required, value.type(), ctx.kinds(), ctx.sums());
-                }
+            if (declared != null) {
+                refuse(parameters[i] != null ? fits.get(i)
+                                : decided.decide(declared, bindType, ctx.kinds(), ctx.sums()),
+                        b.value(), what(ex, b));
+                bindType = heldTo(decided, declared, ex, b, value, ctx);
             }
             if (function != null && b.handover() == null) {
                 bindType = ctx.functions().given(function.id(), b.argument(), bindType);
@@ -1234,6 +1248,27 @@ public final class Elaborator {
         }
         givenFunctions(ex, decided, env, ctx);
         return new Applied(decided, arguments, inner);
+    }
+
+    /**
+     * What an argument is bound at, once this application has decided what it takes there.
+     *
+     * <p>The argument is held to everything the declaration states, whether or not the callee's body
+     * ever reads it, and however many variables stand inside it.
+     */
+    private static Type heldTo(Substitution decided, Type declared, Hir.Expansion ex, Hir.Bound b,
+                               Core value, CheckContext ctx) {
+        hold(decided, declared, b.value(), value.type(), ctx.kinds(), ctx.sums(), what(ex, b));
+        Type required = decided.zonk(declared);
+        return states(required)
+                ? carriedType(required, value.type(), ctx.kinds(), ctx.sums()) : value.type();
+    }
+
+    /** What the argument {@code b} binds is called in a report. */
+    private static String what(Hir.Expansion ex, Hir.Bound b) {
+        return HelperInliner.isComposed(b.binder().name())
+                ? "argument " + (b.argument() + 1) + " of " + shown(ex)
+                : argument(ex, b.binder().name());
     }
 
     /** How many arguments the call {@code ex} is of writes. Read off their places: a lambda the copy
@@ -1278,6 +1313,10 @@ public final class Elaborator {
      */
     private static void givenFunctions(Hir.Expansion ex, Substitution decided, Scope env,
                                        CheckContext ctx) {
+        List<Hir.Given> stating = new ArrayList<>();
+        List<Type> receive = new ArrayList<>();
+        List<Type> arriving = new ArrayList<>();
+        List<Hir.Given> written = new ArrayList<>();
         for (Hir.Given g : ex.given()) {
             if (g.declaredType() == null
                     || !(TypeOps.resolveParamType(g.declaredType())
@@ -1309,13 +1348,23 @@ public final class Elaborator {
                 // relates a function parameter to the rest of what it wrote — `(f: ('a) -> Bool):
                 // List<'a>` answers a list of what the function takes — so what the function says
                 // about a variable is what that variable is at every other position of the call.
-                constrain(decided, declared, g.value(), arrives, ctx.kinds(), ctx.sums(),
-                        argument(ex, "a function"));
-                continue;
+                // Which is what all such functions say together, so they are read below as one.
+                stating.add(g);
+                receive.add(declared);
+                arriving.add(arrives);
+            } else if (!g.applied() && inSight(g.value(), env, ctx)) {
+                written.add(g);   // a lambda the callee applies is read at that application
             }
-            if (g.applied() || !inSight(g.value(), env, ctx)) {
-                continue;   // a lambda the callee applies is read at that application
-            }
+        }
+        List<Fit> fits = decided.decideTogether(receive, arriving, ctx.kinds(), ctx.sums());
+        for (int i = 0; i < stating.size(); i++) {
+            Hir.Expr function = stating.get(i).value();
+            refuse(fits.get(i), function, argument(ex, "a function"));
+            hold(decided, receive.get(i), function, arriving.get(i), ctx.kinds(), ctx.sums(),
+                    argument(ex, "a function"));
+        }
+        for (Hir.Given g : written) {
+            Type.FnOf declared = (Type.FnOf) TypeOps.resolveParamType(g.declaredType());
             List<Type> takes = takes(declared, decided, g.value(), env, ctx);
             if (takes == null) {
                 continue;   // nothing says what it takes, and its own body does not either
@@ -1777,10 +1826,10 @@ public final class Elaborator {
      * is held to the constructors, the arities and the ground positions of a declared type however
      * many variables stand inside it — and only the positions a variable stands at are free.
      *
-     * <p>A variable takes the first type it is read at, and every later reading must agree. The
-     * empty-collection bottom is the one exception, in both directions: it settles nothing, so a
-     * variable standing at the bottom is widened by a later concrete reading and a bottom reading
-     * leaves a concrete one alone (ADR-0028). That is what lets an empty seed take its element type
+     * <p>A variable the values given decided stands at what they came to together, and a reading
+     * after them must agree with it. The empty-collection bottom settles nothing, in both directions:
+     * a variable standing at the bottom takes what a later reading says and a bottom reading leaves
+     * one standing at a type alone (ADR-0028). That is what lets an empty seed take its element type
      * from the argument that decided it rather than from itself.
      *
      * <p>A disagreement is the caller's error and is reported here rather than swallowed on the
@@ -1798,7 +1847,13 @@ public final class Elaborator {
      * this application has already read at a type that does not go with this one. */
     static void decide(Substitution decided, Type declared, Hir.Expr operand, Type actual,
                        DeclarationKinds kinds, SumCases sums, String what) {
-        if (decided.decide(declared, actual, kinds, sums) instanceof Fit.Disagrees d) {
+        refuse(decided.decide(declared, actual, kinds, sums), operand, what);
+    }
+
+    /** Refuses {@code operand} where what it says of a variable does not go with what else is said
+     *  of it. */
+    private static void refuse(Fit fit, Hir.Expr operand, String what) {
+        if (fit instanceof Fit.Disagrees d) {
             throw CompileException.of(Diagnostic
                             .at(operand.reportedAt())
                             .diff(Type.show(d.actual(), d.expected()), Type.show(d.expected(), d.actual()))

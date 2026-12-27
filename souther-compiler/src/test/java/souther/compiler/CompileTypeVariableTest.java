@@ -184,6 +184,72 @@ class CompileTypeVariableTest {
         assertDoesNotThrow(() -> compileCore(core), "the lambda decides what `y` is");
     }
 
+    /** Signatures writing one variable at several parameters, and what is given to them. */
+    private static final String SEVERAL = """
+            module souther.gen
+            data A
+            data B
+            data S = A | B
+            let takesA (x: A): Bool = true
+            let takesS (x: S): Bool = true
+            let makesA (n: Int): A = A
+            let makesS (n: Int): S = B
+            let last (x: 'a, y: 'a, z: 'a): 'a = z
+            let both (x: 'a, f: ('a) -> Bool, y: 'a): Bool = f(x) && f(y)
+            let either (f: (Int) -> 'a, g: (Int) -> 'a, c: Bool): 'a = if c then f(1) else g(1)
+            let keep (x: 'a, f: (Int) -> 'a): 'a = x
+            partial let after (x: 'a, y: 'a, z: 'a, n: Int): 'a = if n == 0 then z else after(x, y, z, n - 1)
+            """;
+
+    /** Two cases that go together at nothing go together at the sum a third argument is of. */
+    @Test
+    void whicheverOfTheArgumentsIsWrittenFirstDecidesNothing() {
+        for (String arguments : new String[] {"A, B, s", "A, s, B", "s, A, B"}) {
+            assertDoesNotThrow(() -> compileCore(
+                    SEVERAL + "let use (s: S): S = last(" + arguments + ")\n"), arguments);
+        }
+        assertThrows(CompileException.class,
+                () -> compileCore(SEVERAL + "let use (n: Int) = last(A, B, A)\n"));
+    }
+
+    /** What a function takes has to take whatever the values given are. */
+    @Test
+    void aFunctionTakingLessThanTheValuesGivenIsRefused() {
+        assertDoesNotThrow(() -> compileCore(SEVERAL + "let use (s: S) = both(A, takesS, s)\n"));
+        for (String arguments : new String[] {"A, takesA, s", "s, takesA, A"}) {
+            assertThrows(CompileException.class, () -> compileCore(
+                    SEVERAL + "let use (s: S) = both(" + arguments + ")\n"), arguments);
+        }
+    }
+
+    /** Where only what functions answer says what the variable is, they say it together too. */
+    @Test
+    void whatTwoFunctionsAnswerIsTakenTogether() {
+        for (String functions : new String[] {"makesA, makesS", "makesS, makesA",
+                "makesA, n -> s", "n -> s, makesA", "n -> A, n -> s", "n -> s, n -> A"}) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL
+                    + "let use (s: S, c: Bool): S = either(" + functions + ", c)\n"), functions);
+        }
+    }
+
+    /** A value is bound at what the values say, and a function answering more is not given there. */
+    @Test
+    void aFunctionAnsweringMoreThanTheValuesIsRefused() {
+        assertDoesNotThrow(() -> compileCore(SEVERAL + "let use (s: S) = keep(s, makesA)\n"));
+        assertThrows(CompileException.class,
+                () -> compileCore(SEVERAL + "let use (n: Int) = keep(A, makesS)\n"));
+    }
+
+    /** What a parameter handed to a call left standing is read as is what the arguments beside it
+     *  say together, so it takes what the application does. */
+    @Test
+    void aParameterIsReadAtWhatTheArgumentsBesideItSayTogether() {
+        for (String beside : new String[] {"A, s, y", "s, A, y"}) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL + "partial let use (s: S, y) = after("
+                    + beside + ", 1)\npartial let call (s: S): S = use(s, B)\n"), beside);
+        }
+    }
+
     /** And it is the lambda that decides it. One whose own body says nothing about its parameter
      * settles nothing, and the parameter is as open as it was. */
     @Test
