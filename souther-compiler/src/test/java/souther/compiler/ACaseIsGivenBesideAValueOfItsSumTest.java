@@ -1,7 +1,6 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
-import souther.compiler.diag.Diagnostic;
 import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
@@ -335,7 +334,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
 
         warned.forEach((rule, codes) -> assertEquals(codes,
                 ACompiledModel.compiles(Compilation.ofSource(model.formatted(rule), "demo"))
-                        .warnings().stream().map(Diagnostic::code).toList(), rule));
+                        .warnings().stream().map(each -> each.diagnostic().code()).toList(), rule));
         assertEquals("E1013", assertThrows(CompileException.class,
                 () -> Compiler.compile(model.formatted("t > A"))).diagnostic().code());
     }
