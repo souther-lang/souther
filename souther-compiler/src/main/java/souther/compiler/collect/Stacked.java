@@ -41,11 +41,6 @@ public final class Stacked<T> {
         return new Stacked<>(next, this, size + 1);
     }
 
-    /** How many were put on. */
-    public int size() {
-        return size;
-    }
-
     /** Every one, the first put on first. */
     public List<T> inOrder() {
         List<T> out = new ArrayList<>(size);

@@ -205,10 +205,6 @@ public final class InputsRowsRanWith {
         return byType.getOrDefault(type, List.of());
     }
 
-    public boolean isEmpty() {
-        return byType.isEmpty();
-    }
-
     @Override
     public boolean equals(Object other) {
         return this == other || (other instanceof InputsRowsRanWith that

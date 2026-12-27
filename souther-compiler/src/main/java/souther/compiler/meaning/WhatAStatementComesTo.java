@@ -187,11 +187,6 @@ final class WhatAStatementComesTo {
             return out;
         }
 
-        /** Whether this asking ran out of steps somewhere. */
-        boolean ranOut() {
-            return left < 0;
-        }
-
         private int joined(Joined how, int one, int other) {
             if (one < 0 || other < 0) {
                 return NOT_WORKED_OUT;
@@ -235,7 +230,6 @@ final class WhatAStatementComesTo {
 
         private boolean aStepIsLeft() {
             if (left <= 0) {
-                left = -1;
                 return false;
             }
             left--;

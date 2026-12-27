@@ -363,12 +363,6 @@ public record BorderAccount(String module, GenerationScope scope,
         };
     }
 
-    /** Whether this account holds an answer at {@code at}, for a caller that has findings from
-     *  beyond what this request asked about. */
-    boolean holds(BorderObligationPoint at) {
-        return resolved.containsKey(at);
-    }
-
     /**
      * What a walk that composed nothing says, as an outcome beside a finding.
      *

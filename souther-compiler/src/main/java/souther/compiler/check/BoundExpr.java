@@ -28,9 +28,4 @@ public record BoundExpr(Hir.Expr expr, BoundValues at) {
                     + (expr == null ? "the expression" : "the environment") + " is missing");
         }
     }
-
-    /** {@code expr} with nothing in force — a root, or an expression no binding stands over. */
-    public static BoundExpr root(Hir.Expr expr) {
-        return new BoundExpr(expr, BoundValues.NONE);
-    }
 }

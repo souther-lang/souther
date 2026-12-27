@@ -55,7 +55,7 @@ class AComparisonIsHeldWhereverItIsWrittenTest {
      *
      * <p>The traversal is this test's and the membership is the catalog's, which is the split the
      * catalog exists for. A list the catalog handed over would be a second answer to keep in step
-     * with {@link ComparisonCatalog#at}, and nothing in the compiler wants one.
+     * with {@link ComparisonCatalog#occurrenceAt}, and nothing in the compiler wants one.
      */
     private static List<Core.Binary> comparisonsIn(Checked checked) {
         ComparisonCatalog catalog = catalogOf(checked);

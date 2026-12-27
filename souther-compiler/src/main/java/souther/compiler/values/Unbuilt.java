@@ -131,10 +131,6 @@ public final class Unbuilt<A> {
         }
     }
 
-    boolean isEmpty() {
-        return aboutARule.isEmpty() && aboutTheAnswer.isEmpty() && widened.isEmpty();
-    }
-
     /** The blocks, for a reader that needs to know which answers widened. */
     Set<Sameness.Block<A>> names() {
         return Collections.unmodifiableSet(new LinkedHashSet<>(widened));

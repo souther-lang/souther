@@ -48,14 +48,6 @@ record UniversalElementFacts(Map<RuleKey, Bounds> byPath) {
 
     private static final UniversalElementFacts NONE = new UniversalElementFacts(Map.of());
 
-    static UniversalElementFacts none() {
-        return NONE;
-    }
-
-    boolean saysNothing() {
-        return byPath.isEmpty();
-    }
-
     /**
      * What holds of every element of {@code container}.
      *

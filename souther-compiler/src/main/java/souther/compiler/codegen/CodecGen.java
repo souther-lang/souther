@@ -1017,10 +1017,6 @@ final class CodecGen {
         return isMapInputOf(def);
     }
 
-    boolean isMapInput(Hir.Name typeName) {
-        return isMapInput(Backend.names(typeName));
-    }
-
     boolean isMapInput(TypeSymbol type) {
         return isMapInputOf(symbols.declaredNode(type));
     }

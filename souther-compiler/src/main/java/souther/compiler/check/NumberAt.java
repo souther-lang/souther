@@ -109,20 +109,6 @@ public record NumberAt<P>(P position, NumberAt.OfWhatNumber of) {
         return new NumberAt<>(position, new OfWhatNumber.OfTheWholeUnitsOf(operation));
     }
 
-    /** How many of the values standing at {@code position}, in every container it stands inside,
-     *  are what the value under consideration is. */
-    public static <P> NumberAt<P> occurrencesOf(P position) {
-        return new NumberAt<>(position, OfWhatNumber.OCCURRENCES_IN_EVERY_CONTAINER);
-    }
-
-    /** The {@code extreme} of what the elements of the container {@code position} stands inside
-     *  hold there, among those holding at {@code key} what the element under consideration holds
-     *  there. */
-    public static <P> NumberAt<P> extremeOf(P position, Extreme extreme,
-                                            List<String> key) {
-        return new NumberAt<>(position, new OfWhatNumber.OfTheExtremeOfItsKey(extreme, key));
-    }
-
     /**
      * The same number with the place spelled {@code position}.
      *
@@ -284,11 +270,6 @@ public record NumberAt<P>(P position, NumberAt.OfWhatNumber of) {
             public OfTheExtremeOfItsKey {
                 Objects.requireNonNull(extreme, "this one names the end taken");
                 key = List.copyOf(key);
-            }
-
-            /** The end of the values themselves. */
-            public OfTheExtremeOfItsKey(Extreme extreme, List<String> key) {
-                this(extreme, key, null);
             }
 
             /** This number of what stands at the place spelled {@code position}, in the words a

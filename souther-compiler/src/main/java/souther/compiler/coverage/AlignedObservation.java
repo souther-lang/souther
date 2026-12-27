@@ -97,11 +97,6 @@ public final class AlignedObservation {
         this.walks.forEach(each -> requireOurs(each.numbering(), each));
     }
 
-    /** What this run is read under, which is what a place put to it has to be a place of. */
-    public NumberingIdentity numbering() {
-        return numbering;
-    }
-
     /** The arms the run was recorded at, as places of this numbering. */
     public Set<ArmProbe> arms() {
         return arms;

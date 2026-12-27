@@ -235,11 +235,6 @@ public final class ComparisonCatalog {
                 ? Optional.of(binary.occurrence()) : Optional.empty();
     }
 
-    /** The same, together with what was recognised there and where it is written. */
-    public Optional<Catalogued> at(Core node) {
-        return occurrenceAt(node).map(byOccurrence::get);
-    }
-
     /** Every comparison the module holds, in the order the bodies were walked. Kept to this
      *  package: what a reader outside asks is about one comparison it was handed, and a list to
      *  walk is how a reader comes to have its own idea of which comparisons there are. */

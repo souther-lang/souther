@@ -102,22 +102,14 @@ public final class GrowingFold {
     private GrowingFold() {}
 
     /**
-     * {@code body} with every growing fold in it rewritten, innermost first — so a {@code map} over
-     * a {@code filter} builds both, and the two builds are then joined into one.
+     * {@code body} with every growing fold in it a build, and no two of them joined: each walk the
+     * source wrote is a loop of its own, with the step and the list it was written with.
      *
      * <p>{@code walk} is the operation a fold is, which the library publishes and names
      * ({@code Stdlib#theWalk}). Handed over rather than written down here: the alias is the
      * library's, and a pass that spelled it out would be deciding what the library calls its own
      * walk. What the step does with the map it grows is asked of the kernels the calls carry, so
      * nothing else here has a name in it.
-     */
-    public static Core rewrite(Core body, TheWalk walk) {
-        return rewrite(body, walk, true, true);
-    }
-
-    /**
-     * {@code body} with every growing fold in it a build, and no two of them joined: each walk the
-     * source wrote is a loop of its own, with the step and the list it was written with.
      *
      * <p>What an analysis reads and what the classes that record a run are emitted from. A rewrite
      * of a walk is a rewrite of the walk an author wrote, and a loop that is two of them is neither

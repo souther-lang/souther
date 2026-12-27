@@ -42,13 +42,6 @@ public record Expansion<T>(T value, SequencedSet<souther.compiler.types.ReachNam
                           SequencedSet<CopyTarget> copied, ElementProvenance provenance,
                           souther.compiler.coverage.SuppliedRules supplied) {
 
-    /** The same, of an expansion nothing needs what the calls inside it were handed or what it
-     *  copied. */
-    public Expansion(T value, SequencedSet<souther.compiler.types.ReachName.Declaration> standing) {
-        this(value, standing, new LinkedHashSet<>(), ElementProvenance.NONE,
-                souther.compiler.coverage.SuppliedRules.NONE);
-    }
-
     public Expansion {
         standing = Collections.unmodifiableSequencedSet(new LinkedHashSet<>(standing));
         copied = Collections.unmodifiableSequencedSet(new LinkedHashSet<>(copied));

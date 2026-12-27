@@ -263,24 +263,6 @@ public record QuantityArrangement(List<Parting> partings, List<Run> runs, List<R
     }
 
     /**
-     * The run just above {@code seam}, or null where the rules leave none there.
-     *
-     * <p>What the {@code IN} point of a border on the upper side asks for. Null is a run the rules
-     * leave nothing in, which is a point nobody is owed a row at rather than one nothing has got
-     * to.
-     */
-    public Run above(Parting parting) {
-        return runs.stream().filter(each -> is(each.values().lower().seam(), parting)).findFirst()
-                .orElse(null);
-    }
-
-    /** The run just below it, on the same reading. */
-    public Run below(Parting parting) {
-        return runs.stream().filter(each -> is(each.values().upper().seam(), parting)).findFirst()
-                .orElse(null);
-    }
-
-    /**
      * The run on one side of a line, given every place that line parts the values.
      *
      * <p>Asked with the side and never with a place picked out of the list. How many places a line

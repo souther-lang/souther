@@ -418,11 +418,6 @@ public sealed interface About {
         public BorderObligationPointAssessment obligation() {
             return owed.debt();
         }
-
-        /** The same, under the name the declarations' readers know it by. */
-        public BorderObligationPointAssessment debt() {
-            return owed.debt();
-        }
     }
 
     /**

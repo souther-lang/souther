@@ -74,17 +74,6 @@ public final class LinesWhereTheyFall {
             blocked = List.copyOf(blocked);
             between = List.copyOf(between);
         }
-
-        /** The lines, for a reader that wants only those. Read off the one list and not kept
-         *  beside it. */
-        public List<Threshold> thresholds() {
-            return RuleEvidence.linesIn(evidence);
-        }
-
-        /** The values singled out, likewise. */
-        public List<GuardThresholds.Guards.Singled> singled() {
-            return RuleEvidence.pointsIn(evidence);
-        }
     }
 
     /**

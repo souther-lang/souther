@@ -191,9 +191,4 @@ public final class BoundaryDerivation {
         }
         return out;
     }
-
-    /** The lines this behavior is measured at, empty where the measure has none to show. */
-    public static List<BorderAssessment> at(Measure<List<BorderAssessment>> measurement) {
-        return measurement.made().orElseGet(List::of);
-    }
 }

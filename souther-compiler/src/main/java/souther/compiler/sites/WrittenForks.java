@@ -43,11 +43,6 @@ public final class WrittenForks {
         return origin == null ? null : byOrigin.get(origin);
     }
 
-    /** How many were found, which is what says a walk reached a module at all. */
-    public int count() {
-        return byOrigin.size();
-    }
-
     @Override
     public boolean equals(Object other) {
         return other instanceof WrittenForks written && byOrigin.equals(written.byOrigin);

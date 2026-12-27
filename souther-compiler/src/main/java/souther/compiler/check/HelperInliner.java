@@ -717,7 +717,7 @@ public final class HelperInliner {
      *
      * <p>What a call reaches from here is not in it. A helper left standing has a body of its own
      * that may reach further recursions, and following that is the call graph's to answer
-     * ({@link HelperGraph#reachedFrom}) rather than something to re-walk here.
+     * ({@link HelperGraph}) rather than something to re-walk here.
      */
     public java.util.SequencedSet<ReachName.Declaration> leftStanding() {
         return java.util.Collections.unmodifiableSequencedSet(leftStanding);
@@ -960,8 +960,8 @@ public final class HelperInliner {
 
     /** The declaration reached by {@code name} across the prelude and the module's own helpers, or
      * null where the name reaches none. For a reader walking a set of names this pass answered with —
-     * the recursive helpers, say. A reader holding a call asks {@link #applied} instead, because what
-     * a call applies is not decided by how it is spelled. */
+     * the recursive helpers, say. Not for a reader holding a call, because what a call applies is not
+     * decided by how it is spelled. */
     public Hir.FnDef helper(ReachName.Declaration reference) {
         return table.reached(reference);
     }
@@ -971,11 +971,6 @@ public final class HelperInliner {
      *  statement of what an entry says. */
     public souther.compiler.ast.DefinitionName heldAt(ReachName.Declaration reference) {
         return table.heldAt(reference);
-    }
-
-    /** The body {@code call} applies, or null where it applies something no body stands behind. */
-    public Hir.FnDef applied(Hir.Apply call) {
-        return appliedHelper(call);
     }
 
     /**
@@ -1574,13 +1569,6 @@ public final class HelperInliner {
      * is taken where it is made rather than worked out again from the tree
      * ({@link CallsLeftStanding}).
      */
-    Expansion<Hir.Expr> expanding(Hir.Expr e, BindingOwner into) {
-        return expanding(() -> inline(e, into));
-    }
-
-    /** As {@link #expanding(Hir.Expr, BindingOwner)}, for an expression that is the whole of the
-     * region {@code root}, with each value it names materialised once per region
-     * ({@link #inline(Hir.Expr, BindingOwner, MaterialisationSite)}). */
     Expansion<Hir.Expr> expanding(Hir.Expr e, BindingOwner into, MaterialisationSite root) {
         return expanding(() -> inline(e, into, root));
     }

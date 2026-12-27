@@ -1126,11 +1126,6 @@ public sealed interface ItemAssessment {
         };
     }
 
-    /** Whether a row is owed here at all, and so whether the three answers beside it exist. */
-    default boolean owed() {
-        return this instanceof Owed;
-    }
-
     /**
      * Whether this is a row an author is owed: the point was measured and missed, and something has
      * shown a row can be written there.

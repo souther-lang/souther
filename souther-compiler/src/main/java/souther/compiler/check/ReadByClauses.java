@@ -216,16 +216,12 @@ record ReadByClauses(Confinement.Worked<FactSubject> confinement,
     }
 
     /**
-     * The positions some reading took the whole of this clause in at.
+     * The positions either of these two readings took the whole of what it read in at.
      *
      * <p>Some, and not both: the two languages are short of different things, and a bound one of
      * them has no word for is read whole by the other. What neither took in is what is left
      * standing.
      */
-    Set<FactSubject> adopted() {
-        return adopted(byValues, byOrder);
-    }
-
     static Set<FactSubject> adopted(Adoption<FactSubject, ReadingLanguage.Values> byValues,
                                     Adoption<FactSubject, ReadingLanguage.Order> byOrder) {
         Set<FactSubject> out = new LinkedHashSet<>();

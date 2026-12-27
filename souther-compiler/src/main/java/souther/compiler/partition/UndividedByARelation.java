@@ -2436,19 +2436,6 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
         return range != null && range.liesWithin(operation.least(), operation.greatest());
     }
 
-    /** The places shown undivided over what the declarations leave. */
-    Set<FilingCoordinate> undivided(InputReading read, ComparisonWitnesses.AtAComparison witnesses) {
-        return undividedWhereRowsArrive(read, List.of(), witnesses);
-    }
-
-    /** The places shown undivided over the rows that arrive along {@code ways}
-     *  ({@link #leftWhereRowsArrive}). */
-    Set<FilingCoordinate> undividedWhereRowsArrive(InputReading read,
-                                                   List<Reachability.Reaching> ways,
-                                                   ComparisonWitnesses.AtAComparison witnesses) {
-        return leftWhereRowsArrive(read, ways, witnesses).undivided();
-    }
-
     /**
      * What the declarations leave each side, which no way changes, and the order each side's
      * values are counted on, which says where its type ends.
@@ -3795,14 +3782,10 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
 
     /**
      * Every place of the input this relation is read off: what the places it holds against each
-     * other are read off, and every place each side is ({@link #placesItIsReadOff}) — or empty
+     * other are read off, and every place each side is ({@link #placesItIsReadOff}) — or null
      * where some side is read off places this cannot name, as what an operation answered of
      * something unnamed is.
      */
-    Optional<Set<TermPath>> placesRead() {
-        return Optional.ofNullable(positionsRead());
-    }
-
     private Set<TermPath> positionsRead() {
         Set<TermPath> out = new LinkedHashSet<>(placesReadOff(amongThemselves));
         for (Side each : sides) {
@@ -3960,11 +3943,6 @@ record UndividedByARelation(List<Side> sides, ExactRatio constant, Rel relation,
                TermPath elementsOf) {
             this(positions, whatStands, relation, elementsOf, null, PartsLeftAlone.NONE, null,
                     null);
-        }
-
-        OnAWay(Set<TermPath> positions, boolean whatStands, TakenConstraint relation,
-               TermPath elementsOf, RowDemand.AnElementMeets bySome, PartsLeftAlone leavesAlone) {
-            this(positions, whatStands, relation, elementsOf, bySome, leavesAlone, null, null);
         }
 
         OnAWay leavingAlone(PartsLeftAlone parts) {

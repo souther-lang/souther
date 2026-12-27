@@ -17,10 +17,9 @@ import java.util.Set;
  * takes is the second, and the rest is the third. Held as collections whose emptiness meant one or
  * the other, what an absence said would be whichever reader was reading it.
  *
- * <p>The two operations a reader needs are here and nowhere else. Two conditions on one way hold
- * together ({@link #and}), and two ways to one place are either of them ({@link #or}) — so the rows
- * an obligation is about over several occurrences of it, or several readings, are the union, and a
- * row that escapes by any one of them is a row of the obligation.
+ * <p>Two ways to one place are either of them ({@link #or}), so the rows an obligation is about over
+ * several occurrences of it, or several readings, are the union, and a row that escapes by any one
+ * of them is a row of the obligation.
  *
  * <p>Which direction a region is drawn in is its maker's to say. The rows an obligation asks for are
  * drawn wide, so that a row it asks for is in the region whatever the region could not read; the
@@ -76,25 +75,6 @@ public sealed interface RowRegion {
             classes = Collections.unmodifiableMap(copied);
         }
 
-        /** The rows in both, or null where one position is left nothing by the two. */
-        Cell and(Cell other) {
-            Map<AxisId, Set<String>> both = new HashMap<>(classes);
-            for (Map.Entry<AxisId, Set<String>> each : other.classes.entrySet()) {
-                Set<String> here = both.get(each.getKey());
-                if (here == null) {
-                    both.put(each.getKey(), each.getValue());
-                    continue;
-                }
-                Set<String> left = new HashSet<>(here);
-                left.retainAll(each.getValue());
-                if (left.isEmpty()) {
-                    return null;
-                }
-                both.put(each.getKey(), left);
-            }
-            return new Cell(both);
-        }
-
         /**
          * The classes {@code cell} leaves the positions of {@code axes} it narrows.
          *
@@ -133,30 +113,6 @@ public sealed interface RowRegion {
             }
         }
         return new Cells(cells);
-    }
-
-    /** The rows in both. */
-    default RowRegion and(RowRegion other) {
-        return switch (this) {
-            case None _ -> NONE;
-            case All _ -> other;
-            case Cells(var mine) -> switch (other) {
-                case None _ -> NONE;
-                case All _ -> this;
-                case Cells(var theirs) -> {
-                    List<Cell> both = new ArrayList<>();
-                    for (Cell one : mine) {
-                        for (Cell another : theirs) {
-                            Cell met = one.and(another);
-                            if (met != null) {
-                                both.add(met);
-                            }
-                        }
-                    }
-                    yield of(both);
-                }
-            };
-        };
     }
 
     /** The rows in either. */

@@ -559,15 +559,8 @@ public final class CoverageSites {
      *           can pick the wrong half of.
      */
     public record GuardRef(String behavior, SourceConstructOrigin origin, DecidedBy decided,
-                           java.util.Optional<ArmProbe> whereThen,
-                           java.util.Optional<ArmProbe> whereElse, SourcePos at) {
-
-        /** The fork this is one occurrence of. Two calls of one helper give two of these, and a line
-         * drawn on the condition is one line however many of them there are. */
-        public Obligation fork() {
-            return new Obligation(behavior, origin, 0, decided);
-        }
-    }
+                           Optional<ArmProbe> whereThen,
+                           Optional<ArmProbe> whereElse, SourcePos at) {}
 
     /**
      * Every site of a module, and how to find the ones belonging to a node.

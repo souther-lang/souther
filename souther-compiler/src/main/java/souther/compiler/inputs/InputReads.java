@@ -723,11 +723,6 @@ public final class InputReads {
         return names.order().leftToTheRows();
     }
 
-    /** How many readings of one condition reading it here is one of ({@link Applied#readings}). */
-    public long readings() {
-        return applied.readings();
-    }
-
     /**
      * How far each operation handing {@code block}'s parameters the elements of a container goes
      * applying it: one for a parameter handed one container's elements, one for each container a

@@ -1297,10 +1297,6 @@ public sealed interface RowDemand {
             Objects.requireNonNull(composedAs, "a statement composed for, or none");
         }
 
-        public ForTheRun(Proposition statement, NoComposer why, List<WhyUnread> past) {
-            this(statement, why, past, Optional.empty(), Optional.empty());
-        }
-
         public ForTheRun(Proposition statement, NoComposer why, List<WhyUnread> past,
                          Optional<PartedString> partedStrings) {
             this(statement, why, past, partedStrings, Optional.empty());

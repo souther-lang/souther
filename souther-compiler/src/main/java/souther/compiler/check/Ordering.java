@@ -78,8 +78,9 @@ public sealed interface Ordering {
 
     /**
      * A single-value newtype, which is two orders depending on what is on the stack: itself as the
-     * JVM holds it, and {@code inner} once it has been opened to the value it wraps. Use
-     * {@link #asHeld()} and {@link #opened()} rather than reading this apart.
+     * JVM holds it, and {@code inner} once it has been opened to the value it wraps. Ask
+     * {@link #held} for the first and {@link #opened()} for the second rather than reading this
+     * apart.
      *
      * <p>Never nested. The order inside is read off the spine's terminal, and reading a terminal
      * takes no name off, so {@code Manager = Level = Int} is one {@code Wrapped(Longs)} and not two.
@@ -209,13 +210,6 @@ public sealed interface Ordering {
             case RATIONAL -> new Natural(p);
             case BOOL -> null;
         };
-    }
-
-    /** How a value still held as the type it was asked of is ordered: a newtype by the {@code
-     *  compareTo} its own class carries, everything else by itself. What the sort family reads,
-     *  since it hands the value to the runtime as it stands. */
-    default Ordering asHeld() {
-        return this instanceof Wrapped ? new Natural(basis()) : this;
     }
 
     /** How a value is ordered once the newtype spine has been opened to its terminal value. What the

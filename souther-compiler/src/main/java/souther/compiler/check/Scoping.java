@@ -434,19 +434,9 @@ public final class Scoping {
             refused = List.copyOf(refused);
         }
 
-        /** The module being scoped. */
-        public String module() {
-            return meanings.module();
-        }
-
         /** What each type spelling written here denotes. */
         public Map<String, Denotation> denotations() {
             return meanings.denotations();
-        }
-
-        /** What each {@code import ... as} alias reaches. */
-        public Map<String, String> aliases() {
-            return meanings.aliases();
         }
 
         /** What this module can name in the value namespace, on its own. What a reader wanting to
@@ -797,7 +787,7 @@ public final class Scoping {
      * <p>Not what a qualifier means here. An alias two lines both take is refused and the first
      * keeps it; this reads every line and the last one wins, so the two answer differently for
      * exactly the module an author was told about. What a qualifier names is
-     * {@link Scoped#aliases()}, which is what the refusal was applied to.
+     * {@link Meanings#aliases()}, which is what the refusal was applied to.
      *
      * <p>Here for finding which modules a module reaches, which is a different question and wants
      * the wider answer: a line that was refused still names a module this one depends on, and a

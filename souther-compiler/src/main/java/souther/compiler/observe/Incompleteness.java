@@ -301,11 +301,6 @@ public record Incompleteness(Code code, Target target, Optional<Citation> at,
         }
     }
 
-    /** What happened, with the figure it stopped at where one did. */
-    public Cause cause() {
-        return new Cause(code, figure);
-    }
-
     /** Which kind of thing {@link #subject} identifies. Derived, so it cannot disagree with it. */
     public Scope scope() {
         return target.scope();
@@ -314,16 +309,6 @@ public record Incompleteness(Code code, Target target, Optional<Citation> at,
     /** What it happened to, as an identity: what a build reads and what two reasons are compared on. */
     public String subject() {
         return target.subject();
-    }
-
-    /** The same, as a person is shown it — a source under the name {@code rendering} gives it. */
-    public String shown(SourceRendering rendering) {
-        return target.shown(rendering);
-    }
-
-    /** The source this is about, where what it names is one. Empty otherwise. */
-    public Optional<SourceId> sourceIdentity() {
-        return target.sourceIdentity();
     }
 
     /** What a whole source left unmeasured, taking the identity as one rather than as its

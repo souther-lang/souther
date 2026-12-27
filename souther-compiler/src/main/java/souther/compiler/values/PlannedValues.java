@@ -95,8 +95,14 @@ public sealed interface PlannedValues<A> {
             return parts.perPosition();
         }
 
-        /** What the rules of the model could not say, and what stopped this reading saying it. */
-        @Override
+        /**
+         * What the rules of the model could not say, and what stopped this reading saying it.
+         *
+         * <p>Bookkeeping about the rules and not about the values, so it is here rather than on the
+         * other side of {@link #resolve}: a caller answering for which rule stopped where is asking
+         * about what was read, and that is known as soon as it is read. What resolve adds is the one
+         * reason that is about the answer and not about a rule.
+         */
         public Standing<A> standing() {
             return parts.standing();
         }
@@ -366,20 +372,6 @@ public sealed interface PlannedValues<A> {
     }
 
     /**
-     * What a rule left standing at each position, and what stopped this reading taking it in.
-     *
-     * <p>Bookkeeping about the rules and not about the values, so it is here rather than on the
-     * other side of {@link #resolve}: a caller answering for which rule stopped where is asking
-     * about what was read, and that is known as soon as it is read. What resolve adds is the one
-     * reason that is about the answer and not about a rule.
-     */
-    default Standing<A> standing() {
-        return switch (this) {
-            case Settled<A> it -> it.standing();
-        };
-    }
-
-    /**
      * Whether nothing is admitted, taking in what {@code by} has already worked out as well.
      *
      * <p>{@link #emptiness} answers off the descriptions alone, and a language is a description of
@@ -481,11 +473,6 @@ public sealed interface PlannedValues<A> {
         return switch (of) {
             case Settled<A> it -> adopted(it);
         };
-    }
-
-    /** Whether nothing satisfies these rules, so far as that is settled. */
-    default boolean isBottom() {
-        return emptiness().isEmpty();
     }
 
     /** The same blocks as the positions they are made of, which is the coordinate a reading with

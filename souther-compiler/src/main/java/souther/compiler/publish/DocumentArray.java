@@ -36,11 +36,6 @@ public final class DocumentArray {
         return new DocumentArray(node, schemaPath);
     }
 
-    /** Where the schema declares this part. */
-    public String schemaPath() {
-        return schemaPath;
-    }
-
     /** A row of it, which the schema declares under {@code items}. */
     public DocumentItem addObject() {
         return DocumentItem.at(node.addObject(), schemaPath + "/items");

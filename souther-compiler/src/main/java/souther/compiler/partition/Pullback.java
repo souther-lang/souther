@@ -1073,13 +1073,6 @@ final class Pullback {
         return lawComparison(call, same, applied, reads, read);
     }
 
-    /** The arithmetic {@code comparison} is read through, read when it is first asked. */
-    static Supplier<AffineReading.OfAComparison> arithmeticOf(StatedComparison comparison,
-                                                              InputReads reads,
-                                                              InputReading read) {
-        return new Once<>(() -> AffineReading.read(comparison, reads, read));
-    }
-
     /**
      * What the binding at the root of {@code container}, a place of the input read through its
      * fields, is owned by — or null where it stands on no binding, which is no place a name for

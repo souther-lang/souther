@@ -868,17 +868,6 @@ sealed interface Confinement<A> {
             return new Worked<>(values.resolve(by), ordered, derived, carriers, shown);
         }
 
-        /**
-         * What the rules leave the numbers this value's operations answer.
-         *
-         * <p>Handed out for a reader looking for where a line falls, and for nothing else. What it
-         * says is where the outermost ends are; that a number takes every value between them is
-         * not something it was ever asked.
-         */
-        BoundaryState derived() {
-            return derived;
-        }
-
         @Override
         public String toString() {
             return values + " within " + ordered;
@@ -924,8 +913,13 @@ sealed interface Confinement<A> {
             return made.values();
         }
 
-        /** What the rules leave the numbers this value's operations answer — see
-         *  {@link Planned#derived()}. */
+        /**
+         * What the rules leave the numbers this value's operations answer.
+         *
+         * <p>Handed out for a reader looking for where a line falls, and for nothing else. What it
+         * says is where the outermost ends are; that a number takes every value between them is
+         * not something it was ever asked.
+         */
         BoundaryState derived() {
             return derived;
         }
@@ -1108,11 +1102,6 @@ sealed interface Confinement<A> {
         /** The positions the order leaves no value at. */
         Set<A> holdingNothing() {
             return ordered.holdingNothing();
-        }
-
-        /** Which values may stand at one position. */
-        ValueSet at(A position) {
-            return values.at(position);
         }
 
         /**

@@ -354,11 +354,6 @@ final class ValueRendering {
     }
 
     /** What came out is, named as the language names it, at the position that says what it is. */
-    String typeShown(ObservedValue v, Type position) {
-        return typeShown(v, Position.at(position));
-    }
-
-    /** The same, where what reads the value is a place rather than a written type. */
     String typeShown(ObservedValue v, Position position) {
         if (v instanceof ObservedValue.Sequence) {
             return position.opened() instanceof Position.At(Type type) && type instanceof Type.SetOf

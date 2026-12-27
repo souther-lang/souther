@@ -5,6 +5,7 @@ import souther.compiler.coverage.ControlClaim;
 import souther.compiler.coverage.AlignedObservation;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * One combination of a group, as the classes a row filling it may sit in and as what a row that
@@ -149,10 +150,10 @@ public record CellSelection(InteractionCells.Cell cell, List<ControlClaim> claim
      * A caller holding one half cannot reach for it, which is what stops the reading that composed
      * a row from being read back as evidence for itself.
      */
-    public java.util.Optional<CertifiedWitness> certifying(int[] where, AlignedObservation seen) {
+    public Optional<CertifiedWitness> certifying(int[] where, AlignedObservation seen) {
         return cell.holds(where) && certifiedBy(seen)
-                ? java.util.Optional.of(new CertifiedWitness(this, where, seen))
-                : java.util.Optional.empty();
+                ? Optional.of(new CertifiedWitness(this, seen))
+                : Optional.empty();
     }
 
     /**
@@ -166,23 +167,16 @@ public record CellSelection(InteractionCells.Cell cell, List<ControlClaim> claim
     public static final class CertifiedWitness {
 
         private final CellSelection of;
-        private final int[] where;
         private final AlignedObservation seen;
 
-        private CertifiedWitness(CellSelection of, int[] where, AlignedObservation seen) {
+        private CertifiedWitness(CellSelection of, AlignedObservation seen) {
             this.of = of;
-            this.where = where.clone();
             this.seen = seen;
         }
 
         /** Which combination this fills. */
         public CellSelection of() {
             return of;
-        }
-
-        /** Which class of each position the row sits at. */
-        public int[] where() {
-            return where.clone();
         }
 
         /** What the run was seen doing, which is what other combinations are asked of in turn. */

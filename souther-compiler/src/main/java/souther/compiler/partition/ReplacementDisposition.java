@@ -9,7 +9,6 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * What a search for a row that tells a rewrite of the body from the body came to.
@@ -54,11 +53,6 @@ public sealed interface ReplacementDisposition {
         /** A search that ended one way that no figure stopped. */
         public NoneFound(Ended one) {
             this(Map.of(one, Met.AT_NO_FIGURE));
-        }
-
-        /** The ways it ended, without how. */
-        public Set<Ended> ways() {
-            return ended.keySet();
         }
     }
 

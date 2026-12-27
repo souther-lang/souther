@@ -817,17 +817,9 @@ public final class WhatARelationLeavesUndivided {
      * the value undivided. A value at which the others leave the form only nought has no row, and
      * nothing is shown.
      *
-     * @param relation an order: an equality kept off its own line holds nothing
+     * @param relation   an order: an equality kept off its own line holds nothing
+     * @param operations the operations the rows work out ({@link IntSum})
      */
-    public static <P> Leaves leavesOffItsLine(List<Term<P>> terms, int at, ExactRatio constant,
-                                              Rel relation, BiPredicate<P, P> overlap,
-                                              Independence independent, Granularity granularity,
-                                              BigInteger greatest, List<JointSupport> supports) {
-        return leavesOffItsLine(terms, at, constant, relation, overlap, independent, granularity,
-                greatest, supports, Operations.NONE);
-    }
-
-    /** The same, with the operations the rows work out ({@link IntSum}). */
     public static <P> Leaves leavesOffItsLine(List<Term<P>> terms, int at, ExactRatio constant,
                                               Rel relation, BiPredicate<P, P> overlap,
                                               Independence independent, Granularity granularity,

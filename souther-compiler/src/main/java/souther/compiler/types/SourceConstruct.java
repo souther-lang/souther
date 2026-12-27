@@ -100,25 +100,5 @@ public enum SourceConstruct {
      * coverage obligation — which is the thing that origin exists not to be. Named here so that a
      * switch needing a construct the author wrote has somewhere to refuse it.
      */
-    NOT_WRITTEN;
-
-    /**
-     * What a sentence in the reader's language calls this.
-     *
-     * <p>A key and not a word. The walk that found the construct has no reader, so it has no language
-     * to name one in; what it can say is which construct it was, and the catalog says the rest.
-     *
-     * @throws IllegalStateException where the construct is not one a fork of a body is written as.
-     *                               A {@code match} has arms rather than a line, a comparison is
-     *                               inside a fork rather than being one, and nothing wrote the last
-     */
-    public souther.compiler.diag.Localizable said() {
-        return switch (this) {
-            case IF -> souther.compiler.diag.Localizable.of("construct.if");
-            case GUARD -> souther.compiler.diag.Localizable.of("construct.guard");
-            case COMPREHENSION -> souther.compiler.diag.Localizable.of("construct.comprehension");
-            case MATCH, BINARY, CALL, COLLECTION_LITERAL, NOT_WRITTEN -> throw new IllegalStateException(
-                    "not a fork of a body: " + this);
-        };
-    }
+    NOT_WRITTEN
 }

@@ -51,11 +51,6 @@ public sealed interface ClassDisposition {
                 throw new IllegalArgumentException("a class nothing came of says what happened");
             }
         }
-
-        /** The words the search came back with, which is what a report prints. */
-        public Generator.UnresolvedCombination why() {
-            return came.why();
-        }
     }
 
     /**
@@ -104,11 +99,6 @@ public sealed interface ClassDisposition {
                 if (came == null) {
                     throw new IllegalArgumentException("a class nothing came of says what happened");
                 }
-            }
-
-            /** The words every run came back with, which is what a report prints. */
-            public Generator.UnresolvedCombination why() {
-                return came.why();
             }
         }
 

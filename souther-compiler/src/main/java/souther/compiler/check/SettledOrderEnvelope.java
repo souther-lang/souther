@@ -152,11 +152,6 @@ final class SettledOrderEnvelope {
         return byPosition.get(position);
     }
 
-    /** Whether the rules stopped no position of this declaration anywhere, which is most of them. */
-    boolean isEmpty() {
-        return byPosition.isEmpty();
-    }
-
     @Override
     public String toString() {
         return byPosition.toString();

@@ -116,17 +116,6 @@ public final class StringsHeldAsWritten {
     }
 
     /**
-     * Whether there are none of these.
-     *
-     * <p>Only a non-empty answer is evidence: one of these is a value. A language holding a
-     * string made of code points that are not stable starters may hold a value too, so an empty
-     * answer here does not say that no value exists.
-     */
-    public boolean isEmpty() {
-        return shortestIn(machine) < 0;
-    }
-
-    /**
      * The fewest code points one of the strings of {@code language} held as written has, or -1
      * where it holds none, without making their machine: the language's walked a layer at a time
      * from its start, a step taken where it holds a stable starter, to the first state that

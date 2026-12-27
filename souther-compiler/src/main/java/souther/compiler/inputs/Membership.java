@@ -33,11 +33,6 @@ public sealed interface Membership {
                 throw new IllegalArgumentException("no value to hold, for a reason");
             }
         }
-
-        /** What stopped there being a value, as the word an observation writes for it. */
-        public Incompleteness.Code code() {
-            return cause.code();
-        }
     }
 
     /**

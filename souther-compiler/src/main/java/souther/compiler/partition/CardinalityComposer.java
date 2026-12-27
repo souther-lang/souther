@@ -2134,9 +2134,6 @@ final class CardinalityComposer {
      */
     sealed interface Asked {
 
-        /** Whether {@code value}, as the element {@code row} reads, answers this. */
-        AStatementAtARow.Answer at(Place value, BorderQuantity.Observation row);
-
         /** Whether a container with {@code meeting} elements answering this has as many as this
          *  asks. */
         boolean asMany(int meeting);
@@ -2184,11 +2181,6 @@ final class CardinalityComposer {
         record SoManyMeeting(AStatementAtARow perElement, LevelRegion wanted,
                              Optional<Quantity.TheValue> differentAt, Optional<TermPath> across)
                 implements Asked {
-
-            @Override
-            public AStatementAtARow.Answer at(Place value, BorderQuantity.Observation row) {
-                return perElement.at(row);
-            }
 
             /** Read the way the row's own reading reads the count: of the elements, or of the
              *  different values they hold where that is what is counted. */
@@ -2266,11 +2258,6 @@ final class CardinalityComposer {
                     }
                     case WalkResult.Reached<ObservationAtPoint> _ -> AStatementAtARow.Answer.FAILS;
                 };
-            }
-
-            @Override
-            public AStatementAtARow.Answer at(Place value, BorderQuantity.Observation row) {
-                return ofAnElement(row);
             }
 
             @Override

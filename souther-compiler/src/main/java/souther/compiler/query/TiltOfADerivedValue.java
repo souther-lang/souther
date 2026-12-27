@@ -189,11 +189,6 @@ public record TiltOfADerivedValue(DerivedValue value, SequencedMap<NumericTerm, 
             return new RowsOnABorder(Map.of(), (_, _) -> Optional.empty(), List.of(), false,
                     wentWithout, false);
         }
-
-        /** A border nothing was read against, for no reason it has a word for. */
-        static RowsOnABorder unread() {
-            return unread(WeakeningSet.none());
-        }
     }
 
     /**

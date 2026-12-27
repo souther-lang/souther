@@ -307,13 +307,6 @@ public final class Compiler {
         });
     }
 
-    /** As {@link #analyzed(CompilationSources, ModulePath, List, Adequacy.Asked)}, measuring
-     *  nothing of what the rows cover. */
-    public static Compilation analyzed(CompilationSources sources, ModulePath path,
-                                       List<Located> warningsOut) {
-        return analyzed(sources, path, warningsOut, Adequacy.Asked.NOTHING);
-    }
-
     /** As {@link #analyzed(CompilationSources, ModulePath, List, Adequacy.Asked)}, of one source
      *  handed over as a string, named {@code defaultModuleName} where it writes no header. */
     public static Compilation analyzed(String source, String defaultModuleName,

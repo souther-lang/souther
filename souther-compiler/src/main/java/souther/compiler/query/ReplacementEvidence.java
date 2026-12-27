@@ -362,11 +362,6 @@ public record ReplacementEvidence(Measure<ReplacementEvidence.Summary> measured)
                         ways.stream().map(Way::why).toList());
             }
 
-            /** Never: a rewrite left open was left open for a reason. */
-            public boolean isEmpty() {
-                return ways.isEmpty();
-            }
-
             /** Every figure any way was stopped at, each once, in {@link Figure#inOrder}. */
             public List<Figure> figures() {
                 List<Figure> out = new ArrayList<>();

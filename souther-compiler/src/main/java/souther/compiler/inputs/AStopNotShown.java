@@ -35,8 +35,4 @@ public record AStopNotShown(Optional<String> operation, WhyAStopIsNotShown why,
             throw new IllegalArgumentException(why + " rests on no stop left untold");
         }
     }
-
-    public AStopNotShown(Optional<String> operation, WhyAStopIsNotShown why) {
-        this(operation, why, Optional.empty());
-    }
 }

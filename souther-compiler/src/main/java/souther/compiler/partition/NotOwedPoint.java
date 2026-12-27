@@ -11,7 +11,7 @@ import java.util.Objects;
  * above a type's bound holds values where nothing else stops it, and is empty where a record's
  * clause holds the field at the bound; the point there is owed in the first place and not in the
  * second, and the second is told from the first by where the run stops. Who stopped it there is
- * whose the point is, and is the answer read beside this ({@link LeftOutPoint#attribution}) rather
+ * whose the point is, and is the answer read beside this ({@link LeftOutPoint}) rather
  * than part of it, for the reason it is beside a {@link BorderObligationPoint}: two readings can
  * name the declarations behind one place differently and are still one point.
  *
