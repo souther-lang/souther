@@ -41,7 +41,7 @@ final class OneTypeForABinding {
     private final SumCases sums;
     /** What the uses met so far, in this reading and those before it, say each function takes. It
      *  only widens. */
-    private final Map<BindingId, List<Type>> settled = new HashMap<>();
+    private final Map<BindingId, List<Type>> settled = new LinkedHashMap<>();
     /** What the uses that settled a parameter gave it. What it is settled as does not say which
      *  names were among them. */
     private final Map<Parameter, Set<Type>> gave = new HashMap<>();
@@ -55,8 +55,11 @@ final class OneTypeForABinding {
     private final Map<BindingId, BindingId> named = new HashMap<>();
     /** How each function standing as a value answers, by the binding holding it. */
     private final Map<BindingId, Standing> standing = new LinkedHashMap<>();
-    /** How many readings came to the end of the body. */
-    private int readings;
+    /** What each parameter something was said of was last known as by the end of a reading, in the
+     *  order they came to be known. */
+    private final Map<Parameter, Type> came = new LinkedHashMap<>();
+    /** How the readings of the body come to an end, where they do, by what those parameters are. */
+    private Fillings fillings = Fillings.since(List.of());
     private boolean anyLambda;
     private boolean goingOn;
     /** Whether a function came to take more in this reading, or in the refused one it goes on
@@ -206,8 +209,7 @@ final class OneTypeForABinding {
      * {@code given} there: what that comes to with all that uses gave it before
      * ({@link OneTypeForAVariable}). Where it does not go with those, {@code given}, and nothing is
      * settled by it until what is given after it has them go together; nor by what is itself still
-     * to be known ({@link #known}), nor by a type holding the one it is given as
-     * ({@link #endless}).
+     * to be known ({@link #known}).
      */
     Type given(BindingId binding, int position, Type given) {
         asks(binding);
@@ -241,9 +243,6 @@ final class OneTypeForABinding {
             }
             return given;
         }
-        if (endless(took, now)) {
-            return given;
-        }
         writtenOver.write(gave, parameter, every);
         if (!now.equals(took)) {
             settle(binding, position, now);
@@ -273,22 +272,6 @@ final class OneTypeForABinding {
         }
         takes.set(position, now);
         writtenOver.write(settled, binding, takes);
-    }
-
-    /**
-     * Whether {@code given} takes {@code took} deeper only because the function is given what it
-     * answers: {@code x -> [ x ]} given its own answer takes a list of what it takes, which is no
-     * type. How deep the types of functions not so given are is settled one function at least a
-     * reading, so what deepens after as many readings as there are functions is one of those.
-     */
-    private boolean endless(Type took, Type given) {
-        return readings > settled.size() && known(took) && depth(given) > depth(took);
-    }
-
-    private static int depth(Type type) {
-        int[] deepest = {0};
-        Type.forEachChild(type, held -> deepest[0] = Math.max(deepest[0], depth(held)));
-        return deepest[0] + 1;
     }
 
     /** Whether {@code type} is one: a function whose uses have yet to say what it takes is of a type
@@ -387,9 +370,8 @@ final class OneTypeForABinding {
      * answered.
      */
     boolean toReadAgain(Hir.Expr body) {
-        readings++;
         if (goingOn ? learned : uses.values().stream().anyMatch(this::readAtLess)) {
-            return true;
+            return comesToAnEnd(body);
         }
         for (Use use : uses.values()) {
             List<Type> takes = settled.getOrDefault(use.function(), List.of());
@@ -402,6 +384,45 @@ final class OneTypeForABinding {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether reading {@code body} again comes to an end ({@link Fillings}). A function that is of
+     * no type, being given what it answers inside something more, is refused where it is used. A
+     * body refused before it was used is refused for that.
+     */
+    private boolean comesToAnEnd(Hir.Expr body) {
+        int before = came.size();
+        settled.forEach((function, takes) -> {
+            for (int i = 0; i < takes.size(); i++) {
+                if (known(takes.get(i))) {
+                    came.put(new Parameter(function, i), takes.get(i));
+                }
+            }
+        });
+        List<Type> now = List.copyOf(came.values());
+        if (came.size() > before) {
+            fillings = Fillings.since(now);
+            return true;
+        }
+        if (!fillings.haveNoEnd(now)) {
+            fillings = fillings.and(now);
+            return true;
+        }
+        int goesOn = IntStream.range(0, now.size())
+                .filter(i -> Fillings.fills(fillings.now().get(i), now.get(i)))
+                .findFirst().orElseThrow();
+        BindingId function = List.copyOf(came.keySet()).get(goesOn).function();
+        Use use = uses.values().stream().filter(each -> each.function().equals(function))
+                .findFirst().orElse(null);
+        if (use == null) {
+            return false;
+        }
+        throw CompileException.of(Diagnostic.at(placeOf(use, body))
+                .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
+                        HelperInliner.asWritten(use.name()), Type.show(fillings.now().get(goesOn)),
+                        Type.show(now.get(goesOn))))
+                .build());
     }
 
     private boolean covers(List<Type> takes, List<Type> given) {

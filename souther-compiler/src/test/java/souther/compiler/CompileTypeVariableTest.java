@@ -383,7 +383,7 @@ class CompileTypeVariableTest {
                 declared.formatted("partial ", standing))) {
             for (String given : List.of("x -> (x, A), x -> (s, x)", "x -> (s, x), x -> (x, A)")) {
                 assertDoesNotThrow(() -> compileCore(SEVERAL + callee
-                        + "partial let use (s: S): List<(S, S)> = call(" + given + ", 0)\n"), given);
+                        + "partial let use (s: S) = call(" + given + ", 0)\n"), given);
             }
             for (String given : List.of("x -> (x, s), x -> (x, t)", "x -> (x, t), x -> (x, s)")) {
                 assertEquals("E1816", refused(callee + """
@@ -396,6 +396,63 @@ class CompileTypeVariableTest {
                 assertEquals("E1317", refused(callee + "partial let use (n: Int) = call(" + given
                         + ", 0)\n").diagnostic().code(), "it has no end, and is not passed over");
             }
+        }
+    }
+
+    /** What three functions sharing two open variables answer comes to one type, whichever of them is
+     *  written first and expanded or left standing alike. */
+    @Test
+    void functionsSharingOpenVariablesAreTakenInAnyOrder() {
+        String parameters = "p: ('b, 'c) -> 'a, q: ('b, 'c) -> 'a, r: ('b, 'c) -> 'a";
+        for (String callee : List.of("let call (" + parameters + "): List<'a> = []\n",
+                "partial let call (" + parameters + "): List<'a> = call(p, q, r)\n")) {
+            for (String given : List.of("(x, y) -> (x, s), (x, y) -> (A, y), (x, y) -> (B, x)",
+                    "(x, y) -> (x, s), (x, y) -> (B, x), (x, y) -> (A, y)")) {
+                assertDoesNotThrow(() -> compileCore(SEVERAL + callee
+                        + "partial let use (s: S) = call(" + given + ")\n"), given);
+            }
+        }
+    }
+
+    /** What one variable is may be filled from positions of another, one after the other. That has an
+     *  end where no position is filled from itself, and none where one is by way of the other. */
+    @Test
+    void whatIsFilledFromAnotherVariableHasAnEnd() {
+        String shifts = "p -> { let (x, y, z) = p\n ([y], [z], []) }";
+        assertDoesNotThrow(() -> compileCore("""
+                module souther.gen
+                partial let call (seed: 'a, f: ('a) -> 'a, g: ('a) -> 'b): List<'b> = call(seed, f, g)
+                partial let use (n: Int) = call(([], [], []), %s, p -> { let (x, y, z) = p
+                    x })
+                let applied (seed: 'a, f: ('a) -> 'a): 'a = List.fold((acc, n) -> f(acc), seed, [1])
+                let read (n: Int) = applied(([], [], []), %s)
+                """.formatted(shifts, shifts)));
+        assertEquals("E1317", refused("""
+                partial let call (seed: 'a, f: ('a) -> 'b, g: ('b) -> 'a): List<'b> = call(seed, f, g)
+                partial let use (n: Int) = call([], x -> [x], x -> x)
+                """).diagnostic().code());
+        assertEquals("E1807", refused("""
+                let applied (seed: 'a, f: ('a) -> 'a): 'a = List.fold((acc, n) -> f(acc), seed, [1])
+                let read (n: Int) = applied([], x -> [x])
+                """).diagnostic().code());
+    }
+
+    /** A function answering what it takes inside a list is of no type, whether nothing begins the
+     *  variable or what begins it answers no value. */
+    @Test
+    void aFunctionOfNoTypeIsRefusedWhateverBeginsTheVariable() {
+        for (String use : List.of("""
+                partial let call (f: ('a) -> 'a): List<'a> = call(f)
+                partial let use (n: Int): List<List<Int>> = call(x -> [x])
+                """, """
+                partial let call (p: ('c) -> 'b, q: ('b) -> 'c): List<'b> = call(p, q)
+                partial let use (n: Int) = call(x -> [x], y -> [y])
+                """)) {
+            assertEquals("E1317", refused(use).diagnostic().code(), use);
+        }
+        for (String seed : List.of("unreachable \"x\"", "[unreachable \"x\"]")) {
+            assertEquals("E1806", refused("let use (n: Int) = List.fold((a, x) -> [a], " + seed
+                    + ", [1])\n").diagnostic().code(), seed);
         }
     }
 

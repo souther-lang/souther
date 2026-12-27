@@ -425,6 +425,17 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         assertEquals(rows, said(rows, "", ""));
     }
 
+    /** One that puts what stands at one position inside another takes more at each use, and what it
+     *  takes is a type however many uses that takes to be known. */
+    @Test
+    void aFunctionFillingOnePositionFromAnotherTakesWhatThatComesTo() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        rows.put("{ let g = p -> { let (x, y, z) = p; ([ y ], [ z ], []) }; "
+                + "let (a, b, c) = g(g(g(([], [], [])))); List.length(c) }", List.of());
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
     /** A function chosen between lambdas is used wherever something says what is taken there, and
      *  one used with another number of arguments is refused for that number. */
     @Test

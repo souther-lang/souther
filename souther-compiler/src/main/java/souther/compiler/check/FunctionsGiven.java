@@ -15,6 +15,7 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /**
  * The functions one application is given, read for what they say of its variables once the values
@@ -63,9 +64,15 @@ final class FunctionsGiven {
     private final Set<Position> asked = new HashSet<>();
     /** The ones that have answered. */
     private final Set<Integer> answered = new HashSet<>();
+    /** Every variable they are declared with. */
+    private final List<Type> variables;
+    /** How the readings of them come to an end, where they do, or null where none answered again
+     *  since one last said something for the first time. */
+    private Fillings fillings;
 
-    private FunctionsGiven(List<? extends Given> given, Decisions decisions) {
+    private FunctionsGiven(List<? extends Given> given, List<Type> variables, Decisions decisions) {
         this.given = given;
+        this.variables = variables;
         this.decisions = decisions;
         this.fits = new Fit[given.size()];
         Arrays.fill(fits, Fit.FITS);
@@ -79,10 +86,12 @@ final class FunctionsGiven {
         /** Decides by every one of {@code actual} together, answering how each goes with the rest.
          *  A variable in {@code grown} is one that functions given it answer
          *  ({@link WhatIsSaidOfAVariable#grow}), with what chooses among the sums that take all
-         *  that is said of it. {@code again} is whether every one is said by a function that
-         *  answered before. */
+         *  that is said of it. */
         List<Fit> decide(List<Type> declared, List<Type> actual,
-                         Map<Type, Function<List<Type>, Type>> grown, boolean again);
+                         Map<Type, Function<List<Type>, Type>> grown);
+
+        /** Whether two variables were found to be one. */
+        boolean isOne(Type one, Type other);
 
         /** Has the position the application stands in name {@code variable}, and answers whether that
          *  moved it ({@link WhatIsSaidOfAVariable#named}). */
@@ -164,12 +173,12 @@ final class FunctionsGiven {
         for (Type variable : variables) {
             moved |= decisions.name(variable);
         }
-        FunctionsGiven deciding = new FunctionsGiven(given, decisions);
+        FunctionsGiven deciding = new FunctionsGiven(given, List.copyOf(variables), decisions);
         List<Fit> fits = deciding.decide();
         if (moved && !deciding.holds()) {
             unnamed.run();
             decisions.nameNothing();
-            deciding = new FunctionsGiven(given, decisions);
+            deciding = new FunctionsGiven(given, List.copyOf(variables), decisions);
             fits = deciding.decide();
         }
         deciding.said.values().forEach(Runnable::run);
@@ -266,8 +275,7 @@ final class FunctionsGiven {
             Type at = decisions.at(variable);
             Type sum = sumOf(variable, decisions.enclosing().of(at));
             if (sum != null) {
-                decisions.decide(List.of(variable), List.of(sum), Map.of(variable, _ -> null),
-                        true);
+                decisions.decide(List.of(variable), List.of(sum), Map.of(variable, _ -> null));
                 moved |= !at.equals(decisions.at(variable));
             }
         }
@@ -290,7 +298,8 @@ final class FunctionsGiven {
             boolean answered = true;
             for (int i = 0; read && i < given.size(); i++) {
                 Type.FnOf declared = given.get(i).declared();
-                if (declared.params().stream().noneMatch(p -> Type.mentions(p, variable::equals))) {
+                if (declared.params().stream().noneMatch(p ->
+                        Type.mentions(p, each -> decisions.isOne(each, variable)))) {
                     continue;
                 }
                 Type.FnOf takes = (Type.FnOf) decisions.at(written(declared, variable, sum));
@@ -302,7 +311,8 @@ final class FunctionsGiven {
                     own = null;
                 }
                 read = own instanceof Type.FnOf;
-                answered &= own instanceof Type.FnOf is && (!declared.result().equals(variable)
+                answered &= own instanceof Type.FnOf is
+                        && (!decisions.isOne(declared.result(), variable)
                         || decisions.enclosing().takes(sum, is.result()));
             }
             untried.run();
@@ -316,9 +326,9 @@ final class FunctionsGiven {
         return decisions.enclosing().narrowest(answers.isEmpty() ? reads : answers);
     }
 
-    /** {@code type} with {@code as} written for {@code variable}. */
-    private static Type written(Type type, Type variable, Type as) {
-        return type.equals(variable) ? as
+    /** {@code type} with {@code as} written for {@code variable} and for each that is one with it. */
+    private Type written(Type type, Type variable, Type as) {
+        return decisions.isOne(type, variable) ? as
                 : Type.mapChildren(type, child -> written(child, variable, as));
     }
 
@@ -347,8 +357,7 @@ final class FunctionsGiven {
      * not read taking that last. What a variable is moves as functions are read, and what one read
      * before that answered is of what the variable was.
      *
-     * <p>There is an end to that, since a variable moves only so often
-     * ({@link WhatIsSaidOfAVariable}).
+     * <p>There is an end to that ({@link Fillings}).
      */
     private void read(Round round, int i, Type.FnOf takes) {
         if (given.get(i).own() != null || (readTaking.get(i) instanceof Type.FnOf before
@@ -373,6 +382,11 @@ final class FunctionsGiven {
         } else if (Type.ofOneShape(declared, read)) {
             round.answers(i, read);
         }
+    }
+
+    /** What each variable is, what is open being {@link Type#NOTHING}. */
+    private List<Type> variablesNow() {
+        return variables.stream().map(decisions::settled).toList();
     }
 
     /** What the {@code i}th is declared as, where all it takes is settled, and null otherwise. */
@@ -506,10 +520,34 @@ final class FunctionsGiven {
                     Type.BOOL), Type.fn(List.of(type), Type.BOOL));
         }
 
-        /** Decides, writing each function's fit, and answers whether all of it goes together. */
+        /** Decides, writing each function's fit, and answers whether all of it goes together. What
+         *  functions say again without end is not gone by, and one that has it go on is written as
+         *  going with nothing. */
         private boolean decide() {
+            if (!again) {
+                fillings = null;
+                return together(decisions.decide(declared, actual, grown));
+            }
+            Fillings so = fillings == null ? Fillings.since(variablesNow()) : fillings;
+            List<Type> before = declared.stream().map(decisions::settled).toList();
+            Runnable undecided = decisions.mark();
+            List<Fit> said = decisions.decide(declared, actual, grown);
+            List<Type> now = variablesNow();
+            if (!so.haveNoEnd(now)) {
+                fillings = so.and(now);
+                return together(said);
+            }
+            int goesOn = IntStream.range(0, declared.size()).filter(i -> Fillings.fills(
+                    before.get(i), decisions.settled(declared.get(i)))).findFirst().orElse(0);
+            undecided.run();
+            fits[of.get(goesOn)] = new Fit.Disagrees(before.get(goesOn), actual.get(goesOn));
+            return false;
+        }
+
+        /** Whether all that was {@code said} goes together, writing for each function where it does
+         *  not. */
+        private boolean together(List<Fit> said) {
             boolean together = true;
-            List<Fit> said = decisions.decide(declared, actual, grown, again);
             for (int i = 0; i < said.size(); i++) {
                 if (said.get(i) instanceof Fit.Disagrees) {
                     together = false;

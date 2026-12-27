@@ -28,11 +28,9 @@ import java.util.function.UnaryOperator;
  * @param named    whether that position names what the variable grows to
  * @param stands   what something is bound at, or null
  * @param type     what the variable is, or null where nothing has been said of it
- * @param fillings how often what was open of it was filled with something open again, or null where
- *                 nothing has been said of it
  */
 record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expected, boolean named,
-                             Type stands, Type type, Fillings fillings) {
+                             Type stands, Type type) {
 
     /** The argument of a reading weighed before, whose place is no longer in hand. */
     static final int EARLIER = -1;
@@ -45,14 +43,7 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
      *  stands in takes as {@code expected}, null again being nothing. */
     static WhatIsSaidOfAVariable standingAt(Type stands, Type expected) {
         return new WhatIsSaidOfAVariable(stands == null ? List.of() : List.of(earlier(stands)),
-                expected, false, stands, stands, Fillings.since(stands));
-    }
-
-    /** This, reached by reading again what began with {@code before}, null being nothing. */
-    WhatIsSaidOfAVariable following(WhatIsSaidOfAVariable before) {
-        return (before == null || before.fillings == null) ? this
-                : new WhatIsSaidOfAVariable(said, expected, named, stands, type,
-                        before.fillings.and(before.type, type));
+                expected, false, stands, stands);
     }
 
     /** This with each type in it as {@code at} answers. */
@@ -61,112 +52,45 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
         return new WhatIsSaidOfAVariable(said.stream().map(reading ->
                 new OneTypeForAVariable.Reading(at.apply(reading.type()), reading.taken(),
                         reading.argument())).toList(), each.apply(expected), named,
-                each.apply(stands), each.apply(type),
-                fillings == null ? null : fillings.map(each));
+                each.apply(stands), each.apply(type));
+    }
+
+    /** This with nothing read of the variable yet, and what is taken and bound as it was. */
+    WhatIsSaidOfAVariable unread() {
+        return new WhatIsSaidOfAVariable(List.of(), expected, named, stands, null);
     }
 
     /**
-     * This with the variable having come to {@code now} by {@code all}, what is kept of them being
-     * {@code kept}. Where they are said {@code again} by functions that answered before and that has
-     * no end ({@link Fillings}), this is as it was, and the one of {@code all} that has it go on is
-     * written at its place in {@code fits}.
+     * This where {@code other} is of the same variable: what is taken and bound is what either says.
+     * What two positions take it as together is what both take, and what two things are bound at is
+     * what both may stand as. Where there is no such type, they say nothing of it, and each is held
+     * to what the variable is.
      */
-    private WhatIsSaidOfAVariable cameTo(Type now, List<OneTypeForAVariable.Reading> all,
-                                         List<OneTypeForAVariable.Reading> kept, boolean named,
-                                         Type stands, boolean again, Fit[] fits) {
-        if (!again || type == null || BottomInfer.answersNoValue(type)) {
-            return new WhatIsSaidOfAVariable(kept, expected, named, stands, now,
-                    Fillings.since(now));
-        }
-        if (fillings.haveNoEnd(type, now)) {
-            all.stream().filter(each -> each.argument() != EARLIER
-                            && Fillings.fills(type, each.type())).findFirst()
-                    .ifPresent(each -> fits[each.argument()] =
-                            new Fit.Disagrees(type, each.type()));
-            return this;
-        }
-        return new WhatIsSaidOfAVariable(kept, expected, named, stands, now,
-                fillings.and(type, now));
+    WhatIsSaidOfAVariable beside(WhatIsSaidOfAVariable other, DeclarationKinds kinds,
+                                 SumCases sums) {
+        return new WhatIsSaidOfAVariable(said, both(expected, other.expected, true, kinds, sums),
+                named || other.named, both(stands, other.stands, false, kinds, sums), type);
     }
 
-    /**
-     * How often what was open of a variable was filled with something open again, by functions
-     * answering again.
-     *
-     * <p>A function handed what it answers inside something more, as {@code x -> [ x ]} is where the
-     * two are one variable, is of no type: each reading of it fills what was left open with something
-     * open again. Once every function has answered, all they put into the variable themselves is in
-     * {@code first}, and what is still open there is filled only from other positions of it. Where
-     * there is a type, no position is filled from itself, by way of others or not. So at each filling
-     * some position is filled for the last time, and the one after {@code times} of them finds that
-     * many positions filled and staying as they are. What the variable is at any other position moves
-     * up among types of one shape, which ends of itself.
-     *
-     * @param first what the variable was when all that answers it had
-     * @param times how many fillings there were since
-     */
-    record Fillings(Type first, int times) {
-
-        /** None since the variable was {@code first}, null being nothing. */
-        private static Fillings since(Type first) {
-            return first == null ? null : new Fillings(first, 0);
+    private static Type both(Type one, Type other, boolean taken, DeclarationKinds kinds,
+                             SumCases sums) {
+        if (one == null || other == null) {
+            return one == null ? other : one;
         }
-
-        private Fillings map(UnaryOperator<Type> at) {
-            return new Fillings(at.apply(first), times);
-        }
-
-        /** These and the variable coming from {@code before} to {@code now}. */
-        private Fillings and(Type before, Type now) {
-            return fills(before, now) ? new Fillings(first, times + 1) : this;
-        }
-
-        /** Whether the variable coming from {@code before} to {@code now} shows it to have no type. */
-        private boolean haveNoEnd(Type before, Type now) {
-            return fills(before, now) && staying(first, before, now) < times;
-        }
-
-        /** How many positions open in {@code first} were filled in {@code before} and are not
-         *  filled further in {@code now}. */
-        private static int staying(Type first, Type before, Type now) {
-            if (first instanceof Type.Nothing) {
-                return (before instanceof Type.Nothing || fills(before, now)) ? 0 : 1;
-            }
-            if (!Type.ofOneShape(first, before) || !Type.ofOneShape(before, now)) {
-                return 0;
-            }
-            List<Type> held = new ArrayList<>();
-            Type.forEachChild(before, held::add);
-            List<Type> holds = new ArrayList<>();
-            Type.forEachChild(now, holds::add);
-            int[] at = {0, 0};
-            Type.forEachChild(first, child -> {
-                at[1] += staying(child, held.get(at[0]), holds.get(at[0]));
-                at[0]++;
-            });
-            return at[1];
-        }
-
-        /** Whether {@code now} has something open inside a type where {@code before} is open. */
-        private static boolean fills(Type before, Type now) {
-            if (before instanceof Type.Nothing) {
-                return now instanceof Type.Compound
-                        && Type.mentions(now, each -> each instanceof Type.Nothing);
-            }
-            return Type.ofOneShape(before, now) && !Type.everyPaired(before, now,
-                    (one, other) -> !fills(one, other));
-        }
+        OneTypeForAVariable.Answer both = OneTypeForAVariable.of(List.of(
+                new OneTypeForAVariable.Reading(one, taken, 0),
+                new OneTypeForAVariable.Reading(other, taken, 1)), kinds, sums);
+        return both.disagrees() == null ? both.type() : null;
     }
 
     /**
      * Weighs {@code now} with everything said before. Where they do not go together, what is kept is
      * what was said before the one that parts from the rest, and so is what the variable is; that one
      * is written at the place of its argument in {@code fits}. Values that part and are each what the
-     * position takes are values of what it takes. {@code again} is whether all of them are said by
-     * functions that answered before.
+     * position takes are values of what it takes.
      */
     WhatIsSaidOfAVariable weigh(List<OneTypeForAVariable.Reading> now, DeclarationKinds kinds,
-                                SumCases sums, boolean again, Fit[] fits) {
+                                SumCases sums, Fit[] fits) {
         List<OneTypeForAVariable.Reading> all = with(now);
         if (all.size() == said.size()) {
             return this;
@@ -175,14 +99,14 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
         OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(all, kinds, sums);
         if (answer.disagrees() != null && expected != null && all.stream().allMatch(each ->
                 !each.taken() && TypeOps.assignable(each.type(), expected, kinds, sums))) {
-            return cameTo(OneTypeForAVariable.completed(stands, expected), all, kept(all, expected),
-                    named, stands, again, fits);
+            return new WhatIsSaidOfAVariable(kept(all, expected), expected, named, stands,
+                    OneTypeForAVariable.completed(stands, expected));
         }
         if (answer.disagrees() != null) {
             fits[all.get(answer.goTogether()).argument()] = answer.disagrees();
         }
-        return cameTo(OneTypeForAVariable.completed(stands, answer.type()), all,
-                kept(all.subList(0, answer.goTogether()), null), named, stands, again, fits);
+        return new WhatIsSaidOfAVariable(kept(all.subList(0, answer.goTogether()), null), expected,
+                named, stands, OneTypeForAVariable.completed(stands, answer.type()));
     }
 
     /** This with the position the application stands in naming it: what that position says wherever
@@ -194,9 +118,8 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
         Type now = type == null ? expected
                 : OneTypeForAVariable.expectedAs(expected, type, kinds, sums);
         return now.equals(type)
-                ? new WhatIsSaidOfAVariable(said, expected, true, stands, type, fillings)
-                : new WhatIsSaidOfAVariable(kept(said, now), expected, true, now, now,
-                        Fillings.since(now));
+                ? new WhatIsSaidOfAVariable(said, expected, true, stands, type)
+                : new WhatIsSaidOfAVariable(kept(said, now), expected, true, now, now);
     }
 
     /**
@@ -209,10 +132,10 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
      * <p>Where they come to no type any of them names, it is the one {@code which} answers of the
      * {@code enclosing} sums of what the variable is so far that take them all, null being none.
      * Where the position the application stands in names it and takes what they come to, the variable
-     * is what that position says. {@code again} is whether all of them answered before.
+     * is what that position says.
      */
     WhatIsSaidOfAVariable grow(List<OneTypeForAVariable.Reading> answered, EnclosingSums enclosing,
-                               Function<List<Type>, Type> which, boolean again, Fit[] fits) {
+                               Function<List<Type>, Type> which, Fit[] fits) {
         if (type != null && answered.stream().allMatch(each -> each.type().equals(type))) {
             return this;
         }
@@ -233,13 +156,13 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
         }
         Type now = named ? OneTypeForAVariable.expectedAs(expected, come, enclosing.kinds(),
                 enclosing.sums()) : come;
-        return cameTo(now, all, kept(all, together.disagrees() == null ? null : come), named,
-                stands == null ? null : now, again, fits);
+        return new WhatIsSaidOfAVariable(kept(all, together.disagrees() == null ? null : come),
+                expected, named, stands == null ? null : now, now);
     }
 
     /** This with something bound at what the variable is so far, which no later reading moves. */
     WhatIsSaidOfAVariable standing() {
-        return new WhatIsSaidOfAVariable(said, expected, named, type, type, fillings);
+        return new WhatIsSaidOfAVariable(said, expected, named, type, type);
     }
 
     /** What was said before, and those of {@code now} that were not said then. */

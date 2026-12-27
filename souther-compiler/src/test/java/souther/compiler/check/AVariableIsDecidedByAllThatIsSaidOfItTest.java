@@ -13,6 +13,7 @@ import souther.compiler.types.ValueName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -258,6 +259,42 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                     ? List.of(S, open, T) : List.of(open, T, S), KINDS, SUMS);
             assertEquals(EITHER, decided.zonk(VAR), declared::toString);
             assertEquals(EITHER, decided.zonk(open), declared::toString);
+        }
+    }
+
+    /** Where several open variables stand at positions they share, which are one is found of all of
+     *  them before anything is weighed, so which argument is written first decides nothing. */
+    @Test
+    void variablesFoundToBeOneByOneAnotherAreWeighedByAllThatIsSaid() {
+        BindingOwner application = new BindingOwner.OfValue("m", "f");
+        Type.MetaVar b = new Type.MetaVar(application, "b");
+        Type.MetaVar c = new Type.MetaVar(application, "c");
+        for (Type last : List.of(B, T)) {
+            Type come = last.equals(B) ? S : EITHER;
+            List<Type> said = List.of(pair(b, S), pair(A, c), pair(last, b));
+            for (int[] order : new int[][] {
+                    {0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}) {
+                List<Type> given = Arrays.stream(order).mapToObj(said::get).toList();
+                Substitution decided = new Substitution();
+                decided.decideTogether(List.of(VAR, VAR, VAR), given, KINDS, SUMS)
+                        .forEach(fit -> assertEquals(Fit.FITS, fit, given::toString));
+                assertEquals(pair(come, come), decided.zonk(VAR), given::toString);
+                assertEquals(pair(come, come), decided.zonk(pair(b, c)), given::toString);
+            }
+        }
+    }
+
+    /** Variables that are one stand for the same one of them however often that is said again. */
+    @Test
+    void theVariableOthersStandForStaysTheOne() {
+        Type.MetaVar open = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
+        Substitution decided = new Substitution();
+        decided.decide(VAR, open, KINDS, SUMS);
+        Type first = decided.zonk(VAR);
+        for (List<Type> again : List.of(List.<Type>of(open, VAR), List.<Type>of(VAR, open))) {
+            decided.decide(again.getFirst(), again.getLast(), KINDS, SUMS);
+            assertEquals(first, decided.zonk(VAR), again::toString);
+            assertEquals(first, decided.zonk(open), again::toString);
         }
     }
 
@@ -685,6 +722,52 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                     "the one sum both read at, which the answer of one is then held to");
             assertEquals(S, grownFromA(enclosing, answersC, onlyNarrow));
         }
+    }
+
+    /** A function answering {@code answers} of all it is told it takes. */
+    private record Told(Type.FnOf declared, Function<List<Type>, Type> answers)
+            implements FunctionsGiven.Given {
+        @Override
+        public Type own() {
+            return null;
+        }
+
+        @Override
+        public Type readAt(Type.FnOf takes) {
+            Type answer = answers.apply(takes.params());
+            return answer == null ? null : Type.fn(takes.params(), answer);
+        }
+
+        @Override
+        public Type triedAt(Type.FnOf takes) {
+            return readAt(takes);
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes(boolean contested) {
+            return List.of();
+        }
+    }
+
+    /** The sum a case is taken as is one the functions read at beside what the others of the round
+     *  answered, whichever of them is written first. */
+    @Test
+    void aSumIsChosenByWhatTheRoundSaysOfTheOtherVariables() {
+        Type wide = data("Wide");
+        DeclarationKinds kinds = key -> key.name().equals("Wide")
+                ? DeclarationKind.SUM : KINDS.of(key);
+        SumCases sums = sum -> sum.equals(name("Wide"))
+                ? new SumCases.NonEnumeration(List.of(name("A"), name("B"), name("C")))
+                : SUMS.of(sum);
+        EnclosingSums enclosing = new EnclosingSums(kinds, sums,
+                type -> type.equals(A) ? List.of(S, wide) : List.of());
+        Told step = new Told(fn(VAR, VAR), _ -> B);
+        Told beside = new Told(fn(VAR, BESIDE), _ -> Type.INT);
+        Told both = new Told((Type.FnOf) Type.fn(List.of(VAR, BESIDE), Type.BOOL),
+                takes -> takes.getLast().equals(Type.INT) ? Type.BOOL : null);
+
+        assertEquals(S, grownFromA(enclosing, step, beside, both));
+        assertEquals(S, grownFromA(enclosing, beside, step, both));
     }
 
     private static Type grownFromA(EnclosingSums enclosing, FunctionsGiven.Given... functions) {
