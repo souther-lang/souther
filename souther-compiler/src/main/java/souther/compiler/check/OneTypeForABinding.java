@@ -18,6 +18,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -95,10 +96,10 @@ final class OneTypeForABinding {
                        SourcePos at) {}
 
     /** The function {@code li} binds, standing as a value read taking {@code takes}: what
-     *  {@code reader} answers its body comes to at given parameter types, each read once, and whether
-     *  it is {@code taken} at those. */
+     *  {@code reader} answers its body comes to at given parameter types, each read once, and what it
+     *  comes to where the function takes those and no more ({@code alone}), if it is taken there. */
     private record Standing(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> reader,
-                            Map<List<Type>, Type> read, Map<List<Type>, Boolean> taken) {
+                            Map<List<Type>, Type> read, Map<List<Type>, Optional<Type>> alone) {
         boolean known() {
             return takes.stream().allMatch(OneTypeForABinding::known);
         }
@@ -470,7 +471,7 @@ final class OneTypeForABinding {
 
     /** Whether the body of {@code function} is taken where it takes {@code given} and no more. */
     private boolean readsAt(Standing function, List<Type> given) {
-        return function.taken().computeIfAbsent(given, at -> {
+        return function.alone().computeIfAbsent(given, at -> {
             boolean before = goingOn;
             ApplicationsRead readBefore = applications;
             Runnable unread = writtenOver.mark();
@@ -481,16 +482,15 @@ final class OneTypeForABinding {
                 applications = new ApplicationsRead(this);
             }
             try {
-                function.reader().apply(at);
-                return true;
+                return Optional.of(function.reader().apply(at));
             } catch (CompileException | Unanswerable _) {
-                return false;
+                return Optional.empty();
             } finally {
                 unread.run();
                 goingOn = before;
                 applications = readBefore;
             }
-        });
+        }).isPresent();
     }
 
     private void readOnlyAtMore() {

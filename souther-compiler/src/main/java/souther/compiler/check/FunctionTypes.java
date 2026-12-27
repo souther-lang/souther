@@ -381,9 +381,8 @@ public final class FunctionTypes {
         }
         BehaviorContract contract;
         try {
-            contract = BehaviorChecker.contractAsRead(spec, module,
-                    SignatureBoundary.of(spec, symbols, declarations.kinds(), declarations.sums()),
-                    declarations.listed(), declarations.kinds(), declarations.sums());
+            contract = BehaviorChecker.contractAsWritten(spec, module, declarations.listed(),
+                    declarations.kinds(), declarations.sums());
         } catch (CompileException | Unanswerable _) {
             return behavior;   // refused where the declaration is read
         }

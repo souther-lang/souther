@@ -104,6 +104,29 @@ public final class BehaviorChecker {
     }
 
     /**
+     * The same, against the types {@code behavior} writes and not against what they are admitted as,
+     * which is not known where its clauses are still being settled.
+     *
+     * @throws Unanswerable where one of those rests on a name that denotes nothing
+     * @throws CompileException where any of the declaration could not be read
+     */
+    static BehaviorContract contractAsWritten(Hir.SpecBehavior behavior, String module,
+                                              ListedCases listed, DeclarationKinds kinds,
+                                              SumCases sums) {
+        List<Type> takes = new ArrayList<>();
+        for (Hir.Param param : behavior.params()) {
+            takes.add(TypeOps.successType(param.type()));
+        }
+        Type answers = TypeOps.successType(behavior.ret());
+        if (Type.mentions(answers, Type.Erroneous.class::isInstance)
+                || takes.stream().anyMatch(each ->
+                        Type.mentions(each, Type.Erroneous.class::isInstance))) {
+            throw new Unanswerable(behavior.pos());
+        }
+        return read(behavior, module, takes, answers, listed, kinds, sums).whole();
+    }
+
+    /**
      * What reading a declaration came to: the rules it made, and what it could not read.
      *
      * <p>The two are one value because the contract alone does not say it is short of anything. A
@@ -132,14 +155,24 @@ public final class BehaviorChecker {
     private static Reading read(Hir.SpecBehavior behavior, String module, DeclaredSig declared,
                                 ListedCases listed, DeclarationKinds kinds,
                                 SumCases sums) {
-        List<Diagnostic> found = new ArrayList<>();
-        ValueName.Behavior name = new ValueName.Behavior(module, behavior.name());
         if (declared == null) {
             // The signature could not be made, which is reported where that failed. A rule is
             // read against the parameters and the answer, so there is nothing to read one against
             // — said again here it would be that one mistake seen from another angle.
             throw new Unanswerable(behavior.pos());
         }
+        return read(behavior, module,
+                declared.inputs().stream().map(DeclaredSig.Input::type).toList(),
+                declared.boundary().outputType(), listed, kinds, sums);
+    }
+
+    /** The same, {@code takes} being the type of each parameter and {@code answers} that of the
+     *  answer. */
+    private static Reading read(Hir.SpecBehavior behavior, String module, List<Type> takes,
+                                Type answers, ListedCases listed, DeclarationKinds kinds,
+                                SumCases sums) {
+        List<Diagnostic> found = new ArrayList<>();
+        ValueName.Behavior name = new ValueName.Behavior(module, behavior.name());
         for (Hir.Param param : behavior.params()) {
             if (param.name().equals("value")) {
                 throw CompileException.of(Diagnostic.at(param.pos())
@@ -150,15 +183,15 @@ public final class BehaviorChecker {
 
         BindingOwner owner = BehaviorContract.ownerOf(name);
         List<Param> params = new ArrayList<>();
-        int at = 0;
-        for (DeclaredSig.Input input : declared.inputs()) {
-            params.add(new Param(new BindingId(owner, at++), input.name(), input.type()));
+        for (int at = 0; at < takes.size(); at++) {
+            params.add(new Param(new BindingId(owner, at), behavior.params().get(at).name(),
+                    takes.get(at)));
         }
 
         // Which cases the answer can be, and what `value` is in each, come from the same place a
         // `match` over that answer reads them. A clause naming a case a caller could not match is a
         // clause a caller could never assume, so the two admit the same names by construction.
-        CaseSpace answer = CaseSpace.of(declared.boundary().outputType(), kinds, listed, sums);
+        CaseSpace answer = CaseSpace.of(answers, kinds, listed, sums);
 
         // Arm by arm, and an arm this cannot read leaves the rest readable. Reading and checking are
         // one pass — what a rule states is which case it applies to and what holds there, and every
@@ -180,7 +213,7 @@ public final class BehaviorChecker {
                     written.region()));
         }
         return new Reading(
-                new BehaviorContract(name, params, declared.boundary().outputType(), clauses), found);
+                new BehaviorContract(name, params, answers, clauses), found);
     }
 
     /**
