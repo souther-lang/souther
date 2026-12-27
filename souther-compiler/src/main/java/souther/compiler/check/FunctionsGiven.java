@@ -96,7 +96,7 @@ final class FunctionsGiven {
     /** Whether a function declared as this answers a variable it is given, so that what it answers
      *  is a value it is given next. */
     static boolean accumulates(Type.FnOf declared) {
-        return declared.result() instanceof Type.Open variable
+        return declared.result() instanceof Type.MetaVar variable
                 && declared.params().stream().anyMatch(p -> Type.mentions(p, variable::equals));
     }
 
@@ -234,7 +234,7 @@ final class FunctionsGiven {
         Type.FnOf before = readTaking.get(i);
         if (before != null && (takes.params().equals(before.params())
                 || (depth(takes) > depth(before)
-                        && !takes.params().stream().allMatch(Elaborator::settled)))) {
+                        && !takes.params().stream().allMatch(Substitution::settled)))) {
             return;
         }
         readTaking.put(i, takes);
@@ -265,7 +265,7 @@ final class FunctionsGiven {
     /** What the {@code i}th is declared as, where all it takes is settled, and null otherwise. */
     private Type.FnOf settledParameters(int i) {
         return (decisions.at(given.get(i).declared()) instanceof Type.FnOf takes
-                && takes.params().stream().allMatch(Elaborator::settled)) ? takes : null;
+                && takes.params().stream().allMatch(Substitution::settled)) ? takes : null;
     }
 
     /** The variables a function not read yet would answer. */
@@ -278,7 +278,7 @@ final class FunctionsGiven {
     }
 
     private boolean undecided(Type variable) {
-        return !Elaborator.settled(decisions.at(variable));
+        return !Substitution.settled(decisions.at(variable));
     }
 
     /** Has each function say what it takes where that is not settled, and has not been asked, and
@@ -340,7 +340,7 @@ final class FunctionsGiven {
     private static Set<Type> variablesIn(Type type, Predicate<Type> wanted) {
         Set<Type> variables = new HashSet<>();
         Type.mentions(type, t -> {
-            if (t instanceof Type.Open && wanted.test(t)) {
+            if (t instanceof Type.MetaVar && wanted.test(t)) {
                 variables.add(t);
             }
             return false;   // a collector, not a test: every position is visited

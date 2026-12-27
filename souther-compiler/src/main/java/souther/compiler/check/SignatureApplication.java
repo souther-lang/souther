@@ -1,39 +1,92 @@
 package souther.compiler.check;
 
+import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
+import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
 
 /**
- * A declared signature applied to what stands at its parameters.
+ * One application of a signature to what stands at its parameters.
  *
- * <p>The one step every reader of a declared signature takes, and nothing beside it. What a
- * signature's variables are settled to by a result the context expects and by arguments that state
- * a type is here; making a Core, refusing an argument that does not fit, typing a function
- * argument and reporting any of it are the caller's. A reader that only knows what the arguments
- * state can take this step and no further, which is what lets the reading that types a text and
- * the reading that says what declarations already state share the rule rather than each writing
- * one.
+ * <p>The variables a declaration writes stand for any type, and each application of it settles on
+ * one for each. So they are made anew here ({@link Type.MetaVar}), and what the application comes to
+ * is worked out by the {@link Substitution} every application is worked out by, whether its callee's
+ * body is expanded or left standing. A variable met in what is given is then never one of these: it
+ * is a type of the body the application is written in, however it is spelled.
  *
- * <p>Nothing here is about a call. What was written, where it points and how many arguments it has
- * are a caller's questions, and a step that took a call would be one only a caller could take.
+ * <p>The one step every reader of a declared signature takes, and nothing beside it. Making a Core,
+ * refusing an argument that does not fit, typing a function argument and reporting any of it are the
+ * caller's.
  */
 final class SignatureApplication {
 
-    private SignatureApplication() {
+    private final Type.FnOf signature;
+    private final Substitution decided;
+    private final EnclosingSums enclosing;
+
+    private SignatureApplication(Type.FnOf signature, Substitution decided,
+                                 EnclosingSums enclosing) {
+        this.signature = signature;
+        this.decided = decided;
+        this.enclosing = enclosing;
     }
 
     /**
-     * What applying a signature settles of its variables, before any function argument is typed.
+     * An application of what {@code callee} declares, {@code declared}, standing inside the
+     * applications {@code around} is of, null being none.
      *
-     * <p>Two things state something about a polymorphic signature's variables, and they are asked
-     * in this order because the order is the whole of the rule.
+     * <p>Applications are told apart by how many each stands inside. No variable of one leaves it
+     * ({@link #settled}, {@link #leaving}), so the only others one can meet are those around it.
+     */
+    static SignatureApplication ofDeclaration(ValueName callee, Type.FnOf declared,
+                                              Substitution around, EnclosingSums enclosing) {
+        BindingOwner mine = new BindingOwner.Synthesized(new BindingOwner.OfValue(
+                callee instanceof ValueName.OfAModule at ? at.module() : "", callee.name()),
+                BindingOwner.Pass.APPLICATION, Substitution.depth(around));
+        Map<String, Type> made = new HashMap<>();
+        Type.mentions(declared, t -> {
+            if (t instanceof Type.Var v) {
+                made.computeIfAbsent(v.name(), name -> new Type.MetaVar(mine, name));
+            }
+            return false;   // a collector, not a test: every position is visited
+        });
+        return new SignatureApplication(made.isEmpty() ? declared
+                : (Type.FnOf) TypeOps.substitute(declared, made),
+                new Substitution(mine, around), enclosing);
+    }
+
+    /**
+     * An application of a function a binding holds, of type {@code held}. It is one function and not
+     * a declaration of many: a variable in its type is the enclosing declaration's, which no
+     * application of the function settles.
+     */
+    static SignatureApplication ofHeld(Type.FnOf held, Substitution around,
+                                       EnclosingSums enclosing) {
+        return new SignatureApplication(held, new Substitution(null, around), enclosing);
+    }
+
+    /** What is applied, its variables being this application's. */
+    Type.FnOf signature() {
+        return signature;
+    }
+
+    Substitution decided() {
+        return decided;
+    }
+
+    /** What the functions given are weighed with. */
+    FunctionsGiven.Decisions decisions() {
+        return decided.with(enclosing);
+    }
+
+    /**
+     * Settles what the application says of its variables before any function argument is typed.
      *
      * <ol>
      *   <li>What the context expects of the result, where the signature takes a function at all. A
@@ -45,140 +98,82 @@ final class SignatureApplication {
      *       the context decided stays at that, and says what it left open.</li>
      * </ol>
      *
-     * <p>Every reader of a declared signature asks this: the call that expands one, the call that
-     * keeps one standing, the walk that reads one to learn what a function it was handed takes, and
-     * the walk that reads what declarations state about an application. They differ in what they do
-     * with a function argument afterwards — a fold reads its result as the accumulator to grow, an
-     * ordinary application does not — and in nothing before it. Said once because a difference here
-     * is not a failure but a variable settled to the wrong type, which is reported somewhere else as
-     * something else.
+     * <p>Whether each argument fits is not said here: that is required of each once the application
+     * is settled, by whoever has the argument in hand.
      *
-     * @param params   what the signature declares it takes
-     * @param result   what the signature declares it answers
      * @param expected what the position the application stands in requires of the result, or null
      *                 where the reader has no position to read
-     * @param stated    what stands at each parameter, asked by position and asked once
-     * @param enclosing what a case may be taken as where a function answers more than it
-     * @return what was settled, with what settled it, for the functions to be weighed with
+     * @param stated   what stands at each parameter, asked by position and asked once
      */
-    static After settledByValues(List<Type> params, Type result, Type expected,
-                                 IntFunction<Type> stated, EnclosingSums enclosing) {
-        Map<String, Type> bind = new HashMap<>();
+    void settleByValues(Type expected, IntFunction<Type> stated) {
+        List<Type> params = signature.params();
         if (params.stream().anyMatch(Type.FnOf.class::isInstance)) {
-            BottomInfer.pinResultTypeVars(result, expected, bind, enclosing.kinds(),
-                    enclosing.sums());
+            expect(expected);
         }
         // Each value argument is asked once, here, in the order it is written: typing one can decide
         // a variable of the application it stands in, so a second reading is a second answer.
+        List<Type> values = new ArrayList<>();
         List<Type> at = new ArrayList<>();
         for (int i = 0; i < params.size(); i++) {
-            at.add(params.get(i) instanceof Type.FnOf ? null : stated.apply(i));
+            if (!(params.get(i) instanceof Type.FnOf)) {
+                values.add(params.get(i));
+                at.add(stated.apply(i));
+            }
         }
-        After settled = new After(bind, enclosing);
-        settled.decide(params, at);
-        settled.stand();
-        return settled;
+        decide(values, at);
+        decided.stand();
     }
 
-    /**
-     * Settles in {@code bind} what {@code stated} says of the variables {@code params} write, all of
-     * it together, null being an argument that is not read here. A variable {@code bind} already
-     * holds is one the context decided, and takes from the arguments only what that left open.
-     *
-     * <p>What the arguments settle, and not whether each fits: that is required of each argument once
-     * the substitution is complete, and required there because that is where the argument itself is in
-     * hand. Where they do not go together, the variable is what those before the disagreement came
-     * to, and the argument that disagrees does not fit it.
-     */
-    static List<Fit> settle(List<Type> params, List<Type> stated, Map<String, Type> bind,
-                            DeclarationKinds kinds, SumCases sums) {
-        return new After(bind, EnclosingSums.none(kinds, sums)).decide(params, stated);
+    /** Says that the position the application stands in takes what it answers as {@code expected},
+     *  null being nothing. One the result does not go with says nothing. */
+    void expect(Type expected) {
+        if (expected != null) {
+            decided.expect(signature.result(), expected, enclosing.kinds(), enclosing.sums());
+        }
     }
 
-    /**
-     * What is said of a signature's variables after {@code bind}, which is what the position the
-     * application stands in takes them as. That stands wherever it says something and moves only by
-     * what accumulates there ({@link #grow}). What each step comes to is written there.
-     */
-    static final class After implements FunctionsGiven.Decisions {
+    /** Decides by every one of {@code actual} together ({@link Substitution#decideTogether}). */
+    List<Fit> decide(List<Type> declared, List<Type> actual) {
+        return decided.decideTogether(declared, actual, enclosing.kinds(), enclosing.sums());
+    }
 
-        private final Map<String, Type> bind;
-        private final EnclosingSums enclosing;
-        private final Map<String, WhatIsSaidOfAVariable> variables = new HashMap<>();
+    /** {@code declared} with what is decided written into it, what is not left standing. */
+    Type at(Type declared) {
+        return decided.zonk(declared);
+    }
 
-        After(Map<String, Type> bind, EnclosingSums enclosing) {
-            this.bind = bind;
-            this.enclosing = enclosing;
-        }
+    /** What the application takes each argument as. */
+    List<Type> takes() {
+        return signature.params().stream().map(this::settled).toList();
+    }
 
-        /** What each variable is so far, written to as more is said. */
-        Map<String, Type> bind() {
-            return bind;
-        }
+    /** What the application answers. */
+    Type result() {
+        return settled(signature.result());
+    }
 
-        /** Says that values are given at what was decided so far ({@link WhatIsSaidOfAVariable#stand}). */
-        void stand() {
-            variables.values().forEach(WhatIsSaidOfAVariable::stand);
-        }
+    /** {@code declared} as it leaves the application ({@link Substitution#settle}). */
+    Type settled(Type declared) {
+        return decided.settle(declared);
+    }
 
-        private WhatIsSaidOfAVariable of(String name) {
-            return variables.computeIfAbsent(name,
-                    _ -> WhatIsSaidOfAVariable.expectedAs(bind.get(name)));
-        }
-
-        @Override
-        public Type at(Type declared) {
-            return TypeOps.substitute(declared, bind);
-        }
-
-        @Override
-        public List<Fit> decide(List<Type> params, List<Type> stated) {
-            Map<String, List<OneTypeForAVariable.Reading>> now = new LinkedHashMap<>();
-            for (int i = 0; i < params.size(); i++) {
-                if (stated.get(i) == null) {
-                    continue;
-                }
-                int argument = i;
-                OneTypeForAVariable.eachPosition(params.get(i), stated.get(i),
-                        (declared, actual, taken) -> {
-                            if (!(declared instanceof Type.Var variable)) {
-                                return false;
-                            }
-                            if (!variable.equals(actual)) {
-                                now.computeIfAbsent(variable.name(), _ -> new ArrayList<>()).add(
-                                        new OneTypeForAVariable.Reading(actual, taken, argument));
-                            }
-                            return true;
-                        });
+    /** {@code declared} as it leaves the application, each variable left open standing as what
+     *  {@code as} has for its spelling. */
+    Type leaving(Type declared, Map<String, Type> as) {
+        Type at = decided.zonk(declared);
+        Map<Type.MetaVar, Type> open = new HashMap<>();
+        Type.mentions(at, t -> {
+            if (t instanceof Type.MetaVar m && as.containsKey(m.spelling())) {
+                open.put(m, as.get(m.spelling()));
             }
-            Fit[] fits = new Fit[params.size()];
-            Arrays.fill(fits, Fit.FITS);
-            now.forEach((name, readings) -> {
-                WhatIsSaidOfAVariable variable = of(name);
-                variable.weigh(readings, enclosing.kinds(), enclosing.sums(), fits);
-                bind.put(name, variable.type());
-            });
-            return List.of(fits);
-        }
+            return false;   // a collector, not a test: every position is visited
+        });
+        return open.isEmpty() ? at : TypeOps.substituteMetas(at, open);
+    }
 
-        @Override
-        public List<Fit> grow(Type declared, List<Type> answers) {
-            Fit[] fits = new Fit[answers.size()];
-            Arrays.fill(fits, Fit.FITS);
-            // One answering whatever it is given says nothing of what that is.
-            if (declared instanceof Type.Var variable && !answers.contains(declared)) {
-                WhatIsSaidOfAVariable said = of(variable.name());
-                said.grow(answers, enclosing, fits);
-                if (said.type() != null) {
-                    bind.put(variable.name(), said.type());
-                }
-            }
-            return List.of(fits);
-        }
-
-        @Override
-        public EnclosingSums enclosing() {
-            return enclosing;
-        }
+    /** Leaves open every variable written in {@code declared}: an argument nothing read may say more
+     *  of it than the rest do. */
+    void leaveOpen(List<Type> declared) {
+        decide(declared, Collections.nCopies(declared.size(), null));
     }
 }

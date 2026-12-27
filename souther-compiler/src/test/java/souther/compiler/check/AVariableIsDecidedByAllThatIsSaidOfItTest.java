@@ -7,13 +7,12 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
+import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -165,24 +164,57 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                 Type.tuple(List.of(S, Type.list(S)))));
     }
 
-    /** Both ways an application settles its variables, given the same arguments. */
+    /** A variable of the declaration applied and one of the body it is applied in are two, spelled
+     *  alike or not: the first is what this application settles, and the second is a type. */
     @Test
-    void aStandingCallAndAnExpandedOneSettleTheSame() {
-        List<Type> arguments = List.of(A, Type.option(B), Type.list(S));
+    void anApplicationsVariablesAreNotThoseOfTheBodyItStandsIn() {
+        Type a = Type.var("a");
+        Type b = Type.var("b");
+        SignatureApplication applied = SignatureApplication.ofDeclaration(
+                new ValueName.Helper("m", "f"), new Type.FnOf(List.of(a, b), Type.tuple(
+                        List.of(a, b, Type.var("c")))), null, EnclosingSums.none(KINDS, SUMS));
 
-        Map<String, Type> bind = new HashMap<>();
-        SignatureApplication.settle(shapes(Type.var("a")), arguments, bind, KINDS, SUMS);
-        assertEquals(S, bind.get("a"));
+        applied.settleByValues(null, List.<Type>of(b, a)::get);
 
-        Type.MetaVar variable = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "a");
-        Substitution decided = new Substitution();
-        assertTrue(decided.decideTogether(shapes(variable), arguments, KINDS, SUMS).stream()
-                .allMatch(Fit.Fits.class::isInstance));
-        assertEquals(S, decided.zonk(variable));
+        assertEquals(Type.tuple(List.of(b, a, Type.NOTHING)), applied.result());
     }
 
-    private static List<Type> shapes(Type variable) {
-        return List.of(variable, Type.option(variable), Type.list(variable));
+    /** One standing inside another has variables of its own, though both are of one declaration. */
+    @Test
+    void anApplicationInsideAnotherOfItsDeclarationHasItsOwnVariables() {
+        Type.FnOf declared = fn(Type.var("a"), Type.var("a"));
+        ValueName callee = new ValueName.Helper("m", "f");
+        EnclosingSums none = EnclosingSums.none(KINDS, SUMS);
+        SignatureApplication outer =
+                SignatureApplication.ofDeclaration(callee, declared, null, none);
+        SignatureApplication inner =
+                SignatureApplication.ofDeclaration(callee, declared, outer.decided(), none);
+
+        inner.settleByValues(null, _ -> A);
+
+        assertEquals(A, inner.result());
+        assertTrue(outer.decided().open(outer.signature().result()));
+    }
+
+    /** What is said of a variable is said of the one it stands for, and which of several it was
+     *  tied to first decides nothing. */
+    @Test
+    void whatIsSaidOfAVariableIsSaidOfThoseItIsTiedTo() {
+        BindingOwner application = new BindingOwner.OfValue("m", "f");
+        Type.MetaVar b = new Type.MetaVar(application, "b");
+        Type.MetaVar c = new Type.MetaVar(application, "c");
+        for (List<Type> tied : List.of(List.<Type>of(b, c), List.<Type>of(c, b))) {
+            Substitution decided = new Substitution();
+            decided.decideTogether(List.of(VAR, VAR), tied, KINDS, SUMS);
+            decided.decideTogether(List.of(VAR, VAR), List.of(A, S), KINDS, SUMS);
+            for (Type each : List.of(VAR, b, c)) {
+                assertEquals(S, decided.zonk(each), () -> each + " tied as " + tied);
+            }
+        }
+        Substitution inside = new Substitution();
+        inside.decide(VAR, Type.list(b), KINDS, SUMS);
+        inside.decide(VAR, Type.list(S), KINDS, SUMS);
+        assertEquals(Type.list(S), inside.zonk(VAR));
     }
 
     /** A parameter is bound at what the values came to, so what a function says afterwards cannot
@@ -230,7 +262,10 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         assertEquals(S, decided.zonk(variable));
     }
 
-    private static final Type VAR = Type.var("a");
+    private static final Type VAR =
+            new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "a");
+    private static final Type BESIDE =
+            new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
 
     private static Type.FnOf fn(Type takes, Type answers) {
         return (Type.FnOf) Type.fn(List.of(takes), answers);
@@ -272,12 +307,14 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
 
     /** And where the position the application stands in takes it as {@code expected}. */
     private static Type decidedFrom(Type expected, List<Type> from, Fn... functions) {
-        SignatureApplication.After settled = SignatureApplication.settledByValues(
-                Stream.concat(from.stream().map(_ -> VAR), Stream.of(fn(VAR, VAR))).toList(), VAR,
-                expected, from::get, new EnclosingSums(KINDS, SUMS,
+        SignatureApplication applied = SignatureApplication.ofHeld(new Type.FnOf(
+                Stream.concat(from.stream().map(_ -> VAR), Stream.of(fn(VAR, VAR))).toList(), VAR),
+                null, new EnclosingSums(KINDS, SUMS,
                         type -> type.equals(A) ? List.of(S) : List.of()));
-        FunctionsGiven.decideBy(List.of(functions), settled);
-        return settled.bind().get("a");
+        applied.settleByValues(expected, from::get);
+        FunctionsGiven.decideBy(List.of(functions), applied.decisions());
+        Type at = applied.at(VAR);
+        return at.equals(VAR) ? null : at;
     }
 
     /** One answering the variable it takes, which it is handed next. */
@@ -339,13 +376,16 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     @Test
     void whatIsExpectedAtSeveralPlacesIsWeighedTogether() {
         for (List<Type> expected : List.of(List.of(S, T, S), List.of(S, S, T), List.of(T, S, S))) {
-            Map<String, Type> bind = new HashMap<>();
-            assertInstanceOf(Fit.Fits.class, TypeOps.unify(Type.tuple(List.of(VAR, VAR, VAR)),
-                    Type.tuple(expected), bind, KINDS, SUMS));
-            assertEquals(EITHER, bind.get("a"), () -> "of " + expected);
+            assertEquals(EITHER, expectedAt(expected), () -> "of " + expected);
         }
-        assertInstanceOf(Fit.Fits.class, TypeOps.unify(Type.tuple(List.of(VAR, VAR, VAR)),
-                Type.tuple(List.of(A, B, S)), new HashMap<>(), KINDS, SUMS));
+        assertEquals(S, expectedAt(List.of(A, B, S)));
+        assertEquals(VAR, expectedAt(List.of(A, B, A)), "what does not go together says nothing");
+    }
+
+    private static Type expectedAt(List<Type> expected) {
+        Substitution decided = new Substitution();
+        decided.expect(Type.tuple(List.of(VAR, VAR, VAR)), Type.tuple(expected), KINDS, SUMS);
+        return decided.zonk(VAR);
     }
 
     /** One that does not read at a case is read at the sum declared with it, and at nothing after
@@ -382,10 +422,11 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                 return List.of();
             }
         };
-        Map<String, Type> bind = new HashMap<>(Map.of("a", Type.list(Type.NOTHING)));
+        Substitution decided = new Substitution();
+        decided.decide(VAR, Type.list(Type.NOTHING), KINDS, SUMS);
 
         FunctionsGiven.decideBy(List.of(wrapping),
-                new SignatureApplication.After(bind, EnclosingSums.none(KINDS, SUMS)));
+                decided.with(EnclosingSums.none(KINDS, SUMS)));
 
         assertEquals(List.of(Type.list(Type.NOTHING)), told);
     }
@@ -430,7 +471,7 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         Type.FnOf takes = Fn.taking(A).declared();
 
         assertEquals(Set.of(0, 2), FunctionsGiven.contesting(
-                List.of(answers, fn(Type.INT, Type.var("b")), takes), _ -> true));
+                List.of(answers, fn(Type.INT, BESIDE), takes), _ -> true));
         assertEquals(Set.of(), FunctionsGiven.contesting(List.of(answers, takes), _ -> false));
         assertEquals(Set.of(), FunctionsGiven.contesting(List.of(fn(VAR, VAR)), _ -> true));
     }
@@ -457,7 +498,7 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     /** What a function takes decides a variable only where none of the others would answer it. */
     @Test
     void aFunctionIsNotAskedWhatItTakesWhereAnotherWillAnswerIt() {
-        Fn through = new Fn(fn(Type.var("b"), VAR), null, S, Type.INT);
+        Fn through = new Fn(fn(BESIDE, VAR), null, S, Type.INT);
 
         assertEquals(S, decidedBy(through, Fn.taking(A)));
         assertEquals(S, decidedBy(Fn.taking(A), through));

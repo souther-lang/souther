@@ -777,11 +777,16 @@ public final class Elaborator {
 
     /** How many arguments the function {@code e} is takes, and empty where it is no function value. */
     static OptionalInt functionArity(Hir.Expr e) {
-        return switch (e) {
-            case Hir.Block block -> OptionalInt.of(block.params().size());
-            default -> answeredBy(e).stream().map(Elaborator::functionArity)
-                    .filter(OptionalInt::isPresent).findFirst().orElse(OptionalInt.empty());
-        };
+        if (e instanceof Hir.Block block) {
+            return OptionalInt.of(block.params().size());
+        }
+        for (Hir.Expr answer : answeredBy(e)) {
+            OptionalInt arity = functionArity(answer);
+            if (arity.isPresent()) {
+                return arity;
+            }
+        }
+        return OptionalInt.empty();
     }
 
     /**
@@ -1369,7 +1374,8 @@ public final class Elaborator {
             }
             Set<Integer> contesting = FunctionsGiven.contesting(
                     every.stream().map(GivenFunction::declared).toList(),
-                    variable -> grown.contains(variable) || !settled(decided.zonk(variable)));
+                    variable -> grown.contains(variable)
+                            || !Substitution.settled(decided.zonk(variable)));
             read = new ArrayList<>(all);
             for (int i = all.size(); i < every.size(); i++) {
                 if (contesting.contains(i) || growsACase(every.get(i).declared, decided, ctx)) {
@@ -1377,27 +1383,7 @@ public final class Elaborator {
                 }
             }
         }
-        List<Fit> fits = FunctionsGiven.decideBy(read, new FunctionsGiven.Decisions() {
-            @Override
-            public Type at(Type declared) {
-                return decided.zonk(declared);
-            }
-
-            @Override
-            public List<Fit> decide(List<Type> declared, List<Type> actual) {
-                return decided.decideTogether(declared, actual, ctx.kinds(), ctx.sums());
-            }
-
-            @Override
-            public List<Fit> grow(Type variable, List<Type> answers) {
-                return decided.grow(variable, answers, enclosing());
-            }
-
-            @Override
-            public EnclosingSums enclosing() {
-                return Elaborator.enclosing(ctx);
-            }
-        });
+        List<Fit> fits = FunctionsGiven.decideBy(read, decided.with(enclosing(ctx)));
         for (int i = 0; i < all.size(); i++) {
             refuse(fits.get(i), all.get(i).function, all.get(i).what);
         }
@@ -1512,26 +1498,11 @@ public final class Elaborator {
                     ((Type.FnOf) decided.zonk(declared)).result(), env, ctx);
         }
 
-        /** What of {@code takes} is open is this application's to decide, and stands for any type
-         *  while the function is read: an application inside it holds no variable of this one. */
         private void readGiven(Type.FnOf takes) {
             readTaking = takes.params();
-            Map<Type.MetaVar, Type> any = new HashMap<>();
-            Map<String, Type> back = new HashMap<>();
-            Type.mentions(takes, t -> {
-                if (t instanceof Type.MetaVar open && !any.containsKey(open)) {
-                    // Named by the application too, one inside the function having its own.
-                    Type.Var stands = new Type.Var(open.application() + " " + open.spelling(),
-                            true);
-                    any.put(open, stands);
-                    back.put(stands.name(), open);
-                }
-                return false;   // a collector, not a test: every position is visited
-            });
-            List<Type> told = any.isEmpty() ? readTaking : readTaking.stream()
-                    .map(taken -> TypeOps.substituteMetas(taken, any)).toList();
-            Type answered = elaborateFunctionValueOfUnknownAnswer(function, told, env, ctx).type();
-            is = any.isEmpty() ? answered : TypeOps.substituteVars(answered, back);
+            Substitution.ToldWhatIsOpen open = new Substitution.ToldWhatIsOpen(takes);
+            is = open.back(elaborateFunctionValueOfUnknownAnswer(function, open.told().params(),
+                    env, ctx).type());
         }
 
         private void readBound(Type takes) {
@@ -1551,7 +1522,7 @@ public final class Elaborator {
         private void settle() {
             Type.FnOf takes = (Type.FnOf) decided.zonk(declared);
             boolean reads = bound != null
-                    || takes.params().stream().allMatch(Elaborator::settled);
+                    || takes.params().stream().allMatch(Substitution::settled);
             if (own != null || (is != null && (takes.params().equals(readTaking) || !reads))) {
                 return;
             }
@@ -1603,7 +1574,7 @@ public final class Elaborator {
             }
             return false;   // a collector, not a test: every position is visited
         });
-        return theirs.isEmpty() ? declared : TypeOps.substituteVars(declared, theirs);
+        return theirs.isEmpty() ? declared : TypeOps.substitute(declared, theirs);
     }
 
     /** {@code expected}, or null where something in it is still to be decided. A function written
@@ -1782,7 +1753,7 @@ public final class Elaborator {
     }
 
     /** {@code t} with each variable an application left open standing as the declaration's own. */
-    private static Type asDeclared(Type t) {
+    static Type asDeclared(Type t) {
         return t instanceof Type.MetaVar open ? new Type.Var(open.spelling(), false)
                 : Type.mapChildren(t, Elaborator::asDeclared);
     }

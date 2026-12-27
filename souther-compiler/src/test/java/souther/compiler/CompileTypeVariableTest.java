@@ -304,15 +304,10 @@ class CompileTypeVariableTest {
                 """));
     }
 
-    /**
-     * A known limit, against what the specification asks: the variables of a call left standing are
-     * the declaration's own and not made anew for the application, so one nothing settles is weighed
-     * as a type, and the order the functions are written in decides. The same call expanded is taken
-     * both ways. Only the core can write such a signature. Where the second of these is taken as
-     * well, this is to be held with {@link #whatTheArgumentsSayOfAVariableTheySayTogether}.
-     */
+    /** A variable of the signature that nothing settles is no type to weigh another by, so the call
+     *  is taken whichever function is written first, and expanded or left standing alike. */
     @Test
-    void aStandingCallWithAVariableNothingSettlesIsStillReadInTheOrderItIsWritten() {
+    void aVariableNothingSettlesDecidesNothingOfAnother() {
         String call = """
                 %slet call (p: ('b) -> 'a, q: ('b) -> 'a, n: Int): List<'a> = %s
                 partial let use (s: S) = call(%s, 0)
@@ -320,11 +315,23 @@ class CompileTypeVariableTest {
         String standing = "if n == 0 then [] else call(p, q, n - 1)";
         for (String given : List.of("x -> x, x -> s", "x -> s, x -> x")) {
             assertDoesNotThrow(() -> compileCore(SEVERAL + call.formatted("", "[]", given)), given);
+            assertDoesNotThrow(() -> compileCore(SEVERAL
+                    + call.formatted("partial ", standing, given)), given);
         }
-        assertDoesNotThrow(() -> compileCore(SEVERAL
-                + call.formatted("partial ", standing, "x -> x, x -> s")));
-        assertEquals("E1317", refused(call.formatted("partial ", standing, "x -> s, x -> x"))
-                .diagnostic().code());
+    }
+
+    /** A call left standing in the body of its own declaration has the variables of that call, and
+     *  what it is given there is of the declaration's: one that hands the two over in turn settles
+     *  each as the other. */
+    @Test
+    void aStandingCallTakesTheVariablesOfTheBodyItIsInAsTypes() {
+        String swap = """
+                partial let swap (f: ('a) -> 'b, x: 'a, g: ('b) -> 'a, y: 'b, n: Int): 'b =
+                    if n == 0 then y else f(swap(g, y, f, x, n - 1))
+                partial let use (s: S) = swap(x -> 1, s, y -> s, %s, 0)
+                """;
+        assertDoesNotThrow(() -> compileCore(SEVERAL + swap.formatted("2")));
+        refused(swap.formatted("\"no\""));
     }
 
     /** The names a position writes for one variable are weighed together: where they are two, the

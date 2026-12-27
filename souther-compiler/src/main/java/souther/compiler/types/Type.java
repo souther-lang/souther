@@ -156,12 +156,12 @@ public sealed interface Type extends SettledAnswer permits Type.Leaf, Type.Compo
      * This one stands for the one type a single application settles on, and is rewritten as soon as
      * something says what that is.
      *
-     * <p>Identity is the pair, not the spelling. {@code application} is the expansion of one call,
-     * and {@code spelling} is the variable that call's callee wrote, which is unique within a
+     * <p>Identity is the pair, not the spelling. {@code application} is one call, expanded or left
+     * standing, and {@code spelling} is the variable that call's callee wrote, which is unique within a
      * signature. So two occurrences of {@code 'a} in one signature are one variable at one call, and
      * two calls of that signature leave two — which is the rule this exists to state.
      *
-     * <p>It lives no longer than the elaboration of the expansion that made it. Every one is either
+     * <p>It lives no longer than the elaboration of the application that made it. Every one is either
      * decided there or read as {@link Nothing} at its boundary (ADR-0028), so nothing below sees one
      * and no answer the compiler stores holds one.
      */

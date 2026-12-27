@@ -116,11 +116,13 @@ class OneCallSettlesOneSignatureTest {
                 Type.list(new Type.Var("a", false)));
         int[] reads = new int[params.size()];
 
-        SignatureApplication.settledByValues(params, Type.list(new Type.Var("a", false)),
-                Type.list(Type.INT), i -> {
+        SignatureApplication.ofDeclaration(ValueName.Stdlib.operation("List", "filter"),
+                new Type.FnOf(params, Type.list(new Type.Var("a", false))), null,
+                EnclosingSums.none(DeclarationKinds.NONE, SumCases.NONE))
+                .settleByValues(Type.list(Type.INT), i -> {
                     reads[i]++;
                     return Type.list(Type.INT);
-                }, EnclosingSums.none(DeclarationKinds.NONE, SumCases.NONE));
+                });
 
         assertEquals(0, reads[0], "a function argument is typed after the values, not here");
         assertEquals(1, reads[1], "and a value argument is read once, however it is ordered");

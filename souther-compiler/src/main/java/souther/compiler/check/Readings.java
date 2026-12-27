@@ -14,9 +14,9 @@ import java.util.Set;
  *
  * <p>This is unification, done locally and symmetrically. Variables are settled to types and to each
  * other, constructors are taken apart, a variable is refused a type it stands inside, and what was
- * settled is substituted through at the end. What it is not is {@link TypeOps#unify}: that one checks
- * an argument against a declared parameter, in that direction, and hands its bindings on to the rest
- * of the call. Here there is no direction — several readings of one value, none of them the one being
+ * settled is substituted through at the end. What it is not is {@link Substitution}: that one holds
+ * what is given to a declared parameter, in that direction, and what it decides is for the rest of
+ * the call. Here there is no direction — several readings of one value, none of them the one being
  * checked — and nothing settled here outlives the parameter, so a reading that does not go through
  * leaves nothing behind.
  *

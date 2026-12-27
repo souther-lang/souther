@@ -26,8 +26,8 @@ import souther.compiler.types.TypeSymbols;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -697,83 +697,6 @@ public final class TypeOps {
         return takesBoth ? expected : null;
     }
 
-    /**
-     * Matches an intrinsic's declared parameter type against an actual argument type, binding any
-     * type variables it carries (spec §intrinsics). One type against one, as a result is read against
-     * the type its position expects: what the arguments of a call say of a variable they share is
-     * settled together, by {@link SignatureApplication}. A variable written at several positions of
-     * {@code param} is what all of them come to ({@link OneTypeForAVariable}); a composite
-     * ({@code List<'a>}, {@code Map<String, 'a>}) recurses into its element; a concrete parameter just requires the argument to be assignable. This is what
-     * monomorphises a generic intrinsic — {@code values(m: Map<String, 'a>): List<'a>} learns
-     * {@code 'a} from the map so {@link #substitute} can resolve the {@code List<'a>} result.
-     *
-     * <p>Answers with the two types that disagreed rather than a report about them. Which operand
-     * supplied either type, where it is written and what a reader is told are the caller's, and the
-     * caller is what still has the expression in hand.
-     *
-     * <p>A walk that does not fit settles nothing: what the other positions said was said by a
-     * reading that was refused, and a caller reading the map afterwards could not tell it from what
-     * was there before.
-     */
-    public static Fit unify(Type param, Type arg, Map<String, Type> bindings,
-                            DeclarationKinds kinds, SumCases sums) {
-        Map<String, List<OneTypeForAVariable.Reading>> said = new LinkedHashMap<>();
-        Fit[] parts = {Fit.FITS};
-        OneTypeForAVariable.eachPosition(param, arg, (declared, actual, taken) -> {
-            if (parts[0] instanceof Fit.Disagrees) {
-                return true;
-            }
-            if (declared instanceof Type.Var v) {
-                said.computeIfAbsent(v.name(), name -> new ArrayList<>(bindings.containsKey(name)
-                                ? List.of(new OneTypeForAVariable.Reading(bindings.get(name), false, 0))
-                                : List.of()))
-                        .add(new OneTypeForAVariable.Reading(actual, taken, 1));
-                return true;
-            }
-            if (Type.ofOneShape(declared, actual)) {
-                return false;
-            }
-            if (!(taken ? assignable(declared, actual, kinds, sums)
-                    : assignable(actual, declared, kinds, sums))) {
-                parts[0] = new Fit.Disagrees(declared, actual);
-            }
-            return true;
-        });
-        Map<String, Type> settled = new HashMap<>();
-        for (Map.Entry<String, List<OneTypeForAVariable.Reading>> each : said.entrySet()) {
-            OneTypeForAVariable.Answer answer =
-                    OneTypeForAVariable.of(each.getValue(), kinds, sums);
-            if (parts[0] instanceof Fit.Fits && answer.disagrees() != null) {
-                parts[0] = answer.disagrees();
-            }
-            settled.put(each.getKey(), answer.type());
-        }
-        if (parts[0] instanceof Fit.Fits) {
-            bindings.putAll(settled);
-        }
-        return parts[0];
-    }
-
-    /**
-     * {@code t} with every type variable still free read as the bottom.
-     *
-     * <p>A declaration's arguments are what bind its variables, so one with no arguments leaves any
-     * the context did not pin standing. That is the same situation an empty {@code []} is in, and it
-     * takes the same answer: the bottom unifies with whatever a later position fixes (ADR-0028).
-     *
-     * <p>Only for a declaration written with no parameter list. Elsewhere a variable left free is a
-     * signature that could not be worked out, and reading it as the bottom would hide that.
-     */
-    public static Type toBottom(Type t) {
-        return t instanceof Type.Var ? Type.NOTHING : Type.mapChildren(t, TypeOps::toBottom);
-    }
-
-    /** {@code t} with each variable a declaration wrote replaced by what {@code bindings} gives it,
-     * by the name the declaration wrote — so two occurrences of one variable stay one. */
-    public static Type substituteVars(Type t, Map<String, Type> bindings) {
-        return substitute(t, bindings);
-    }
-
     /** {@code t} with each variable of an application replaced by what {@code bindings} gives it. */
     public static Type substituteMetas(Type t, Map<Type.MetaVar, Type> bindings) {
         return t instanceof Type.MetaVar m
@@ -781,6 +704,8 @@ public final class TypeOps {
                 : Type.mapChildren(t, child -> substituteMetas(child, bindings));
     }
 
+    /** {@code t} with each variable a declaration wrote replaced by what {@code bindings} gives it,
+     * by the name the declaration wrote — so two occurrences of one variable stay one. */
     public static Type substitute(Type t, Map<String, Type> bindings) {
         return t instanceof Type.Var v
                 ? bindings.getOrDefault(v.name(), v)
