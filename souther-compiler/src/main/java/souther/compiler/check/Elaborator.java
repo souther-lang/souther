@@ -1354,7 +1354,6 @@ public final class Elaborator {
         // A lambda the callee applies is read at that application, and one application after
         // another. What several functions say of one variable is said together, so where another
         // says something of it too this reads the lambda ahead of that, for what it answers alone.
-        // So is one taking what no value settled, whose own account of that is what decides it.
         // One that may grow a case to its sum is read ahead by itself: what it takes is then more
         // than what the callee applies it to.
         List<GivenFunction> read = all;
@@ -1368,14 +1367,12 @@ public final class Elaborator {
                     grown.add(each.declared.result());
                 }
             }
-            Set<Integer> deciding = FunctionsGiven.deciding(
+            Set<Integer> contesting = FunctionsGiven.contesting(
                     every.stream().map(GivenFunction::declared).toList(),
-                    variable -> grown.contains(variable) || !settled(decided.zonk(variable)),
-                    variable -> Type.mentions(decided.zonk(variable), t ->
-                            t instanceof Type.MetaVar || t instanceof Type.Nothing));
+                    variable -> grown.contains(variable) || !settled(decided.zonk(variable)));
             read = new ArrayList<>(all);
             for (int i = all.size(); i < every.size(); i++) {
-                if (deciding.contains(i) || growsACase(every.get(i).declared, decided, ctx)) {
+                if (contesting.contains(i) || growsACase(every.get(i).declared, decided, ctx)) {
                     read.add(every.get(i));
                 }
             }

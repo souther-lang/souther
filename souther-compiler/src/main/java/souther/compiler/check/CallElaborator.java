@@ -767,12 +767,9 @@ public final class CallElaborator {
                 steps.add(new StepGiven(call, i, step, handedTo(call, declared, i), bind, env, ctx));
             }
         }
-        for (int i : FunctionsGiven.deciding(steps.stream().map(StepGiven::declared).toList(),
-                variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)),
-                variable -> !(variable instanceof Type.Var(String name, _))
-                        || bind.get(name) == null
-                        || Type.mentions(bind.get(name), BottomInfer::isBottom))) {
-            steps.get(i).deciding = true;
+        for (int i : FunctionsGiven.contesting(steps.stream().map(StepGiven::declared).toList(),
+                variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)))) {
+            steps.get(i).contesting = true;
         }
         FunctionsGiven.decideBy(steps, settled);
         for (StepGiven step : steps) {
@@ -790,8 +787,8 @@ public final class CallElaborator {
         private final Map<String, Type> bind;
         private final Scope env;
         private final CheckContext ctx;
-        /** Whether what it says it takes is asked ({@link FunctionsGiven#deciding}). */
-        private boolean deciding;
+        /** Whether another function says something of a variable this one does and no value settled. */
+        private boolean contesting;
         private Core read;
         /** What it was last read taking, and what was wrong where it did not read at that. */
         private Type.FnOf readAt;
@@ -849,10 +846,10 @@ public final class CallElaborator {
             }
         }
 
+        /** Asked only where another function has to agree with it. One alone is read as it is. */
         @Override
         public List<List<Type>> saysItTakes() {
-            return !deciding ? List.of()
-                    : Elaborator.saysItTakes(call.args().get(argument), declared.params().size(),
+            return !contesting ? List.of() : Elaborator.saysItTakes(call.args().get(argument), declared.params().size(),
                     TypeOps.substitute(declared.result(), bind), env, ctx);
         }
     }

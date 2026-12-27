@@ -425,17 +425,14 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     }
 
     @Test
-    void aFunctionDecidesWhereAnotherSaysSomethingOfItsVariableOrNothingElseSettlesWhatItTakes() {
+    void aVariableIsContestedWhereTwoFunctionsSaySomethingOfIt() {
         Type.FnOf answers = Fn.answering(A).declared();
         Type.FnOf takes = Fn.taking(A).declared();
 
-        assertEquals(Set.of(0, 2), FunctionsGiven.deciding(
-                List.of(answers, fn(Type.INT, Type.var("b")), takes), _ -> true, _ -> false));
-        assertEquals(Set.of(), FunctionsGiven.deciding(List.of(answers, takes), _ -> false,
-                _ -> false));
-        assertEquals(Set.of(0), FunctionsGiven.deciding(List.of(takes), _ -> true, _ -> true));
-        assertEquals(Set.of(), FunctionsGiven.deciding(List.of(fn(VAR, VAR)), _ -> true,
-                _ -> true), "what it takes is what it answers, which reading it says");
+        assertEquals(Set.of(0, 2), FunctionsGiven.contesting(
+                List.of(answers, fn(Type.INT, Type.var("b")), takes), _ -> true));
+        assertEquals(Set.of(), FunctionsGiven.contesting(List.of(answers, takes), _ -> false));
+        assertEquals(Set.of(), FunctionsGiven.contesting(List.of(fn(VAR, VAR)), _ -> true));
     }
 
     /** One with a type of its own says what it takes when the others do, and no sooner. */

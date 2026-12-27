@@ -312,13 +312,13 @@ final class FunctionsGiven {
     }
 
     /**
-     * Which of {@code declared} have something to say of what the values did not settle: one taking a
-     * variable {@code leftOpen} holds of, which it does not answer, and one that says something of a
-     * variable {@code undecided} holds of that another of them says something of too. What any other
-     * says is weighed against nothing.
+     * Which of {@code declared} say something of a variable {@code undecided} holds of that another
+     * of them says something of too. What any other says is weighed against no function's.
      */
-    static Set<Integer> deciding(List<Type.FnOf> declared, Predicate<Type> undecided,
-                                 Predicate<Type> leftOpen) {
+    static Set<Integer> contesting(List<Type.FnOf> declared, Predicate<Type> undecided) {
+        if (declared.size() < 2) {
+            return Set.of();
+        }
         Set<Type> seen = new HashSet<>();
         Set<Type> contested = new HashSet<>();
         for (Type.FnOf each : declared) {
@@ -328,20 +328,13 @@ final class FunctionsGiven {
                 }
             }
         }
-        Set<Integer> deciding = new LinkedHashSet<>();
+        Set<Integer> contesting = new LinkedHashSet<>();
         for (int i = 0; i < declared.size(); i++) {
-            if (!variablesIn(declared.get(i), contested::contains).isEmpty()
-                    || takesWithoutAnswering(declared.get(i), leftOpen)) {
-                deciding.add(i);
+            if (!variablesIn(declared.get(i), contested::contains).isEmpty()) {
+                contesting.add(i);
             }
         }
-        return Collections.unmodifiableSet(deciding);
-    }
-
-    private static boolean takesWithoutAnswering(Type.FnOf declared, Predicate<Type> wanted) {
-        Set<Type> answered = variablesIn(declared.result(), wanted);
-        return declared.params().stream()
-                .anyMatch(p -> !answered.containsAll(variablesIn(p, wanted)));
+        return Collections.unmodifiableSet(contesting);
     }
 
     private static Set<Type> variablesIn(Type type, Predicate<Type> wanted) {

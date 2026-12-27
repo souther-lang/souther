@@ -141,11 +141,12 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     /** What several positions of a value say nothing of, a function given says. */
     @Test
     void whatAnEmptyListInsideAnotherHoldsIsTheFunctionsToSay() {
-        for (String given : List.of("p", "x -> p(x)")) {
-            assertEquals("E1812", refused("""
-                    let f (p: (List<Int>) -> Bool): List<List<String>> = List.filter(%s, [[]])
-                    """.formatted(given)).diagnostic().code(), given);
-        }
+        String filtering = """
+                let f (p: (List<Int>) -> Bool): List<List<String>> = List.filter(%s, [[]])
+                """;
+        assertEquals("E1812", refused(filtering.formatted("p")).diagnostic().code());
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + filtering.formatted("x -> p(x)")),
+                "a lambda alone is read taking what the values say, and says nothing of its own");
     }
 
     /** Which sum a case grows to is said by what each holds: a declaration the program does not

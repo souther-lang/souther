@@ -4,6 +4,7 @@ import souther.compiler.types.Type;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
@@ -18,6 +19,11 @@ import java.util.function.Function;
  */
 record EnclosingSums(DeclarationKinds kinds, SumCases sums,
                      Function<Type, List<Type>> declaredWith) {
+
+    EnclosingSums {
+        Objects.requireNonNull(kinds, "which form each declaration was written in");
+        Objects.requireNonNull(sums, "what a value of each sum can be");
+    }
 
     /** For a reader with no declarations to look among. */
     static EnclosingSums none(DeclarationKinds kinds, SumCases sums) {
