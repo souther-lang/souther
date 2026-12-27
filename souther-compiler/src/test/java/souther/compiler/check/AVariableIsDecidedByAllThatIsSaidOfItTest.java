@@ -406,8 +406,21 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         return ((Type.TupleOf) tuple).elements();
     }
 
+    /** A function written where it is given, of no type of its own but where it says one. */
+    private interface WrittenInPlace extends FunctionsGiven.Given {
+        @Override
+        default Type own() {
+            return null;
+        }
+
+        @Override
+        default Set<List<Type>> notReadTaking() {
+            return Set.of();
+        }
+    }
+
     /** A step answering {@code answers} of what it is handed. */
-    private static final class Handed implements FunctionsGiven.Given {
+    private static final class Handed implements WrittenInPlace {
 
         private final Function<Type, Type> answers;
         private int read;
@@ -419,11 +432,6 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         @Override
         public Type.FnOf declared() {
             return fn(VAR, VAR);
-        }
-
-        @Override
-        public Type own() {
-            return null;
         }
 
         @Override
@@ -541,7 +549,7 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
      *  whatever it is told it takes, null where it reads at nothing it is told, and taking
      *  {@code takes} by its own account where nothing tells it. */
     private record Fn(Type.FnOf declared, Type own, Type answers, Type takes)
-            implements FunctionsGiven.Given {
+            implements WrittenInPlace {
         static Fn answering(Type answers) {
             return new Fn(fn(Type.INT, VAR), null, answers, null);
         }
@@ -669,15 +677,10 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     }
 
     /** A function that reads only where it is told it takes one of {@code at}. */
-    private record ReadingOnlyAt(Set<Type> at, Type answers) implements FunctionsGiven.Given {
+    private record ReadingOnlyAt(Set<Type> at, Type answers) implements WrittenInPlace {
         @Override
         public Type.FnOf declared() {
             return fn(VAR, VAR);
-        }
-
-        @Override
-        public Type own() {
-            return null;
         }
 
         @Override
@@ -726,12 +729,7 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
 
     /** A function answering {@code answers} of all it is told it takes. */
     private record Told(Type.FnOf declared, Function<List<Type>, Type> answers)
-            implements FunctionsGiven.Given {
-        @Override
-        public Type own() {
-            return null;
-        }
-
+            implements WrittenInPlace {
         @Override
         public Type readAt(Type.FnOf takes) {
             Type answer = answers.apply(takes.params());
@@ -804,15 +802,10 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     @Test
     void aFunctionThatNeverAnswersWhatItIsToldIsNotReadForEver() {
         List<Type> told = new ArrayList<>();
-        FunctionsGiven.Given wrapping = new FunctionsGiven.Given() {
+        FunctionsGiven.Given wrapping = new WrittenInPlace() {
             @Override
             public Type.FnOf declared() {
                 return fn(VAR, VAR);
-            }
-
-            @Override
-            public Type own() {
-                return null;
             }
 
             @Override

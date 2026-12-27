@@ -65,7 +65,6 @@ import java.util.Set;
 import java.util.function.BinaryOperator;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * What a value is to the invariant-discharge check: where it is, what it is called, and whether
@@ -1615,22 +1614,16 @@ final class Terms {
      * number of this value.
      */
     private boolean carriesANumber(Core e, Denotations at) {
-        return carriesANumber(e.type())
-                && countedAlike(e.type(), () -> given(e, at).value().type());
+        Carrier carrier = Carrier.ofValue(e.type(), declarations());
+        return carrier != null && carrier.counts() && (!(carrier instanceof Carrier.Ordinal)
+                || Carrier.countedAlike(e.type(), given(e, at).value().type(), declarations()));
     }
 
-    /** Whether a value of {@code came} standing as one of {@code type} is the one number at both,
-     *  and so is each value it holds. An enumeration's case is counted by where its declaration
-     *  writes it, so as another enumeration it is another number. */
+    /** Whether a value of {@code came} standing as one of {@code type} is the one number at both
+     *  ({@link Carrier#countedAlike}), and so is each value it holds. */
     boolean countedAlike(Type type, Type came) {
-        return countedAlike(type, () -> came)
+        return Carrier.countedAlike(type, came, declarations())
                 && (!Type.ofOneShape(type, came) || Type.everyPaired(type, came, this::countedAlike));
-    }
-
-    private boolean countedAlike(Type type, Supplier<Type> came) {
-        Carrier here = Carrier.ofValue(type, declarations());
-        return !(here instanceof Carrier.Ordinal)
-                || here.equals(Carrier.ofValue(came.get(), declarations()));
     }
 
     /** The same, of a type a caller already holds. */
@@ -4305,11 +4298,12 @@ final class Terms {
      * question and is asked of {@link Known}, not here.
      *
      * <p>Asked of the expression, so a name for it answers the same. That is what makes naming an
-     * expression not change what is known of it.
+     * expression not change what is known of it. And asked of the value as it was made: standing as
+     * a value of another enumeration it is another number, and no less one that can be read.
      */
     boolean intrinsicallyReadable(Core e, Denotations at) {
-        return isAPlace(e, at)
-                || (bodyKey(e, at) != null && (affineOf(e, at) != null || namedByRule(e, at)));
+        return isAPlace(e, at) || (bodyKey(e, at) != null
+                && (affineOf(Core.withoutStanding(e), at) != null || namedByRule(e, at)));
     }
 
     /**
@@ -4618,13 +4612,15 @@ final class Terms {
                     ? over(joined.args(), at, bound, depth, leaf,
                             ps -> interned.called(joined.operation(), ps))
                     : over(sizedOver(c, leaf), at, bound, depth, leaf,
-                            ps -> interned.called(c.operation(), ps));
+                            ps -> calledUnder(c.settled(), c.operation(), ps));
             case Core.Call c -> switch (c.fn()) {
                 case Core.Reached reached -> switch (answersOf(reached.denotes())) {
                     case Naming.OfAName.AnswersNothing none ->
                             ranOut(raw, leaf, new Naming.Opaque(none.reason()));
                     case Naming.OfAName.Answers _ -> over(c.args(), at, bound, depth, leaf,
-                            ps -> interned.called(reached.denotes(), ps));
+                            ps -> calledUnder(c.settlement() instanceof Core.CallSettlement.AtKernel(
+                                    var _, Core.KernelFact fact) ? fact
+                                    : Core.KernelFact.None.INSTANCE, reached.denotes(), ps));
                 };
                 // A walk this compiler minted for a shape the backend lowers as a whole. The reading
                 // this check is given keeps no such call, so one arriving is a pass having run over a
@@ -4698,6 +4694,23 @@ final class Terms {
     }
 
     /**
+     * The call of {@code operation} over {@code args}, where the checker settled {@code fact} about
+     * it. One that orders the elements of a list by an enumeration's declaration is handed the
+     * places they take there ({@link Term.Shape#PLACED}), as a comparison on it is of its sides'.
+     */
+    private Term calledUnder(Core.KernelFact fact, ValueName operation, List<Term> args) {
+        TypeSymbol order = fact instanceof Core.KernelFact.OrderingSubject ordered
+                ? Ordering.enumerationOf(ordered.ordering()) : null;
+        if (order == null) {
+            return interned.called(operation, args);
+        }
+        // The list is the last each of them takes, after the key where there is one.
+        List<Term> placed = new ArrayList<>(args);
+        placed.add(interned.placed(order, placed.removeLast()));
+        return interned.called(operation, placed);
+    }
+
+    /**
      * What a binary is named by: what the comparison it is states, or the operator over its two
      * operands.
      *
@@ -4706,13 +4719,18 @@ final class Terms {
      * two clauses comparing the same two values meet as one term. Handed the
      * operator instead, what a comparison states would be read a second time below the point where
      * it was already settled. What is left is an operator the interner takes as written.
+     *
+     * <p>One on the order of an enumeration is of the places its sides take there
+     * ({@link Term.Shape#PLACED}), so that what is above what in one is no answer about another.
      */
     private Naming binary(Core.Binary b, Denotations at, Map<BindingId, Term> bound, int depth,
                           Leaf leaf) {
         List<Core> sides = List.of(b.left(), b.right());
         ComparisonClaim placed = Comparison.of(b).map(Comparison::claim).orElse(null);
         if (placed != null) {
-            return over(sides, at, bound, depth, leaf, ps -> comparisonTerm(placed, ps));
+            TypeSymbol order = Ordering.enumerationOf(b.ordering());
+            return over(sides, at, bound, depth, leaf, ps -> comparisonTerm(placed, order == null
+                    ? ps : ps.stream().map(side -> interned.placed(order, side)).toList()));
         }
         if (leaf == Leaf.AN_EVALUATION) {
             return over(sides, at, bound, depth, leaf, ps -> joinedText(b, ps));
@@ -5253,7 +5271,8 @@ final class Terms {
             }
             ValueStanding.ReadThrough<Denotations> given = at.givenTo(r.binding());
             boolean answer = computesAsWhatItWasGiven(r.binding(), at) && given != null
-                    && given.value() != e && (affineOf(given.value(), given.at()) != null
+                    && given.value() != e
+                    && (affineOf(Core.withoutStanding(given.value()), given.at()) != null
                             || namedByRule(given.value(), given.at()));
             named.put(r.binding(), new Named(at, answer));
             return answer;

@@ -136,7 +136,8 @@ public final class InvariantStatements {
                 return new InvariantStatement.Compares(reached.statement(),
                         new StatedComparison(compares.claim(),
                                 Clauses.substituted(compares.left(), given),
-                                Clauses.substituted(compares.right(), given), compares.reading()));
+                                Clauses.substituted(compares.right(), given), compares.reading(),
+                                compares.ordering()));
             }
         }
         // What the part states with the denials above it taken off, which is the operation itself

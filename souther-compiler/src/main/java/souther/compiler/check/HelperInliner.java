@@ -381,9 +381,12 @@ public final class HelperInliner {
      * so it is the first binding's under every name, and every application of it is of that binding.
      *
      * <p>{@code named} is the function a name reaches, where the binding was given a name.
+     *
+     * <p>{@code declares} is the function type {@code fn} is written with, or null where none
+     * describes it.
      */
     private record ScopedLambda(Hir.FnDef fn, LambdaOrigin origin, ValueName.Local binding,
-                                Hir.NamedFunction named) {}
+                                Hir.NamedFunction named, Hir.FnType declares) {}
 
     /** Where a lambda given to a function parameter was written: what it was handed to, and the
      * lambda's own position. Asked by the
@@ -1146,6 +1149,10 @@ public final class HelperInliner {
         if (is == null || is.declaredReturn() == null) {
             return null;
         }
+        if (named.denotes() instanceof ValueName.Local local
+                && writing.lambda(local.id()).declares() instanceof Hir.FnType written) {
+            return Hir.RetType.of(List.of(written), is.pos());
+        }
         // A value a module declares takes nothing and is named where what it answers would be
         // written, so what arrives is that type and no function of it.
         if (is.params().isEmpty() && is.declaredIn() != null) {
@@ -1812,7 +1819,8 @@ public final class HelperInliner {
                     writing.scopedLambdas().put(alias, new ScopedLambda(aliased,
                             under == null ? null : under.origin(),
                             under == null ? localOf(li.binder()) : under.binding(),
-                            under == null ? namedFunction((Hir.Var) value) : under.named()));
+                            under == null ? namedFunction((Hir.Var) value) : under.named(),
+                            under == null ? null : under.declares()));
                     ExpansionSite.Supplied.Handover crossed =
                             first == null ? null : writing.suppliedFrom().get(first);
                     if (crossed != null) {
@@ -1847,7 +1855,7 @@ public final class HelperInliner {
                 if (!li.annotated() || describes(declares, lambda.params().size())) {
                     writing.scopedLambdas().put(bound, new ScopedLambda(declaredAs(declares,
                             li.name(), lambda.params(), lambda.body(), li.pos()), null,
-                            localOf(li.binder()), lambda.named()));
+                            localOf(li.binder()), lambda.named(), declares));
                 }
                 // Read off what the author bound, not off what it became: a name reaching a place
                 // that wants a function is wrapped in a block written at that place, and two names
@@ -2491,7 +2499,8 @@ public final class HelperInliner {
                                         held.writtenBody(), held.pos()),
                                 new LambdaOrigin(handover, arg.pos()),
                                 writing.lambda(lambda).binding(),
-                                writing.lambda(lambda).named());
+                                writing.lambda(lambda).named(),
+                                describes(declares, held.params().size()) ? declares : null);
                         declaredHere.put(lambda, under);
                     }
                 } else if (arg instanceof Hir.Block lambda) {
@@ -2511,7 +2520,8 @@ public final class HelperInliner {
                             declaredAs(declares, f.name(), lambda.params(), lambda.body(),
                                     lambda.pos()),
                             new LambdaOrigin(handover, lambda.pos()), localOf(f),
-                            lambda.named()));
+                            lambda.named(),
+                            describes(declares, lambda.params().size()) ? declares : null));
                     lambdas.add(f.id());
                     given.add(handed);
                     // A block written at this call was written by whoever wrote the call, so what it
@@ -2713,11 +2723,13 @@ public final class HelperInliner {
             return null;
         }
         if (named.denotes() instanceof ValueName.Local local
-                && writing.lambda(local.id()) instanceof ScopedLambda held
-                && held.named() != null) {
-            return held.named();
+                && writing.lambda(local.id()) instanceof ScopedLambda held) {
+            return held.named() == null
+                    ? new Hir.NamedFunction(named.reachedAs(), null, held.declares())
+                    : new Hir.NamedFunction(held.named().reaches(), held.named().declaredTakes(),
+                            held.declares());
         }
-        return new Hir.NamedFunction(named.denotes(), declaredTakes(named));
+        return new Hir.NamedFunction(named.reachedAs(), declaredTakes(named), null);
     }
 
     /** What the declaration {@code v} reaches has settled for its parameters, or null where it is a

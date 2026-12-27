@@ -309,6 +309,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("{ let g = " + f + "; g(n) + g(n) }", List.of());
         }
         for (String use : List.of("let h = g; g(n) + String.length(h(\"a\"))",
+                "let h = ofHelper; g(n) + String.length(g(\"a\"))",
                 "let h: (Int) -> Int = g; let k: (String) -> String = g; h(n) + String.length(k(\"a\"))",
                 "applies(g, n) + String.length(ofText(g, \"a\"))",
                 "ignores(g, n) + String.length(g(\"a\"))",

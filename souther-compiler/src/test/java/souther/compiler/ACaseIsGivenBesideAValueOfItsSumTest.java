@@ -1,6 +1,8 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
@@ -239,6 +241,103 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 """;
         assertDoesNotThrow(() -> Compiler.compile(MODEL + fold.formatted("S")));
         assertEquals("E1816", refused(fold.formatted("T")).diagnostic().code());
+    }
+
+    /** What a fold comes to is the sum its step reads at, though the step's own name takes that and
+     *  a wider one. A name of a declared function beside it is typed for every reader of this. */
+    @Test
+    void aFoldIsOfTheSumItsStepReadsAtWhateverNamesTheStep() {
+        assertDoesNotThrow(() -> Compiler.compile("""
+                module demo exposing ( A, B, C, S, U, f )
+                data A
+                data B
+                data C
+                data S = A | B
+                data U = A | B | C
+                let next (n: Int) = n + 1
+                let named = next
+                let f (n: Int) = {
+                    let step = (x, i) -> match x with
+                        | A -> B
+                        | B -> A
+                    let made = m -> (x, i) -> match x with
+                        | A -> B
+                        | B -> A
+                    let idle = named
+                    (List.fold(step, A, [n]) > A, List.fold(made(1), A, [n]) > A)
+                }
+                """));
+    }
+
+    /** Where a function is given less before it is given more, what stands after it is read as it
+     *  is where the uses are written the other way round. */
+    @Test
+    void whatAFoldComesToIsTheSameWhicheverUseIsWrittenFirst() {
+        String model = MODEL + """
+                let f (n: Int, s: S) = {
+                    let g = x -> match x with
+                        | A -> A
+                        | B -> A
+                    let step = (x, i) -> match x with
+                        | A -> B
+                        | B -> A
+                    (%s, %s, List.fold(step, B, [n]))
+                }
+                """;
+        assertDoesNotThrow(() -> Compiler.compile(model.formatted("g(B)", "g(s)")));
+        assertDoesNotThrow(() -> Compiler.compile(model.formatted("g(s)", "g(B)")));
+    }
+
+    /** What a reader says of the function a definition answers is said of one given what that
+     *  answers, which is no less left to the reader for being given nowhere else. */
+    @Test
+    void aFunctionGivenWhatAnOpenOneAnswersIsLeftOpenWithIt() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let made (n: Int) = {
+                    let g = xs -> List.sort(xs)
+                    let k = x -> x
+                    let z = g(k([]))
+                    y -> k(y)
+                }
+                """));
+        assertEquals("E1816", refused("""
+                let made (n: Int, u: In) = {
+                    let g = x -> List.sort([x])
+                    let k = x -> x
+                    let z = g(u)
+                    y -> k(y)
+                }
+                """).diagnostic().code());
+    }
+
+    /** What one enumeration's order says of a value is nothing another's rests on: neither that no
+     *  value is left, nor that a rule holds. */
+    @Test
+    void whatIsShownInOneOrderIsNothingInAnother() {
+        String model = """
+                module demo exposing ( A, B, T, In, No, make )
+                data A
+                data B
+                data No
+                data S = A | B
+                data T = B | A
+                let above (s: S, u: S): Bool = s > u
+                data In = { t: T, u: T }
+                    invariant %s
+                behavior make : (t: T, u: T) -> In | No
+                let make (t, u) = {
+                    guard t > u else No
+                    In { t = t, u = u }
+                }
+                """;
+        Map<String, List<String>> warned = Map.of("above(t, A)", List.of("E2011"),
+                "above(t, u)", List.of("E2011"), "t > u", List.of());
+
+        warned.forEach((rule, codes) -> assertEquals(codes,
+                ACompiledModel.compiles(Compilation.ofSource(model.formatted(rule), "demo"))
+                        .warnings().stream().map(Diagnostic::code).toList(), rule));
+        assertEquals("E1013", assertThrows(CompileException.class,
+                () -> Compiler.compile(model.formatted("t > A"))).diagnostic().code());
     }
 
     /** A function written to take one sum is given values of another of the same cases, which it

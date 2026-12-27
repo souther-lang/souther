@@ -661,6 +661,11 @@ final class Substitution {
             }
 
             @Override
+            public int wentPast() {
+                return functions == null ? 0 : functions.wentPast();
+            }
+
+            @Override
             public Supplier<Runnable> readApart() {
                 if (functions == null) {
                     return () -> () -> { };

@@ -93,7 +93,7 @@ public final class Comparison {
      * holds, and a report holds it already.
      */
     public StatedComparison stated() {
-        return new StatedComparison(claim, left, right, reading);
+        return new StatedComparison(claim, left, right, reading, ordering);
     }
 
     /** Everything this holds, which is what an identity is of. The claim is read off the operator

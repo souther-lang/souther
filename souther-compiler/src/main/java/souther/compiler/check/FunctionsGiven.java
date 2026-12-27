@@ -1,5 +1,6 @@
 package souther.compiler.check;
 
+import souther.compiler.ast.Hir;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
@@ -59,9 +60,14 @@ final class FunctionsGiven {
     private final Map<Integer, Runnable> said = new TreeMap<>();
     /** The accumulating ones that did not read at what they were last told. */
     private final Set<Integer> stuck = new LinkedHashSet<>();
-    /** Those of them that read there only for a function bound in the body taking more than that
-     *  elsewhere. Which sum the variable is does not follow from where else the function is used, or
-     *  from how often the body was read, so it is chosen as if they had not. */
+    /** What each accumulating one that anything is written of so is {@linkplain Given#notReadTaking
+     *  written as not reading taking}. */
+    private final Map<Integer, Set<List<Type>>> notReadTaking = new HashMap<>();
+    /** Those of them that answered though they do not read there: for a function bound in the body
+     *  taking more than that elsewhere, whether that was read just now or is written of it, or for
+     *  the body being read on past what it is refused for. Which sum the variable is does not
+     *  follow from where else the function is used, or from how often the body was read, so it is
+     *  chosen as if they had not answered. */
     private final Set<Integer> waiting = new LinkedHashSet<>();
     /** What the ones read taking nothing where that is open were declared to take then. */
     private final Map<Integer, List<Type>> takingNothing = new HashMap<>();
@@ -80,6 +86,12 @@ final class FunctionsGiven {
         this.decisions = decisions;
         this.fits = new Fit[given.size()];
         Arrays.fill(fits, Fit.FITS);
+        for (int i = 0; i < given.size(); i++) {
+            Set<List<Type>> not = given.get(i).notReadTaking();
+            if (!not.isEmpty() && accumulates(given.get(i).declared())) {
+                notReadTaking.put(i, not);
+            }
+        }
     }
 
     /** What an application has decided of its variables. */
@@ -124,6 +136,10 @@ final class FunctionsGiven {
          *  elsewhere ({@link OneTypeForABinding#onlyAtMore}). */
         int readOnlyAtMore();
 
+        /** How many refused parts of the body its reading went on past
+         *  ({@link OneTypeForABinding#wentPast}). */
+        int wentPast();
+
         /** The sums a case may be taken as where it does not stand as what it is. */
         EnclosingSums enclosing();
     }
@@ -135,6 +151,10 @@ final class FunctionsGiven {
 
         /** Its type, where it has one whatever it is given to, and null where it does not. */
         Type own();
+
+        /** What the functions it may be are written as not reading taking
+         *  ({@link Hir.FnType#notReadTaking}), whatever type of its own it has. */
+        Set<List<Type>> notReadTaking();
 
         /** Its type read as taking what {@code takes} says, or null where it is not read here or
          *  does not read at that. Something it takes is still open only where nothing any of the
@@ -221,10 +241,10 @@ final class FunctionsGiven {
         Round round = new Round();
         for (int i = 0; i < given.size(); i++) {
             Type own = given.get(i).own();
-            if (own == null) {
-                unread.add(i);
-            } else if (!(own instanceof Type.FnOf)) {
+            if (own != null && !(own instanceof Type.FnOf)) {
                 round.says(i, given.get(i).declared(), own);
+            } else if (waitsOnWhatItTakes(i)) {
+                unread.add(i);
             } else if (Type.ofOneShape(given.get(i).declared(), own)) {
                 untold.add(i);
                 round.answers(i, own);
@@ -258,6 +278,13 @@ final class FunctionsGiven {
             }
             round = new Round();
         }
+    }
+
+    /** Whether what the {@code i}th answers is not known before what it takes is: it is of no type of
+     *  its own, or of one that says more at a parameter than its body reads at everywhere. */
+    private boolean waitsOnWhatItTakes(int i) {
+        return given.get(i).own() == null || (notReadTaking.containsKey(i)
+                && Type.ofOneShape(given.get(i).declared(), given.get(i).own()));
     }
 
     /** Reads every function whose parameters are settled, and has not been read taking those. */
@@ -329,7 +356,11 @@ final class FunctionsGiven {
                 Type.FnOf takes = trying(declared, variable, sum);
                 Type own = given.get(i).own();
                 if (own == null) {
+                    int before = decisions.wentPast();
                     own = given.get(i).triedAt(takes);
+                    if (decisions.wentPast() > before) {
+                        own = null;
+                    }
                 } else if (!(own instanceof Type.FnOf has) || !decisions.holds(
                         Type.fn(takes.params(), has.result()), has)) {
                     own = null;
@@ -392,14 +423,14 @@ final class FunctionsGiven {
     }
 
     /**
-     * Reads the {@code i}th taking what {@code takes} says, where it has no type of its own and was
-     * not read taking that last. What a variable is moves as functions are read, and what one read
+     * Reads the {@code i}th taking what {@code takes} says, where it
+     * {@linkplain #waitsOnWhatItTakes waits on that} and was not read taking that last. What a variable is moves as functions are read, and what one read
      * before that answered is of what the variable was.
      *
      * <p>There is an end to that ({@link Fillings}).
      */
     private void read(Round round, int i, Type.FnOf takes) {
-        if (given.get(i).own() != null || (readTaking.get(i) instanceof Type.FnOf before
+        if (!waitsOnWhatItTakes(i) || (readTaking.get(i) instanceof Type.FnOf before
                 && takes.params().equals(before.params()))) {
             return;
         }
@@ -411,8 +442,12 @@ final class FunctionsGiven {
         Runnable unread = decisions.mark();
         Supplier<Runnable> apart = decisions.readApart();
         int before = decisions.readOnlyAtMore();
-        Type read = given.get(i).readAt(takes);
-        boolean onlyAtMore = decisions.readOnlyAtMore() > before;
+        int past = decisions.wentPast();
+        Type own = given.get(i).own();
+        Type read = own != null ? own : given.get(i).readAt(takes);
+        // Going on past what is wrong with it, it answers something and does not read there.
+        boolean onlyAtMore = decisions.readOnlyAtMore() > before || decisions.wentPast() > past
+                || notReadTaking.getOrDefault(i, Set.of()).contains(takes.params());
         said.put(i, apart.get());
         readAs.put(i, read);
         if (read == null) {

@@ -72,8 +72,19 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
         return new Scope(bindings, visible, standing, decided, values, readAgain, variablesOpen);
     }
 
-    /** One binding in force: what it is, and what it is called. */
-    public record Binding(String name, Type type) {}
+    /** One binding in force: what it is, and what it is called. {@code writtenAs} is the function
+     *  types written on the functions it may be, where it is of one. */
+    public record Binding(String name, Type type, List<Hir.FnType> writtenAs) {
+
+        public Binding {
+            writtenAs = List.copyOf(writtenAs);
+        }
+
+        /** One no function type is written on. */
+        public Binding(String name, Type type) {
+            this(name, type, List.of());
+        }
+    }
 
     public static final Scope NONE = new Scope(Map.of(), Map.of(), Map.of(), null);
 
@@ -138,6 +149,12 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
         return bound == null ? null : bound.type();
     }
 
+    /** The function types written on the functions one binding may be ({@link Binding}). */
+    List<Hir.FnType> writtenAs(BindingId binding) {
+        Binding bound = bindings.get(binding);
+        return bound == null ? List.of() : bound.writtenAs();
+    }
+
     public boolean holds(BindingId binding) {
         return bindings.containsKey(binding);
     }
@@ -162,13 +179,24 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
      * name denotes asks {@link #values}, and one that wants what it types as asks the bindings.
      */
     public Scope binding(Hir.Binder binder, Type type, Hir.Expr value) {
-        return binding(binder, type, value, values);
+        return binding(binder, type, List.of(), value, values);
+    }
+
+    /** The same, {@code writtenAs} being the function types written on the functions it may be. */
+    Scope binding(Hir.Binder binder, Type type, List<Hir.FnType> writtenAs, Hir.Expr value) {
+        return binding(binder, type, writtenAs, value, values);
     }
 
     /** The same, where the value was written outside this scope — an expansion's argument, which is
      *  elaborated before the bindings the expansion makes are in force. */
     public Scope binding(Hir.Binder binder, Type type, Hir.Expr value, BoundValues definedAt) {
-        return new Scope(BindingMap.from(bindings).with(binder.id(), new Binding(binder.name(), type)),
+        return binding(binder, type, List.of(), value, definedAt);
+    }
+
+    Scope binding(Hir.Binder binder, Type type, List<Hir.FnType> writtenAs, Hir.Expr value,
+                  BoundValues definedAt) {
+        return new Scope(BindingMap.from(bindings).with(binder.id(),
+                        new Binding(binder.name(), type, writtenAs)),
                 visible, standing, decisions, values.binding(binder, value, definedAt),
                 readAgain, variablesOpen);
     }

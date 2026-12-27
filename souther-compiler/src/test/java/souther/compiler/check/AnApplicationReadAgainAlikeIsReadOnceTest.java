@@ -140,4 +140,27 @@ class AnApplicationReadAgainAlikeIsReadOnceTest {
                 """.formatted(step);
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> Compiler.compile(model));
     }
+
+    /** Nor is what a function's body said, where each function bound names the one before it. Were
+     *  it said twice for each function it stands in, twenty of them would say it more often than
+     *  anything waits for. */
+    @Test
+    void whatAFunctionNamedByAnotherSaidIsNotSaidManyTimesAsOftenAtEachLevel() {
+        StringBuilder chain = new StringBuilder("""
+                module demo
+                data A
+                data B
+                data S = A | B
+                let f (n: Int) = {
+                    let g0 = (x, i) -> match x with
+                        | A -> B
+                        | B -> A
+                """);
+        for (int level = 1; level <= 20; level++) {
+            chain.append("    let g%d = (x, i) -> List.fold(g%d, x, [i])\n"
+                    .formatted(level, level - 1));
+        }
+        String model = chain + "    List.fold(g20, A, [n])\n}\n";
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> Compiler.compile(model));
+    }
 }

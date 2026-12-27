@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
@@ -339,6 +340,7 @@ public final class CallElaborator {
         applied.settleByValues(expected, i -> ca.type(i, params.get(i)));
         requireValueArgs(call, ca, applied, applied::at);
         settledByFunctions(call, null, ca, applied, env, ctx);
+        Core.KernelFact settled = settledWhereKept(call, applied, expected, env, ctx);
         // Every argument stands as what the signature settled it to be taken as, which is known once
         // every argument has been read.
         List<Core> placed = materialized(call, applied, null, ca);
@@ -354,7 +356,7 @@ public final class CallElaborator {
         return asTheMapItIs(new Core.PreservedCall(kept.declaring(), placed,
                 new Core.KeptCallPlace(call.answered().origin(), call.application(),
                         ctx.lineage()),
-                settledWhereKept(call, env, ctx), applied.result(), call.pos()), ctx);
+                settled, applied.result(), call.pos()), ctx);
     }
 
     private static final ValueName FLAT_MAP = ValueName.Stdlib.operation("List", "flatMap");
@@ -391,20 +393,44 @@ public final class CallElaborator {
     }
 
     /**
-     * What the checker settles about a kept application, which is what only it can settle.
-     *
-     * <p>The pattern of {@code String.matches}, read by {@link #settledPattern} as it is for an
-     * emitted call, so a reader of the kept call takes the meaning from the call and no reader works
-     * it out from the text again. Nothing else: what a kept operation means beyond that is left to
-     * whoever reads it, which is why it was kept.
+     * What the checker settles about a kept application, which is what only it can settle: the same
+     * as of an emitted one ({@link #settledByTheKernel}). A call is what it is whether or not it is
+     * kept standing, so a body that kept one is refused where the emitted one would be, and a
+     * reader of the kept call takes what was settled from the call.
      */
-    private static Core.KernelFact settledWhereKept(Hir.Apply call, Scope env, CheckContext ctx) {
-        if (call.answered().denotes() instanceof ValueName.Stdlib.Operation operation
+    private static Core.KernelFact settledWhereKept(Hir.Apply call, SignatureApplication applied,
+                                                    Type expected, Scope env, CheckContext ctx) {
+        return call.answered().denotes() instanceof ValueName.Stdlib.Operation operation
                 && ctx.symbols().library().intrinsicOf(operation) instanceof Stdlib.Intrinsic kernel
-                && kernel.kernel() == Kernel.STRING_MATCHES) {
+                ? settledByTheKernel(kernel.kernel(), call, applied, expected, env, ctx)
+                : Core.KernelFact.None.INSTANCE;
+    }
+
+    /**
+     * What is {@code kernel}'s own in a call of it: the constraints it places on the outcome that
+     * its signature could not state, and what they settle for whoever lowers or reads the call.
+     *
+     * <p>They read the settled substitution and result of {@code applied}, being checks on what the
+     * application became and not part of how one is typed. A numeric fold over no element settles
+     * its own from the position, so this is asked before the arguments are placed.
+     */
+    private static Core.KernelFact settledByTheKernel(Kernel kernel, Hir.Apply call,
+                                                      SignatureApplication applied, Type expected,
+                                                      Scope env, CheckContext ctx) {
+        OrderingRequirement ordered = requiresOrdering(kernel, call, applied.result(), ctx);
+        for (Type param : applied.signature().params()) {
+            if (ordered == null && param instanceof Type.FnOf declaredStep) {
+                ordered = requiresOrderedKey(kernel, call, declaredStep, applied, ctx);
+            }
+        }
+        if (DefaultBoundOperationFacts.get().foldsNumbers(call.answered().denotes())) {
+            settleTheElement(call, applied, expected);
+        }
+        if (kernel == Kernel.STRING_MATCHES) {
             return settledPattern(new BoundExpr(call.args().get(0), env.values()), ctx.symbols());
         }
-        return Core.KernelFact.None.INSTANCE;
+        return ordered == null ? Core.KernelFact.None.INSTANCE
+                : new Core.KernelFact.OrderingSubject(ordered.subject(), ordered.ordering());
     }
 
     /**
@@ -806,6 +832,12 @@ public final class CallElaborator {
         }
 
         @Override
+        public Set<List<Type>> notReadTaking() {
+            return Elaborator.notReadTaking(Elaborator.writtenAs(call.args().get(argument),
+                    env::writtenAs));
+        }
+
+        @Override
         public Type readAt(Type.FnOf takes) {
             readAt = takes;
             Substitution.ToldWhatIsOpen open = new Substitution.ToldWhatIsOpen(takes);
@@ -970,33 +1002,7 @@ public final class CallElaborator {
                     new Type.FnOf(intrinsic.parameters(), intrinsic.result()), env.decisions(),
                     Elaborator.enclosing(ctx));
             applySignature(call, applied, null, ca, expected, env, ctx);
-            // What remains is the kernel's own: constraints the kernel places on the outcome the
-            // signature could not state, and the emitter's special cases. They read the settled
-            // substitution and result — they are checks on what the application became, not part
-            // of how an application is typed.
-            OrderingRequirement orderingSubject = null;
-            for (Type param : applied.signature().params()) {
-                if (param instanceof Type.FnOf declaredStep) {
-                    orderingSubject = requiresOrderedKey(kernel, call, declaredStep, applied, ctx);
-                }
-            }
-            OrderingRequirement orderedElement = requiresOrdering(kernel, call, applied.result(),
-                    ctx);
-            if (orderedElement != null) {
-                orderingSubject = orderedElement;
-            }
-            if (DefaultBoundOperationFacts.get().foldsNumbers(callee.denotes())) {
-                settleTheElement(call, applied, expected);
-            }
-            Core.KernelFact fact;
-            if (kernel == Kernel.STRING_MATCHES) {
-                fact = settledPattern(new BoundExpr(args.get(0), env.values()), ctx.symbols());
-            } else if (orderingSubject != null) {
-                fact = new Core.KernelFact.OrderingSubject(orderingSubject.subject(),
-                        orderingSubject.ordering());
-            } else {
-                fact = Core.KernelFact.None.INSTANCE;
-            }
+            Core.KernelFact fact = settledByTheKernel(kernel, call, applied, expected, env, ctx);
             return new TypedCall(materialized(call, applied, null, ca), applied.result(),
                     new Core.CallSettlement.AtKernel(applied.takes(), fact));
         }

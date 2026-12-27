@@ -41,6 +41,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -174,6 +176,7 @@ public final class Elaborator {
             if (!goingOn(ctx)) {
                 throw refused;
             }
+            ctx.functions().goesPast();
             return new Core.Unreachable("", Type.NEVER, ctx.lineage(), e.pos());
         }
     }
@@ -905,6 +908,12 @@ public final class Elaborator {
                 elaborated = takingWhatItsUsesGive(li, env, ctx);
             } else {
                 elaborated = elaborateFunctionValueOfUnknownAnswer(value, paramTypes, env, ctx);
+                if (elaborated.type() instanceof Type.FnOf is
+                        && declaredTakes(value, env.reaching(Map.of()), ctx) == null) {
+                    // No declaration writes it: what says it is the body of a value named, which
+                    // stands here and is copied where this is expanded.
+                    ctx.functions().isOf(li, is);
+                }
             }
             type = elaborated.type();
         } else {
@@ -920,7 +929,46 @@ public final class Elaborator {
         if (li.opens() != null) {
             checkOpens(li, type, ctx.symbols());
         }
-        return new Bound(elaborated, type, env.binding(li.binder(), type, value));
+        return new Bound(elaborated, type, env.binding(li.binder(), type,
+                type instanceof Type.FnOf ? writtenOn(li, env::writtenAs) : List.of(), value));
+    }
+
+    /**
+     * The function types written on the functions {@code e} may be, {@code of} answering those of a
+     * binding: a name is what its binding holds, an application of one what that answers, and a
+     * choice each of what it chooses between.
+     */
+    static List<Hir.FnType> writtenAs(Hir.Expr e, Function<BindingId, List<Hir.FnType>> of) {
+        return switch (e) {
+            case Hir.Var.Denoting v when v.denotes() instanceof ValueName.Local local ->
+                    of.apply(local.id());
+            case Hir.Expansion ex when ex.declaredReturn() != null ->
+                    Stream.ofNullable(ex.declaredReturn().asFn()).toList();
+            case Hir.Block block -> block.named() == null ? List.of()
+                    : Stream.ofNullable(block.named().writtenAs()).toList();
+            case Hir.Apply call -> writtenAs(call.function(), of).stream()
+                    .map(each -> each.result().asFn()).filter(Objects::nonNull).toList();
+            case Hir.LetIn li -> {
+                List<Hir.FnType> here = writtenOn(li, of);
+                yield writtenAs(li.body(), id -> id.equals(li.binder().id()) ? here : of.apply(id));
+            }
+            default -> answeredBy(e).stream().flatMap(each -> writtenAs(each, of).stream()).toList();
+        };
+    }
+
+    /** What any of the functions {@code writtenAs} are written on does not read taking. */
+    static Set<List<Type>> notReadTaking(List<Hir.FnType> writtenAs) {
+        return writtenAs.stream().flatMap(each -> each.notReadTaking().stream())
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static List<Hir.FnType> writtenOn(Hir.LetIn li,
+                                              Function<BindingId, List<Hir.FnType>> of) {
+        if (li.annotation() == null) {
+            return writtenAs(li.value(), of);
+        }
+        Hir.FnType written = li.annotation().asFn();
+        return written == null ? List.of() : List.of(written);
     }
 
     /** The function {@code li} binds, where nothing but its uses says what it takes. */
@@ -938,6 +986,7 @@ public final class Elaborator {
                 if (!goingOn(ctx)) {
                     throw refused;
                 }
+                functions.goesPast();
             }
         }
         return new Core.Unreachable("", Type.fn(takes, Type.NEVER), ctx.lineage(), li.pos());
@@ -1532,11 +1581,15 @@ public final class Elaborator {
                 // relates a function parameter to the rest of what it wrote — `(f: ('a) -> Bool):
                 // List<'a>` answers a list of what the function takes — so what the function says
                 // about a variable is what that variable is at every other position of the call.
+                List<Hir.FnType> writtenAs = g.arrivesAs() == null
+                        ? writtenAs(g.value(), env::writtenAs)
+                        : Stream.ofNullable(g.arrivesAs().asFn()).toList();
                 all.add(new GivenFunction(declared, g.value(), argument(ex, "a function"), arrives,
-                        g.applied(), decided, env, ctx));
+                        writtenAs, g.applied(), decided, env, ctx));
             } else if (inSight(g.value(), env, ctx)) {
                 (g.applied() ? applied : all).add(new GivenFunction(declared, g.value(),
-                        argument(ex, "a function"), null, g.applied(), decided, env, ctx));
+                        argument(ex, "a function"), null, writtenAs(g.value(), env::writtenAs),
+                        g.applied(), decided, env, ctx));
             }
         }
         // A lambda the callee applies is read at that application, and one application after
@@ -1623,6 +1676,8 @@ public final class Elaborator {
         private final Hir.Expr function;
         private final String what;
         private final Type own;
+        /** The function types written on the functions it may be. */
+        private final List<Hir.FnType> writtenAs;
         /** Whether the callee may apply it, and so give it what it takes. */
         private final boolean applied;
         private final Hir.Bound bound;
@@ -1641,11 +1696,13 @@ public final class Elaborator {
         private RuntimeException failed;
 
         private GivenFunction(Type.FnOf declared, Hir.Expr function, String what, Type own,
-                              boolean applied, Substitution decided, Scope env, CheckContext ctx) {
+                              List<Hir.FnType> writtenAs, boolean applied, Substitution decided,
+                              Scope env, CheckContext ctx) {
             this.declared = declared;
             this.function = function;
             this.what = what;
             this.own = own;
+            this.writtenAs = writtenAs;
             this.applied = applied;
             this.bound = null;
             this.at = -1;
@@ -1660,6 +1717,7 @@ public final class Elaborator {
                               Substitution decided, Scope env, CheckContext ctx) {
             this.declared = declared;
             this.function = bound.value();
+            this.writtenAs = Elaborator.writtenAs(function, env::writtenAs);
             this.what = what;
             this.applied = true;
             this.bound = bound;
@@ -1691,6 +1749,11 @@ public final class Elaborator {
         @Override
         public Type own() {
             return own;
+        }
+
+        @Override
+        public Set<List<Type>> notReadTaking() {
+            return Elaborator.notReadTaking(writtenAs);
         }
 
         @Override
@@ -2167,7 +2230,8 @@ public final class Elaborator {
 
     /** What {@code named} takes, asked of what stands for that kind of function here: a binding
      *  holds its own type, a behavior is typed by the requirements the body is checked under, and
-     *  every other declaration wrote its parameters. */
+     *  every other declaration wrote its parameters, or is a value a call of is left standing here
+     *  on the type its body says. */
     private static List<Type> takenBy(Hir.NamedFunction named, Scope env, CheckContext ctx) {
         return switch (named.target()) {
             case ValueName.Local local -> {
@@ -2178,7 +2242,11 @@ public final class Elaborator {
                 yield injected == null ? null : behaviorTakes(injected, ctx);
             }
             case ValueName.Behavior behavior -> behaviorTakes(behavior, ctx);
-            default -> named.declaredTakes();
+            default -> {
+                StandingSignature standing = named.declaredTakes() != null ? null
+                        : env.standingOn(named.target(), named.reaches().rendered());
+                yield standing == null ? named.declaredTakes() : standing.type().params();
+            }
         };
     }
 

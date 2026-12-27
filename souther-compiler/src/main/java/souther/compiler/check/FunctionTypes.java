@@ -45,7 +45,8 @@ import java.util.stream.Stream;
  * each binding leaves here in one of three ways: with its type written on it; in a definition that
  * is refused, whatever its expansion comes to; or with nothing in its definition to say what it
  * takes, and then what a copy of that definition gives it is held to being one type where it is
- * copied to.
+ * copied to. That one function is left to the copies leaves no other to them: what no reader of the
+ * definition has a say in is written, or refused, here.
  */
 public final class FunctionTypes {
 
@@ -305,6 +306,9 @@ public final class FunctionTypes {
         Hir.Expr body = fn.writtenBody();
         OneTypeForABinding functions = functions();
         Hir.Expr read = null;
+        // The functions that what reads this definition has no say in, where the rest is left to
+        // it, and null where none is.
+        Set<BindingId> settledHere = null;
         try {
             read = standing(fn, injected);
             if (read == null) {
@@ -315,14 +319,23 @@ public final class FunctionTypes {
         } catch (Unanswerable _) {
             return fn;
         } catch (CompileException e) {
-            if (answers == null && mayBeSaidWhereRead(read, functions)) {
+            boolean toItsReaders = answers == null && mayBeSaidWhereRead(read, functions);
+            if (toItsReaders && read == null) {
                 return fn;
             }
-            refuse(fn.name(), functions.refusedOne() ? Refused.OF_TWO_TYPES
-                    : Refused.OF_ANYTHING_ELSE, e);
-            bound(body).forEach(li -> settledAt.add(li.pos()));
+            CompileException settled = toItsReaders ? functions.refusedWhateverIsSaid(read, e) : e;
+            if (settled == null) {
+                settledHere = functions.settledIn(read);
+            } else {
+                refuse(fn.name(), functions.refusedOne() ? Refused.OF_TWO_TYPES
+                        : Refused.OF_ANYTHING_ELSE, settled);
+                bound(body).forEach(li -> settledAt.add(li.pos()));
+            }
         }
-        Map<BindingId, Type.FnOf> found = writtenIn(body, functions);
+        Map<BindingId, Hir.FnType> found = new LinkedHashMap<>(writtenIn(body, functions));
+        if (settledHere != null) {
+            found.keySet().retainAll(settledHere);
+        }
         givenMoreThanOne.put(fn.name(), functions.givenMoreThanOne(found.keySet()));
         bound(body).stream().filter(li -> found.containsKey(li.binder().id()))
                 .forEach(li -> settledAt.add(li.pos()));
@@ -410,12 +423,12 @@ public final class FunctionTypes {
     }
 
     /** The type of each function {@code clause} binds, read in each of {@code scopes}. */
-    private Map<BindingId, Type.FnOf> inAClause(Hir.Expr clause, List<Scope> scopes,
+    private Map<BindingId, Hir.FnType> inAClause(Hir.Expr clause, List<Scope> scopes,
                                                 BindingOwner owner, MaterialisationSite root) {
         if (!standsOnAFunction(clause)) {
             return Map.of();
         }
-        Map<BindingId, Type.FnOf> found = new LinkedHashMap<>();
+        Map<BindingId, Hir.FnType> found = new LinkedHashMap<>();
         for (Scope scope : scopes) {
             OneTypeForABinding functions = functions();
             try {
@@ -428,10 +441,10 @@ public final class FunctionTypes {
             } catch (Unanswerable _) {
                 return Map.of();
             }
-            Map<BindingId, Type.FnOf> here = writtenIn(clause, functions);
+            Map<BindingId, Hir.FnType> here =writtenIn(clause, functions);
             List<Hir.LetIn> apart = new ArrayList<>(functions.givenMoreThanOne(here.keySet()));
             here.forEach((function, type) -> {
-                if (found.putIfAbsent(function, type) instanceof Type.FnOf before
+                if (found.putIfAbsent(function, type) instanceof Hir.FnType before
                         && !before.equals(type)) {
                     bound(clause).stream().filter(li -> li.binder().id().equals(function))
                             .forEach(apart::add);
@@ -447,9 +460,9 @@ public final class FunctionTypes {
 
     /** What {@code functions} found of each function bound in {@code body} itself, and not of those
      *  bound in what is copied into it. */
-    private static Map<BindingId, Type.FnOf> writtenIn(Hir.Expr body,
+    private static Map<BindingId, Hir.FnType> writtenIn(Hir.Expr body,
                                                        OneTypeForABinding functions) {
-        Map<BindingId, Type.FnOf> found = new LinkedHashMap<>(functions.types());
+        Map<BindingId, Hir.FnType> found = new LinkedHashMap<>(functions.types());
         found.keySet().retainAll(bound(body).stream().map(li -> li.binder().id())
                 .collect(Collectors.toSet()));
         return Collections.unmodifiableMap(found);
@@ -486,14 +499,15 @@ public final class FunctionTypes {
                         && !(named.denotes() instanceof ValueName.Local));
     }
 
-    private static Hir.Expr writtenOn(Hir.Expr e, Map<BindingId, Type.FnOf> types) {
+    private static Hir.Expr writtenOn(Hir.Expr e, Map<BindingId, Hir.FnType> types) {
         if (types.isEmpty()) {
             return e;
         }
         Hir.Expr within = Hir.mapChildren(e, child -> writtenOn(child, types), name -> name);
         return within instanceof Hir.LetIn li && !li.annotated()
-                && types.get(li.binder().id()) instanceof Type.FnOf type
-                ? new Hir.LetIn(li.binder(), li.value(), Hir.RetType.of(type, li.pos()), true,
+                && types.get(li.binder().id()) instanceof Hir.FnType type
+                ? new Hir.LetIn(li.binder(), li.value(),
+                        Hir.RetType.of(List.of(type), li.pos()), true,
                         li.opens(), li.body(), li.pos(), li.region())
                 : within;
     }

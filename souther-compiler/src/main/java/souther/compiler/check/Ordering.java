@@ -5,6 +5,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * How the values of a type are ordered: whether they are ordered at all, and by what.
@@ -193,6 +194,13 @@ public sealed interface Ordering {
                     "an order the checker named is one that has none: " + Type.show(basis.type()));
         }
         return how;
+    }
+
+    /** The enumeration whose declaration {@code basis} orders by, or null where it is the order of
+     *  something else or of nothing. */
+    static TypeSymbol enumerationOf(Optional<Core.OrderingBasis> basis) {
+        return basis.isPresent() && ofBasis(basis.get()) instanceof Places places
+                ? places.enumeration() : null;
     }
 
     /** The order of a primitive, or null where it has none. */

@@ -73,6 +73,16 @@ final class Term {
         UNIT(Payload.of(TypeSymbol.class)),
         /** Arithmetic negation. */
         NEG(Payload.none()),
+        /**
+         * The place a value takes in the order an enumeration declares its cases in, or the places
+         * the elements of a container take.
+         *
+         * <p>A case may be listed by two enumerations that place it differently, and a value is the
+         * value it is whichever of them it stands as. So what is above what, and what is the
+         * greatest of some, is said of the places and not of the values: over the values, the two
+         * enumerations' answers would be one term.
+         */
+        PLACED(Payload.of(TypeSymbol.class)),
         /** The denial of a condition. */
         NOT(Payload.none()),
         /** An {@code ==}, whose two parts are unordered. */
@@ -1106,6 +1116,8 @@ final class Term {
             case STRING -> sb.append(CstLexer.literalOf((String) of));
             case UNIT -> sb.append(of);
             case NEG -> sb.append('-').append(parts.get(0).rendered());
+            case PLACED -> sb.append("placed(").append(parts.get(0).rendered()).append(", ")
+                    .append(of).append(')');
             case NOT -> sb.append('!').append(parts.get(0).rendered());
             case EQ -> sb.append('(').append(parts.get(0).rendered()).append(" == ")
                     .append(parts.get(1).rendered()).append(')');
@@ -1378,6 +1390,11 @@ final class Term {
 
         Term negated(Term operand) {
             return of(Shape.NEG, null, List.of(operand));
+        }
+
+        /** The place {@code value} takes in the order {@code enumeration} declares its cases in. */
+        Term placed(TypeSymbol enumeration, Term value) {
+            return of(Shape.PLACED, enumeration, List.of(value));
         }
 
         /** The denial of {@code condition}, and of a denial the condition itself. */

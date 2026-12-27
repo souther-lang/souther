@@ -9,8 +9,10 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -18,12 +20,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /**
  * The type of each binding that holds a function (spec §a-function-binding-has-one-type), over the
@@ -64,14 +66,18 @@ final class OneTypeForABinding {
     private final Map<BindingId, BindingId> named = new HashMap<>();
     /** How each function standing as a value answers, by the binding holding it. */
     private final Map<BindingId, Standing> standing = new LinkedHashMap<>();
+    /** The type of each function that what it names says the type of. */
+    private final Map<BindingId, Hir.FnType> ofItsOwn = new LinkedHashMap<>();
     /** What each parameter something was said of was last known as by the end of a reading, in the
      *  order they came to be known. */
     private final Map<Parameter, Type> came = new LinkedHashMap<>();
     /** How the readings of the body come to an end, where they do, by what those parameters are. */
     private Fillings fillings = Fillings.since(List.of());
-    private boolean refusedOne;
+    /** The function having no one type over its uses that the body is refused for, or null. */
+    private BindingId refusedFor;
     private boolean anyLambda;
     private int onlyAtMore;
+    private int wentPast;
     private boolean goingOn;
     /** Whether a function came to take more in this reading, or in the refused one it goes on
      *  from. */
@@ -97,22 +103,81 @@ final class OneTypeForABinding {
 
     /** The function {@code li} binds, standing as a value read taking {@code takes}: what
      *  {@code reader} answers its body comes to at given parameter types, each read once, and what it
-     *  comes to where the function takes those and no more ({@code alone}), if it is taken there. */
+     *  is refused for where the function takes those and no more ({@code alone}), if it is. */
     private record Standing(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> reader,
-                            Map<List<Type>, Type> read, Map<List<Type>, Optional<Type>> alone) {
+                            Map<At, Answered> read, Map<List<Type>, Alone> alone) {
         boolean known() {
             return takes.stream().allMatch(OneTypeForABinding::known);
         }
+    }
 
-        Type answers(List<Type> at) {
-            Type answers = read.get(at);
-            if (answers == null) {
-                answers = reader.apply(at);
-                read.put(at, answers);
-            }
-            return answers;
+    /** What a body is read taking, and whether that goes on past what it is refused for. */
+    private record At(List<Type> takes, boolean goingOn) {}
+
+    /** What a body answered where it was read, what says again all that reading it said here, and
+     *  whether that is said here now. */
+    private static final class Answered {
+        private final Type type;
+        private final Runnable again;
+        private final boolean onlyAtMore;
+        private final boolean wentPast;
+        private boolean said;
+
+        private Answered(Type type, Runnable again, boolean onlyAtMore, boolean wentPast) {
+            this.type = type;
+            this.again = again;
+            this.onlyAtMore = onlyAtMore;
+            this.wentPast = wentPast;
         }
     }
+
+    /** What the body of {@code function} comes to taking {@code takes}. It is read at that once, and
+     *  what reading it said here is said wherever it answers: a part of the body whose reading is
+     *  dropped may be where it was read. */
+    private Type answers(Standing function, List<Type> takes) {
+        At at = new At(takes, goingOn);
+        Answered answered = function.read().get(at);
+        if (answered == null) {
+            int before = said();
+            int more = onlyAtMore;
+            int past = wentPast;
+            Type type = function.reader().apply(takes);
+            answered = new Answered(type, saidSince(before), onlyAtMore > more, wentPast > past);
+            function.read().put(at, answered);
+            saidHere(answered);
+        } else {
+            says(answered);
+        }
+        return answered.type;
+    }
+
+    /** Says what reading {@code answered} said, once. What was said is held as the parts of it or,
+     *  where they are said already, as that they are to be, and never as both: what says it all
+     *  again would say each part twice, and twice again for each reading that one stands in. That it
+     *  does not read as it is given is said each time, being so of whatever it is part of. */
+    private void says(Answered answered) {
+        if (answered.said) {
+            saying(() -> says(answered));
+            if (answered.onlyAtMore) {
+                countOnlyAtMore();
+            }
+            if (answered.wentPast) {
+                countGoingPast();
+            }
+        } else {
+            answered.again.run();
+            saidHere(answered);
+        }
+    }
+
+    private void saidHere(Answered answered) {
+        answered.said = true;
+        writtenOver.wrote(() -> answered.said = false);
+    }
+
+    /** Whether the body of a function {@code reads} taking something and no more, and what it is
+     *  {@code refused} for where that is known. */
+    private record Alone(boolean reads, CompileException refused) {}
 
     /** Begins a reading of the body: one that stops at what it refuses, or one that is
      *  {@code goingOn} past it to find what every use gives. */
@@ -120,6 +185,7 @@ final class OneTypeForABinding {
         uses.clear();
         named.clear();
         standing.clear();
+        ofItsOwn.clear();
         gave.clear();
         parted.clear();
         before = Map.copyOf(settled);
@@ -195,6 +261,23 @@ final class OneTypeForABinding {
 
     boolean goingOn() {
         return goingOn;
+    }
+
+    /** Says that a part of the body was gone on past, refused. */
+    void goesPast() {
+        saying(this::goesPast);
+        countGoingPast();
+    }
+
+    private void countGoingPast() {
+        wentPast++;
+        writtenOver.wrote(() -> wentPast--);
+    }
+
+    /** How many parts of the body were gone on past so far. A function read with one of those in it
+     *  does not read at what it was given. */
+    int wentPast() {
+        return wentPast;
     }
 
     /** Whether this reading met a function whose uses say what it takes. */
@@ -357,6 +440,17 @@ final class OneTypeForABinding {
                 binder.pos()));
     }
 
+    /** Says the function {@code li} binds is of {@code type} whatever its uses give it. A name in
+     *  it says that type, and where it is one of several chosen between, the others are of the
+     *  same. */
+    void isOf(Hir.LetIn li, Type.FnOf type) {
+        if (!isOfOne(type)) {
+            return;
+        }
+        saying(() -> isOf(li, type));
+        writtenOver.write(ofItsOwn, li.binder().id(), written(null, type, li.pos()));
+    }
+
     /** Says {@code name} names what {@code of} holds. */
     void names(BindingId name, BindingId of) {
         saying(() -> names(name, of));
@@ -462,17 +556,19 @@ final class OneTypeForABinding {
                     .build());
         }
         List<Type> takes = given(binder.id(), given);
-        if (!takes.equals(given) && !readsAt(function, given)) {
+        if (!takes.equals(given) && !readAlone(function, given).reads()) {
             readOnlyAtMore();
         }
         return (!goingOn && function.known() && takes.equals(function.takes())) ? null
-                : function.answers(takes);
+                : answers(function, takes);
     }
 
-    /** Whether the body of {@code function} is taken where it takes {@code given} and no more. */
-    private boolean readsAt(Standing function, List<Type> given) {
+    /** Whether the body of {@code function} is taken where it takes {@code given} and no more. One
+     *  that is only for a function in it taking more elsewhere is not. */
+    private Alone readAlone(Standing function, List<Type> given) {
         return function.alone().computeIfAbsent(given, at -> {
             boolean before = goingOn;
+            int onlyAtMoreBefore = onlyAtMore;
             ApplicationsRead readBefore = applications;
             Runnable unread = writtenOver.mark();
             if (goingOn) {
@@ -482,19 +578,26 @@ final class OneTypeForABinding {
                 applications = new ApplicationsRead(this);
             }
             try {
-                return Optional.of(function.reader().apply(at));
-            } catch (CompileException | Unanswerable _) {
-                return Optional.empty();
+                Objects.requireNonNull(function.reader().apply(at));
+                return new Alone(onlyAtMore == onlyAtMoreBefore, null);
+            } catch (CompileException refused) {
+                return new Alone(false, refused);
+            } catch (Unanswerable _) {
+                return new Alone(false, null);
             } finally {
                 unread.run();
                 goingOn = before;
                 applications = readBefore;
             }
-        }).isPresent();
+        });
     }
 
     private void readOnlyAtMore() {
         saying(this::readOnlyAtMore);
+        countOnlyAtMore();
+    }
+
+    private void countOnlyAtMore() {
         onlyAtMore++;
         writtenOver.wrote(() -> onlyAtMore--);
     }
@@ -529,7 +632,7 @@ final class OneTypeForABinding {
     }
 
     private CompileException atTwoTypes(Use use, String takes, String given) {
-        refusedOne = true;
+        refusedFor = use.function();
         return CompileException.of(Diagnostic.at(use.at())
                 .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
                         HelperInliner.asWritten(use.name()), takes, given))
@@ -538,7 +641,83 @@ final class OneTypeForABinding {
 
     /** Whether the body is refused for a function it binds having no one type over its uses. */
     boolean refusedOne() {
-        return refusedOne;
+        return refusedFor != null;
+    }
+
+    /**
+     * What {@code body}, {@code refused} here, is refused for whatever a reader of its definition
+     * says, or null where there is no such thing.
+     *
+     * <p>All a reader says is what a function the body answers is applied to. A function which that
+     * does not reach ({@link LeftToReaders}) is given all it ever is in the body itself: that its
+     * uses do not go together, or that its body does not read at what they come to, is settled
+     * here.
+     */
+    CompileException refusedWhateverIsSaid(Hir.Expr body, CompileException refused) {
+        Set<BindingId> left = leftToReaders(body);
+        if (refusedFor != null && !left.contains(refusedFor)) {
+            return refused;
+        }
+        for (Standing function : List.copyOf(standing.values())) {
+            if (!left.contains(function.li().binder().id())
+                    && readAlone(function, function.takes()).refused()
+                            instanceof CompileException here) {
+                return here;
+            }
+        }
+        return null;
+    }
+
+    /** The functions bound in {@code body} whose type no reader of its definition has a say in. */
+    Set<BindingId> settledIn(Hir.Expr body) {
+        Set<BindingId> left = leftToReaders(body);
+        return Stream.concat(ofItsOwn.keySet().stream(),
+                        standing.keySet().stream().filter(each -> !left.contains(each)))
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** What is bound in {@code body} whose type what is said of the functions it answers may
+     *  reach, or rests on a function nothing here says the type of. */
+    private Set<BindingId> leftToReaders(Hir.Expr body) {
+        Set<BindingId> from = reachedByWhatIsAnswered(body);
+        standing.forEach((binding, function) -> {
+            if (!function.known()) {
+                from.add(binding);
+            }
+        });
+        return LeftToReaders.in(body, from, each -> namedBy(each) instanceof Standing function
+                ? function.li().binder().id() : null);
+    }
+
+    /** The functions bound in {@code body} that one it answers may apply. */
+    private Set<BindingId> reachedByWhatIsAnswered(Hir.Expr body) {
+        List<Hir.Expr> answered = new ArrayList<>();
+        Deque<Hir.Expr> toRead = new ArrayDeque<>(List.of(body));
+        while (!toRead.isEmpty()) {
+            Hir.Expr e = toRead.pop();
+            if (e instanceof Hir.Block || namedBy(e) != null) {
+                answered.add(e);
+            } else {
+                toRead.addAll(Elaborator.answeredBy(e));
+            }
+        }
+        return reachedFrom(answered);
+    }
+
+    /** The functions standing as values here that {@code from} names, or the body of one it names
+     *  does. */
+    private Set<BindingId> reachedFrom(List<Hir.Expr> from) {
+        Set<BindingId> reached = new LinkedHashSet<>();
+        Deque<Hir.Expr> toRead = new ArrayDeque<>(from);
+        while (!toRead.isEmpty()) {
+            Hir.Expr e = toRead.pop();
+            if (e instanceof Hir.Var.Denoting && namedBy(e) instanceof Standing function
+                    && reached.add(function.li().binder().id())) {
+                toRead.push(function.li().value());
+            }
+            Hir.forEachChild(e, toRead::push);
+        }
+        return reached;
     }
 
     /**
@@ -576,27 +755,51 @@ final class OneTypeForABinding {
         throw atTwoTypes(use, Type.show(fillings.now().get(goesOn)), Type.show(now.get(goesOn)));
     }
 
-    /** The type of each function standing as a value here that is of one, by the binding holding
-     *  it. */
-    Map<BindingId, Type.FnOf> types() {
-        Map<BindingId, Type.FnOf> types = new LinkedHashMap<>();
-        // Asking what one answers reads its body, which says things here of its own.
+    /** The type of each function bound here that is of one and that no declaration writes, by the
+     *  binding holding it, with what its body does not read taking. */
+    Map<BindingId, Hir.FnType> types() {
+        Map<BindingId, Hir.FnType> types = new LinkedHashMap<>(ofItsOwn);
         Map.copyOf(standing).forEach((binding, function) -> {
             if (!function.known()) {
                 return;
             }
             Type answers;
+            // Asking what one answers may read its body, which is no reading of the body around it.
+            Runnable unread = writtenOver.mark();
             try {
-                answers = function.answers(function.takes());
+                answers = answers(function, function.takes());
             } catch (CompileException | Unanswerable _) {
                 return;
+            } finally {
+                unread.run();
             }
             Type.FnOf type = new Type.FnOf(function.takes(), answers);
-            if (known(type) && !Type.mentions(type, each -> each instanceof Type.Open)) {
-                types.put(binding, type);
+            if (isOfOne(type)) {
+                types.put(binding, written(function, type, function.li().pos()));
             }
         });
         return Collections.unmodifiableMap(types);
+    }
+
+    /** Whether {@code type} is one with nothing in it left to be known or decided. */
+    private static boolean isOfOne(Type type) {
+        return known(type) && !Type.mentions(type, each -> each instanceof Type.Open);
+    }
+
+    /** {@code type}, which {@code function} is of, written with what its body was found not to read
+     *  taking, and the same of the function that one answers. */
+    private Hir.FnType written(Standing function, Type.FnOf type, SourcePos pos) {
+        Set<List<Type>> not = function == null ? Set.of()
+                : function.alone().entrySet().stream()
+                        .filter(each -> !each.getValue().reads()
+                                && each.getKey().stream().allMatch(OneTypeForABinding::isOfOne))
+                        .map(Map.Entry::getKey).collect(Collectors.toUnmodifiableSet());
+        Hir.RetType answers = type.result() instanceof Type.FnOf inner
+                ? Hir.RetType.of(List.of(written(function == null ? null
+                        : answeredBy(function.li().value()), inner, pos)), pos)
+                : Hir.RetType.of(type.result(), pos);
+        return new Hir.FnType(type.params().stream()
+                .map(each -> Hir.RetType.of(each, pos)).toList(), answers, not, pos);
     }
 
     /** The functions standing as values here, but for those of {@code but}, that a use gives anything

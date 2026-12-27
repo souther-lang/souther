@@ -125,6 +125,7 @@ class ATermsHashIsTakenFromValuesAndNotFromIdentitiesTest {
                 interned.written(true),
                 interned.unit(data),
                 interned.negated(one),
+                interned.placed(data, one),
                 interned.not(interned.written(true)),
                 interned.comparison(AsPlaced.claim(BinOp.EQ).canonical(one, one)),
                 interned.operator(BinOp.ADD, one, one),
