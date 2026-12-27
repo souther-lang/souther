@@ -38,7 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -1115,10 +1115,10 @@ public final class Elaborator {
      * The same, each variable of {@code grown} beginning with all that a reading of the body before
      * this one said of it.
      *
-     * <p>A function that accumulates is applied inside the body, so what it answers may have the
-     * variable be more than the body was read at. The body is then read at that, which is what holds
-     * the function to taking all that it accumulates. What the reading at less left behind is of a
-     * type the variable is not, and is put back. Each reading begins at more than the one before it,
+     * <p>A function given to the call is applied inside the body, and what one answers there may have
+     * a variable be more than another, or the same one, was applied at. The body is then read at
+     * that, which is what holds each function to all that it is declared to take. What the reading at
+     * less left behind is of a type the variable is not, and is put back. Each reading begins at more than the one before it,
      * and {@code fillings}, null before the first, is whether that comes to an end.
      */
     private static Core expansion(Hir.Expansion ex, Scope env, CheckContext ctx, Type expected,
@@ -1148,14 +1148,14 @@ public final class Elaborator {
         }
         Map<Type.MetaVar, WhatIsSaidOfAVariable> more = readAtLess(ex, decided, grown);
         if (!more.isEmpty()) {
-            List<Accumulating> accumulating = accumulating(ex);
-            List<Type> now = accumulating.stream()
+            List<Taking> taking = taking(ex);
+            List<Type> now = taking.stream()
                     .map(each -> decided.settle(each.variable())).toList();
             if (fillings != null && fillings.haveNoEnd(now)) {
                 int goesOn = IntStream.range(0, now.size()).filter(i ->
                         Fillings.fills(fillings.now().get(i), now.get(i))).findFirst().orElseThrow();
                 refuse(new Fit.Disagrees(fillings.now().get(goesOn), now.get(goesOn)),
-                        accumulating.get(goesOn).function(), accumulating.get(goesOn).what());
+                        taking.get(goesOn).function(), taking.get(goesOn).what());
             }
             unread.run();
             return expansion(ex, env, ctx, expected, more,
@@ -1204,9 +1204,9 @@ public final class Elaborator {
         return applied.wrap(Core.standingAs(body, type), type, ex.pos());
     }
 
-    /** All that is said of each variable that a function given to {@code ex} accumulates, where the
-     *  body applied that function at less than the variable came to and has not been read beginning
-     *  at that, as {@code grown} says; and with them what {@code grown} says of the others. Nothing
+    /** All that is said of each variable that a function given to {@code ex} takes, where the body
+     *  applied that function at less than the variable came to and has not been read beginning at
+     *  that, as {@code grown} says; and with them what {@code grown} says of the others. Nothing
      *  where there is no such variable. */
     private static Map<Type.MetaVar, WhatIsSaidOfAVariable> readAtLess(
             Hir.Expansion ex, Substitution decided,
@@ -1215,7 +1215,7 @@ public final class Elaborator {
             return Map.of();
         }
         Map<Type.MetaVar, WhatIsSaidOfAVariable> more = new LinkedHashMap<>();
-        for (Accumulating each : accumulating(ex)) {
+        for (Taking each : taking(ex)) {
             Type.MetaVar variable = each.variable();
             if (decided.handedAtLess(variable)) {
                 WhatIsSaidOfAVariable now = decided.allSaidOf(variable);
@@ -1231,27 +1231,33 @@ public final class Elaborator {
         return Collections.unmodifiableMap(more);
     }
 
-    /** A function given to an application, that accumulates a {@code variable} of it, and what it is
-     *  called in a report. */
-    private record Accumulating(Type.MetaVar variable, Hir.Expr function, String what) {}
+    /** A function given to an application, that takes a {@code variable} of it, and what it is called
+     *  in a report. */
+    private record Taking(Type.MetaVar variable, Hir.Expr function, String what) {}
 
-    /** The functions given to {@code ex} that accumulate a variable of it. */
-    private static List<Accumulating> accumulating(Hir.Expansion ex) {
-        List<Accumulating> all = new ArrayList<>();
-        ex.bound().forEach(b -> accumulated(ex, b.declaredType()).ifPresent(variable ->
-                all.add(new Accumulating(variable, b.value(), what(ex, b)))));
-        ex.given().forEach(g -> accumulated(ex, g.declaredType()).ifPresent(variable ->
-                all.add(new Accumulating(variable, g.value(), argument(ex, "a function")))));
+    /** The functions given to {@code ex}, by each variable of it they take. */
+    private static List<Taking> taking(Hir.Expansion ex) {
+        List<Taking> all = new ArrayList<>();
+        ex.bound().forEach(b -> taken(ex, b.declaredType()).forEach(variable ->
+                all.add(new Taking(variable, b.value(), what(ex, b)))));
+        ex.given().forEach(g -> taken(ex, g.declaredType()).forEach(variable ->
+                all.add(new Taking(variable, g.value(), argument(ex, "a function")))));
         return Collections.unmodifiableList(all);
     }
 
-    /** The variable of {@code ex} a function {@code declared} there accumulates. */
-    private static Optional<Type.MetaVar> accumulated(Hir.Expansion ex, Hir.RetType declared) {
-        return declared != null && TypeOps.resolveParamType(declared) instanceof Type.FnOf function
-                && FunctionsGiven.accumulates(function)
-                && function.result() instanceof Type.MetaVar variable
-                && variable.application().equals(ex.application())
-                        ? Optional.of(variable) : Optional.empty();
+    /** The variables of {@code ex} a function {@code declared} there takes, in the order they are
+     *  written. */
+    private static Set<Type.MetaVar> taken(Hir.Expansion ex, Hir.RetType declared) {
+        Set<Type.MetaVar> variables = new LinkedHashSet<>();
+        if (declared != null && TypeOps.resolveParamType(declared) instanceof Type.FnOf function) {
+            function.params().forEach(p -> Type.mentions(p, t -> {
+                if (t instanceof Type.MetaVar m && m.application().equals(ex.application())) {
+                    variables.add(m);
+                }
+                return false;   // a collector, not a test: every position is visited
+            }));
+        }
+        return Collections.unmodifiableSet(variables);
     }
 
     /** What reading this application's arguments decided, and the scope its body is read in. */
@@ -1335,8 +1341,11 @@ public final class Elaborator {
         List<Fit> fits = decided.decideTogether(Arrays.asList(parameters),
                 Arrays.asList(arrives), ctx.kinds(), ctx.sums());
         grown.forEach(decided::beginWith);
-        if (accumulates(ex)) {
-            decided.handedBy(ex.application(), declaredResult(ex));
+        if (ex.handover() != null) {
+            ex.bound().stream().map(Hir.Bound::declaredType).filter(Objects::nonNull)
+                    .flatMap(type -> FunctionsGiven.variablesIn(TypeOps.resolveParamType(type),
+                            _ -> true).stream())
+                    .forEach(variable -> decided.handedBy(ex.application(), variable));
         }
         decided.stand();
         List<GivenFunction> functions = new ArrayList<>();

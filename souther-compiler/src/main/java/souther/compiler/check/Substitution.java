@@ -39,7 +39,7 @@ final class Substitution {
     private final Map<Type.MetaVar, Type> expected = new LinkedHashMap<>();
     /** Whether the functions given do not hold at what that position says. */
     private boolean namesNothing;
-    /** What each accumulated variable was where each application handing it on began. */
+    /** What each variable was where each application of a function given began that took it. */
     private final Map<Type.MetaVar, Map<BindingOwner, Type>> handed = new HashMap<>();
     /** One for every application standing inside the outermost, since reading one writes to those
      *  around it. */
@@ -389,7 +389,7 @@ final class Substitution {
         say(variable, said);
     }
 
-    /** Says that {@code application} hands on what {@code variable} is now, to what answers it. */
+    /** Says that {@code application} hands on what {@code variable} is now, to what takes it. */
     void handedBy(BindingOwner application, Type variable) {
         if (variable instanceof Type.MetaVar m) {
             Substitution owner = owning(m);

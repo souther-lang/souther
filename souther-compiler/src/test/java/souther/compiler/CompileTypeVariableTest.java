@@ -435,6 +435,10 @@ class CompileTypeVariableTest {
                 let applied (seed: 'a, f: ('a) -> 'a): 'a = List.fold((acc, n) -> f(acc), seed, [1])
                 let read (n: Int) = applied([], x -> [x])
                 """).diagnostic().code());
+        assertEquals("E1317", refused("""
+                let round (f: ('a) -> 'b, g: ('b) -> 'a, seed: 'a): 'a = g(f(seed))
+                let read (n: Int) = round(x -> [x], x -> x, [])
+                """).diagnostic().code(), "each is applied once, at less than it answers for");
     }
 
     /** A function answering what it takes inside a list is of no type, whether nothing begins the
