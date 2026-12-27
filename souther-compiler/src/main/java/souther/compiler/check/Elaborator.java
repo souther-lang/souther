@@ -82,14 +82,24 @@ public final class Elaborator {
      * be read may be readable by what was learned beside it.
      */
     static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
-        return elaborateWhole(body, env, ctx, expected,
-                new OneTypeForABinding(ctx.kinds(), ctx.sums()));
+        OneTypeForABinding functions = new OneTypeForABinding(ctx.kinds(), ctx.sums());
+        Core typed;
+        try {
+            typed = elaborateOver(functions, body, env, ctx, expected);
+        } catch (CompileException refused) {
+            throw functions.refusedOne() ? refused : ofNoKnownType(functions, refused);
+        }
+        CompileException unknown = ofNoKnownType(functions, null);
+        if (unknown != null) {
+            throw unknown;
+        }
+        return typed;
     }
 
-    /** The same, over {@code functions}, which is left holding what was found of each function the
-     *  body binds, whether or not the body is refused. */
-    static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected,
-                               OneTypeForABinding functions) {
+    /** The same, where nothing in {@code body} may say what a function it binds takes: that is no
+     *  refusal, and {@code functions} is left holding what was found of each. */
+    static Core elaborateOver(OneTypeForABinding functions, Hir.Expr body, Scope env,
+                              CheckContext ctx, Type expected) {
         CheckContext settling = ctx.settling(functions);
         while (true) {
             functions.read(false);
@@ -98,15 +108,11 @@ public final class Elaborator {
                 typed = elaborate(body, env, settling, expected);
             } catch (CompileException refused) {
                 if (!functions.anyLambda() || !learnsGoingOn(body, env, settling, expected)) {
-                    throw ofNoKnownType(functions, refused);
+                    throw refused;
                 }
                 continue;
             }
             if (!functions.toReadAgain()) {
-                CompileException unknown = ofNoKnownType(functions, null);
-                if (unknown != null) {
-                    throw unknown;
-                }
                 return typed;
             }
         }

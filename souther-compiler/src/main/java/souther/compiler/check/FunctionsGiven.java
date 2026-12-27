@@ -59,6 +59,10 @@ final class FunctionsGiven {
     private final Map<Integer, Runnable> said = new TreeMap<>();
     /** The accumulating ones that did not read at what they were last told. */
     private final Set<Integer> stuck = new LinkedHashSet<>();
+    /** Those of them that read there only for a function bound in the body taking more than that
+     *  elsewhere. Which sum the variable is does not follow from where else the function is used, or
+     *  from how often the body was read, so it is chosen as if they had not. */
+    private final Set<Integer> waiting = new LinkedHashSet<>();
     /** What the ones read taking nothing where that is open were declared to take then. */
     private final Map<Integer, List<Type>> takingNothing = new HashMap<>();
     private final Set<Position> asked = new HashSet<>();
@@ -115,6 +119,10 @@ final class FunctionsGiven {
         /** Begins reading a function, and answers what ends that: it takes back what the reading
          *  said of the functions bound in the body, and answers what says it again. */
         Supplier<Runnable> readApart();
+
+        /** How often a function bound in the body was given what it reads at only for taking more
+         *  elsewhere ({@link OneTypeForABinding#onlyAtMore}). */
+        int readOnlyAtMore();
 
         /** The sums a case may be taken as where it does not stand as what it is. */
         EnclosingSums enclosing();
@@ -226,6 +234,9 @@ final class FunctionsGiven {
             readWhatIsSettled(round);
             if (round.isEmpty() && growWhatIsStuck()) {
                 continue;
+            }
+            if (round.isEmpty()) {
+                answerWhatWaits(round);
             }
             if (round.isEmpty()) {
                 ask(round, answeredByOneUnread());
@@ -392,10 +403,13 @@ final class FunctionsGiven {
         readTaking.put(i, takes);
         unread.remove(i);
         stuck.remove(i);
+        waiting.remove(i);
         Type.FnOf declared = given.get(i).declared();
         Runnable unread = decisions.mark();
         Supplier<Runnable> apart = decisions.readApart();
+        int before = decisions.readOnlyAtMore();
         Type read = given.get(i).readAt(takes);
+        boolean onlyAtMore = decisions.readOnlyAtMore() > before;
         said.put(i, apart.get());
         readAs.put(i, read);
         if (read == null) {
@@ -405,8 +419,23 @@ final class FunctionsGiven {
                 stuck.add(i);
             }
         } else if (Type.ofOneShape(declared, read)) {
-            round.answers(i, read);
+            if (onlyAtMore && accumulates(declared)) {
+                stuck.add(i);
+                waiting.add(i);
+            } else {
+                round.answers(i, read);
+            }
         }
+    }
+
+    /** Has each accumulating function that reads at what it was last told only for taking more
+     *  elsewhere answer at that, there being no sum the variable may be instead. */
+    private void answerWhatWaits(Round round) {
+        for (int i : waiting) {
+            stuck.remove(i);
+            round.answers(i, readAs.get(i));
+        }
+        waiting.clear();
     }
 
     /** What each variable is, what is open being {@link Type#NOTHING}. */

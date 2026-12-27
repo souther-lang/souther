@@ -73,13 +73,14 @@ public final class Lower {
      * the binding a call becomes (issue #178): a type settled afterwards would never reach it. The
      * types of the functions its bodies bind are written with them ({@link FunctionTypes}).
      */
-    public static FunctionTypes.Written settle(CheckSurface surface, Symbols symbols,
+    public static FunctionTypes.Settling settle(CheckSurface surface, Symbols symbols,
                                     DeclarationAccess declarations,
                                     Map<ValueName.Behavior, ReqSig> reqSigs,
+                                    Map<ValueName.Behavior, ReqSig> calleeSigs,
                                     Supplier<ClosedImports> imports) {
         return FunctionTypes.written(
                 HelperParams.settle(surface.module(), symbols, declarations, reqSigs),
-                symbols, declarations, reqSigs, imports);
+                symbols, declarations, reqSigs, calleeSigs, imports);
     }
 
     /**

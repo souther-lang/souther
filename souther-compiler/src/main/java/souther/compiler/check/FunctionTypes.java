@@ -2,27 +2,33 @@ package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
 import souther.compiler.core.CompleteSignature;
-import souther.compiler.core.Core;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.types.BindingId;
+import souther.compiler.types.BindingOwner;
+import souther.compiler.types.MaterialisationSite;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
+import souther.compiler.types.WrittenOwner;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Writes on each binding of a function the type its uses give it, where the author wrote none
@@ -33,12 +39,20 @@ import java.util.stream.Collectors;
  * with it is no use the caller wrote. In an expansion that place is gone: what is left is the
  * function applied to whatever the callee's body gives it. So this comes before any expansion, and
  * every representation expanded from the body holds the one type.
+ *
+ * <p>This is the only place that decides it. An expansion reads each use on a copy of its own, and
+ * would take a function at a type apiece where this found it one and refused the body at that. So
+ * each binding leaves here in one of three ways: with its type written on it; in a definition that
+ * is refused, whatever its expansion comes to; or with nothing in its definition to say what it
+ * takes, and then what a copy of that definition gives it is held to being one type where it is
+ * copied to.
  */
 public final class FunctionTypes {
 
     private final Symbols symbols;
     private final DeclarationAccess declarations;
     private final Map<ValueName.Behavior, ReqSig> reqSigs;
+    private final Map<ValueName.Behavior, ReqSig> calleeSigs;
     private final HelperTable table;
     private final HelperInliner standing;
     private final Preserved.Settling values = new Preserved.Settling();
@@ -47,81 +61,223 @@ public final class FunctionTypes {
     /** The values whose own body is of no type, and the helpers whose is of none wherever they are
      *  called. */
     private final Set<ReachName.Declaration> ofNoType = new HashSet<>();
-    private final Map<String, AtTwoTypes> refused = new LinkedHashMap<>();
+    /** Those that hold a function whose type what reads them says, and those that name one. */
+    private final Set<ReachName.Declaration> typedWhereRead = new HashSet<>();
+    private final Map<String, Refused> refused = new LinkedHashMap<>();
+    private final Map<String, CompileException> why = new LinkedHashMap<>();
+    /** Where each function is bound that its own definition settles, or is refused in. */
+    private final Set<SourcePos> settledAt = new HashSet<>();
+    /** Whether each declaration asked about binds a function left open, or copies one that does.
+     *  Asked once every definition binding one has been read. */
+    private final Map<ReachName.Declaration, Boolean> holdsOneLeftOpen = new HashMap<>();
+    /** By the name of each definition, the functions copied into it that it gives more than one
+     *  type. */
+    private final Map<String, List<Hir.LetIn>> givenMoreThanOne = new LinkedHashMap<>();
 
     /**
      * A module with the type of each function a binding holds written on the binding.
      *
-     * @param refused by the name of each definition binding a function that has no one type over its
-     *                uses, what it is refused for
+     * @param refused the definitions binding a function that are refused as they are written, by
+     *                name. What for is {@link Settling}'s to say
      */
-    public record Written(Hir.Module module, Map<String, AtTwoTypes> refused) {
+    public record Written(Hir.Module module, Map<String, Refused> refused) {
         public Written {
             refused = Collections.unmodifiableMap(new LinkedHashMap<>(refused));
         }
     }
 
-    /** The use at {@code at} that gives a function a type its other uses do not. */
-    public record AtTwoTypes(SourcePos at, HelperMessage.TheFunctionIsAppliedAtTwoTypes said) {
+    /** When what a definition is refused for as it is written is said. */
+    public enum Refused {
+        /** Whatever its expansion is refused for: a function used at two types is why some copy of
+         *  it does not hold. */
+        OF_TWO_TYPES,
+        /** Once its expansion holds. What is wrong in both is said as it is of the expansion. */
+        OF_ANYTHING_ELSE
+    }
 
-        public CompileException refusal() {
-            return CompileException.of(Diagnostic.at(at).say(said).build());
+    /** What settling a module came to, and what each definition it refuses is refused for. */
+    public record Settling(Written written, Map<String, CompileException> why) {
+        public Settling {
+            why = Collections.unmodifiableMap(new LinkedHashMap<>(why));
         }
     }
 
+    /** What a check of the definitions of a module asks of how they hold as they are written. */
+    public interface AsWritten {
+
+        /** When {@code definition} is refused, or null where it holds. */
+        Refused refused(String definition);
+
+        /** What a definition that is refused is refused for. */
+        CompileException why(String definition);
+    }
+
     private FunctionTypes(HelperTable table, Symbols symbols, DeclarationAccess declarations,
-                          Map<ValueName.Behavior, ReqSig> reqSigs) {
+                          Map<ValueName.Behavior, ReqSig> reqSigs,
+                          Map<ValueName.Behavior, ReqSig> calleeSigs) {
         this.symbols = symbols;
         this.declarations = declarations;
         this.reqSigs = reqSigs;
+        this.calleeSigs = calleeSigs;
         this.table = table;
         this.standing = HelperInliner.over(table, HelperGraph.of(table),
                         ValueAtAReference.SHARED_PER_REGION)
+                .namingBehaviors(InjectionSigs.arities(calleeSigs))
                 .leavingStanding(reaches -> signatures.containsKey(reaches.rendered()));
+    }
+
+    private static FunctionTypes of(Hir.Module module, Symbols symbols,
+                                    DeclarationAccess declarations,
+                                    Map<ValueName.Behavior, ReqSig> reqSigs,
+                                    Map<ValueName.Behavior, ReqSig> calleeSigs,
+                                    Supplier<ClosedImports> imports) {
+        return new FunctionTypes(HelperTable.of(module, imports.get(), InliningPolicy.DISCHARGE,
+                symbols.library()), symbols, declarations, reqSigs, calleeSigs);
+    }
+
+    private void refuse(String definition, Refused as, CompileException why) {
+        if (refused.putIfAbsent(definition, as) == null) {
+            this.why.put(definition, why);
+        }
     }
 
     /**
      * {@code module} with the type of each function a binding holds written on the binding.
      *
+     * @param reqSigs what the behaviors a body is handed take and answer
+     * @param calleeSigs what those a body may call by name do
      * @param imports what the modules it imports publish to it, asked for only where a body binds a
-     *                function
+     *                function or names what another module declares
      */
-    static Written written(Hir.Module module, Symbols symbols, DeclarationAccess declarations,
-                           Map<ValueName.Behavior, ReqSig> reqSigs,
-                           Supplier<ClosedImports> imports) {
+    static Settling written(Hir.Module module, Symbols symbols, DeclarationAccess declarations,
+                            Map<ValueName.Behavior, ReqSig> reqSigs,
+                            Map<ValueName.Behavior, ReqSig> calleeSigs,
+                            Supplier<ClosedImports> imports) {
+        Set<String> binding = binding(module.fns());
+        if (binding.isEmpty() && module.fns().stream().noneMatch(fn -> fn.body() != null
+                && namesAnImport(fn.writtenBody()))) {
+            return new Settling(new Written(module, Map.of()), Map.of());
+        }
         Map<String, Hir.SpecBehavior> behaviors = new HashMap<>();
         for (Hir.BehaviorDef each : module.behaviors()) {
             if (each instanceof Hir.SpecBehavior spec) {
                 behaviors.put(spec.name(), spec);
             }
         }
-        return written(module, module.fns(), behaviors, symbols, declarations, reqSigs, imports);
+        FunctionTypes types = of(module, symbols, declarations, reqSigs, calleeSigs, imports);
+        Hir.Module written = types.written(module, binding, behaviors);
+        // One binding none is read as well where one is copied into it that is open yet.
+        module.fns().stream().filter(fn -> fn.body() != null && !binding.contains(fn.name())
+                        && types.copiesOneLeftOpen(fn.writtenBody()))
+                .forEach(fn -> types.written(fn, behaviors.get(fn.name())));
+        types.givenMoreThanOne.forEach((name, functions) -> types.leftOpen(functions)
+                .ifPresent(why -> types.refuse(name, Refused.OF_ANYTHING_ELSE, why)));
+        return new Settling(new Written(written, types.refused), types.why);
     }
 
-    /** The same of the definitions a clause may name: a clause calls no behavior, and neither does
-     *  what it calls. What one of them is refused for is said where the module's are checked. */
-    static Hir.Module writtenOnHelpers(Hir.Module module, Symbols symbols,
-                                       DeclarationAccess declarations,
-                                       Supplier<ClosedImports> imports) {
-        return written(module, HelperInliner.helpersOf(module).values(), Map.of(), symbols,
-                declarations, Map.of(), imports).module();
-    }
-
-    private static Written written(Hir.Module module, Collection<Hir.FnDef> among,
-                                      Map<String, Hir.SpecBehavior> behaviors, Symbols symbols,
-                                      DeclarationAccess declarations,
-                                      Map<ValueName.Behavior, ReqSig> reqSigs,
-                                      Supplier<ClosedImports> imports) {
-        Set<String> binding = among.stream()
-                .filter(fn -> fn.body() != null && bindsAFunction(fn.writtenBody()))
-                .map(Hir.FnDef::name).collect(Collectors.toSet());
-        if (binding.isEmpty()) {
-            return new Written(module, Map.of());
+    /**
+     * The same of what a clause is read from: the clauses, and the definitions one may name. A
+     * clause calls no behavior, and neither does what it calls. What one of those definitions is
+     * refused for is said where the module's are checked.
+     *
+     * @throws CompileException where a clause binding a function is refused
+     */
+    static Hir.Module writtenForClauses(Hir.Module module, Symbols symbols,
+                                        DeclarationAccess declarations,
+                                        Supplier<ClosedImports> imports) {
+        Set<String> binding = binding(reachedByClauses(module));
+        if (binding.isEmpty() && clauses(module).noneMatch(clause ->
+                bindsAFunction(clause) || namesAnImport(clause))) {
+            return module;
         }
-        FunctionTypes types = new FunctionTypes(HelperTable.of(module, imports.get(),
-                InliningPolicy.DISCHARGE, symbols.library()), symbols, declarations, reqSigs);
-        return new Written(module.withFns(module.fns().stream().map(fn -> binding.contains(fn.name())
-                ? types.written(fn, behaviors.get(fn.name())) : fn).toList()), types.refused);
+        FunctionTypes types = of(module, symbols, declarations, Map.of(), Map.of(),
+                imports);
+        // One that is refused goes on as it was: with what was found of it written, the reading that
+        // is to refuse it would take that for what its author wrote.
+        Map<String, Hir.FnDef> before = module.fns().stream()
+                .collect(Collectors.toMap(Hir.FnDef::name, fn -> fn, (first, _) -> first));
+        Hir.Module read = types.written(module, binding, Map.of());
+        Hir.Module written = read.withFns(read.fns().stream()
+                .map(fn -> types.refused.containsKey(fn.name()) ? before.get(fn.name()) : fn)
+                .toList());
+        return written.withDefs(module.defs().stream().map(types::written).toList())
+                .withBehaviors(module.behaviors().stream()
+                        .map(each -> types.written(module.name(), each)).toList());
+    }
+
+    private static Set<String> binding(Collection<Hir.FnDef> among) {
+        return among.stream().filter(fn -> fn.body() != null && bindsAFunction(fn.writtenBody()))
+                .map(Hir.FnDef::name).collect(Collectors.toSet());
+    }
+
+    /** The definitions of {@code module} its clauses name, and those the bodies of these do. */
+    private static List<Hir.FnDef> reachedByClauses(Hir.Module module) {
+        Map<String, Hir.FnDef> helpers = HelperInliner.helpersOf(module);
+        Map<String, Hir.FnDef> named = new LinkedHashMap<>();
+        Deque<Hir.Expr> toRead = new ArrayDeque<>(clauses(module).toList());
+        while (!toRead.isEmpty()) {
+            for (ReachName.Declaration each : reached(toRead.pop())) {
+                Hir.FnDef helper = each instanceof ReachName.Own own
+                        ? helpers.get(own.denotes().name()) : null;
+                if (helper != null && named.putIfAbsent(helper.name(), helper) == null
+                        && helper.body() != null) {
+                    toRead.push(helper.writtenBody());
+                }
+            }
+        }
+        return List.copyOf(named.values());
+    }
+
+    private static Stream<Hir.Expr> clauses(Hir.Module module) {
+        return Stream.concat(module.defs().stream()
+                        .flatMap(def -> def instanceof Hir.Data data ? clauses(data)
+                                : Stream.empty()),
+                module.behaviors().stream()
+                        .flatMap(each -> each instanceof Hir.SpecBehavior spec ? clauses(spec)
+                                : Stream.empty()));
+    }
+
+    private static Stream<Hir.Expr> clauses(Hir.Data data) {
+        return data.invariants().stream().map(Hir.InvariantClause::expr);
+    }
+
+    private static Stream<Hir.Expr> clauses(Hir.SpecBehavior spec) {
+        return spec.ensures().stream().flatMap(clause -> clause.arms().stream())
+                .map(Hir.EnsuresArm::expr);
+    }
+
+    /** Whether {@code e} names what another module declares, whose body may hold a function that is
+     *  open there. */
+    private static boolean namesAnImport(Hir.Expr e) {
+        return reached(e).stream().anyMatch(each -> each instanceof ReachName.OfModule);
+    }
+
+    /** Whether {@code e} binds a function, or one left open is copied into it. */
+    private boolean standsOnAFunction(Hir.Expr e) {
+        return bindsAFunction(e) || copiesOneLeftOpen(e);
+    }
+
+    /** Whether a body {@code e} reaches binds a function that its own definition does not settle. */
+    private boolean copiesOneLeftOpen(Hir.Expr e) {
+        boolean open = false;
+        for (ReachName.Declaration each : reached(e)) {
+            if (!holdsOneLeftOpen.containsKey(each)) {
+                holdsOneLeftOpen.put(each, false);
+                Hir.FnDef named = table.reached(each);
+                holdsOneLeftOpen.put(each, named != null && named.body() != null
+                        && (bound(named.writtenBody()).stream()
+                                .anyMatch(li -> !settledAt.contains(li.pos()))
+                        || copiesOneLeftOpen(named.writtenBody())));
+            }
+            open |= holdsOneLeftOpen.get(each);
+        }
+        return open;
+    }
+
+    private Hir.Module written(Hir.Module module, Set<String> binding,
+                               Map<String, Hir.SpecBehavior> behaviors) {
+        return module.withFns(module.fns().stream().map(fn -> binding.contains(fn.name())
+                ? written(fn, behaviors.get(fn.name())) : fn).toList());
     }
 
     private Hir.FnDef written(Hir.FnDef fn, Hir.SpecBehavior spec) {
@@ -145,15 +301,158 @@ public final class FunctionTypes {
             injected = implemented.injectedBindings();
             answers = TypeOps.successType(spec.ret());
         }
+        Hir.Expr body = fn.writtenBody();
         OneTypeForABinding functions = functions();
-        typed(fn, env, answers, injected, functions);
-        if (functions.ofNoOneType() != null) {
-            refused.put(fn.name(), functions.ofNoOneType());
+        Hir.Expr read = null;
+        try {
+            read = standing(fn);
+            if (read == null) {
+                return fn;
+            }
+            Elaborator.elaborateOver(functions, read, env.reaching(signatures), context(injected),
+                    answers);
+        } catch (Unanswerable _) {
             return fn;
+        } catch (CompileException e) {
+            if (answers == null && mayBeSaidWhereRead(read, functions)) {
+                return fn;
+            }
+            refuse(fn.name(), functions.refusedOne() ? Refused.OF_TWO_TYPES
+                    : Refused.OF_ANYTHING_ELSE, e);
+            bound(body).forEach(li -> settledAt.add(li.pos()));
         }
-        Map<BindingId, Type.FnOf> found = functions.types();
+        Map<BindingId, Type.FnOf> found = writtenIn(body, functions);
+        givenMoreThanOne.put(fn.name(), functions.givenMoreThanOne(found.keySet()));
+        bound(body).stream().filter(li -> found.containsKey(li.binder().id()))
+                .forEach(li -> settledAt.add(li.pos()));
         return found.isEmpty() ? fn
-                : fn.withBody(new Hir.FnBody.Written(writtenOn(fn.writtenBody(), found)));
+                : fn.withBody(new Hir.FnBody.Written(writtenOn(body, found)));
+    }
+
+    /** Whether {@code read}, a body declaring no answer, was refused with something yet to be said
+     *  that a copy of it may have said: it answers a function, or binds one that nothing in it says
+     *  the type of. */
+    private static boolean mayBeSaidWhereRead(Hir.Expr read, OneTypeForABinding functions) {
+        return read == null || Elaborator.producesFunction(read)
+                || functions.ofNoKnownType(false) != null;
+    }
+
+    /** What a definition giving each of {@code functions} more than one type is refused for: the
+     *  first that its own definition leaves open, which has to say what it takes. One that is
+     *  settled there is read at that wherever it is copied to. */
+    private Optional<CompileException> leftOpen(List<Hir.LetIn> functions) {
+        return functions.stream().filter(li -> !settledAt.contains(li.pos())).findFirst()
+                .map(li -> CompileException.of(Diagnostic.at(li.binder().pos())
+                        .say(new HelperMessage.TheFunctionsTypeCannotBeRead(
+                                HelperInliner.asWritten(li.name())))
+                        .build()));
+    }
+
+    /** {@code def} with those types written in its clauses. */
+    private Hir.Def written(Hir.Def def) {
+        if (!(def instanceof Hir.Data data)
+                || clauses(data).noneMatch(this::standsOnAFunction)) {
+            return def;
+        }
+        Scope fields;
+        try {
+            fields = DataChecker.fieldScope(data.declares(), TypeOps.fieldTypes(data, symbols),
+                    FieldBindings.asWritten(symbols));
+        } catch (CompileException | Unanswerable _) {
+            return def;   // what its fields are is refused where the declaration is read
+        }
+        BindingOwner owner = new BindingOwner.OfData(data.declares());
+        WrittenOwner.Declaration writer =
+                new WrittenOwner.Declaration(data.declares().key());
+        return new Hir.Data(data.written(), data.declares(), data.newtype(), data.includes(),
+                data.fields(), Hir.mapClauses(data.invariants(), (ordinal, clause) ->
+                        writtenOn(clause, inAClause(clause, List.of(fields), owner,
+                                new MaterialisationSite.Invariant(writer, ordinal)))),
+                data.pos());
+    }
+
+    /** The same of the clauses of {@code behavior}. An arm of several cases is one rule for each,
+     *  and what it binds is one function in all of them. */
+    private Hir.BehaviorDef written(String module, Hir.BehaviorDef behavior) {
+        if (!(behavior instanceof Hir.SpecBehavior spec)
+                || clauses(spec).noneMatch(this::standsOnAFunction)) {
+            return behavior;
+        }
+        BehaviorContract contract;
+        try {
+            contract = BehaviorChecker.contractAsRead(spec, module,
+                    SignatureBoundary.of(spec, symbols, declarations.kinds(), declarations.sums()),
+                    declarations.listed(), declarations.kinds(), declarations.sums());
+        } catch (CompileException | Unanswerable _) {
+            return behavior;   // refused where the declaration is read
+        }
+        BindingOwner owner = BehaviorContract.ownerOf(contract.behavior());
+        WrittenOwner.Stated stated = new WrittenOwner.Stated(module, spec.name());
+        List<Hir.EnsuresClause> clauses = new ArrayList<>();
+        int ordinal = 0;
+        for (int at = 0; at < spec.ensures().size(); at++) {
+            Hir.EnsuresClause clause = spec.ensures().get(at);
+            List<Hir.EnsuresArm> arms = new ArrayList<>();
+            for (int each = 0; each < clause.arms().size(); each++) {
+                Hir.EnsuresArm arm = clause.arms().get(each);
+                int rule = ordinal++;
+                List<Scope> scopes = contract.rules().stream()
+                        .filter(one -> one.id().arm() == rule)
+                        .map(one -> BehaviorChecker.scopeOf(contract, one)).toList();
+                arms.add(arm.with(writtenOn(arm.expr(), inAClause(arm.expr(), scopes, owner,
+                        new MaterialisationSite.Ensures(stated, at, each)))));
+            }
+            clauses.add(new Hir.EnsuresClause(clause.name(), List.copyOf(arms), clause.pos(),
+                    clause.region()));
+        }
+        return new Hir.SpecBehavior(spec.written(), spec.params(), spec.ret(), spec.constructs(),
+                spec.dependsOn(), List.copyOf(clauses), spec.pos());
+    }
+
+    /** The type of each function {@code clause} binds, read in each of {@code scopes}. */
+    private Map<BindingId, Type.FnOf> inAClause(Hir.Expr clause, List<Scope> scopes,
+                                                BindingOwner owner, MaterialisationSite root) {
+        if (!standsOnAFunction(clause)) {
+            return Map.of();
+        }
+        Map<BindingId, Type.FnOf> found = new LinkedHashMap<>();
+        for (Scope scope : scopes) {
+            OneTypeForABinding functions = functions();
+            try {
+                if (restsOnWhatIsRefused(clause)) {
+                    return Map.of();
+                }
+                Elaborator.elaborateOver(functions, Lower.desugarExpr(
+                                reading().inline(clause, owner, root)),
+                        scope.reaching(signatures), context(Map.of()), null);
+            } catch (Unanswerable _) {
+                return Map.of();
+            }
+            Map<BindingId, Type.FnOf> here = writtenIn(clause, functions);
+            List<Hir.LetIn> apart = new ArrayList<>(functions.givenMoreThanOne(here.keySet()));
+            here.forEach((function, type) -> {
+                if (found.putIfAbsent(function, type) instanceof Type.FnOf before
+                        && !before.equals(type)) {
+                    bound(clause).stream().filter(li -> li.binder().id().equals(function))
+                            .forEach(apart::add);
+                }
+            });
+            Optional<CompileException> open = leftOpen(apart);
+            if (open.isPresent()) {
+                throw open.get();
+            }
+        }
+        return Collections.unmodifiableMap(found);
+    }
+
+    /** What {@code functions} found of each function bound in {@code body} itself, and not of those
+     *  bound in what is copied into it. */
+    private static Map<BindingId, Type.FnOf> writtenIn(Hir.Expr body,
+                                                       OneTypeForABinding functions) {
+        Map<BindingId, Type.FnOf> found = new LinkedHashMap<>(functions.types());
+        found.keySet().retainAll(bound(body).stream().map(li -> li.binder().id())
+                .collect(Collectors.toSet()));
+        return Collections.unmodifiableMap(found);
     }
 
     private OneTypeForABinding functions() {
@@ -161,12 +460,21 @@ public final class FunctionTypes {
     }
 
     private static boolean bindsAFunction(Hir.Expr e) {
+        return !bound(e).isEmpty();
+    }
+
+    /** The bindings in {@code e} of what may be a function, that no type is written on. */
+    private static List<Hir.LetIn> bound(Hir.Expr e) {
+        List<Hir.LetIn> bound = new ArrayList<>();
+        bound(e, bound);
+        return Collections.unmodifiableList(bound);
+    }
+
+    private static void bound(Hir.Expr e, List<Hir.LetIn> to) {
         if (e instanceof Hir.LetIn li && !li.annotated() && mayBeAFunction(li.value())) {
-            return true;
+            to.add(li);
         }
-        boolean[] found = {false};
-        Hir.forEachChild(e, child -> found[0] = found[0] || bindsAFunction(child));
-        return found[0];
+        Hir.forEachChild(e, child -> bound(child, to));
     }
 
     /** Whether {@code e} is of a form that answers a function. Another name of a local binding is
@@ -179,6 +487,9 @@ public final class FunctionTypes {
     }
 
     private static Hir.Expr writtenOn(Hir.Expr e, Map<BindingId, Type.FnOf> types) {
+        if (types.isEmpty()) {
+            return e;
+        }
         Hir.Expr within = Hir.mapChildren(e, child -> writtenOn(child, types), name -> name);
         return within instanceof Hir.LetIn li && !li.annotated()
                 && types.get(li.binder().id()) instanceof Type.FnOf type
@@ -187,32 +498,31 @@ public final class FunctionTypes {
                 : within;
     }
 
-    /** What the body of {@code fn} is, read as it is written over the {@code functions} it binds, and
-     *  null where it is refused. What for is said by the check of what it is expanded to, save for a
-     *  function of no one type, which an expansion does not show. */
-    private Core typed(Hir.FnDef fn, Scope env, Type answers,
-                       Map<BindingId, ValueName.Behavior> injected,
-                       OneTypeForABinding functions) {
-        List<ReachName.Declaration> names = reached(fn.writtenBody());
+    /** The body of {@code fn} as it is written, each call of what is signed standing, or null where
+     *  it names what is of no type. */
+    private Hir.Expr standing(Hir.FnDef fn) {
+        // The module is refused for what is of no type. Reading this over a copy of that body would
+        // refuse it again, once for each path to it.
+        return restsOnWhatIsRefused(fn.writtenBody()) ? null : Lower.desugarExpr(
+                reading().inline(fn.writtenBody(), standing.bodyOf(fn.name())));
+    }
+
+    /** Whether {@code e} names what is of no type, everything it names being signed. */
+    private boolean restsOnWhatIsRefused(Hir.Expr e) {
+        List<ReachName.Declaration> names = reached(e);
         names.forEach(this::sign);
-        if (names.stream().anyMatch(ofNoType::contains)) {
-            // The module is refused for what that declares. Reading this over a copy of its body would
-            // refuse it again, once for each path to it.
-            return null;
-        }
-        CheckContext ctx = new CheckContext(symbols, declarations, ReachedValueLocations.NOT_HELD,
-                null, reqSigs).withDependencies(injected)
+        return names.stream().anyMatch(ofNoType::contains);
+    }
+
+    private HelperInliner reading() {
+        return standing.readingSettledValues(Preserved.valuesAlreadySettled(values), _ -> null);
+    }
+
+    private CheckContext context(Map<BindingId, ValueName.Behavior> injected) {
+        return new CheckContext(symbols, declarations, ReachedValueLocations.NOT_HELD, null,
+                reqSigs).withCallees(calleeSigs).withDependencies(injected)
                 .preserving(Preserved.byTheLanguagesOwnOperations()
                         .withValuesBuiltAsTemplates(values.snapshot()));
-        try {
-            Hir.Expr body = Lower.desugarExpr(standing.readingSettledValues(
-                            Preserved.valuesAlreadySettled(values), _ -> null)
-                    .inline(fn.writtenBody(), standing.bodyOf(fn.name())));
-            return Elaborator.elaborateWhole(body, env.reaching(signatures), ctx, answers,
-                    functions);
-        } catch (CompileException | Unanswerable _) {
-            return null;
-        }
     }
 
     /** Whether a function is written in {@code e}, or a helper it names is one whose body is copied
@@ -265,19 +575,10 @@ public final class FunctionTypes {
             names.add(p.name());
             env = env.with(p.binder(), type);
         }
-        Type answers = fn.declaredReturn() == null ? null
+        Type answers = fn.declaredReturn() == null ? answered(declared, fn, env)
                 : TypeOps.successType(fn.declaredReturn());
         if (answers == null) {
-            Core body = typed(fn, env, null, Map.of(), functions());
-            // A value holding a function is of the type its own body says, whatever applies it. What
-            // a helper answers with one is typed where it is called.
-            if (body == null && (fn.params().isEmpty() || !writesAFunction(fn.writtenBody()))) {
-                ofNoType.add(declared);
-            }
-            if (body == null || (body.type() instanceof Type.FnOf && !fn.params().isEmpty())) {
-                return;
-            }
-            answers = body.type();
+            return;
         }
         if (!fn.params().isEmpty()) {
             signatures.put(declared.rendered(),
@@ -288,5 +589,45 @@ public final class FunctionTypes {
         } else {
             values.settled(CompleteSignature.ofSettledValue(declared.denotes(), answers));
         }
+    }
+
+    /** What the body of {@code fn} answers in {@code env}, or null where that is not its own to say
+     *  and a copy of the body is read at each reference. */
+    private Type answered(ReachName.Declaration declared, Hir.FnDef fn, Scope env) {
+        OneTypeForABinding functions = functions();
+        Hir.Expr read = null;
+        Type answers = null;
+        try {
+            List<ReachName.Declaration> names = reached(fn.writtenBody());
+            names.forEach(this::sign);
+            if (names.stream().anyMatch(typedWhereRead::contains)) {
+                // Read here, it would be read over that copy once more for each path to it.
+                typedWhereRead.add(declared);
+                return null;
+            }
+            read = standing(fn);
+            if (read != null) {
+                answers = Elaborator.elaborateOver(functions, read, env.reaching(signatures),
+                        context(Map.of()), null).type();
+            }
+        } catch (CompileException | Unanswerable _) {
+            if (read != null && mayBeSaidWhereRead(read, functions)) {
+                typedWhereRead.add(declared);
+                return null;
+            }
+        }
+        if (answers == null) {
+            if (fn.params().isEmpty() || !writesAFunction(fn.writtenBody())) {
+                ofNoType.add(declared);
+            }
+            return null;
+        }
+        if (functions.ofNoKnownType(false) != null) {
+            typedWhereRead.add(declared);
+            return null;
+        }
+        // A value holding a function is of the type its own body says, whatever applies it. What a
+        // helper answers with one is typed where it is called.
+        return answers instanceof Type.FnOf && !fn.params().isEmpty() ? null : answers;
     }
 }

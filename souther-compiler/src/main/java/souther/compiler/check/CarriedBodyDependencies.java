@@ -52,7 +52,11 @@ public final class CarriedBodyDependencies {
         try {
             Scope env = HelperTyping.parameterScope(closed, closed.writtenBody(), symbols,
                     declarations, ReachedValueLocations.NOT_HELD, standingCalls);
-            typed = Elaborator.elaborateWhole(closed.writtenBody(), env.reaching(standingCalls),
+            // A function bound in it that nothing in it says the type of takes what the reader gives
+            // it, which is of no declaration this body names.
+            typed = Elaborator.elaborateOver(
+                    new OneTypeForABinding(declarations.kinds(), declarations.sums()),
+                    closed.writtenBody(), env.reaching(standingCalls),
                     new CheckContext(symbols, declarations, ReachedValueLocations.NOT_HELD, null,
                             Map.of()),
                     declared);

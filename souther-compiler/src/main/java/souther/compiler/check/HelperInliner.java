@@ -120,6 +120,11 @@ public final class HelperInliner {
     /** Which references to a value are left as the reference, for a body being closed. */
     private ValuesLeftNamed valuesStayNamed = ValuesLeftNamed.NONE;
 
+    /** Whether a function bound under no type stays bound, for a definition being closed. Nothing in
+     *  its module says what that takes, so its reader has to see every use of it as one function's,
+     *  which it reads this body to do and then expands it as one of its own. */
+    private boolean openFunctionsStayBound = false;
+
     /** Which values a body being closed names rather than holds. */
     private enum ValuesLeftNamed {
         /** Not closing: every value is read as the expansion's mode says. */
@@ -916,12 +921,14 @@ public final class HelperInliner {
         ValuesLeftNamed namedBefore = valuesStayNamed;
         valuesStayNamed = fn.params().isEmpty()
                 ? ValuesLeftNamed.ALL : ValuesLeftNamed.OF_OTHER_MODULES;
+        openFunctionsStayBound = true;
         Hir.Expr closed;
         try {
             closed = graph.recurses(here)
                     ? inlineRecursiveBody(fn) : inline(fn.writtenBody(), bodyOf(fn.name()));
         } finally {
             valuesStayNamed = namedBefore;
+            openFunctionsStayBound = false;
         }
         return fn.reachedAs(new ReachName.OfModule(new ValueName.Helper(module, fn.name())))
                 .withBody(new Hir.FnBody.Written(
@@ -1410,13 +1417,18 @@ public final class HelperInliner {
             Hir.RetType declared = callee.params().get(i).type();
             Hir.FnType want = declared == null ? null : declared.asFn();
             if (want != null && want.params().isEmpty()
-                    && out.get(i) instanceof Hir.Var.Denoting v
-                    && declarationArity(v).isEmpty()
-                    && expands(v) instanceof Hir.FnDef named && named.declaredIn() != null) {
+                    && out.get(i) instanceof Hir.Var.Denoting v && isAFunctionOfNothing(v)) {
                 out.set(i, etaExpand(v, 0, _ -> v.name()));
             }
         }
         return Collections.unmodifiableList(out);
+    }
+
+    /** Whether {@code e} names a definition with no parameters that holds no function: a value, and
+     *  what stands where a function of nothing is taken. */
+    private boolean isAFunctionOfNothing(Hir.Expr e) {
+        return e instanceof Hir.Var.Denoting v && declarationArity(v).isEmpty()
+                && expands(v) instanceof Hir.FnDef named && named.declaredIn() != null;
     }
 
     /** {@code arg} as the value a module declares, where it is a local name of one: nothing binds
@@ -1768,7 +1780,9 @@ public final class HelperInliner {
                 // lambda the author wrote and a named function read as a value are the same block by
                 // the time either gets here, and a `let` should not tell them apart.
                 Hir.Expr value = inline(li.value());
-                if (signed != null) {
+                if ((signed != null && (li.annotated() || !isAFunctionOfNothing(value)))
+                        || (openFunctionsStayBound && !li.annotated()
+                                && value instanceof Hir.Block)) {
                     yield new Hir.LetIn(li.binder(), value, li.declaredType(), li.annotated(),
                             li.opens(), inline(li.body()), li.pos(), li.region());
                 }
@@ -2397,7 +2411,9 @@ public final class HelperInliner {
             Hir.FunctionHandover handover = (p.type() == null || p.type().asFn() == null) ? null
                     : new Hir.FunctionHandover(p.name(), rawCall.written(), i,
                             namesOf(declaredParams(rawCall)));
-            if (handover != null
+            // Where the functions a binding holds are left standing, what a function is handed over
+            // as is what the callee writes: it is bound at that, as it is where the call stands.
+            if (handover != null && signed == null
                     && (arg instanceof Hir.Var.Denoting || arg instanceof Hir.Block)) {
                 // a function argument is held as given rather than bound to a let. A named
                 // function is substituted directly (f(x) becomes inc(x)); a lambda is

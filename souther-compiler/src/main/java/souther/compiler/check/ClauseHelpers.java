@@ -202,7 +202,7 @@ public final class ClauseHelpers {
         // what a declaration's clauses are settled from on the way to what the declaration says,
         // and those answers are read off what the declarations say.
         DeclarationAccess declarations = DeclarationAccess.asWritten(symbols, published, kinds);
-        return HelperNames.withQualifiedInvariants(FunctionTypes.writtenOnHelpers(
+        return HelperNames.withQualifiedInvariants(FunctionTypes.writtenForClauses(
                 HelperParams.settle(m, symbols, declarations, Map.of()), symbols, declarations,
                 imports));
     }

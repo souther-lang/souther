@@ -656,6 +656,11 @@ final class Substitution {
             }
 
             @Override
+            public int readOnlyAtMore() {
+                return functions == null ? 0 : functions.onlyAtMore();
+            }
+
+            @Override
             public Supplier<Runnable> readApart() {
                 if (functions == null) {
                     return () -> () -> { };

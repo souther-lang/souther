@@ -67,8 +67,9 @@ final class OneTypeForABinding {
     private final Map<Parameter, Type> came = new LinkedHashMap<>();
     /** How the readings of the body come to an end, where they do, by what those parameters are. */
     private Fillings fillings = Fillings.since(List.of());
-    private FunctionTypes.AtTwoTypes ofNoOneType;
+    private boolean refusedOne;
     private boolean anyLambda;
+    private int onlyAtMore;
     private boolean goingOn;
     /** Whether a function came to take more in this reading, or in the refused one it goes on
      *  from. */
@@ -93,9 +94,10 @@ final class OneTypeForABinding {
                        SourcePos at) {}
 
     /** The function {@code li} binds, standing as a value read taking {@code takes}: what
-     *  {@code reader} answers its body comes to at given parameter types, each read once. */
+     *  {@code reader} answers its body comes to at given parameter types, each read once, and whether
+     *  it is {@code taken} at those. */
     private record Standing(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> reader,
-                            Map<List<Type>, Type> read) {
+                            Map<List<Type>, Type> read, Map<List<Type>, Boolean> taken) {
         boolean known() {
             return takes.stream().allMatch(OneTypeForABinding::known);
         }
@@ -348,7 +350,7 @@ final class OneTypeForABinding {
      *  {@code answers} where it is read taking anything else. */
     void standsTaking(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> answers) {
         Hir.Binder binder = li.binder();
-        stands(new Standing(li, takes, answers, new HashMap<>()));
+        stands(new Standing(li, takes, answers, new HashMap<>(), new HashMap<>()));
         use(binder.id(), new Use(binder.id(), binder.name(), takes, true,
                 binder.pos()));
     }
@@ -403,8 +405,49 @@ final class OneTypeForABinding {
                     .build());
         }
         List<Type> takes = given(binder.id(), given);
+        if (!takes.equals(given) && !readsAt(function, given)) {
+            readOnlyAtMore();
+        }
         return (!goingOn && function.known() && takes.equals(function.takes())) ? null
                 : function.answers(takes);
+    }
+
+    /** Whether the body of {@code function} is taken where it takes {@code given} and no more. */
+    private boolean readsAt(Standing function, List<Type> given) {
+        return function.taken().computeIfAbsent(given, at -> {
+            boolean before = goingOn;
+            ApplicationsRead readBefore = applications;
+            Runnable unread = writtenOver.mark();
+            if (goingOn) {
+                // What an application is read as going on past what it is refused for is no reading
+                // of it here, nor the other way round.
+                goingOn = false;
+                applications = new ApplicationsRead(this);
+            }
+            try {
+                function.reader().apply(at);
+                return true;
+            } catch (CompileException | Unanswerable _) {
+                return false;
+            } finally {
+                unread.run();
+                goingOn = before;
+                applications = readBefore;
+            }
+        });
+    }
+
+    private void readOnlyAtMore() {
+        saying(this::readOnlyAtMore);
+        onlyAtMore++;
+        writtenOver.wrote(() -> onlyAtMore--);
+    }
+
+    /** How many uses so far gave a function what its body does not read at, the function taking more
+     *  for what another use gave it. What is read with one of those in it reads at what it was given
+     *  only because of that other use. */
+    int onlyAtMore() {
+        return onlyAtMore;
     }
 
     /**
@@ -430,16 +473,16 @@ final class OneTypeForABinding {
     }
 
     private CompileException atTwoTypes(Use use, String takes, String given) {
-        ofNoOneType = new FunctionTypes.AtTwoTypes(use.at(),
-                new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
-                        HelperInliner.asWritten(use.name()), takes, given));
-        return ofNoOneType.refusal();
+        refusedOne = true;
+        return CompileException.of(Diagnostic.at(use.at())
+                .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
+                        HelperInliner.asWritten(use.name()), takes, given))
+                .build());
     }
 
-    /** What the body is refused for where a function it binds has no one type over its uses, or
-     *  null where every one has. */
-    FunctionTypes.AtTwoTypes ofNoOneType() {
-        return ofNoOneType;
+    /** Whether the body is refused for a function it binds having no one type over its uses. */
+    boolean refusedOne() {
+        return refusedOne;
     }
 
     /**
@@ -498,6 +541,28 @@ final class OneTypeForABinding {
             }
         });
         return Collections.unmodifiableMap(types);
+    }
+
+    /** The functions standing as values here, but for those of {@code but}, that a use gives anything
+     *  but what they take. A copy of one at each use would be read at another type at each. */
+    List<Hir.LetIn> givenMoreThanOne(Set<BindingId> but) {
+        Set<BindingId> apart = new HashSet<>();
+        for (Use use : uses.values()) {
+            List<Type> takes = settled.getOrDefault(use.function(), List.of());
+            if (!use.read() && IntStream.range(0, Math.min(takes.size(), use.given().size()))
+                    .anyMatch(i -> !isWhereItHoldsAnything(use.given().get(i), takes.get(i)))) {
+                apart.add(use.function());
+            }
+        }
+        return standing.values().stream().map(Standing::li)
+                .filter(li -> apart.contains(li.binder().id()) && !but.contains(li.binder().id()))
+                .toList();
+    }
+
+    /** Whether {@code given} is {@code takes} at every position it holds a value at. */
+    private static boolean isWhereItHoldsAnything(Type given, Type takes) {
+        return given.equals(takes) || given instanceof Type.Nothing || given instanceof Type.Never
+                || Type.everyPaired(given, takes, OneTypeForABinding::isWhereItHoldsAnything);
     }
 
     private boolean covers(List<Type> takes, List<Type> given) {
