@@ -4,7 +4,10 @@ import souther.compiler.Compiler;
 import souther.compiler.DefaultStdlib;
 import souther.compiler.ast.Hir;
 import souther.compiler.core.Core;
+import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.types.ApplicationOrigin;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
@@ -23,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
@@ -90,6 +95,27 @@ class AnApplicationReadAgainAlikeIsReadOnceTest {
         functions.given(FUNCTION, 0, Type.STRING);
         read(Type.BOOL, Type.INT);
         assertEquals(2, readings, "the function was known to take something else");
+    }
+
+    /** One that was refused is refused again for the same, and what it said of a function before that
+     *  is said again. */
+    @Test
+    void oneThatWasRefusedIsReadOnceToo() {
+        Scope env = Scope.of(Map.of(ARGUMENT, new Scope.Binding("x", Type.BOOL)));
+        CompileException refused = CompileException.of(Diagnostic.at(POS)
+                .say(new HelperMessage.TheFunctionsTypeCannotBeRead("x")).build());
+        Runnable unread = functions.mark();
+        for (int time = 0; time < 2; time++) {
+            unread.run();
+            assertSame(refused, assertThrows(CompileException.class, () ->
+                    ApplicationsRead.of(APPLICATION, env, ctx, null, () -> {
+                        readings++;
+                        functions.given(FUNCTION, 0, Type.INT);
+                        throw refused;
+                    })));
+            assertEquals(List.of(Type.INT), functions.takes(FUNCTION, 1));
+        }
+        assertEquals(1, readings);
     }
 
     /** Each step is read at what its position names, at the case it is given and at each sum of that

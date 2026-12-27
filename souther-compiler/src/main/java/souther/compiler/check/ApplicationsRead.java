@@ -2,6 +2,7 @@ package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
 import souther.compiler.core.Core;
+import souther.compiler.diag.CompileException;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.OccurrenceLineage;
@@ -36,11 +37,12 @@ import java.util.function.Supplier;
 final class ApplicationsRead {
 
     /** What an application was read as, in {@code env} and where {@code expected} is taken: what
-     *  was known of each function it {@code asked} of, and what says again what it said of them. */
+     *  was known of each function it {@code asked} of, and what says again what it said of them.
+     *  One that was {@code refused} said what it did before that, and was {@code read} as nothing. */
     private record Reading(Scope env, Type expected, List<BindingOwner> within,
                            OccurrenceLineage lineage,
                            Map<BindingId, OneTypeForABinding.Known> asked, Core read,
-                           Runnable said) {}
+                           CompileException refused, Runnable said) {}
 
     private final OneTypeForABinding functions;
     private final Map<Hir.Expr, List<Reading>> readings = new IdentityHashMap<>();
@@ -76,15 +78,21 @@ final class ApplicationsRead {
         if (before != null) {
             alsoAsked(before.asked());
             before.said().run();
+            if (before.refused() != null) {
+                throw before.refused();
+            }
             return before.read();
         }
         long decided = askedOfDecisions(env);
         int said = functions.said();
         Map<BindingId, OneTypeForABinding.Known> here = new HashMap<>();
         asked.addLast(here);
-        Core read;
+        Core read = null;
+        CompileException refused = null;
         try {
             read = reader.get();
+        } catch (CompileException e) {
+            refused = e;
         } finally {
             asked.removeLast();
             alsoAsked(here);
@@ -92,7 +100,10 @@ final class ApplicationsRead {
         if (askedOfDecisions(env) == decided) {
             readings.computeIfAbsent(application, _ -> new ArrayList<>(1))
                     .add(new Reading(env, expected, ctx.within(), ctx.lineage(), here, read,
-                            functions.saidSince(said)));
+                            refused, functions.saidSince(said)));
+        }
+        if (refused != null) {
+            throw refused;
         }
         return read;
     }
