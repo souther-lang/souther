@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -41,12 +42,13 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
 
         private final LocalDate date;
 
-        private final long[] numbers = new long[MonthMoveCases.Of.values().length];
+        private final Map<MonthMoveCases.Of, Long> numbers =
+                new EnumMap<>(MonthMoveCases.Of.class);
 
         Dated(LocalDate date) {
             this.date = date;
             for (MonthMoveCases.Of each : MonthMoveCases.Of.values()) {
-                numbers[each.ordinal()] = numberOf(each, date);
+                numbers.put(each, numberOf(each, date));
             }
         }
 
@@ -55,7 +57,7 @@ class ADateMovedByMonthsIsOneOfTheCasesItIsReadInTest {
         }
 
         long number(MonthMoveCases.Of of) {
-            return numbers[of.ordinal()];
+            return numbers.get(of);
         }
 
         boolean isIn(MonthMoveCases.Case one) {
