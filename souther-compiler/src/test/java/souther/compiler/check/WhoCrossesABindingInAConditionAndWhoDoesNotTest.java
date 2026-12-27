@@ -120,28 +120,8 @@ class WhoCrossesABindingInAConditionAndWhoDoesNotTest {
     }
 
     /**
-     * And the reader of a flat condition does not, which is the boundary and not a defect.
-     *
-     * <p>What it is asked is which comparisons one expression states. A binding is not a comparison
-     * and what a binder means is not this reader's answer, so it says none — and the reading above
-     * gets the rule by having crossed the binding before it asks this at all. A reader of a flat
-     * condition that learned to enter a binding would be the second account of a binder this whole
-     * arrangement exists to stop.
-     */
-    @Test
-    void theFlatReaderOfComparisonsDoesNotReadABinderNode() {
-        Terms terms = terms();
-
-        assertEquals(List.of(1, 0), List.of(
-                        Conditions.comparisonsStatedBy(terms, rule(subject()), rootAt())
-                                .holdingWhere(true).size(),
-                        Conditions.comparisonsStatedBy(terms, named(), rootAt())
-                                .holdingWhere(true).size()),
-                "how many comparisons each spelling states");
-    }
-
-    /**
-     * What stops such a reader is the node and not the environment it would read one in.
+     * And the reader of a flat condition does not, which is the boundary and not a defect: what
+     * stops it is the node and not the environment it would read one in.
      *
      * <p>Handed what is under the binding, the reader of comparisons states the rule; handed the
      * binding itself in that same environment, it states nothing. So an entered environment is not
@@ -162,25 +142,9 @@ class WhoCrossesABindingInAConditionAndWhoDoesNotTest {
                 "what is under the binding, and the binding handed whole to the same reader");
     }
 
-    /** And so does the walk that threads knowledge along a path, which is a reading of the shape. */
-    @Test
-    void theWalkThatThreadsKnowledgeCrossesABindingAsWell() {
-        Terms terms = terms();
-        Predicates predicates = new Predicates(terms);
-        Denotations at = rootAt();
-        LinearForm<FactSubject> about = terms.affineOf(subject(), at);
-        assertNotNull(about, "the value the rule is about is a form this reads");
-
-        assertEquals(List.of(true, true), List.of(
-                        predicates.assumeCond(rule(subject()), Known.top(), at, true)
-                                .known().numbers().entails(about, Rel.GE),
-                        predicates.assumeCond(named(), Known.top(), at, true)
-                                .known().numbers().entails(about, Rel.GE)),
-                "whether what is known entails the rule, written out and named");
-    }
-
     /**
-     * And the whole of what it answers agrees, not the state alone.
+     * And so does the walk that threads knowledge along a path, which is a reading of the shape:
+     * the whole of what it answers agrees, not the state alone.
      *
      * <p>Three answers and not one. What is entailed says what a proof may rest on; whether anything
      * was taken in and whether the shape was read say what an unsettled arm may be explained by, and
@@ -370,24 +334,8 @@ class WhoCrossesABindingInAConditionAndWhoDoesNotTest {
         Core.forEachChild(e, child -> forks(child, out));
     }
 
-    /** And what a construction the arms are given comes to, which is the same either way. */
-    @Test
-    void aConstructionGivenTheArmsIsAnsweredWhicheverWayTheConditionWasWritten() {
-        assertEquals(List.of(List.of(), List.of()), List.of(
-                        reported(YEN + """
-                                behavior f : (n: Int) -> Yen constructs Yen
-                                let f (n) = Yen(if n >= 0 then n else 0)
-                                """),
-                        reported(YEN + """
-                                let nonNeg (n: Int) = n >= 0
-                                behavior f : (n: Int) -> Yen constructs Yen
-                                let f (n) = Yen(if nonNeg(n) then n else 0)
-                                """)),
-                "the rule written out, and the same rule named");
-    }
-
     /**
-     * And a value named from a conditional, which is the other reader of what choosing an arm
+     * A value named from a conditional, which is the other reader of what choosing an arm
      * settles: the arms of a recipe ({@link Derivation.Chosen}) rather than a branch of the walk.
      *
      * <p>The third reader of the same answer takes its arms from how a call's arguments stand

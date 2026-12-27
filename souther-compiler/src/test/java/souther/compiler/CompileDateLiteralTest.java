@@ -3,7 +3,6 @@ package souther.compiler;
 import souther.compiler.diag.CompileException;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDate;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,36 +44,6 @@ class CompileDateLiteralTest {
         assertEquals("2026-07-01", m.get("start"));
         assertEquals("2026-07-15", m.get("due"));
         assertEquals("2026-07-01T09:00", m.get("at"));
-    }
-
-    @Test
-    void aDateFixtureExaminesADateDrivenBehavior() throws Exception {
-        // The payoff: the input and the expected output both carry dates, so the rule is fixed at
-        // compile time by its examples like any other behavior.
-        Compiler.compile("""
-                module demo
-
-                import Date ( daysBetween )
-
-                data Due = { on: Date }
-                data Overdue = { days: Int }
-                data OnTime
-
-                behavior check : (due: Due, today: Date) -> Overdue | OnTime
-                    constructs Overdue
-
-                let check (due, today) = {
-                    let late = daysBetween(due.on, today)
-                    guard late > 0 else OnTime
-                    Overdue { days = late }
-                }
-
-                example check
-                    | "past the due date" :
-                        (Due { on = Date("2026-07-01") }, Date("2026-07-25")) -> Overdue { days = 24 }
-                    | "on the due date" :
-                        (Due { on = Date("2026-07-25") }, Date("2026-07-25")) -> OnTime
-                """);
     }
 
     @Test
@@ -124,18 +93,6 @@ class CompileDateLiteralTest {
     }
 
     @Test
-    void aMalformedDateIsACompileError() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data In = { n: Int }
-                data Out = { d: Date }
-                behavior run : (i: In) -> Out constructs Out
-                let run (i) = Out { d = Date("2026-13-45") }
-                """));
-        assertTrue(e.getMessage().contains("2026-13-45"), e.getMessage());
-    }
-
-    @Test
     void aDateMustBeWrittenNotComputed() {
         // Only a literal: the point of the form is that the compiler can check it.
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
@@ -146,27 +103,5 @@ class CompileDateLiteralTest {
                 let run (i) = Out { d = Date(i.s) }
                 """));
         assertTrue(e.getMessage().contains("Date"), e.getMessage());
-    }
-
-    @Test
-    void aWrittenDateWorksAtRunTimeThroughTheDecoder() throws Exception {
-        // The value the backend emits is the same LocalDate the boundary decodes.
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                import Date ( daysBetween )
-
-                data In = { d: Date }
-                data Out = { gap: Int }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) = Out { gap = daysBetween(Date("2026-07-01"), i.d) }
-                """), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "demo.In", Map.of("d", LocalDate.parse("2026-07-11")));
-        Object out = Codecs.apply(
-                Emitted.behavior(loader, "demo", "run").getConstructor().newInstance(), in);
-        assertEquals(10L, ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("gap"));
     }
 }

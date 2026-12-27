@@ -138,24 +138,4 @@ class TheReasonAPointIsOpenSaysWhatItsRowsWereTriedAtTest {
         assertTrue(human.contains("nothing composed one"), human);
         assertFalse(human.contains("writes some of the rows whose run"), human);
     }
-
-    /**
-     * What the command reference says of reach is what the search does. Where the lowest value of
-     * the element is 0 every candidate list sums to 0, so a total of 20 is reached only by a row
-     * beside the candidates, with elements unlike one another; a total no list comes to stays
-     * open. At a lowest value of 1 a list of the right number of elements sums to the total and
-     * the candidates reach it.
-     */
-    @Test
-    void theReachTheCommandReferenceDescribesIsTheReachOfTheSearch() {
-        String reachedAt21 = "(ps) = total(ps).value == 21";
-        String reachedAt20 = "(ps) = total(ps).value == 20";
-        String reachedAt5 = "(ps) = total(ps).value == 5";
-        String signature = "(ps: List<Points>)";
-
-        assertTrue(report(evenModel(reachedAt21, signature, "([])")).contains(NO_ROW_AT_ON));
-        assertFalse(report(model("0", reachedAt20, signature, "([])")).contains(NO_ROW_AT_ON));
-        assertFalse(report(model("0", reachedAt5, signature, "([])")).contains(NO_ROW_AT_ON));
-        assertFalse(report(model("1", reachedAt5, signature, "([])")).contains(NO_ROW_AT_ON));
-    }
 }

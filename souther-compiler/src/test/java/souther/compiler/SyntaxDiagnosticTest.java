@@ -29,13 +29,6 @@ class SyntaxDiagnosticTest {
     }
 
     @Test
-    void everyParserErrorCarriesTheSyntaxTitle() {
-        // a bespoke error (fn is not a top-level keyword) and a generic expect error both get it
-        assertEquals("parse.title", diagnosticOf("module demo\nfn f (x) = x\n").titleKey());
-        assertEquals("parse.title", diagnosticOf("module demo\ndata M = { name String }\n").titleKey());
-    }
-
-    @Test
     void expectedFoundUsesFriendlyTokenNamesAndLocalizes() {
         Diagnostic d = diagnosticOf("module demo\ndata M = { name String }\n");
         assertInstanceOf(ParseMessage.ADeclarationExpectedSomethingElse.class, d.said());

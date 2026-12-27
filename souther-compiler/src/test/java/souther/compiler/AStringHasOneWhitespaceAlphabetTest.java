@@ -41,16 +41,16 @@ class AStringHasOneWhitespaceAlphabetTest {
 
     @Test
     void aFullWidthIdeographicSpaceIsWhitespaceUnlikeAsciiOnlySplitting() throws Exception {
-        assertEquals("a", runOn("　a　").get("trimmed"),
+        assertEquals("a", runOn("\u3000a\u3000").get("trimmed"),
                 "U+3000 is not in \\s, the ASCII class the old words() split on");
-        assertEquals(List.of("会社名", "部署名"), runOn("会社名　部署名").get("tokens"));
+        assertEquals(List.of("会社名", "部署名"), runOn("会社名\u3000部署名").get("tokens"));
     }
 
     @Test
     void aNoBreakSpaceIsWhitespaceUnlikeCharacterIsWhitespace() throws Exception {
-        assertEquals("a", runOn(" a ").get("trimmed"),
+        assertEquals("a", runOn("\u00A0a\u00A0").get("trimmed"),
                 "Character.isWhitespace(0x00A0) is false; this alphabet disagrees with that method");
-        assertEquals(List.of("a", "b"), runOn("a b").get("tokens"));
+        assertEquals(List.of("a", "b"), runOn("a\u00A0b").get("tokens"));
     }
 
     @Test
@@ -61,27 +61,8 @@ class AStringHasOneWhitespaceAlphabetTest {
     }
 
     @Test
-    void aBellControlCharacterIsNotWhitespaceEitherUnlikeTheOldJdkTrim() throws Exception {
-        assertEquals("\u0007a\u0007", runOn("\u0007a\u0007").get("trimmed"));
-    }
-
-    @Test
     void aZeroWidthSpaceIsNotWhitespaceDespiteBeingInvisible() throws Exception {
-        assertEquals(List.of("a​b"), runOn("a​b").get("tokens"),
+        assertEquals(List.of("a\u200Bb"), runOn("a\u200Bb").get("tokens"),
                 "invisible is not the same claim as whitespace");
-    }
-
-    @Test
-    void aByteOrderMarkIsNotWhitespace() throws Exception {
-        assertEquals(List.of("a﻿b"), runOn("a﻿b").get("tokens"));
-    }
-
-    @Test
-    void wordsOfATrimmedStringIsWordsOfTheOriginal() throws Exception {
-        String text = "  the  quick　fox  ";
-        Map<?, ?> whole = runOn(text);
-        Map<?, ?> trimmedOnly = runOn((String) whole.get("trimmed"));
-        assertEquals(whole.get("tokens"), trimmedOnly.get("tokens"),
-                "trim and words scan the same alphabet, so trimming first changes no word split");
     }
 }

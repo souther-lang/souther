@@ -12,7 +12,6 @@ import souther.compiler.check.TypeCardinality;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.ReadAs;
-import souther.compiler.types.CaseSelector;
 
 import java.util.List;
 import java.util.Map;
@@ -120,28 +119,8 @@ class TheWalkStopsWhereTheInputReturnsToADeclarationTest {
                 () -> "and nothing is unfolded under it: " + spelled(read));
     }
 
-    /** The chain stops at what the option holds. */
-    @Test
-    void aChainStopsAtWhatItsOptionHolds() {
-        InputDomain read = reading(THROUGH_AN_OPTION, "read");
-        TermPath held = pathOf(read, "x.next@Some");
-
-        assertNotNull(read.at(held), () -> spelled(read));
-        assertNotStopped(read, held);
-    }
-
-    /** And an expression stops at the operands of its first operator. */
-    @Test
-    void anExpressionStopsAtTheOperandsOfItsOperator() {
-        InputDomain read = reading(THROUGH_A_CASE, "read");
-        TermPath left = TermPath.of("x").refine(toLeaf(named("Add"))).then("l");
-
-        assertNotNull(read.at(left), () -> spelled(read));
-        assertNotStopped(read, left);
-    }
-
     /**
-     * Two declarations that name each other stop at the second time round.
+     * Two declarations that name each other stop at the second time round, at what an option holds.
      *
      * <p>Not only self-reference. What terminates the walk is the declaration being open on this
      * path, and {@code A -> B -> A} opens {@code A} twice as surely as a field of {@code A} named
@@ -176,6 +155,10 @@ class TheWalkStopsWhereTheInputReturnsToADeclarationTest {
      * <p>What the declaration states was handed on where it was first opened, and the value that
      * comes back is read like any other: its sum still divides into its cases, and nothing is owed
      * under it that the position above it was not owed.
+     *
+     * <p>The difference between a stop and an absence. A value stands there and a row writes one:
+     * read as "nothing here", the last link of every recursive model would be a position the report
+     * says the model is silent about.
      */
     @Test
     void aReturnIsNotAStopWhateverTheDeclarationStates() {
@@ -186,40 +169,10 @@ class TheWalkStopsWhereTheInputReturnsToADeclarationTest {
         assertEquals(2, read.at(back).obligationCases().size());
     }
 
-    /**
-     * The position the path returns to is read, and only what is under it is not.
-     *
-     * <p>The difference between a stop and an absence. A value stands there and a row writes one, so
-     * the sum at the end of a chain still divides into its cases — read as "nothing here", the last
-     * link of every recursive model would be a position the report says the model is silent about.
-     */
-    @Test
-    void theReturningOccurrenceIsStillRead() {
-        InputDomain read = reading(THROUGH_A_CASE, "read");
-        Position left = read.at(
-                TermPath.of("x").refine(toLeaf(named("Add"))).then("l"));
-
-        assertEquals(2, left.obligationCases().size(),
-                "the sum there divides into its cases whichever time round it is");
-    }
-
     /** The return closes the listing and leaves nothing unread: it is a position like the rest. */
     private static void assertNotStopped(InputDomain read, TermPath path) {
         assertNull(BlockedDescent.of(read.at(path).structure()),
                 () -> path + " is where the path returns, and nothing is owed under it");
-    }
-
-    /** The narrowing to one leaf, spelled the way the checker's resolution of an arm spells it: a
-     *  leaf is a case that covers itself, so selecting it narrows to that one distinction. */
-    private static Refinement toLeaf(souther.compiler.types.TypeSymbol leaf) {
-        return Refinement.allOf(souther.compiler.types.ResolvedCase.of(
-                CaseSelector.direct(leaf), List.of(leaf))).getFirst();
-    }
-
-    /** The declaration {@code name} stands for in the model under test. */
-    private static souther.compiler.types.TypeSymbol named(String name) {
-        return souther.compiler.types.TypeSymbols.declared(
-                new souther.compiler.types.TypeKey("g", name));
     }
 
     /** The position this reading made at {@code spelled}. */

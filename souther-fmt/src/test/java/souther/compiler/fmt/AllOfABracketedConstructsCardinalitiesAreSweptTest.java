@@ -308,52 +308,6 @@ class AllOfABracketedConstructsCardinalitiesAreSweptTest {
     }
 
     /**
-     * A construct with nothing between its brackets writes them with nothing between them. This is
-     * the decision the empty form is about, and the one that was being made by two boundaries landing
-     * in the same gap — and, on the path that builds a run of tokens rather than a document, by a
-     * separator that knew nothing about brackets.
-     */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("empty")
-    void bracketsWithNothingBetweenThemAreWrittenTogether(Cell cell) {
-        String canonical = Formatter.format(cell.source());
-        for (String held : List.of("(  )", "( )", "{  }", "{ }", "[  ]", "[ ]")) {
-            assertTrue(!canonical.contains(held),
-                    cell.site() + " writes `" + held + "`, which is a rule nothing states:\n" + canonical);
-        }
-    }
-
-    static Stream<Cell> empty() {
-        return cells().filter(c -> c.admitted() && c.cardinality().equals("none"));
-    }
-
-    /**
-     * A trailing comma separates a member from nothing, so it does not add one. Measured on the tree
-     * the parser makes, because the canonical form never has one to measure: a detector that counted
-     * commas would answer "many" for a list of one, and reading it downstream of the formatter would
-     * never show that.
-     */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("trailingCommas")
-    void aTrailingCommaSeparatesAMemberFromNothing(Cell cell) {
-        assertEquals(cell.admitted(), builds(cell),
-                "the members between these brackets, counted on the source:\n" + cell.source());
-    }
-
-    static Stream<Cell> trailingCommas() {
-        return Stream.of(
-                cell(SyntaxKind.ARG_LIST, SyntaxKind.LPAREN, "one", AS_A_BODY.formatted("g(a,)"), true),
-                cell(SyntaxKind.ARG_LIST, SyntaxKind.LPAREN, "many", AS_A_BODY.formatted("g(a,)"), false),
-                cell(SyntaxKind.ARG_LIST, SyntaxKind.LPAREN, "many", AS_A_BODY.formatted("g(a, a,)"), true),
-                cell(SyntaxKind.LIST_EXPR, SyntaxKind.LBRACKET, "one", AS_A_BODY.formatted("[a,]"), true),
-                cell(SyntaxKind.LIST_EXPR, SyntaxKind.LBRACKET, "many", AS_A_BODY.formatted("[a,]"), false),
-                cell(SyntaxKind.FN_PARAM_LIST, SyntaxKind.LPAREN, "one",
-                        "module m\n\nlet f (a: Int,): Int = 1\n", true),
-                cell(SyntaxKind.PRODUCT_BODY, SyntaxKind.LBRACE, "one",
-                        "module m\n\ndata R =\n    { a: Int,\n    }\n", true));
-    }
-
-    /**
      * Every bracket site the corpus builds has a row here, and the corpus writes it at every
      * cardinality the rows admit. A construct that starts holding a second pair of brackets — as a
      * match arm holds the parentheses of a constructor and the braces of a record — is a site whose

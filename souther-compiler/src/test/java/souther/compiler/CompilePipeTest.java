@@ -21,11 +21,8 @@ class CompilePipeTest {
             data Mid = String
             data Out = String
 
-            behavior a : (w: Wrap) -> Mid constructs Mid
-            let a (w) = Mid { value = w.value }
             behavior b : (m: Mid) -> Out constructs Out
             let b (m) = Out { value = m.value }
-            behavior ab = a >-> b
 
             behavior fetch : (w: Wrap) -> Mid
             behavior handle = fetch >-> b
@@ -37,17 +34,6 @@ class CompilePipeTest {
 
     private Object decode(BytesClassLoader loader, String type, String value) throws Exception {
         return Codecs.decoded(loader, "demo." + type, value);
-    }
-
-    @Test
-    void composesDependencyFreeBehaviors() throws Exception {
-        BytesClassLoader loader = loader();
-        Object ab = Emitted.behavior(loader, "demo", "ab").getConstructor().newInstance();
-        // apply returns the output case value directly
-        Object out = Codecs.apply(ab, decode(loader, "Wrap", "hi"));
-
-        // Out is a single-field newtype, so its encoder yields the bare String value.
-        assertEquals("hi", Codecs.encode(loader, "demo.Out", out));
     }
 
     @Test
@@ -98,6 +84,25 @@ class CompilePipeTest {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
         assertTrue(e.getMessage().contains("takes 2 inputs"), e.getMessage());
         assertTrue(e.getMessage().contains("Every stage after the first takes one input"), "the diagnostic should name the rule: " + e.getMessage());
+    }
+
+    /**
+     * And a behavior that takes none is no more composable than one that takes two. The routing
+     * reads the input before the rule about a stage's inputs is asked, so the arity is confirmed
+     * there: an empty input list is a diagnostic and not an exception out of the routing.
+     */
+    @Test
+    void aZeroInputBehaviorCannotFollowAnArrow() {
+        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
+                module demo
+                data D = Int
+                behavior now : () -> D constructs D
+                let now = D { value = 1 }
+                behavior inc : (d: D) -> D constructs D
+                let inc (d) = D { value = d.value + 1 }
+                behavior p = inc >-> now
+                """));
+        assertTrue(e.getMessage().contains("`now` takes 0 inputs"), e.getMessage());
     }
 
     /**

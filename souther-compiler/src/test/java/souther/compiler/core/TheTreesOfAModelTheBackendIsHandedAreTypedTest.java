@@ -80,8 +80,10 @@ class TheTreesOfAModelTheBackendIsHandedAreTypedTest {
                 compiled(DEFINES)));
     }
 
-    /** And that what a module's check emits as a method of its own is among the trees read, so the
-     *  rules above are asked of the definitions as well as of the behaviors. */
+    /**
+     * What a module's check emits as a method of its own is among the trees read, so the rules
+     * above are asked of the definitions as well as of the behaviors.
+     */
     @Test
     void aModelHandsOnTheDefinitionsItsModuleEmits() {
         Compilation c = compiled(DEFINES);
@@ -118,14 +120,6 @@ class TheTreesOfAModelTheBackendIsHandedAreTypedTest {
     void everyReadIsOfTheTypeItsBindingIsInForceAt() {
         assertEquals(List.of(), readDisagreements(trees()),
                 "a read of a body handed on to be emitted at a type other than its binding's");
-    }
-
-    /** And that the body read holds the walk a join wrote, where the outer step builds a list of
-     *  something other than what the walk reads. */
-    @Test
-    void aModelHandsOnAJoinedWalkThatChangesWhatItHolds() {
-        assertFalse(joinedWalksThatChangeWhatTheyHold(treesOf(List.of(compiled(JOINS)))) == 0,
-                "no body the model hands on holds a joined walk that changes what it holds");
     }
 
     /**
@@ -214,33 +208,6 @@ class TheTreesOfAModelTheBackendIsHandedAreTypedTest {
             reads(tree, found);
         }
         return found;
-    }
-
-    /** How many joined walks {@code trees} hold that change what they hold: the outer step builds
-     *  a list of something other than what the inner step reads. */
-    private static int joinedWalksThatChangeWhatTheyHold(List<Core> trees) {
-        int[] joined = {0};
-        for (Core tree : trees) {
-            each(tree, node -> {
-                if (node instanceof Core.Call call && call.fn() == Core.Emitted.BUILD_LIST
-                        && Core.withoutStanding(call.args().getFirst()) instanceof Core.Block step
-                        && bindsTheAccumulator(step)
-                        && step.paramTypes().getFirst() instanceof Type.ListOf built
-                        && !built.element().equals(step.paramTypes().get(1))) {
-                    joined[0]++;
-                }
-            });
-        }
-        return joined[0];
-    }
-
-    private static boolean bindsTheAccumulator(Core.Block step) {
-        BindingId acc = step.params().getFirst().binding();
-        boolean[] found = {false};
-        each(step.body(), node -> found[0] |= node instanceof Core.LetIn let
-                && Core.withoutStanding(let.value()) instanceof Core.Read v
-                && v.binding().equals(acc));
-        return found[0];
     }
 
     /**

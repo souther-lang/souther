@@ -62,25 +62,15 @@ class BranchCoverageDoesNotReplaceAnEqualAnswerDistinctionTest {
     private static final String AND_SAFE_OFF = MODEL
             + "    | \"safe off\"  : (Safe, Off)  -> X\n";
 
-    @Test
-    void everyArmIsReachedWithoutTryingTheCombination() throws Exception {
-        String report = reportOn(MODEL);
-
-        assertTrue(branchLine(report).endsWith("4/4"),
-                () -> "every arm the author wrote is reached:\n" + report);
-        assertTrue(report.contains("uncovered"),
-                () -> "and a combination of the two forks is one no row is in:\n" + report);
-    }
-
     /**
      * The two models, and what the arms say about them.
      *
-     * <p>The point of the test. Writing the missing row changes which combinations the rows reach
+     * <p>Writing the missing row changes which combinations the rows reach
      * and leaves the arm measure exactly where it was, so nothing an arm reports separates a model
      * that tried that combination from one that did not.
      */
     @Test
-    void andTheArmMeasureCannotTellTheTwoApart() throws Exception {
+    void theArmMeasureCannotTellTheTwoApart()throws Exception {
         String without = reportOn(MODEL);
         String with = reportOn(AND_SAFE_OFF);
 

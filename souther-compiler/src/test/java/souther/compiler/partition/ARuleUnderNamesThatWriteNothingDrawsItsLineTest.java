@@ -53,15 +53,9 @@ class ARuleUnderNamesThatWriteNothingDrawsItsLineTest {
     }
 
     @Test
-    void oneNameOverTheRecordDrawsTheSameLine() {
-        assertEquals(cutsTaking("Span"), cutsTaking("Once"),
-                "a name that is no step leaves the rule cutting the same number");
-    }
-
-    @Test
     void twoNamesOverTheRecordDrawTheSameLine() {
         assertEquals(cutsTaking("Span"), cutsTaking("Twice"),
-                "and a second such name leaves it there as well");
+                "names that are no step leave the rule cutting the same number");
     }
 
     /** What the lines drawn for an input of {@code type} cut, with the rule each is filed against

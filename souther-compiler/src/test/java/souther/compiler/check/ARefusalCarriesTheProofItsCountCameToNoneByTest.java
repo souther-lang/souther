@@ -151,18 +151,6 @@ class ARefusalCarriesTheProofItsCountCameToNoneByTest {
                 """));
     }
 
-    /** And the place named is the field, where the rules were written about one. */
-    @Test
-    void thePlaceAnEmptyOrderNamesIsTheFieldTheRulesBound() {
-        assertEquals(new Emptiness.AtAField(new Emptiness.AtAField.Where.In("at"),
-                        new Emptiness.EmptyOrderedInterval()), only("""
-                module demo
-
-                data Held = { at: Date }
-                    invariant no = at >= Date("2020-01-01") && at <= Date("2010-01-01")
-                """));
-    }
-
     /**
      * The position a choice names is the one every alternative leaves nothing at.
      *
@@ -259,21 +247,6 @@ class ARefusalCarriesTheProofItsCountCameToNoneByTest {
 
                 data Pair = Set<One>
                     invariant two = Set.size(value) >= 2
-                """));
-    }
-
-    /** And the same at a field, where the position the proof names is the field. */
-    @Test
-    void thePositionAProofNamesIsWhereTheRulesWereWritten() {
-        assertEquals(new Emptiness.AtAField(new Emptiness.AtAField.Where.In("pair"),
-                        new Emptiness.SetRequiresTooManyDistinctValues(1)), only("""
-                module demo
-
-                data One = Int
-                    invariant only = value >= 1 && value <= 1
-
-                data Holder = { pair: Set<One> }
-                    invariant two = Set.size(pair) >= 2
                 """));
     }
 

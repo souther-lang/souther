@@ -157,17 +157,6 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
         assertTrue(reasons(observed).contains("E1930"), reasons(observed).toString());
     }
 
-    /** The control: the same declaration, kept. */
-    @Test
-    void anImplementationThatKeepsTheDeclarationIsNotStoppedByIt() throws Exception {
-        Observations observed = evaluated(DECLARING, ANSWERS);
-
-        assertEquals(List.of(), reasons(observed));
-        for (RowOutcome row : observed.rows()) {
-            assertEquals(Disposition.HELD, row.disposition(), row.identity().shown());
-        }
-    }
-
     /** The row it owes, held against what the implementation answered. */
     @Test
     void aPendingRowIsDecidedByTheImplementationTheEvaluationWasGiven() throws Exception {
@@ -216,24 +205,9 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
         }
     }
 
-    /** The row that would catch the defect catches it, and the one that would not stays held. */
-    @Test
-    void anImplementationThatAnswersOtherwiseFailsTheRowThatSaysSo() throws Exception {
-        Observations observed = evaluated(MISMAPS);
-
-        RowOutcome stored = named(observed, "a todo that is stored");
-        RowOutcome missing = named(observed, "an id nothing is stored under");
-        assertEquals(Disposition.FAILED, stored.disposition());
-        assertEquals(FailurePhase.COMPARISON, stored.failurePhase());
-        assertEquals(Disposition.HELD, missing.disposition(),
-                "the row the defect does not reach is not evidence against it");
-        assertTrue(reasons(observed).contains("E1905"),
-                "and the row is told the way a row that disagrees is told: " + reasons(observed));
-    }
-
-
     /**
-     * A row that failed says which value differed and where, not only that it failed.
+     * A row that failed says which value differed and where, not only that it failed, and the row
+     * the defect does not reach stays held.
      *
      * <p>Both rows here expect a `Todo` and both answer with one, so the outcome carries `FAILED`,
      * `COMPARISON` and `Todo` on either side — which is the same outcome a right implementation

@@ -90,13 +90,6 @@ class AnExpansionAlreadyInABodyMovesWithTheCopyTest {
                 "a copy of an expansion owns the bindings that copy wrote");
     }
 
-    /** That the body under test holds what this is about: an expansion arriving already built. */
-    @Test
-    void andTheBodyUnderTestCarriesOneRatherThanBuildingIt() {
-        assertEquals(List.of("inner"), calleesOf(expandedMiddle()),
-                "the staged helper's body holds the expansion rather than the call");
-    }
-
     /**
      * {@code top} expanded against a module whose {@code middle} has already been expanded.
      *
@@ -148,13 +141,6 @@ class AnExpansionAlreadyInABodyMovesWithTheCopyTest {
                 out.add(at);
             }
         });
-        return out;
-    }
-
-    /** What every expansion in {@code body} is an expansion of. */
-    private static List<String> calleesOf(Hir.Expr body) {
-        List<String> out = new ArrayList<>();
-        eachExpansion(body, ex -> out.add(ex.callee().name()));
         return out;
     }
 

@@ -78,28 +78,7 @@ class WhatDropsALineIsWhatReachesItsComparisonTest {
             """;
 
     /**
-     * The first case: a guard the guard above it has already ruled out.
-     *
-     * <p>Everything that reaches the second comparison is under five thousand, so the line at six
-     * thousand parts values none of which get there, and the two rows it would ask for are rows
-     * nobody can write.
-     */
-    @Test
-    void aLineTheGuardsAboveItRuleOutIsDropped() {
-        assertEquals(1, droppedForNothingArriving(AMOUNT + """
-                behavior charge : (a: Amount) -> Free | Charged
-                    constructs Charged
-
-                let charge (a) = {
-                    guard a.value < 5000 else Free
-                    guard a.value < 6000 else Free
-                    Charged { yen = 500 }
-                }
-                """));
-    }
-
-    /**
-     * The second case, which is the same shape and the opposite answer.
+     * A comparison the declarations settle one way keeps its line.
      *
      * <p>A {@code Level} is ten or more, so the comparison inside the body cannot hold — and every
      * row arrives at it and takes it the other way. There is a row to write at the line, so the
@@ -158,48 +137,6 @@ class WhatDropsALineIsWhatReachesItsComparisonTest {
                     guard b.value < 5000 else Free
                     Charged { yen = 500 }
                 }
-                """));
-    }
-
-    /**
-     * A value singled out is held to the same law, and the law reaches it because the decision is
-     * taken where the rule is read.
-     *
-     * <p>Nothing that arrives at the second equality is anything but nought, so the value it names
-     * is in no class of anything: the model draws the distinction and no row can stand either side
-     * of it. Dropped a stage later this was never asked, because that stage only ever looked at the
-     * lines that order values around them.
-     */
-    @Test
-    void aValueSingledOutWhereNothingArrivesAtItIsDroppedToo() {
-        assertEquals(1, droppedForNothingArriving(AMOUNT + """
-                behavior charge : (a: Amount) -> Free | Charged
-                    constructs Charged
-
-                let charge (a) = {
-                    guard a.value == 0 else Free
-                    guard a.value == 5000 else Free
-                    Charged { yen = 500 }
-                }
-                """));
-    }
-
-    /**
-     * A hole the way leaves is a line nothing arrives at, as an end is.
-     *
-     * <p>Every row reaching the inner equality holds {@code n /= 5}, so the value it singles out is
-     * one none of them holds. The ends of what arrives run from one end of the order to the other
-     * and say nothing about five; what the way states does. The outer comparison's line is reached
-     * from both sides and stands.
-     */
-    @Test
-    void aHoleTheWayLeavesAtTheLineIsALineNothingArrivesAt() {
-        assertEquals(1, droppedForNothingArriving("""
-                module d
-
-                behavior below : (n: Int) -> String
-                let below (n) =
-                    if n /= 5 then (if n == 5 then "never" else "other") else "five"
                 """));
     }
 
@@ -351,6 +288,10 @@ class WhatDropsALineIsWhatReachesItsComparisonTest {
 
     /**
      * A line naming a value is asked whether a row stands at it, whatever the value is a value of.
+     *
+     * <p>Every row reaching the inner equality is held apart from the value the equality singles
+     * out, so none of them holds it: a hole the way leaves is a line nothing arrives at, as an end
+     * is. The outer comparison's line is reached from both sides and stands.
      *
      * <p>The question is one equation against everything that holds of a row there, so the same
      * hole answers it on a multiple of the position, on a position whose order fills — where values

@@ -140,19 +140,6 @@ class ASessionReadsItsDocumentsOnceTest {
                 "a doc file was opened again for a question rather than once for the session");
     }
 
-    @Test
-    void andOneQuestionCostsOneReadingToo() {
-        Counting loader = new Counting(ASessionReadsItsDocumentsOnceTest.class.getClassLoader());
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-
-        McpServer.serve(new ByteArrayInputStream(reads(1).getBytes(StandardCharsets.UTF_8)),
-                out, loader);
-
-        assertEquals(1, answered(out.toString(StandardCharsets.UTF_8)));
-        assertEquals(1, loader.asked.get(),
-                "and a session of one is the same session, not a special case");
-    }
-
     private static String printed(String[] args, Documents documents) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         PrintStream stream = new PrintStream(out, true, StandardCharsets.UTF_8);

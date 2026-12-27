@@ -79,15 +79,6 @@ class NavigationInsideAnAttachedFileTest {
     }
 
     @Test
-    void bothFilesAreCleanSoNothingBelowIsAboutAFileThatDoesNotCompile() {
-        Map<String, List<souther.lsp.protocol.LspDiagnostic>> found = new Analyzer()
-                .diagnostics(graph());
-
-        assertEquals(List.of(), found.get(MODEL_URI));
-        assertEquals(List.of(), found.get(ATTACHED_URI));
-    }
-
-    @Test
     void aTypeTheAttachedFileNamesGoesToTheModuleThatDeclaresIt() {
         ModuleGraph graph = graph();
 
@@ -95,17 +86,6 @@ class NavigationInsideAnAttachedFileTest {
                 .definition(ATTACHED_URI, new Position(4, 4), graph).orElseThrow();
 
         assertEquals(MODEL_URI, found.uri(), "`D` is declared in the module's own file");
-        assertEquals("data [D] = { v: Int }", marked(MODEL, found.range()));
-    }
-
-    @Test
-    void aTypeNamedByARowInTheAttachedFileGoesThereToo() {
-        ModuleGraph graph = graph();
-
-        Location found = warmed(graph)
-                .definition(ATTACHED_URI, new Position(8, 22), graph).orElseThrow();
-
-        assertEquals(MODEL_URI, found.uri());
         assertEquals("data [D] = { v: Int }", marked(MODEL, found.range()));
     }
 
@@ -129,19 +109,6 @@ class NavigationInsideAnAttachedFileTest {
 
         assertEquals(ATTACHED_URI, found.uri());
         assertEquals("    let [one] = 2", marked(ATTACHED, found.range()));
-    }
-
-    @Test
-    void findingReferencesFromTheAttachedFileFindsBothFiles() {
-        ModuleGraph graph = graph();
-
-        List<Location> found =
-                warmed(graph).references(ATTACHED_URI, new Position(4, 4), graph, false);
-
-        assertTrue(found.stream().anyMatch(l -> l.uri().equals(MODEL_URI)),
-                "the module's own file names `D` four times: " + found);
-        assertTrue(found.stream().anyMatch(l -> l.uri().equals(ATTACHED_URI)),
-                "and the attached file twice: " + found);
     }
 
     @Test

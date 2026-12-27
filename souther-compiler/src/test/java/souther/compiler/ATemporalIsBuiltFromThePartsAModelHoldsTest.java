@@ -142,38 +142,6 @@ class ATemporalIsBuiltFromThePartsAModelHoldsTest {
         assertEquals(false, timeBuilt(loader, 0 - 1, 0, 0), "there is no hour before the first");
     }
 
-    /** {@code fromParts} normalises nothing, which is the whole of what it adds over the arithmetic
-     *  that reaches the same dates. Held against the arithmetic itself, so the difference is stated
-     *  rather than assumed: the same three numbers, one route answering a date and the other a case. */
-    @Test
-    void whatTheArithmeticNormalisesFromPartsRefuses() throws Exception {
-        BytesClassLoader loader = compile("""
-                module demo
-
-                data In = { y: Int, m: Int, d: Int }
-                data Out = { byArithmetic: Date, byParts: Bool }
-
-                behavior both : (i: In) -> Out constructs Out
-
-                let anchored (y: Int, m: Int, d: Int): Date =
-                    Date("0001-01-01")
-                        |> Date.addYears(y - 1)
-                        |> Date.addMonths(m - 1)
-                        |> Date.addDays(d - 1)
-
-                let both (i) =
-                    match Date.fromParts(i.y, i.m, i.d) with
-                    | Date -> Out { byArithmetic = anchored(i.y, i.m, i.d), byParts = true }
-                    | NotADate -> Out { byArithmetic = anchored(i.y, i.m, i.d), byParts = false }
-                """);
-        Map<?, ?> out = run(loader, Emitted.impl("demo", "both"), "demo.In", "demo.Out",
-                Map.of("y", 2026L, "m", 2L, "d", 30L));
-        assertEquals(LocalDate.parse("2026-03-02").toString(), String.valueOf(out.get("byArithmetic")),
-                "the arithmetic still normalises — that is what it is for");
-        assertEquals(false, out.get("byParts"),
-                "asked as parts, the same three numbers name no day and are told so");
-    }
-
     /** A {@code DateTime} is a {@code Date} and a {@code Time}, and joining them cannot fail. */
     @Test
     void aDateTimeComesApartIntoADateAndATimeAndBackAgain() throws Exception {

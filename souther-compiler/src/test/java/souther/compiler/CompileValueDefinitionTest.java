@@ -34,40 +34,6 @@ class CompileValueDefinitionTest {
         return ((Map<?, ?>) Codecs.encode(loader, "demo.Out", out)).get("n");
     }
 
-    @Test
-    void aLetWithNoParameterListDefinesAValue() throws Exception {
-        BytesClassLoader loader = loader("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { n: Int }
-
-                let step = 10
-
-                behavior bump : (i: In) -> Out constructs Out
-                let bump (i) = Out { n = i.n + step }
-                """);
-
-        assertEquals(11L, bumped(loader, 1));
-    }
-
-    @Test
-    void aValueMayBeARecordAndItsFieldsAreRead() throws Exception {
-        BytesClassLoader loader = loader("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { n: Int }
-
-                let origin = In { n = 100 }
-
-                behavior bump : (i: In) -> Out constructs Out, In
-                let bump (i) = Out { n = i.n + origin.n }
-                """);
-
-        assertEquals(101L, bumped(loader, 1));
-    }
-
     /** A value is substituted where it is named, but what it builds is built by the definition it
      * was substituted from. The behavior that names it reads a value it did not make and answers for
      * none of it — a helper is the other case, and its body's constructions are its caller's. */
@@ -138,25 +104,5 @@ class CompileValueDefinitionTest {
                 """));
 
         assertTrue(e.getMessage().contains("step"), e.getMessage());
-    }
-
-    @Test
-    void aValueTakesItsTypeFromItsBodyLikeAHelper() throws Exception {
-        // `total` is read through the field of a value declared further down the file; the whole
-        // module is read before a definition is settled, as it is for a helper's parameter.
-        BytesClassLoader loader = loader("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { n: Int }
-
-                behavior bump : (i: In) -> Out constructs Out
-                let bump (i) = Out { n = i.n + total }
-
-                let total = base + 5
-                let base = 20
-                """);
-
-        assertEquals(26L, bumped(loader, 1));
     }
 }

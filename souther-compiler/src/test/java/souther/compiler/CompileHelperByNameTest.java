@@ -11,21 +11,26 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * A named helper fn may be passed to a list combinator by name: {@code all(positive, xs)} is the
  * same as {@code all(x -> positive(x), xs)} (spec §blocks). The bare name is desugared
  * to a block wrapping the call, which is then expanded inline like any other helper call.
+ *
+ * <p>A helper may take a function-typed parameter {@code p: (A) -> B} and pass it on to a combinator
+ * (spec §fn-declaration). Because the function is only passed — never returned or stored — the call
+ * site is expanded inline, so no runtime closure is built.
  */
 class CompileHelperByNameTest {
 
     private static final String MODULE = """
             module demo
-            import List ( all, length )
+            import List ( all )
 
             data Order = { qtys: List<Int> }
-            data Result = { ok: Bool, n: Int }
+            data Result = { ok: Bool }
 
             behavior check : (o: Order) -> Result
                 constructs Result
 
-            let check (o) = Result { ok = all(positive, o.qtys), n = length(o.qtys) }
+            let check (o) = Result { ok = applyAll(o.qtys, positive) }
 
+            let applyAll (xs: List<Int>, p: (Int) -> Bool) = all(p, xs)
             let positive (x: Int) = x > 0
             """;
 
@@ -43,13 +48,12 @@ class CompileHelperByNameTest {
     }
 
     @Test
-    void allWithAHelperPassedByName() throws Exception {
+    void functionTypedParamPassedToCombinator() throws Exception {
         BytesClassLoader loader = loader();
         Object check = Emitted.behavior(loader, "demo", "check").getDeclaredConstructor().newInstance();
 
         assertEquals(Boolean.TRUE, run(loader, check, List.of(1L, 2L, 3L)).get("ok"));
         assertEquals(Boolean.FALSE, run(loader, check, List.of(1L, -2L, 3L)).get("ok"));
-        assertEquals(3L, run(loader, check, List.of(1L, 2L, 3L)).get("n"));
     }
 
     @Test

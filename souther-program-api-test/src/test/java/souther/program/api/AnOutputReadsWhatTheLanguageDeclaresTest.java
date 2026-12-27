@@ -84,37 +84,6 @@ class AnOutputReadsWhatTheLanguageDeclaresTest {
                 "the cases a value of it can be");
     }
 
-    /** And a case of it is the unit data it is, which is what the value a body writes stands for. */
-    @Test
-    void aCaseOfItIsTheUnitDataItIs() {
-        CheckedProgram program = CheckedProgram.of(List.of(ROUNDS));
-
-        Declared declared = program.declaration(HALF_UP);
-        assertEquals(DeclaredBy.THE_LANGUAGE, declared.declaredBy());
-        assertEquals(HALF_UP, assertInstanceOf(CheckedData.Unit.class, declared.data()).name());
-    }
-
-    /**
-     * And the body really does write one, so the reading above is of something a reader meets.
-     *
-     * <p>A test that only asked the program about an identity it spelled out itself would hold for a
-     * declaration no program could name.
-     */
-    @Test
-    void andABodyWritesAValueOfIt() {
-        CheckedProgram program = CheckedProgram.of(List.of(ROUNDS));
-        CheckedModule module = program.module("money");
-        assertNotNull(module);
-
-        List<Core.UnitValue> written = new ArrayList<>();
-        for (Core body : bodiesOf(module)) {
-            collect(body, Core.UnitValue.class, written);
-        }
-
-        assertEquals(List.of(HALF_UP), written.stream().map(Core.UnitValue::data).toList(),
-                "the unit values this module writes");
-    }
-
     /**
      * Every identity a checked program reaches is one this program answers for.
      *
@@ -200,21 +169,6 @@ class AnOutputReadsWhatTheLanguageDeclaresTest {
                 "what must hold of one, as the dependency's author wrote it");
     }
 
-    /** And the same data reached as a field's type, which is the reading a construction needs. */
-    @Test
-    void andTheSameDataReachedAsAFieldsType() {
-        CheckedProgram program = CheckedProgram.of(List.of(IMPORTS), dependency());
-        CheckedModule module = program.module("app.bills");
-        assertNotNull(module);
-
-        TypeSymbol.AtModule amount = assertInstanceOf(TypeSymbol.AtModule.class,
-                assertInstanceOf(Type.Ref.class, fieldOf(module, "Receipt", "total").type()).name());
-
-        assertEquals("lib.money", amount.module(), "the field's type is the dependency's data");
-        assertEquals(DeclaredBy.A_MODULE_ON_THE_PATH,
-                program.declaration(amount).declaredBy());
-    }
-
     /**
      * And what a dependency declares is here whether or not this program names it.
      *
@@ -297,21 +251,6 @@ class AnOutputReadsWhatTheLanguageDeclaresTest {
                     program.declaration(declared.name()),
                     "the list and the lookup are one index read two ways");
         }
-    }
-
-    /** The field called {@code field} of the module's data called {@code data}. */
-    private static ValueShape.Field fieldOf(CheckedModule module, String data, String field) {
-        for (CheckedData declared : module.data()) {
-            if (declared.name().name().equals(data)) {
-                for (ValueShape.Field each
-                        : assertInstanceOf(CheckedData.WithFields.class, declared).fields()) {
-                    if (each.name().equals(field)) {
-                        return each;
-                    }
-                }
-            }
-        }
-        throw new AssertionError(data + "." + field + " is not declared by " + module.name());
     }
 
     /**

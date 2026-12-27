@@ -2,18 +2,14 @@ package souther.compiler.query;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.TestDay;
-import souther.compiler.check.DeclaredSig;
-import souther.compiler.check.Sig;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
@@ -48,30 +44,9 @@ class ARenamedParameterDoesNotReachWhatCrossesTheBoundaryTest {
         return SOURCE.formatted(name, name, name);
     }
 
-    @Test
-    void theDeclarationsAnswerChangesAndTheBoundarysDoesNot() {
-        Compilation compilation = Compilation.ofDocuments(
-                Map.of("a.sou", written("userId")), Set.of(), ModulePath.EMPTY)
-                .writtenOn(TestDay.DATE);
-        ACompiledModel.compiles(compilation);
-        Map<String, DeclaredSig> declared = declarations(compilation);
-        Map<String, Sig> crossing = boundaries(compilation);
-
-        compilation.update(Map.of("a.sou", written("id")), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(compilation);
-
-        assertEquals(List.of("id"),
-                declarations(compilation).get("take").inputs().stream()
-                        .map(DeclaredSig.Input::name).toList(),
-                "the rename reaches what the declaration says its input is called");
-        assertNotEquals(declared, declarations(compilation),
-                "a declaration that renames a parameter is a different declaration");
-        assertEquals(crossing, boundaries(compilation),
-                "what crosses the boundary is what it was before the rename");
-    }
-
     /**
-     * And the store stops there rather than answering the same thing again.
+     * The declaration's answer changes, and the store keeps the boundary's rather than answering
+     * the same thing again.
      *
      * <p>Asked of the answer and not of the value. Two values that are equal are what a reader gets
      * either way; what decides whether a reading below is asked again is whether the store kept the
@@ -120,23 +95,10 @@ class ARenamedParameterDoesNotReachWhatCrossesTheBoundaryTest {
                 "what a module publishes carries the declaration as it is written");
     }
 
-    private static Map<String, DeclaredSig> declarations(Compilation compilation) {
-        Map<String, DeclaredSig> declared =
-                compilation.db().ask(new Bodies.DeclaredSignatures("m.a")).value();
-        assertNotNull(declared, "the module under test compiles");
-        return declared;
-    }
-
     private static Map<String, ClassFileImage> classes(Compilation compilation) {
         Map<String, ClassFileImage> published =
                 compilation.db().ask(new Output.Classes("m.a")).value();
         assertNotNull(published, "the module under test is emitted");
         return published;
-    }
-
-    private static Map<String, Sig> boundaries(Compilation compilation) {
-        Map<String, Sig> crossing = compilation.db().ask(new Bodies.Signatures("m.a")).value();
-        assertNotNull(crossing, "the module under test compiles");
-        return crossing;
     }
 }

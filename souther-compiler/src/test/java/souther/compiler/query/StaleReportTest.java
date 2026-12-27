@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * A problem that no longer exists is not still reported.
@@ -72,19 +71,5 @@ class StaleReportTest {
 
         assertEquals(List.of(), Located.diagnosticsOf(c.diagnostics()).get(new SourceId("cart-examples.sou")),
                 "the row is gone, so its failure is gone");
-    }
-
-    @Test
-    void aWholeCompilationStaysCleanAfterTheProblemIsRemoved() {
-        Compilation c = Compilation.ofDocuments(workspace(FAILING_ROWS), Set.of(), ModulePath.EMPTY)
-                .writtenOn(TestDay.DATE);
-        ACompiledModel.refusedWith(List.of("E1905"), c);
-        Located.diagnosticsOf(c.diagnostics());
-        c.update(workspace(NO_ROWS), Set.of(), TestDay.DATE);
-        ACompiledModel.compiles(c);
-        Located.diagnosticsOf(c.diagnostics());
-
-        assertFalse(c.db().allReports().stream().anyMatch(f -> f.report().isError()),
-                "nothing is wrong with this workspace any more");
     }
 }

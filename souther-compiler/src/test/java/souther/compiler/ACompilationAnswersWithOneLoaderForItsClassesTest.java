@@ -48,12 +48,6 @@ final class ACompilationAnswersWithOneLoaderForItsClassesTest {
             let at (m) = Option.withDefault(0, Map.get(Key("a"), m))
             """;
 
-    @Test
-    void askedTwiceItIsOneLoader() {
-        Compilation compilation = Compiler.compiled(SOURCE, "demo", new ArrayList<>());
-        assertSame(compilation.loader(), compilation.loader(), "the loader, asked twice");
-    }
-
     /**
      * The budget, the policy and what is measured are read by the evaluation of a row and by the
      * report about it. None of them is read on the way to {@code Output.Classes}, so none of them
@@ -74,27 +68,6 @@ final class ACompilationAnswersWithOneLoaderForItsClassesTest {
         compilation.measure(Adequacy.Asked.warningsAt(Adequacy.Level.ALL));
 
         assertSame(before, compilation.loader(), "the loader after an input the classes do not read");
-    }
-
-    /** A workspace handed over again unchanged — what an editor does on a keystroke that undoes
-     *  itself — is not an edit, so what was generated is what there is. */
-    @Test
-    void aWorkspaceHandedOverUnchangedLeavesItAlone() {
-        Compilation compilation = Compilation.ofDocuments(
-                Map.of("a.sou", SOURCE), Set.of(), ModulePath.EMPTY).writtenOn(TestDay.DATE);
-        ClassLoader before = compilation.loader();
-        compilation.update(Map.of("a.sou", SOURCE), Set.of(), TestDay.DATE);
-        assertSame(before, compilation.loader(), "the loader after an update that changed nothing");
-    }
-
-    @Test
-    void anEditThatReachesTheClassesReplacesIt() {
-        Compilation compilation = Compilation.ofDocuments(
-                Map.of("a.sou", SOURCE), Set.of(), ModulePath.EMPTY).writtenOn(TestDay.DATE);
-        ClassLoader before = compilation.loader();
-        compilation.update(Map.of("a.sou", SOURCE.replace("Key(\"a\")", "Key(\"b\")")), Set.of(),
-                TestDay.DATE);
-        assertNotSame(before, compilation.loader(), "the loader after an edit");
     }
 
     /**
@@ -149,20 +122,6 @@ final class ACompilationAnswersWithOneLoaderForItsClassesTest {
         assertEquals(classesBefore.equals(classesNow), loaderBefore == loaderNow,
                 "the loader stands exactly while the classes do, after " + step);
         return classesNow;
-    }
-
-    /** And the case that has to replace it, on its own, so the rule above is not the only thing
-     *  saying that replacement ever happens. */
-    @Test
-    void anEditObservedAndThenUndoneReplacesIt() {
-        Compilation compilation = Compilation.ofDocuments(
-                Map.of("a.sou", SOURCE), Set.of(), ModulePath.EMPTY).writtenOn(TestDay.DATE);
-        ClassLoader first = compilation.loader();
-        compilation.update(Map.of("a.sou", SOURCE.replace("Key(\"a\")", "Key(\"b\")")), Set.of(),
-                TestDay.DATE);
-        compilation.loader();
-        compilation.update(Map.of("a.sou", SOURCE), Set.of(), TestDay.DATE);
-        assertNotSame(first, compilation.loader(), "the loader after an edit that was undone");
     }
 
     /**

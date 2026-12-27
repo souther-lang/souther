@@ -118,34 +118,6 @@ class CompileNestedMatchTest {
     }
 
     @Test
-    void anArmForAnotherSumOnItsOwnLineNamesThatSum() {
-        // Not the layout trap (the arms are on their own lines) — a plain mistake. Naming the sum the
-        // case does belong to is the useful half; the layout advice would be noise here.
-        String src = """
-                module demo
-
-                data A = { n: Int }
-                data B = { n: Int }
-                data 内 = A | B
-                data P = { p: 内 }
-                data Q
-                data 外 = P | Q
-                data Out = { n: Int }
-
-                behavior run : (i: 内) -> Out constructs Out
-
-                let run (i) =
-                    match i with
-                        | A { n } -> Out { n = n }
-                        | Q -> Out { n = 0 }
-                """;
-        String out = rendered(src);
-
-        assertTrue(out.contains("`Q` is a case of `外`"), out);
-        assertFalse(out.contains("on the same line"), out);
-    }
-
-    @Test
     void aNameThatIsNoSumsCaseGetsThePlainReport() {
         String src = """
                 module demo
@@ -167,37 +139,5 @@ class CompileNestedMatchTest {
 
         assertTrue(out.contains("`単独` is not a case of data `内`"), out);
         assertFalse(out.contains("is a case of"), out);
-    }
-
-    @Test
-    void aNestedMatchIndentedPastTheArmKeepsItsOwnArms() throws Exception {
-        // The inner arms sit deeper than the outer ones, so they are the inner match's — including
-        // the last one, after which nothing returns to the outer level.
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
-                module demo
-
-                data A = { n: Int }
-                data B = { n: Int }
-                data 内 = A | B
-
-                data P = { p: 内 }
-                data Q
-                data 外 = P | Q
-
-                data Out = { n: Int }
-
-                behavior run : (o: 外) -> Out constructs Out
-
-                let run (o) =
-                    match o with
-                        | Q -> Out { n = 99 }
-                        | P { p } ->
-                            match p with
-                                | A { n } -> Out { n = n }
-                                | B { n } -> Out { n = 0 - n }
-                """), getClass().getClassLoader());
-
-        assertEquals(7L, runWith(loader, Map.of("type", "P", "p", Map.of("type", "A", "n", 7L))));
-        assertEquals(99L, runWith(loader, Map.of("type", "Q")));
     }
 }

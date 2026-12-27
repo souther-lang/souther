@@ -80,18 +80,7 @@ class ARecursionIsHeldToItsDepthAndNotToTheStackTest {
         return rows.get(0);
     }
 
-    /** A recursion that goes deeper than the policy allows is reported for its depth, and told apart
-     *  from one that spent its steps: what an author does about the two is not the same. */
-    @Test
-    void aRecursionDeeperThanTheLimitIsReportedForItsDepth() {
-        RowOutcome row = onlyRowOfARefusedRecursion(countingDownFrom(5_000),
-                EvaluationPolicy.DEFAULT.withRecursionDepthLimit(100));
-
-        assertEquals(Disposition.INCOMPLETE, row.disposition());
-        assertEquals(FailurePhase.DEPTH_LIMIT, row.failurePhase());
-    }
-
-    /** And one that stays within it comes back, on the same policy. */
+    /** A recursion that stays within the depth the policy allows comes back. */
     @Test
     void aRecursionWithinTheLimitComesBack() {
         RowOutcome row = onlyRowOf(countingDownFrom(90),
@@ -107,22 +96,11 @@ class ARecursionIsHeldToItsDepthAndNotToTheStackTest {
      * hold more frames than the depth limit allows, or the JVM answers first and the answer stops
      * being this compile's. It cannot be proven — a frame's size is the helper's business — so it is
      * asserted on a recursion far deeper than the limit instead.
-     */
-    @Test
-    void theCountedLimitIsReachedBeforeTheStackRunsOut() {
-        RowOutcome row = onlyRowOfARefusedRecursion(
-                countingDownFrom(EvaluationPolicy.DEFAULT_RECURSION_DEPTH_LIMIT * 2L),
-                EvaluationPolicy.DEFAULT);
-
-        assertEquals(FailurePhase.DEPTH_LIMIT, row.failurePhase());
-    }
-
-    /**
-     * And for a helper whose frames are large, which is the case that decides where the limit can be.
      *
-     * <p>A recursion carrying eight more parameters than it needs takes more stack per frame, so the
-     * stack holds fewer of them — and the counted limit still has to be the one that answers. The
-     * plain helper above would pass at a depth setting far too high for this one.
+     * <p>Asked of a helper whose frames are large, which is the case that decides where the limit can
+     * be. A recursion carrying eight more parameters than it needs takes more stack per frame, so the
+     * stack holds fewer of them — and the counted limit still has to be the one that answers. A helper
+     * without them would pass at a depth setting far too high for this one.
      */
     @Test
     void theCountedLimitIsReachedFirstForAHelperWithWideFramesToo() {

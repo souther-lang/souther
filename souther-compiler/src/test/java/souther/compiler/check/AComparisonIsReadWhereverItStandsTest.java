@@ -128,24 +128,7 @@ class AComparisonIsReadWhereverItStandsTest {
     }
 
     /**
-     * A comparison the chain above it never gets to is still one this reading answers for.
-     *
-     * <p>What the reading owes is one answer per comparison the plan numbered, and a walk that
-     * stops where nothing arrives discharges that for whatever it happened to reach. Under
-     * {@code A && (B || C)} with {@code A} ruled out, the operator is where it stops — and the
-     * operator is numbered nowhere, so two comparisons behind it go unanswered. Unanswered reads
-     * the same as "nothing is known" everywhere below, which is the state a line drawn on one of
-     * them can never be dropped from.
-     */
-    @Test
-    void aComparisonBehindOneNothingReachesIsStillAnsweredFor() {
-        assertEquals(List.of(), numberedButUnanswered(NOTHING_REACHES_THE_REST_OF_THE_CHAIN,
-                        "charge"),
-                "every comparison the plan numbered has an answer");
-    }
-
-    /**
-     * And so does every comparison of every shape a body can hold one in.
+     * Every comparison of every shape a body can hold one in is one this reading answers for.
      *
      * <p>What the reading owes is one answer per comparison the plan numbered, and it is discharged
      * by a walk — so the set the walk reaches and the set the plan numbered agree only as far as
@@ -163,9 +146,35 @@ class AComparisonIsReadWhereverItStandsTest {
 
     /** Bodies holding a comparison where each of the walk's cases has to reach it. */
     private static final List<String> SHAPES = List.of(
+            // Behind a comparison of the chain nothing gets past. A walk that stops where nothing
+            // arrives stops at the operator, which is numbered nowhere, and leaves two comparisons
+            // behind it unanswered.
             NOTHING_REACHES_THE_REST_OF_THE_CHAIN,
             IN_THE_CONDITION,
             NAMED_BEFORE_THE_FORK,
+            // Inside a helper the call expands, and below a guard that leaves nothing standing.
+            """
+                    module d
+
+                    data Amount = Int invariant value >= 0 && value <= 1000000
+                    data Free
+                    data Charged = { yen: Int }
+
+                    let over (n: Int): Int = if n < 6000 then 0 else 1
+
+                    behavior charge : (a: Amount, b: Amount) -> Free | Charged
+                        constructs Charged
+
+                    let charge (a, b) = {
+                        guard a.value < 5000 && b.value < 5000 else Free
+                        guard over(a.value) == 0 else Free
+                        if a.value < 100 then {
+                            guard b.value > 2000000 else Free
+                            guard a.value < 6000 else Free
+                            Charged { yen = 1 }
+                        } else Charged { yen = 2 }
+                    }
+                    """,
             // Under an arm of a fork, which is entered with what that arm proves.
             body("if a.value < 100 then (if a.value > 1 then Free else Charged { yen = 1 })"
                     + " else Free"),

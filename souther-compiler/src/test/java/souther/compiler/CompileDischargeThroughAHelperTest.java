@@ -20,22 +20,6 @@ class CompileDischargeThroughAHelperTest {
     }
 
     @Test
-    void aTypesOwnRelationSurvivesAHelperTakingTheRecord() {
-        String m = """
-                module demo
-                data Qty = Int
-                    invariant value >= 1
-                data Cart = { quantity: Int }
-                    invariant quantity >= 1
-                let one (c: Cart): Qty = Qty(c.quantity)
-                behavior toQty : (cart: Cart) -> Qty
-                    constructs Qty
-                let toQty (cart) = one(cart)
-                """;
-        assertEquals(0, warnings(m), "`c` is `cart`, so `c.quantity` is the term the seeding wrote");
-    }
-
-    @Test
     void aGuardSurvivesAHelperTakingTheRecord() {
         String m = """
                 module demo

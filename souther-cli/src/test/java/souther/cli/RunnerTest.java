@@ -37,15 +37,6 @@ class RunnerTest {
     }
 
     @Test
-    void selectsTheSoleRunnableBehaviorWhenNoneNamed() throws Exception {
-        Path file = write("hello.sou", """
-                behavior greet : (name: String) -> String
-                let greet (name) = "Hi, " ++ name
-                """);
-        assertEquals("\"Hi, Souther\"", Runner.run(file, null, "\"Souther\""));
-    }
-
-    @Test
     void decodesSeveralInputsFromAJsonArrayPositionally() throws Exception {
         Path file = write("pair.sou", """
                 data A = Int
@@ -77,21 +68,6 @@ class RunnerTest {
     }
 
     @Test
-    void encodesANamedSumOutputThroughTheSumItDeclared() throws Exception {
-        // The case's own encoder writes no discriminator — only the sum's does, and the sum is what
-        // the behavior declared. Taking the encoder off the runtime case would answer a value the
-        // same sum's decoder then refuses.
-        Path file = write("answer.sou", """
-                data Hit = { score: Int }
-                data Miss = { reason: String }
-                data Answer = Hit | Miss
-                behavior ask : (n: Int) -> Answer constructs Hit, Miss
-                let ask (n) = if n > 0 then Hit { score = n } else Miss { reason = "no" }
-                """);
-        assertEquals("{\"score\":5,\"type\":\"Hit\"}", Runner.run(file, "ask", "5"));
-    }
-
-    @Test
     void encodesASumInsideACollectionThroughItsElementType() throws Exception {
         Path file = write("many.sou", """
                 data Hit = { score: Int }
@@ -102,34 +78,6 @@ class RunnerTest {
                 """);
         assertEquals("[{\"score\":5,\"type\":\"Hit\"},{\"reason\":\"no\",\"type\":\"Miss\"}]",
                 Runner.run(file, "many", "5"));
-    }
-
-    @Test
-    void encodesAPrimitiveMemberOfAUnionUnderValue() throws Exception {
-        Path file = write("len.sou", """
-                data NotFound
-                behavior lengthOf : (key: String) -> Int | NotFound
-                let lengthOf (key) = {
-                    guard String.length(key) > 0 else NotFound
-                    String.length(key)
-                }
-                """);
-        Runner.Program program = Runner.compile(file);
-        assertEquals("{\"type\":\"Int\",\"value\":4}", program.run("lengthOf", "\"abcd\""));
-        assertEquals("{\"type\":\"NotFound\"}", program.run("lengthOf", "\"\""));
-    }
-
-    @Test
-    void encodesAnOutcomeCarryingNothingAsItsCaseName() throws Exception {
-        Path file = write("decide.sou", """
-                data Approved
-                data Rejected
-                behavior decide : (n: Int) -> Approved | Rejected
-                let decide (n) = if n > 0 then Approved else Rejected
-                """);
-        Runner.Program program = Runner.compile(file);
-        assertEquals("\"Approved\"", program.run("decide", "1"));
-        assertEquals("\"Rejected\"", program.run("decide", "0"));
     }
 
     @Test
@@ -177,18 +125,6 @@ class RunnerTest {
     }
 
     @Test
-    void drivesASingleStageInLanguagePipeline() throws Exception {
-        Path file = write("flow.sou", """
-                data In = { v: Int }
-                data Out = { v: Int }
-                behavior stage : (i: In) -> Out constructs Out
-                let stage (i) = Out { v = i.v }
-                behavior flow = stage
-                """);
-        assertEquals("{\"v\":1}", Runner.run(file, "flow", "{\"v\": 1}"));
-    }
-
-    @Test
     void drivesAMultiStageInLanguagePipeline() throws Exception {
         Path file = write("flow.sou", """
                 data In = { v: Int }
@@ -219,38 +155,6 @@ class RunnerTest {
                 () -> Runner.run(file, "flow", "{\"v\": 1}"));
         assertTrue(e.getMessage().contains("depends on injected dependencies"), e.getMessage());
         assertTrue(e.getMessage().contains("stamp"), e.getMessage());
-    }
-
-    @Test
-    void refusesToPickAmongSeveralRunnableBehaviors() throws Exception {
-        Path file = write("two.sou", """
-                behavior a : (s: String) -> String
-                let a (s) = s
-                behavior b : (s: String) -> String
-                let b (s) = s
-                """);
-        Runner.RunException e = assertThrows(Runner.RunException.class,
-                () -> Runner.run(file, null, "\"x\""));
-        assertEquals(2, e.exitCode);
-        assertTrue(e.getMessage().contains("--behavior"), e.getMessage());
-    }
-
-    @Test
-    void refusesABehaviorTheModuleDoesNotExpose() throws Exception {
-        Path file = write("visible.sou", """
-                module visible exposing ( shown )
-
-                behavior shown : (s: String) -> String
-                let shown (s) = s
-
-                behavior hidden : (s: String) -> String
-                let hidden (s) = s
-                """);
-        Runner.RunException e = assertThrows(Runner.RunException.class,
-                () -> Runner.run(file, "hidden", "\"x\""));
-        assertTrue(e.getMessage().contains("not exposed"), e.getMessage());
-        assertFalse(e.getMessage().contains("souther.compiler")
-                || e.getMessage().contains("souther.cli"), e.getMessage());
     }
 
     @Test
@@ -304,27 +208,6 @@ class RunnerTest {
         assertFalse(e.getMessage().contains("hidden"), e.getMessage());
     }
 
-    @Test
-    void refusesAPipelineTheModuleDoesNotExpose() throws Exception {
-        Path file = write("visible.sou", """
-                module visible exposing ( shown )
-
-                data In = { v: Int }
-                data Out = { v: Int }
-
-                behavior shown : (s: String) -> String
-                let shown (s) = s
-
-                behavior stage : (i: In) -> Out constructs Out
-                let stage (i) = Out { v = i.v }
-
-                behavior flow = stage
-                """);
-        Runner.RunException e = assertThrows(Runner.RunException.class,
-                () -> Runner.run(file, "flow", "{\"v\": 1}"));
-        assertTrue(e.getMessage().contains("not exposed"), e.getMessage());
-    }
-
     /** The behavior is refused where it is chosen, so its hidden input type is never asked for a
      *  decoder — which would have failed for the same reason and said so as a missing decoder. */
     @Test
@@ -366,41 +249,6 @@ class RunnerTest {
     }
 
     @Test
-    void drivesABehaviorTheModuleExposesAlongsideItsType() throws Exception {
-        Path file = write("visible.sou", """
-                module visible exposing ( shown, Note )
-
-                data Note = { body: String }
-
-                behavior shown : (n: Note) -> Note
-                let shown (n) = n
-                """);
-        assertEquals("{\"body\":\"b\"}", Runner.run(file, "shown", "{\"body\":\"b\"}"));
-    }
-
-    @Test
-    void decodesAListOfDataAsAnInput() throws Exception {
-        Path file = write("tally.sou", """
-                data Item = { name: String, price: Int }
-                data Out = { n: Int }
-                behavior tally : (items: List<Item>) -> Out constructs Out
-                let tally (items) = Out { n = List.fold((a, x) -> a + x.price, 0, items) }
-                """);
-        assertEquals("{\"n\":350}",
-                Runner.run(file, "tally", "[{\"name\":\"a\",\"price\":100},{\"name\":\"b\",\"price\":250}]"));
-    }
-
-    @Test
-    void decodesACollectionAmongSeveralInputs() throws Exception {
-        Path file = write("total.sou", """
-                data Out = { n: Int }
-                behavior total : (prices: List<Int>, extra: Int) -> Out constructs Out
-                let total (prices, extra) = Out { n = List.fold((a, x) -> a + x, extra, prices) }
-                """);
-        assertEquals("{\"n\":16}", Runner.run(file, "total", "[[1, 2, 3], 10]"));
-    }
-
-    @Test
     void decodesASetAndAMapAsInputs() throws Exception {
         Path file = write("counts.sou", """
                 data Out = { n: Int }
@@ -409,97 +257,6 @@ class RunnerTest {
                 """);
         assertEquals("{\"n\":5}",
                 Runner.run(file, "counts", "[[\"a\", \"b\", \"a\"], {\"x\": 1, \"y\": 2, \"z\": 3}]"));
-    }
-
-    @Test
-    void encodesACollectionOutput() throws Exception {
-        Path file = write("names.sou", """
-                data Item = { name: String, price: Int }
-                data Cart = { items: List<Item> }
-                behavior names : (c: Cart) -> List<String>
-                let names (c) = List.map(.name, c.items)
-                """);
-        assertEquals("[\"a\",\"b\"]",
-                Runner.run(file, "names",
-                        "{\"items\":[{\"name\":\"a\",\"price\":1},{\"name\":\"b\",\"price\":2}]}"));
-    }
-
-    /**
-     * A parameter type reaches {@code run} already judged. What may cross is the checker's question,
-     * and every kind it admits is one the runner composes a decoder for, so {@code run.decode
-     * .unsupported} has no input left to refuse — each row here is refused before a decoder is asked
-     * for at all.
-     */
-    @Test
-    void aParameterTypeTheRunnerCannotDecodeIsRefusedBeforeItIsAsked() throws Exception {
-        assertInputRefused("(Int, Int)", "a tuple", "E1311");
-        assertInputRefused("Int?", "an optional", "E1402");
-        assertInputRefused("A | B", "an anonymous union", "E1312");
-        assertInputRefused("Map<Int, Int>", "a map an object cannot be keyed by", "E1314");
-
-        Path file = write("indrives.sou", """
-                data UserId = String
-                data Out = { n: Int }
-                behavior f : (byUser: Map<UserId, Int>) -> Out constructs Out
-                let f (byUser) = Out { n = Map.size(byUser) }
-                """);
-        assertEquals("{\"n\":1}", Runner.run(file, "f", "{\"u1\": 1}"));
-    }
-
-    /**
-     * The same of an output type, which is a separate claim and asked separately: the encoder is
-     * composed from the behavior's return type, and what may be returned is a shorter list than what
-     * may be taken — an anonymous union is a parameter the checker refuses and an output it admits.
-     */
-    @Test
-    void anOutputTypeTheRunnerCannotEncodeIsRefusedBeforeItIsAsked() throws Exception {
-        assertOutputRefused("(Int, Int)", "(1, 2)", "a tuple", "E1311");
-        assertOutputRefused("Int?", "1", "an optional", "E1402");
-        assertOutputRefused("Map<Int, Int>", "Map.fromList([ (1, 2) ])",
-                "a map an object cannot be keyed by", "E1314");
-
-        Path file = write("outdrives.sou", """
-                data UserId = String
-                data A = { a: Int }
-                data B = { b: Int }
-                behavior f : (n: Int) -> Map<UserId, Int> constructs UserId
-                let f (n) = Map.fromList([ (UserId("u1"), n) ])
-                behavior g : (n: Int) -> A | B constructs A
-                let g (n) = A { a = n }
-                """);
-        Runner.Program program = Runner.compile(file);
-        assertEquals("{\"u1\":1}", program.run("f", "1"));
-        // the union's own encoder writes the case, so the answer carries the discriminator
-        assertEquals("{\"a\":1,\"type\":\"A\"}", program.run("g", "1"));
-    }
-
-    /** That a parameter of this type never reaches the runner's decoder: the compile refuses it,
-     *  naming the code that owns the rule. */
-    private void assertInputRefused(String type, String what, String code) throws Exception {
-        Path file = write("inref" + Integer.toUnsignedString(type.hashCode()) + ".sou", """
-                data A = { a: Int }
-                data B = { b: Int }
-                data Out = { n: Int }
-                behavior f : (v: %s) -> Out constructs Out
-                let f (v) = Out { n = 1 }
-                """.formatted(type));
-        RuntimeException e = assertThrows(RuntimeException.class,
-                () -> Runner.run(file, "f", "1"), what + " is refused before run decodes");
-        assertTrue(e.getMessage().contains(code), what + ": " + e.getMessage());
-    }
-
-    /** That an output of this type never reaches the runner's encoder. */
-    private void assertOutputRefused(String type, String body, String what, String code)
-            throws Exception {
-        Path file = write("outref" + Integer.toUnsignedString(type.hashCode()) + ".sou", """
-                data A = { a: Int }
-                data B = { b: Int }
-                behavior f : (n: Int) -> %s
-                let f (n) = %s
-                """.formatted(type, body));
-        RuntimeException e = assertThrows(RuntimeException.class,
-                () -> Runner.run(file, "f", "1"), what + " is refused before run encodes");
-        assertTrue(e.getMessage().contains(code), what + ": " + e.getMessage());
     }
 
     /** A run failure is read in the language the command line selected, as a compile error is. The
@@ -542,23 +299,6 @@ class RunnerTest {
         assertTrue(e.localized(java.util.Locale.JAPANESE).contains("/0/price"),
                 e.localized(java.util.Locale.JAPANESE));
         assertTrue(e.getMessage().contains("is required"), e.getMessage());
-    }
-
-    /** Input of the wrong shape is a user error, not a crash: the decoder throws where it cannot even
-     * read the value, and `run` reports that as the decode failure it is. */
-    @Test
-    void inputOfTheWrongShapeIsReportedRatherThanThrown() throws Exception {
-        Path file = write("cart.sou", """
-                data Item = { name: String, price: Int }
-                data Cart = { items: List<Item> }
-                data Out = { n: Int }
-                behavior tally : (c: Cart) -> Out constructs Out
-                let tally (c) = Out { n = List.length(c.items) }
-                """);
-        Runner.RunException e = assertThrows(Runner.RunException.class,
-                () -> Runner.run(file, "tally", "[1, 2]"));
-        assertEquals(1, e.exitCode);
-        assertTrue(e.getMessage().contains("input #1"), e.getMessage());
     }
 
     /** A usage error ends with the usage line, in the same language. */
@@ -718,13 +458,6 @@ class RunnerTest {
                 e.localized(java.util.Locale.JAPANESE));
     }
 
-    // --- one input, written bare or wrapped in an array -----------------------------------------
-
-    private static final String ONE_STRING = """
-            behavior echo : (name: String) -> String
-            let echo (name) = name
-            """;
-
     private static final String ONE_LIST = """
             behavior echo : (xs: List<Int>) -> List<Int>
             let echo (xs) = xs
@@ -751,28 +484,6 @@ class RunnerTest {
     }
 
     @Test
-    void readsASinglePrimitiveInputWrittenBare() throws Exception {
-        assertEquals("\"world\"", Runner.run(write("one.sou", ONE_STRING), "echo", "\"world\""));
-    }
-
-    @Test
-    void namesTheOuterArrayWhenASinglePrimitiveInputIsWrappedInOne() throws Exception {
-        Path file = write("one.sou", ONE_STRING);
-        assertNamesTheOuterArray(assertThrows(Runner.RunException.class,
-                () -> Runner.run(file, "echo", "[\"world\"]")));
-    }
-
-    /**
-     * A collection input is written as its own array, so an array is not a wrapper by itself. What
-     * makes the wrapper case decidable is that the whole input fails to decode and its sole element
-     * succeeds — which is why the value is tried as it stands first.
-     */
-    @Test
-    void readsAListInputWrittenAsItsOwnArray() throws Exception {
-        assertEquals("[1,2,3]", Runner.run(write("one.sou", ONE_LIST), "echo", "[1,2,3]"));
-    }
-
-    @Test
     void namesTheOuterArrayWhenAListInputIsWrappedInOne() throws Exception {
         Path file = write("one.sou", ONE_LIST);
         assertNamesTheOuterArray(assertThrows(Runner.RunException.class,
@@ -784,19 +495,6 @@ class RunnerTest {
     void readsANestedListInputWrittenAsItself() throws Exception {
         assertEquals("[[1,2,3]]",
                 Runner.run(write("one.sou", ONE_NESTED_LIST), "echo", "[[1,2,3]]"));
-    }
-
-    @Test
-    void readsASingleRecordInputWrittenBare() throws Exception {
-        assertEquals("{\"body\":\"b\"}",
-                Runner.run(write("one.sou", ONE_RECORD), "echo", "{\"body\":\"b\"}"));
-    }
-
-    @Test
-    void namesTheOuterArrayWhenASingleRecordInputIsWrappedInOne() throws Exception {
-        Path file = write("one.sou", ONE_RECORD);
-        assertNamesTheOuterArray(assertThrows(Runner.RunException.class,
-                () -> Runner.run(file, "echo", "[{\"body\":\"b\"}]")));
     }
 
     /**

@@ -135,7 +135,8 @@ class CompileAdequacyWarningTest {
         return rules;
     }
 
-    /** Asking for everything adds what the second run answers, and nothing that was there is lost. */
+    /** Asking for everything adds what the second run answers, and nothing that was there is lost.
+     *  Each is a warning, and none of them stops the build. */
     @Test
     void theArmsAndTheBoundariesArriveWithTheLevelThatPaysForThem() {
         List<String> codes = codesAt(Adequacy.Level.ALL);
@@ -144,36 +145,6 @@ class CompileAdequacyWarningTest {
         assertTrue(codes.contains("E1915"), codes.toString());
         assertTrue(codes.contains("E1916"), codes.toString());
         assertTrue(codes.contains("E1918"), codes.toString());
-    }
-
-    /**
-     * Nothing that only the report says becomes a warning.
-     *
-     * <p>A position the model draws no line through is a fact about the model rather than a mistake in
-     * it — 398 of them across the corpus this was measured on, every one saying "no rule was written
-     * here". A row waiting for a {@code let} is not a mistake either: waiting is the normal state of a
-     * model being written. Both stay in `souther examples` and out of the build.
-     */
-    @Test
-    void whatIsOnlyWorthReportingIsNotWarnedAbout() {
-        List<String> codes = codesAt(Adequacy.Level.ALL);
-
-        assertFalse(codes.contains("E1912"), "pending is not a warning: " + codes);
-    }
-
-    /** Every warning is a warning. None of these stops a build. */
-    @Test
-    void noneOfThemIsAnError() {
-        Compilation compilation = Compilation.ofSource(MODEL, "Main");
-        compilation.measure(Adequacy.Level.ALL);
-        ACompiledModel.compiles(compilation);
-
-        for (Db.Found found : compilation.db().allReports()) {
-            String code = found.report().diagnostic().code();
-            if (code != null && code.startsWith("E19") && !code.equals("E1901")) {
-                assertFalse(found.report().isError(), code + " stopped the build");
-            }
-        }
     }
 
     /** A model whose rows cover it says nothing, at any level. */

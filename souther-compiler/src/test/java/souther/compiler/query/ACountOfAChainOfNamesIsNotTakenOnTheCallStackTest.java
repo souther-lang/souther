@@ -95,11 +95,6 @@ class ACountOfAChainOfNamesIsNotTakenOnTheCallStackTest {
     }
 
     @Test
-    void compiledOnASmallStack() {
-        onASmallStack(() -> said(compiled(chain(BOUNDED))));
-    }
-
-    @Test
     void compiledAgainAndEditedAtTheBottomOnASmallStack() {
         List<String> afresh = onASmallStack(() -> said(compiled(chain(BOUNDED))));
         List<String> edited = onASmallStack(() -> {
@@ -137,17 +132,11 @@ class ACountOfAChainOfNamesIsNotTakenOnTheCallStackTest {
     }
 
     /**
-     * A ring of names, each a list of the one before and the first a list of the last: one
-     * component, risen through together, whose members open one another as far round the ring as
-     * the reading goes before it comes back to where it started.
+     * A ring of names, the first over the last: one component, risen through together, whose
+     * members open one another as far round the ring as the reading goes before it comes back to
+     * where it started. Every other link is a list of the one before and the rest are worn straight
+     * over it, so the reading opens names in a row as well as through lists.
      */
-    @Test
-    void aRingOfNamesEachWrappingAListOfTheOneBefore() {
-        onASmallStack(() -> said(compiled(ring("List<%s>"))));
-    }
-
-    /** The same ring with every other link a name worn straight over the one before, so the
-     *  reading opens names in a row as well as through lists. */
     @Test
     void aRingOfNamesAndListsInTurn() {
         onASmallStack(() -> said(compiled(ring("%s").replaceAll(

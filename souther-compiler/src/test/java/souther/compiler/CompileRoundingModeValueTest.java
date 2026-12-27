@@ -88,26 +88,8 @@ class CompileRoundingModeValueTest {
         assertEquals(87L, run(src, Map.of("d", new BigDecimal("86.5"))).get("n"));
     }
 
-    /** A mode is a value of a type a binding can be annotated with. */
-    @Test
-    void aModeIsAValueOfTheRoundingModeType() throws Exception {
-        String src = """
-                module demo
-
-                data In = { d: Decimal }
-                data Out = { n: Int }
-
-                behavior go : (i: In) -> Out constructs Out
-
-                let go (i) = {
-                    let mode: RoundingMode = FLOOR
-                    Out { n = Decimal.toInt(mode, i.d) }
-                }
-                """;
-        assertEquals(86L, run(src, Map.of("d", new BigDecimal("86.9"))).get("n"));
-    }
-
-    /** The mode is the result of an ordinary helper call, evaluated like any other argument. */
+    /** The mode is the result of an ordinary helper call, evaluated like any other argument, and
+     *  is a value of a type the helper can be annotated with. */
     @Test
     void aHelperComputesTheModeAtTheCall() throws Exception {
         String src = """

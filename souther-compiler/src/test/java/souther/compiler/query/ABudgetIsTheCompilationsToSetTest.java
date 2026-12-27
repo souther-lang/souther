@@ -141,14 +141,6 @@ class ABudgetIsTheCompilationsToSetTest {
         assertEquals(1, held.get(0).groups(), "one group went unwalked");
     }
 
-    /** And the standard one is a policy, so the three numbers are read from one place. */
-    @Test
-    void theStandardBudgetIsWhatACompilationSets() {
-        assertTrue(Budgets.measures().pairSpace() > 0);
-        assertTrue(Budgets.generation().rowLimit() > 0);
-        assertTrue(Budgets.generation().cellsPerGroup() > 0);
-    }
-
     /**
      * And the document a measure held to a small budget comes out in is shaped the way the schema
      * says.

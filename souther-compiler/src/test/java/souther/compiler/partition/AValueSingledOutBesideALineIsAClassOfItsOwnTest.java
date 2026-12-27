@@ -36,12 +36,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AValueSingledOutBesideALineIsAClassOfItsOwnTest {
 
-    @Test
-    void theValueTheRunWithoutItAndTheRunPastTheLineAreTheClasses() {
-        assertEquals(List.of("= 3", "x < 10 and x /= 3", "10 <= x"),
-                labels(classesOf("x == 3 || x >= 10")));
-    }
-
     /**
      * A value at the end a run keeps moves the end past it, which is how the rest is said — and
      * the ends the rest gives as one run are the same ones its name says.

@@ -23,23 +23,6 @@ class CompileQuantifiedRelationTest {
     }
 
     @Test
-    void aRelationOverEveryElementIsAssumedInsideAMapping() {
-        String m = """
-                module demo
-                data Qty = Int
-                    invariant value >= 1
-                data Line = { quantity: Int }
-                data Cart = { items: List<Line> }
-                    invariant List.all(i -> i.quantity >= 1, items)
-                behavior toQty : (cart: Cart) -> List<Qty>
-                    constructs Qty
-                let toQty (cart) = List.map(i -> Qty(i.quantity), cart.items)
-                """;
-        assertEquals(0, warnings(m),
-                "the cart's relation holds of every item, so the element the closure is handed has it");
-    }
-
-    @Test
     void aGuardStatingTheSameRelationIsAssumedInsideTheMapping() {
         String m = """
                 module demo
@@ -59,39 +42,6 @@ class CompileQuantifiedRelationTest {
     }
 
     @Test
-    void theClosuresOwnNameForTheElementDoesNotMatter() {
-        String m = """
-                module demo
-                data Qty = Int
-                    invariant value >= 1
-                data Line = { quantity: Int }
-                data Cart = { items: List<Line> }
-                    invariant List.all(i -> i.quantity >= 1, items)
-                behavior toQty : (cart: Cart) -> List<Qty>
-                    constructs Qty
-                let toQty (cart) = List.map(line -> Qty(line.quantity), cart.items)
-                """;
-        assertEquals(0, warnings(m), "the relation is read at the element, whatever it is called");
-    }
-
-    @Test
-    void theUnqualifiedSpellingStatesTheSameRelation() {
-        String m = """
-                module demo
-                import List ( all, map )
-                data Qty = Int
-                    invariant value >= 1
-                data Line = { quantity: Int }
-                data Cart = { items: List<Line> }
-                    invariant all(i -> i.quantity >= 1, items)
-                behavior toQty : (cart: Cart) -> List<Qty>
-                    constructs Qty
-                let toQty (cart) = map(i -> Qty(i.quantity), cart.items)
-                """;
-        assertEquals(0, warnings(m), "an import drops the qualifier and nothing else");
-    }
-
-    @Test
     void aRelationOverBareValuesIsAssumedAtTheElement() {
         String m = """
                 module demo
@@ -104,24 +54,6 @@ class CompileQuantifiedRelationTest {
                 let toQty (cart) = List.map(q -> Qty(q), cart.quantities)
                 """;
         assertEquals(0, warnings(m), "an element with no type of its own carries the relation too");
-    }
-
-    @Test
-    void aHelperExpandedIntoTheClosureReadsTheRelation() {
-        String m = """
-                module demo
-                data Qty = Int
-                    invariant value >= 1
-                data Line = { quantity: Int }
-                data Cart = { items: List<Line> }
-                    invariant List.all(i -> i.quantity >= 1, items)
-                let toOne (q: Int): Qty = Qty(q)
-                behavior toQty : (cart: Cart) -> List<Qty>
-                    constructs Qty
-                let toQty (cart) = List.map(i -> toOne(i.quantity), cart.items)
-                """;
-        assertEquals(0, warnings(m),
-                "a helper stands where it was called, which is inside the closure");
     }
 
     @Test

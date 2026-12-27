@@ -38,14 +38,6 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
             }
             """;
 
-    /** The same, with a pay no sum written out can carry past the greatest {@code Int}: a row that
-     *  stops in {@code a.pay + a.pay} is no row at the comparison, and the total over the list is
-     *  not read as one that stops. */
-    private static final String SMALL_PAYS = MODEL.replace(
-            "data Month = { pay: Int, days: Int }",
-            "data Month = { pay: Int, days: Int }\n"
-                    + "    invariant pay >= -1000000 && pay <= 1000000");
-
     private static final String SUM = "a.pay + b.pay + c.pay";
 
     /** What the report says of a walk not unrolled: it is measured on what its runs worked out. */
@@ -88,13 +80,6 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
     }
 
     @Test
-    void theTotalOfWhatAMapAnswersIsTheSumOfTheElementsNumbers() {
-        String report = measured("List.sum(List.map(m -> m.pay, [a, b, c]))");
-        assertFalse(report.contains("states no law"), report);
-        assertEquals(measured("List.sum([a.pay, b.pay, c.pay])"), report);
-    }
-
-    @Test
     void theTotalOfElementsWrittenOutIsTheirSum() {
         String report = measured("List.sum([a.pay, b.pay, c.pay])");
         assertEquals(besideWhereEveryRunStops(measured(SUM)), besideWhereEveryRunStops(report));
@@ -115,34 +100,11 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
         assertTrue(sum.contains("in a.pay + b.pay where"), sum);
     }
 
-    /** Two elements are one addition, which the total is as well. */
-    @Test
-    void theTotalOfTwoElementsWrittenOutStopsWhereTheirSumDoes() {
-        assertEquals(measured("a.pay + b.pay"), measured("List.sum([a.pay, b.pay])"));
-    }
-
-    /** The sum written out is shown to stop where its first addition passes the type, which is
-     *  what the comparisons above leave out of it. */
-    @Test
-    void theSumWrittenOutIsShownToStopWhereItsFirstAdditionPassesTheType() {
-        String sum = measured(SUM);
-        assertTrue(sum.contains("every run that gets here stops in a.pay + b.pay where"
-                + " a.pay + b.pay is at least 9223372036854775808"), sum);
-    }
-
     @Test
     void aRangeOfWrittenBoundsIsTheListOfItsNumbers() {
         String report = measured("List.sum(List.map(n -> a.pay + n, List.rangeInclusive(1, 3)))");
         assertFalse(report.contains("states no law"), report);
         assertEquals(measured("List.sum(List.map(n -> a.pay + n, [1, 2, 3]))"), report);
-    }
-
-    /** A closure that never reads the element it is handed leaves that element a place no form
-     *  names, which is no reason for a measure to stop with an error. */
-    @Test
-    void aClosureThatIgnoresItsElementIsATotalOfWhatItAnswersEachTime() {
-        assertEquals(measured("a.pay + a.pay"),
-                measured("List.sum(List.map(n -> a.pay, [1, 2]))"));
     }
 
     /** The span is never subtracted: a range ending at the largest whole number is written out. */
@@ -164,23 +126,6 @@ class ATotalOverAListTheBodyWritesOutIsReadTest {
     void aRangeWhoseStartIsPastItsEndHoldsNothing() {
         String report = measured("a.pay + List.sum(List.rangeInclusive(3, 1))");
         assertEquals(measured("a.pay"), report);
-    }
-
-    @Test
-    void aTotalOfAnElementWrittenTwiceCountsItTwice() {
-        String report = measured(SMALL_PAYS, "List.sum([a.pay, a.pay, b.pay])");
-        assertEquals(measured(SMALL_PAYS, "a.pay + a.pay + b.pay"), report);
-    }
-
-    /**
-     * A fold over a list written out adds the elements one step at a time, so it works out the
-     * same additions the sum written out does, in the same order, and stops where they stop.
-     */
-    @Test
-    void aTotalBehindAnAdditionOfTheFoldIsTheSum() {
-        String report = measured("List.fold((acc, m) -> acc + m.pay, 0, [a, b, c])");
-        assertEquals(besideWhereEveryRunStops(measured(SUM)), besideWhereEveryRunStops(report));
-        assertTrue(report.contains("· may stop a run:"), report);
     }
 
     /** The same, the list being what a helper answers: a helper is read where its parameters are

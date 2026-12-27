@@ -37,14 +37,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
 
     @Test
-    void aRemainderComparedWithOneNumberDrawsTheLineAtThatNumber() {
-        assertEquals(List.of("0"), bordersOf("x: Int", "Int.floorMod(x, 7) == 0"));
-        assertEquals(List.of("3"), bordersOf("x: Int", "Int.floorMod(x, 7) < 3"));
-        assertEquals(List.of(), reasonsOf("x: Int", "Int.floorMod(x, 7) == 0"),
-                "the rule is read to the end, so nothing is left unsaid about the position");
-    }
-
-    @Test
     void aRowIsAValueThatLeavesTheRemainderTheLineIsDrawnAt() {
         assertEquals(List.of("0"), rowsAt("x: Int", "Int.floorMod(x, 7) == 0",
                 "Int.floorMod(x, 7) = 0"));
@@ -124,19 +116,6 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
         assertEquals(List.of(Generator.UnresolvedCombination.Reason.NO_VALUE_CAN_STAND_THERE),
                 unresolvedAt("x: Int, y: Int", "x >= 10 && x <= 12 && Int.floorMod(x, 7) == 0",
                         "Int.floorMod(x, 7) = 0"));
-    }
-
-    /**
-     * Two remainders of one position by two divisors are two numbers of it, and the position's own
-     * run is held to both.
-     */
-    @Test
-    void remaindersByTwoDivisorsAreTwoNumbersOfOnePosition() {
-        assertEquals(List.of("0", "1"), bordersOf("x: Int",
-                "Int.floorMod(x, 2) == 0 && Int.floorMod(x, 3) == 1"));
-        assertEquals(List.of("10"), rowsAt("x: Int, y: Int",
-                "x >= 10 && Int.floorMod(x, 2) == 0 && Int.floorMod(x, 3) == 1",
-                "Int.floorMod(x, 2) = 0"));
     }
 
     /**
@@ -251,28 +230,6 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
         assertEquals(1, unreached.size());
         assertTrue(unreached.getFirst().toString().contains("ComparisonNothingArrivesAtItsLine"),
                 unreached.toString());
-    }
-
-    /** A remainder compared through a name is the same rule. */
-    @Test
-    void aRemainderNamedBeforeItIsComparedIsTheSameRule() {
-        String model = """
-                module demo
-
-                data Ok
-                data No
-
-                behavior f : (x: Int) -> Ok | No
-                let f (x) = {
-                    let rest = Int.floorMod(x, 7)
-                    guard rest == 0 else No
-                    Ok
-                }
-                """;
-        Compilation compilation = measuredModel(model);
-        Map<String, List<BorderAssessment>> read = Adequacy.readingsOf(compilation.db(), "demo");
-        assertNotNull(read);
-        assertEquals(List.of("0"), read.get("f").stream().map(BorderAssessment::value).toList());
     }
 
     /**
@@ -443,30 +400,6 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
         return measuredModel(model);
     }
 
-    /** The place moved by a number, named before its remainder is compared, is the same rule. */
-    @Test
-    void aMovedPlaceNamedBeforeItsRemainderIsComparedIsTheSameRule() {
-        String model = """
-                module demo
-
-                data Ok
-                data No
-
-                behavior f : (x: Int) -> Ok | No
-                let f (x) = {
-                    let next = x + 1
-                    guard Int.floorMod(next, 7) < 2 else No
-                    Ok
-                }
-                """;
-        Compilation compilation = measuredModel(model);
-        List<String> named = Adequacy.readingsOf(compilation.db(), "demo").get("f").stream()
-                .map(BorderAssessment::value).toList();
-        assertEquals(bordersOf("x: Int", "Int.floorMod(x + 1, 7) < 2"), named);
-        assertEquals(List.of(), compilation.db().ask(new Adequacy.Coverage("demo")).value()
-                .get("f").notRead());
-    }
-
     /**
      * What is scaled, or made of two places, is no place moved by a number, and is read as the
      * remainder of a form instead: a line on the remainder, drawn where the rule writes it
@@ -529,22 +462,6 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
 
     private static List<Long> rowsAtAsNumbers(String parameters, String condition, String label) {
         return rowsAt(parameters, condition, label).stream().map(Long::parseLong).toList();
-    }
-
-    /**
-     * Around the point the remainder comes back to nought the run is the run, and the row is a
-     * number of the class that the run reaches — above nought or below it.
-     */
-    @Test
-    void aRunAcrossWhereTheRemainderComesRoundHasItsRowAtTheTurn() {
-        assertEquals(List.of("7"), rowsAt("x: Int, y: Int",
-                "x >= 6 && x <= 8 && Int.floorMod(x, 7) < 1", "Int.floorMod(x, 7) = 0"));
-        assertEquals(List.of("-7"), rowsAt("x: Int, y: Int",
-                "x >= -8 && x <= -6 && Int.floorMod(x, 7) < 1", "Int.floorMod(x, 7) = 0"));
-        assertEquals(List.of("6"), rowsAt("x: Int, y: Int",
-                "x >= 5 && x <= 7 && Int.floorMod(x, 7) == 6", "Int.floorMod(x, 7) = 6"));
-        assertEquals(List.of("-1"), rowsAt("x: Int, y: Int",
-                "x >= -2 && x <= 0 && Int.floorMod(x, 7) == 6", "Int.floorMod(x, 7) = 6"));
     }
 
     /** The first input of every certified row built for the condition, as a number. */

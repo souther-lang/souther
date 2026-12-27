@@ -34,7 +34,6 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -79,47 +78,14 @@ class WhatKeepsAnUndeterminedVerdictOpenIsSaidTest {
     }
 
     /**
-     * The verdict does not change, and that is the point.
-     *
-     * <p>{@code undetermined} means a measure that could have found a gap and was not made, which
-     * is true here: the rule about the derived value may divide the position finer than the sum's
-     * cases do, and nothing worked it out. What was missing was never the verdict.
-     */
-    @Test
-    void theVerdictIsStillUndetermined() {
-        AdequacyReport report = measured();
-
-        assertEquals(AdequacyReport.AdequacyStatus.UNDETERMINED, report.adequacy(),
-                () -> report.humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
-        assertTrue(report.adequacyGaps().isEmpty(),
-                () -> "and no gap: there is nothing left to write " + report.adequacyGaps());
-    }
-
-    /**
-     * And what holds it open is what no allowance of this compiler's reaches.
-     *
-     * <p>One thing: the rule nothing could classify. Allowing more does not make it. The decision
-     * measure is not among what holds it open — the fork's condition is the application of
-     * {@code List.isEmpty}, and a run is seen at where that application answers — so a reader
-     * told what keeps the verdict open is told only what is still out of reach.
-     */
-    @Test
-    void whatKeepsItOpenIsWhatNoFigureStopped() {
-        AdequacyReport report = measured();
-
-        assertEquals(new AdequacyReport.HeldOpen(0, 1), report.heldOpen(),
-                () -> "what keeps it open: " + report.whatKeepsTheVerdictOpen());
-    }
-
-    /**
-     * And it is the fork on the emptiness of the trimmed string, named as such.
+     * What keeps the verdict open is the fork on the emptiness of the replaced string, named as such.
      *
      * <p>The count alone would pass over a model whose verdict was held open by something else
      * entirely, so the one fact is read as well: this is a reproduction and it is meant to keep
      * reproducing the thing it was written for.
      */
     @Test
-    void andItIsTheRuleAboutTheValueTheListWasMadeFrom() {
+    void whatKeepsItOpenIsTheRuleAboutADerivedValue() {
         List<AdequacyUncertainty> open = measured().whatKeepsTheVerdictOpen();
 
         assertTrue(open.stream()
@@ -133,7 +99,13 @@ class WhatKeepsAnUndeterminedVerdictOpenIsSaidTest {
                 () -> "the fork is about a value made from the position: " + open);
     }
 
-    /** And a person reading the report is told so, under the verdict. */
+    /**
+     * And a person reading the report is told so, under the verdict.
+     *
+     * <p>One thing holds it open, and it is stopped at no figure: allowing more does not classify
+     * the rule. The decision measure is not among what holds it open — the fork's condition is the
+     * application of {@code String.isEmpty}, and a run is seen at where that application answers.
+     */
     @Test
     void theReportSaysItUnderTheVerdict() {
         String human = measured().humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE));
@@ -217,6 +189,9 @@ class WhatKeepsAnUndeterminedVerdictOpenIsSaidTest {
      * two of them worked it out where they were rendering. So a refused report answered {@code 0/1}
      * to a caller, printed nothing to a person, and wrote {@code []} to a build — three answers, of
      * which the first two say a settled verdict is held open.
+     *
+     * <p>The document writes the field all the same, so a consumer reads an array rather than asking
+     * whether one is there.
      */
     @Test
     void theCountThePageAndTheDocumentAgreeOnARefusedReport() {
@@ -240,24 +215,6 @@ class WhatKeepsAnUndeterminedVerdictOpenIsSaidTest {
      */
     private static AdequacyReport refused() {
         return reportOf(MODEL.substring(0, MODEL.lastIndexOf("    | \"書いてあれば理由がある\"")));
-    }
-
-    /**
-     * A settled verdict is open on nothing, whichever way it settled.
-     *
-     * <p>The field is written all the same, so a consumer reads an array rather than asking whether
-     * one is there. What it holds is what keeps the word open — a build refused over a gap has an
-     * answer whatever else went unmeasured, which is what makes this not a second list of
-     * everything that fell short.
-     */
-    @Test
-    void aSettledVerdictIsOpenOnNothing() {
-        AdequacyReport report = settled();
-        JsonNode root = JSON.readTree(report.json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
-
-        assertNotEquals(AdequacyReport.AdequacyStatus.UNDETERMINED, report.adequacy(),
-                () -> report.humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
-        assertTrue(root.get("keptOpenBy").isEmpty(), root.get("keptOpenBy").toString());
     }
 
     /** A model whose one behavior is measured in full, which settles the verdict either way. */

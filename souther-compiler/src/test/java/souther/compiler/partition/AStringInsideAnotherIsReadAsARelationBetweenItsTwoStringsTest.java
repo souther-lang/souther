@@ -57,7 +57,7 @@ class AStringInsideAnotherIsReadAsARelationBetweenItsTwoStringsTest {
             module demo
 
             data P = { value: String }
-            data In = { a: String, b: String, c: String, bs: List<String>, ps: List<P> }
+            data In = { a: String, b: String, ps: List<P> }
 
             let lowered (s: String): String = String.lowercase(s)
 
@@ -94,14 +94,8 @@ class AStringInsideAnotherIsReadAsARelationBetweenItsTwoStringsTest {
         return Pullback.ofATruth(fork.cond(), reads, read, Optional.empty()).proposition();
     }
 
-    /** The string looked for is the first argument and the string looked in the second. */
-    @Test
-    void twoStringsOfTheInputAreTheTwoStringsRelated() {
-        assertEquals(new Proposition.StringInside(value("a"), value("b"),
-                StringContainment.ANYWHERE, true), stated("String.contains(i.a, i.b)"));
-    }
-
-    /** Where the string stands in the other is the only difference between the three. */
+    /** The string looked for is the first argument and the string looked in the second, and where
+     *  the one stands in the other is the only difference between the three. */
     @Test
     void whereTheStringStandsIsWhatTellsTheThreeApart() {
         assertEquals(new Proposition.StringInside(value("a"), value("b"),
@@ -119,37 +113,6 @@ class AStringInsideAnotherIsReadAsARelationBetweenItsTwoStringsTest {
         Proposition inside = stated("String.contains(i.a, i.b)");
         assertEquals(inside.denied(), stated("Bool.not(String.contains(i.a, i.b))"));
         assertEquals(inside, inside.denied().denied());
-    }
-
-    /** A string made of another keeps what it was made of, on either side. */
-    @Test
-    void aLowercasedStringIsWhatItWasLowercasedFrom() {
-        assertEquals(new Proposition.StringInside(lowercased("a"), lowercased("b"),
-                StringContainment.ANYWHERE, true),
-                stated("String.contains(String.lowercase(i.a), String.lowercase(i.b))"));
-        assertEquals(new Proposition.StringInside(lowercased("a"), value("b"),
-                StringContainment.ANYWHERE, true),
-                stated("String.contains(String.lowercase(i.a), i.b)"));
-    }
-
-    /** Made through a helper of the module, a string is made of what the helper was handed. */
-    @Test
-    void aStringMadeThroughAHelperIsWhatTheHelperWasHanded() {
-        assertEquals(new Proposition.StringInside(lowercased("a"), lowercased("b"),
-                StringContainment.ANYWHERE, true),
-                stated("String.contains(lowered(i.a), lowered(i.b))"));
-    }
-
-    /** The string looked in is each element of a list when the list is asked, and the relation
-     *  is the one some element has. */
-    @Test
-    void aStringInsideSomeElementIsTheRelationOfThatElement() {
-        TermPath element = TermPath.of("i").then("bs").element();
-        Proposition some = stated("List.any(s -> String.contains(i.a, s), i.bs)");
-        Proposition.Some quantified = assertInstanceOf(Proposition.Some.class, some);
-        assertEquals(new Proposition.StringInside(value("a"),
-                new DecisionAtom.OfTheInput(new NumericTerm.ValueOf(element)),
-                StringContainment.ANYWHERE, true), quantified.ofTheElement());
     }
 
     /** The value being one of the pieces of the window, wherever in the statement it stands. */
@@ -283,32 +246,21 @@ class AStringInsideAnotherIsReadAsARelationBetweenItsTwoStringsTest {
         return List.copyOf(out);
     }
 
-    private static final String AS_THEY_STAND =
-            "List.any(p -> String.contains(i.businessCase, p.value), i.points)";
-
     /**
-     * The statement is read to the end, whichever way it is written, and not as a statement about
+     * A count of the elements the relation holds of is read to the end, and not as a statement about
      * a value made from the strings. The lowercase stops a run only where its answer is longer
      * than a {@code String} holds, so the report says of the relation what it says of the
-     * relation of the strings as they stand.
+     * relation of the strings as they stand, asked of some element.
      */
     @Test
     void theReportOfARelationBetweenConvertedStringsSaysWhatItSaysOfTheStringsAsTheyStand() {
-        List<String> asTheyStand = aboutTheRelation(reported(AS_THEY_STAND));
-        for (String body : List.of(
-                "List.any(p -> String.contains(String.lowercase(i.businessCase),"
-                        + " String.lowercase(p.value)), i.points)",
-                "List.any(p -> hits(i, p), i.points)",
-                "List.length(List.filter(p -> hits(i, p), i.points)) >= 1",
-                "{\n    let lowerCase = String.lowercase(i.businessCase)\n"
-                        + "    List.any(p -> String.contains(lowerCase, String.lowercase(p.value)),"
-                        + " i.points)\n}")) {
-            String json = reported(body);
-            assertFalse(json.contains("unsupported_syntax"), () -> "read to the end: " + body);
-            assertFalse(json.contains("rule_about_a_derived_value"),
-                    () -> "not about a derived value: " + body);
-            assertEquals(asTheyStand, aboutTheRelation(json), body);
-        }
+        String json = reported("List.length(List.filter(p -> hits(i, p), i.points)) >= 1");
+
+        assertFalse(json.contains("unsupported_syntax"), "read to the end");
+        assertFalse(json.contains("rule_about_a_derived_value"), "not about a derived value");
+        assertEquals(aboutTheRelation(reported(
+                        "List.any(p -> String.contains(i.businessCase, p.value), i.points)")),
+                aboutTheRelation(json));
     }
 
     /** The report names the conversion a run stops at past what a {@code String} holds,

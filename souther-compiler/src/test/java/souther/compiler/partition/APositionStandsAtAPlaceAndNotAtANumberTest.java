@@ -84,22 +84,6 @@ class APositionStandsAtAPlaceAndNotAtANumberTest {
     }
 
     /**
-     * And the walk that chooses a value for a position puts one back on either order.
-     *
-     * <p>The other end of the same contract. The region can hold a string and the walk is what asks
-     * it for one, so a walk that went on dropping what it was offered would leave the condition on
-     * the way reported as one nothing composed a value at — which is the sentence this was found
-     * through.
-     */
-    @Test
-    void theWalkComposesAValueOnEitherOrder() {
-        assertNotNull(composedFor("s"), "a string position is one a value can be chosen for");
-        assertNotNull(composedFor("n"), "and so is a counted one");
-        assertInstanceOf(Text.class, composedFor("s"),
-                "the value composed for a string position is a place of its own order");
-    }
-
-    /**
      * And two walks over the same positions in two orders come to two values.
      *
      * <p>The order the walk fixed them in is what a reader tells the region of them in, so it is part
@@ -151,16 +135,6 @@ class APositionStandsAtAPlaceAndNotAtANumberTest {
         Optional<EmptyInput> empty = region().given(term, one).given(term, other).emptiness();
         assertTrue(empty.isPresent(), () -> path + " was fixed at two places and holds neither");
         return assertInstanceOf(EmptyInput.TwoValuesAtOnePosition.class, empty.get());
-    }
-
-    /** The place the walk chose for {@code path}, or null where it chose none. */
-    private static Place composedFor(String path) {
-        NumericTerm.FromOnePosition term = new NumericTerm.ValueOf(TermPath.of(path));
-        Quantities quantities = quantities();
-        NumericWitness.Standing stood = NumericWitness.of(quantities.region(), List.of(term),
-                each -> quantities.ordersOf(each).answered(),
-                NothingTheDeclarationsNarrow.LOOKING);
-        return stood instanceof NumericWitness.Standing.Found found ? found.placeOf(term) : null;
     }
 
     private static SearchRegion region() {

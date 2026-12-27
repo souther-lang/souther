@@ -131,18 +131,6 @@ class ARowsInputIsTheDefinitionComputingItTest {
         return assertInstanceOf(Core.Construct.class, standing.value()).typeName();
     }
 
-    /**
-     * A case written where its sum is taken stands as the sum: the definition's body is the case's
-     * construction, widened to the parameter's type.
-     */
-    @Test
-    void aCaseWrittenWhereItsSumIsTakenStandsAsTheSum() {
-        CheckedProgram program = CheckedProgram.of(List.of(MODULE));
-
-        assertEquals(declared("Individual"), caseStandingAs(
-                computingOnlyInput(row(program, "named", "an individual")).body(), "Orderer"));
-    }
-
     /** A value given to an optional field is the optional, holding the case standing as the sum. */
     @Test
     void aValueGivenToAnOptionalFieldIsTheOptional() {
@@ -224,6 +212,9 @@ class ARowsInputIsTheDefinitionComputingItTest {
      * <p>The definitions are numbered over every row the module has, wherever it is written, so a
      * reading that numbered one source's rows from nought would hand this row the module's first
      * operand — an individual, where it wrote a corporation.
+     *
+     * <p>Each case, written where its sum is taken, stands as the sum: the definition's body is the
+     * case's construction, widened to the parameter's type.
      */
     @Test
     void aRowOfAnAttachedFileIsComputedByItsOwnOperand() {

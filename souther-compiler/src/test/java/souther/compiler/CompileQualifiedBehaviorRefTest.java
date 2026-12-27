@@ -50,19 +50,6 @@ class CompileQualifiedBehaviorRefTest {
             """;
 
     @Test
-    void aStageMayNameItsBehaviorThroughItsModule() {
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(UP, """
-                module d exposing ( Out, flow : Out )
-                data Out = { n: Int }
-                behavior plus : (m: up.Mid) -> Out constructs Out
-                let plus (m) = Out { n = m.n + 1 }
-                behavior flow = up.twice >-> plus
-                """));
-
-        assertTrue(classes.containsKey(Emitted.impl("d", "flow")), classes.keySet().toString());
-    }
-
-    @Test
     void anAliasCarriesAStageToo() {
         Compiler.compileModules(List.of(UP, """
                 module d exposing ( Out, flow : Out )

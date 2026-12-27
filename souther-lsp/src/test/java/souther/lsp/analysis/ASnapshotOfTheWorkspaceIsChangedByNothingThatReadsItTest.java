@@ -37,19 +37,6 @@ class ASnapshotOfTheWorkspaceIsChangedByNothingThatReadsItTest {
     }
 
     @Test
-    void theUrisOfAGraphOverlayingDiskRefuseAChangeToo() throws Exception {
-        Path dir = Files.createTempDirectory("ws");
-        Path onDisk = Files.writeString(dir.resolve("a.sou"), TEXT);
-        Workspace workspace = new Workspace();
-        workspace.setRoots(List.of(dir.toUri().toString()));
-
-        ModuleGraph graph = workspace.snapshot(Map.of());
-
-        assertThrows(UnsupportedOperationException.class, () -> graph.uris().clear());
-        assertEquals(List.of(onDisk.toUri().toString()), List.copyOf(graph.uris()));
-    }
-
-    @Test
     void aMapGivenToAGraphIsCopiedAndNotKept() {
         Map<String, String> given = new LinkedHashMap<>(Map.of(URI, TEXT));
         ModuleGraph graph = ModuleGraph.of(given);

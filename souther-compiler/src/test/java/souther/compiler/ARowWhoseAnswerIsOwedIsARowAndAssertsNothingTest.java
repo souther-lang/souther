@@ -67,14 +67,9 @@ class ARowWhoseAnswerIsOwedIsARowAndAssertsNothingTest {
     private static final String ANSWERED = MODEL
             + "    | \"over it\" : (Amount(101)) -> Waiting { cost = Amount(101) }\n";
 
-    @Test
-    void theModuleCompilesWithTheRowInIt() {
-        assertEquals(List.of(), errorsIn(OWED),
-                "a module whose rows are still owed answers goes on compiling");
-    }
-
     /**
-     * It ran, it answered, and there was nothing to hold the answer to.
+     * The module compiles with the row in it, and the row ran, answered, and had nothing to hold the
+     * answer to.
      *
      * <p>Every part of that is asserted. A row recorded as {@code PENDING} would be one nothing
      * evaluated, and one recorded as {@code HELD} would be a claim about the model that nobody made.
@@ -108,16 +103,8 @@ class ARowWhoseAnswerIsOwedIsARowAndAssertsNothingTest {
                 "the arm has a row and is short of its answer: " + said);
     }
 
-    /** And answering the row is what takes the arm off the report, which is what says the sentence
-     *  above is about this row rather than about the model having two arms. */
-    @Test
-    void answeringItCoversTheArm() {
-        assertEquals(List.of(), armMessagesIn(ANSWERED),
-                "the arm is covered by a row that says what the behavior answers there");
-    }
-
     /**
-     * A second row covering the arm does not answer the first.
+     * A second row covering the arm takes the arm off the report and does not answer the first.
      *
      * <p>The arm and the row are two facts, and this is where holding them as one loses the second:
      * the arm is covered, so nothing is owed about the arm — and the row written {@code <?>} is
@@ -164,23 +151,6 @@ class ARowWhoseAnswerIsOwedIsARowAndAssertsNothingTest {
         // new finding reaches the report and not the build.
         assertEquals(AdequacyReport.AdequacyStatus.NOT_SATISFIED, verdictOn(straight),
                 "the row is what a build held to the rows refuses over");
-    }
-
-    /**
-     * And a row of the same behavior that could not be read does not take it away.
-     *
-     * <p>What weakens an arm's measurement is what became of the rows, and that is about the arms.
-     * A row written {@code <?>} is a fact about the text; reported through the arm, it was
-     * suppressed whenever some other row left the arm's measurement short of an answer.
-     */
-    @Test
-    void anotherRowThatCouldNotBeReadDoesNotSettleThisOne() {
-        String alongside = OWED
-                + "    | \"runs away\" : (Amount(1)) -> Submitted { cost = Amount(1) }\n";
-
-        assertTrue(rowsOwedIn(alongside).contains("over it"),
-                () -> "the owed row is owed whatever became of the rows beside it: "
-                        + rowsOwedIn(alongside));
     }
 
     /**

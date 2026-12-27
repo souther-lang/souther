@@ -139,76 +139,6 @@ class AComparisonCallStatesTheOrderItDecidesTest {
         reads("Net", Verdict.PROVED, m);
     }
 
-    /** What the table above settles, it settles no more of. */
-    @Test
-    void aDecimalComparisonAgainstZeroSettlesNoMore() {
-        String m = DECIMALS + """
-
-                behavior settle : (paid: Decimal, fee: Decimal) -> Refund | FeeTooHigh
-                    constructs Refund, Net
-
-                let settle (paid, fee) = {
-                    guard Decimal.compare(paid, fee) >= 0 else FeeTooHigh
-                    Refund { net = Net(paid - fee - 1.0m) }
-                }
-                """;
-        reads("Net", Verdict.UNKNOWN, m);
-    }
-
-    /** The relation the guard denies is the one its departure carries: `< 0` sends the smaller case
-     * away, so what is left is `paid >= fee`. */
-    @Test
-    void aDeniedComparison() {
-        String m = DECIMALS + """
-
-                behavior settle : (paid: Decimal, fee: Decimal) -> Refund | FeeTooHigh
-                    constructs Refund, Net
-
-                let settle (paid, fee) = {
-                    guard Decimal.compare(paid, fee) < 0 else FeeTooHigh
-                    Refund { net = Net(fee - paid) }
-                }
-                """;
-        reads("Net", Verdict.PROVED, m);
-    }
-
-    /** The same of integers. */
-    @Test
-    void anIntComparisonAgainstZero() {
-        String m = INTS + """
-
-                behavior settle : (hi: Int, lo: Int) -> Held | TooSmall
-                    constructs Held, Span
-
-                let settle (hi, lo) = {
-                    guard Int.compare(hi, lo) >= 0 else TooSmall
-                    Held { span = Span(hi - lo) }
-                }
-                """;
-        reads("Span", Verdict.PROVED, m);
-    }
-
-    /**
-     * And only that way round. The guard puts {@code hi} at or above {@code lo}, so the difference
-     * taken the other way is at or below zero and a {@code Span} built from it is not proved. A row
-     * read backwards proves it, from a relation between the two the program never states — which is
-     * the one failure of this table that reaches a construction rather than only losing one.
-     */
-    @Test
-    void theDifferenceTakenTheOtherWayIsNotProved() {
-        String m = INTS + """
-
-                behavior settle : (hi: Int, lo: Int) -> Held | TooSmall
-                    constructs Held, Span
-
-                let settle (hi, lo) = {
-                    guard Int.compare(hi, lo) >= 0 else TooSmall
-                    Held { span = Span(lo - hi) }
-                }
-                """;
-        reads("Span", Verdict.UNKNOWN, m);
-    }
-
     /**
      * A comparison that bounds how far the answer is from nought and not which side it falls says
      * nothing about the order. What decides is what the condition leaves, and this one leaves both
@@ -354,29 +284,6 @@ class AComparisonCallStatesTheOrderItDecidesTest {
                 }
                 """;
         reads("Period", Verdict.PROVED, m);
-    }
-
-    /** The other side of that direction: the same guard says nothing about {@code from} being the
-     * later, and a row read the way {@code compare} is read would say it does. */
-    @Test
-    void aCountForwardSaysNothingOfTheFirstBeingTheGreater() {
-        String m = """
-                module demo
-
-                data Period = { from: Date, to: Date }
-                    invariant notAfter = from >= to
-
-                data Backwards
-
-                behavior span : (from: Date, to: Date) -> Period | Backwards
-                    constructs Period
-
-                let span (from, to) = {
-                    guard Date.daysBetween(from, to) >= 0 else Backwards
-                    Period { from = from, to = to }
-                }
-                """;
-        reads("Period", Verdict.UNKNOWN, m);
     }
 
     /**

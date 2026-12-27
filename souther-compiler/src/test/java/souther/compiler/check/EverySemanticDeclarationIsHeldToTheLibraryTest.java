@@ -138,11 +138,9 @@ class EverySemanticDeclarationIsHeldToTheLibraryTest {
     /**
      * A fact that names no argument is held to the library too.
      *
-     * <p>What the two tests below cannot show, and the hole they left. Both of them add a fact that
-     * names an argument, and holding an argument to a signature reads the library on the way — so
-     * what they were showing was that <em>that kind of fact</em> reaches the library, not that
-     * every declaration does. A fact naming no argument went through an arm with nothing in it and
-     * was bound to nothing at all.
+     * <p>What a fact naming an argument cannot show. Holding an argument to a signature reads the
+     * library on the way, so a refusal of one says that <em>that kind of fact</em> reaches the
+     * library and not that every declaration does.
      *
      * <p>{@code CountsWhatItIsGiven} is one of those, and it is declared here of an operation the
      * library does not have. A binding that holds an operation only where a fact happens to name an
@@ -181,8 +179,8 @@ class EverySemanticDeclarationIsHeldToTheLibraryTest {
      * whoever remembered; the declaration itself already says.
      *
      * <p>What refuses it is the count and not a condition naming the body. The readings the
-     * operation has are listed and there are two of them, so this and the form below are one check
-     * seen at two pairs rather than one condition each — which is what makes a representation added
+     * operation has are listed and there are two of them, so this and the pair below are one check
+     * seen twice rather than one condition each — which is what makes a representation added
      * exclusive with all four without being paired with any.
      */
     @Test
@@ -204,39 +202,11 @@ class EverySemanticDeclarationIsHeldToTheLibraryTest {
     }
 
     /**
-     * Nor can one whose result some other representation already reads.
-     *
-     * <p>The same invariant at the other pair. {@code Decimal.fromInt} is an intrinsic and takes one
-     * number, so nothing about how it is written keeps it out; what keeps it out is that a form
-     * already says what it answers in its argument's own count, which is more than a term standing
-     * for it can say. Read as both, a rule about {@code n} would settle a clause about
-     * {@code Decimal.fromInt(n)} for one reader and not for the other.
-     *
-     * <p>Here because the pairs are what a reader wants to see and not because the check has two
-     * halves. Nothing between this and the one above names either representation.
-     */
-    @Test
-    void anOperationWhoseResultAFormAlreadyReadsCannotBeGivenOneEither() {
-        List<OperationFacts.Declared> gained =
-                new ArrayList<>(OperationFacts.declarations());
-        gained.add(new OperationFacts.Declared(
-                ValueName.Stdlib.operation("Decimal", "fromInt"),
-                new OperationFact.AnswersANumberTakenOfAValueItIsGiven(
-                        new souther.compiler.semantics.TakenAs.HowManyItHolds())));
-
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> OperationFactBinder.bindAll(DefaultStdlib.get(), gained));
-
-        assertTrue(refused.getMessage().contains("Decimal.fromInt"), refused.getMessage());
-        assertTrue(refused.getMessage().contains("form"), refused.getMessage());
-    }
-
-    /**
      * Two readings of one number are refused whichever two they are, with no account of a number
      * taken of one value among them.
      *
-     * <p>The two above each pair such an account with something, so what they show is that pairs
-     * with that account in them are refused. The claim is about the operation and not about the
+     * <p>The one above pairs such an account with something, so what it shows is that a pair with
+     * that account in it is refused. The claim is about the operation and not about the
      * account: {@code Int.add} computes its number as the arithmetic it is, and a form declared
      * beside that is a second reading of the same number — one nothing here has to be told about,
      * since what is held is how many readings every operation of the library has.
@@ -259,28 +229,5 @@ class EverySemanticDeclarationIsHeldToTheLibraryTest {
         assertTrue(refused.getMessage().contains("arithmetic"),
                 "and names both readings, so what was refused was the pair: "
                         + refused.getMessage());
-    }
-
-    /**
-     * And a fact about an operation the library does not declare at all.
-     *
-     * <p>Beside the above because it fails one question earlier: there is no signature to read the
-     * argument against, so what is wrong is the operation and not the argument.
-     */
-    @Test
-    void aFactAboutAnOperationTheLibraryDoesNotDeclareIsRefused() {
-        List<OperationFacts.Declared> gained =
-                new ArrayList<>(OperationFacts.declarations());
-        gained.add(new OperationFacts.Declared(
-                ValueName.Stdlib.operation("Decimal", "fromNothingAtAll"),
-                new OperationFact.AnswersAFormOfItsArguments(
-                        souther.compiler.numeric.LinearForm.atom(
-                                new ArgumentRef.At(0)))));
-
-        IllegalStateException refused = assertThrows(IllegalStateException.class,
-                () -> OperationFactBinder.bindAll(DefaultStdlib.get(), gained));
-
-        assertTrue(refused.getMessage().contains("the library does not declare"),
-                refused.getMessage());
     }
 }

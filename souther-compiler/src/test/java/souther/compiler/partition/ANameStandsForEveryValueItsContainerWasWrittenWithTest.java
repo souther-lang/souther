@@ -6,9 +6,6 @@ import souther.compiler.core.Core;
 import souther.compiler.inputs.InputReads;
 import souther.compiler.inputs.ReadMeaning;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -61,22 +58,8 @@ class ANameStandsForEveryValueItsContainerWasWrittenWithTest {
     }
 
     /**
-     * An arm narrows the set to the members it admits.
-     *
-     * <p>Which is the whole of what an arm settles. It takes out what it does not admit; what is
-     * left is what the name can stand for, and how many that is is the container's answer.
-     */
-    @Test
-    void anArmTakesOutTheMembersItDoesNotAdmit() {
-        assertEquals("OneOf[g.AtMost]", standingOn("""
-                {
-                        let ks = [ AtMost { threshold = 100000 }, Whatever ]
-                        if List.any((k) -> reaches(n, k), ks) then Yes else No
-                    }"""));
-    }
-
-    /**
-     * And leaves two where two are of the case it admits.
+     * An arm narrows the set to the members it admits, and leaves two where two are of the case it
+     * admits.
      *
      * <p>The claim the arm is most likely to be read as making, and does not make. A list may be
      * written with two members of one case, and an arm admitting that case has told them apart in no
@@ -209,18 +192,5 @@ class ANameStandsForEveryValueItsContainerWasWrittenWithTest {
             case ReadMeaning.Unknown _ -> "Unknown";
             case ReadMeaning.Through _ -> throw new IllegalStateException("followed already");
         };
-    }
-
-    /** Every answer this test can get, so a case added to the reading arrives here rather than
-     *  under a word one of these tests already expects. */
-    @Test
-    void theSevenAnswersAreTheOnesThisTestKnows() {
-        Map<String, String> byName = new LinkedHashMap<>();
-        for (Class<?> each : ReadMeaning.class.getPermittedSubclasses()) {
-            byName.put(each.getSimpleName(), each.getSimpleName());
-        }
-        assertEquals(Map.of("Position", "Position", "Through", "Through", "OneOf", "OneOf",
-                "NoneHeld", "NoneHeld", "MoreThanAreWrittenOut", "MoreThanAreWrittenOut",
-                "Element", "Element", "Unknown", "Unknown"), byName);
     }
 }

@@ -24,9 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * positions are of, and that what it comes to is worked out from what each of the positions is left
  * rather than from the rule alone.
  *
- * <p>Each refusal is written beside the nearest model that does have a value. A reading that held
- * the positions apart and left them nothing would refuse both, and what is asserted would be that
- * something was refused rather than that the denial was read.
+ * <p>That a denial refuses nothing where the values are enough is asked here of a denial on its own,
+ * and of what the denials between more positions come to in
+ * {@link WhatDenialsComeToDoesNotTurnOnHowTheyWereWrittenTest}. A reading that held the positions
+ * apart and left them nothing would refuse those too.
  */
 class ADenialBetweenTwoPositionsIsHeldBesideTheProductTest {
 
@@ -90,16 +91,6 @@ class ADenialBetweenTwoPositionsIsHeldBesideTheProductTest {
         assertEquals("`p`, `r`", named(source));
     }
 
-    /** And the same rules leaving them different values are admitted, so what refuses is the pair
-     *  of facts and not the denial. */
-    @Test
-    void andTheSameDenialOverRulesThatLeaveRoomIsAdmitted() {
-        admits(STAGE + """
-                data Pair = { p: Stage, r: Stage }
-                    invariant ok = p /= r && p == Ready && r == Done
-                """);
-    }
-
     /** A denial nothing else narrows leaves both positions everything and refuses nothing. */
     @Test
     void aDenialOnItsOwnRefusesNothing() {
@@ -109,19 +100,9 @@ class ADenialBetweenTwoPositionsIsHeldBesideTheProductTest {
                 """);
     }
 
-    /** A string is a carrier the numbers do not hold, and is read the same way. */
-    @Test
-    void twoStringPositionsHeldApartAreReadTheSameWay() {
-        refuses("""
-                module demo
-
-                data Pair = { p: String, r: String }
-                    invariant no = p /= r && p == "A" && r == "A"
-                """);
-    }
-
     /**
-     * And where one of them is left its one value by its ends rather than by a written value.
+     * A string is a carrier the numbers do not hold, and is read the same way — also where one of
+     * the two is left its one value by its ends rather than by a written value.
      *
      * <p>What a denial comes to is settled against what each position is left, which is its values
      * met with where its order stops. Read against the values alone, {@code r} would come back
@@ -178,23 +159,6 @@ class ADenialBetweenTwoPositionsIsHeldBesideTheProductTest {
         refuses(STAGE + """
                 data Trio = { p: Stage, q: Stage, r: Stage }
                     invariant no = p /= q && q /= r && r /= p
-                """);
-    }
-
-    /**
-     * And a chain of the same length is not, which is what tells the counting rule from the parts
-     * the relation falls into.
-     *
-     * <p>{@code p /= q && q /= r} relates all three and states nothing of {@code p} and {@code r},
-     * so two values are enough: {@code p} and {@code r} may be {@code Ready} with {@code q}
-     * {@code Done}. A reading that counted the blocks a relation reaches rather than the blocks all
-     * stated to differ would refuse this, and no rule of the model says so.
-     */
-    @Test
-    void andAChainOfThreeOverTwoValuesStands() {
-        admits(STAGE + """
-                data Trio = { p: Stage, q: Stage, r: Stage }
-                    invariant ok = p /= q && q /= r
                 """);
     }
 

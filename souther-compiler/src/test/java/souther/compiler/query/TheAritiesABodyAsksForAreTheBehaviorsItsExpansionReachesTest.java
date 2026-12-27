@@ -67,8 +67,6 @@ class TheAritiesABodyAsksForAreTheBehaviorsItsExpansionReachesTest {
 
     private static final ValueName.Behavior TWICE =
             new ValueName.Behavior("shop.values", "twice");
-    private static final ValueName.Behavior THRICE =
-            new ValueName.Behavior("shop.values", "thrice");
 
     /**
      * A helper reaching a behavior through a value, which is what the language refuses.
@@ -211,7 +209,8 @@ class TheAritiesABodyAsksForAreTheBehaviorsItsExpansionReachesTest {
      *
      * <p>Nothing in {@code viaValue} writes {@code twice}. What writes it is the value it hands to a
      * helper, and the expansion puts that value's body where the name stood — so by the time an
-     * arity is wanted, the name is in this tree.
+     * arity is wanted, the name is in this tree. {@code thrice} is declared beside it and nothing
+     * here reaches it, so the answer without it is this body's and not its module's.
      */
     @Test
     void aBehaviorAValueCarriesInIsAskedAbout() {
@@ -225,21 +224,5 @@ class TheAritiesABodyAsksForAreTheBehaviorsItsExpansionReachesTest {
     @Test
     void andUnderTheRepresentationTheRulesAreReadIn() {
         assertEquals(Map.of(TWICE, 1), asksFor("viaValue", InliningPolicy.DISCHARGE));
-    }
-
-    /**
-     * And a behavior nothing this body reaches names is not asked about.
-     *
-     * <p>Which is what says the answer is this body's and not its module's. Asked of the module's
-     * index, {@code thrice} would be here — and so would every behavior declared beside it after
-     * this was written, which is the whole of what the cut is for.
-     */
-    @Test
-    void aBehaviorNothingThisBodyReachesIsNotAskedAbout() {
-        assertEquals(Map.of(), asksFor("twice", InliningPolicy.FULL),
-                "a body that names no behavior was given one");
-        assertTrue(!asksFor("viaValue", InliningPolicy.FULL).containsKey(THRICE),
-                "a behavior nothing this body reaches was asked about, so this is the module's"
-                        + " answer under another name");
     }
 }

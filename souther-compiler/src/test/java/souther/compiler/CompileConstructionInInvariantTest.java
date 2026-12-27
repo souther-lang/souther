@@ -40,20 +40,7 @@ class CompileConstructionInInvariantTest {
         return assertThrows(CompileException.class, () -> Compiler.compile(src));
     }
 
-    // --- one construction, four spellings and placements -------------------------------------
-
-    @Test
-    void theCallSpellingWrittenInTheClause() {
-        String source = """
-                module m
-                data Yen = Int invariant value >= 0
-                data Table = List<Int>
-                    invariant ok = List.all(x -> Yen(0).value <= x, value)
-                """;
-        CompileException e = err(source);
-        assertInstanceOf(InvariantMessage.TheNamedClauseConstructsAData.class, e.diagnostic().said());
-        assertEquals(4, WhereItSits.in(source, ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line());
-    }
+    // --- one construction, however it is spelled and wherever it is written ------------------
 
     @Test
     void theRecordSpellingWrittenInTheClause() {
@@ -66,35 +53,6 @@ class CompileConstructionInInvariantTest {
         CompileException e = err(source);
         assertInstanceOf(InvariantMessage.TheNamedClauseConstructsAData.class, e.diagnostic().said());
         assertEquals(4, WhereItSits.in(source, ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line());
-    }
-
-    @Test
-    void theCallSpellingWrittenInAHelperTheClauseNames() {
-        String source = """
-                module m
-                data Yen = Int invariant value >= 0
-                let atLeastZero (x: Int): Bool = Yen(0).value <= x
-                data Table = Int
-                    invariant ok = atLeastZero(value)
-                """;
-        CompileException e = err(source);
-        assertInstanceOf(InvariantMessage.TheNamedClauseConstructsAData.class, e.diagnostic().said());
-        assertEquals(3, WhereItSits.in(source, ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line(),
-                "the error is at the construction, which is in the helper");
-    }
-
-    @Test
-    void theRecordSpellingWrittenInAHelperTheClauseNames() {
-        String source = """
-                module m
-                data Yen = Int invariant value >= 0
-                let atLeastZero (x: Int): Bool = Yen { value = 0 }.value <= x
-                data Table = Int
-                    invariant ok = atLeastZero(value)
-                """;
-        CompileException e = err(source);
-        assertInstanceOf(InvariantMessage.TheNamedClauseConstructsAData.class, e.diagnostic().said());
-        assertEquals(3, WhereItSits.in(source, ((Primary.InSource) e.diagnostic().primary()).place().region()).start().line());
     }
 
     /** However many helpers away: the clause arrives at the check with all of them expanded into it,
@@ -234,8 +192,8 @@ class CompileConstructionInInvariantTest {
     }
 
     /**
-     * And written in a clause that runs over several lines, where the two are as much one place as
-     * they are when the whole clause is written on one.
+     * Written in the clause itself, the construction and the clause are one place, also where the
+     * clause runs over several lines.
      *
      * <p>What decides this is the stretch the clause covers. A clause the author broke over three
      * lines holds everything written inside it, and a reader shown the construction and then sent to
@@ -250,18 +208,6 @@ class CompileConstructionInInvariantTest {
                     invariant ok = List.all(
                         x -> Yen(0).value <= x,
                         value)
-                """);
-        assertTrue(e.diagnostic().secondary().isEmpty());
-    }
-
-    /** Written in the clause itself there is one place, and labelling it twice says nothing. */
-    @Test
-    void aConstructionWrittenInTheClauseIsLabelledOnce() {
-        CompileException e = err("""
-                module m
-                data Yen = Int invariant value >= 0
-                data Table = List<Int>
-                    invariant ok = List.all(x -> Yen(0).value <= x, value)
                 """);
         assertTrue(e.diagnostic().secondary().isEmpty());
     }

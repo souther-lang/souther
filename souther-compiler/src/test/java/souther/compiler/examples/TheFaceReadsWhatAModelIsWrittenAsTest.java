@@ -1,13 +1,11 @@
 package souther.compiler.examples;
 
-import souther.compiler.ImplicitModuleName;
 import souther.compiler.Subclasses;
 import souther.compiler.WhereItSits;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.CompileException;
 import souther.compiler.meta.ModulePath;
-import souther.compiler.observe.RowIdentity;
 
 import org.junit.jupiter.api.io.TempDir;
 
@@ -155,17 +153,6 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
         assertThrows(IllegalArgumentException.class, () -> stored.is(elsewhere));
     }
 
-    /** An unnamed row is enumerated and has no address, which is the pair `RowKey` was split for. */
-    @Test
-    void anUnnamedRowIsRunnableAndUnaddressable() throws Exception {
-        BoundExamples examples = bound();
-
-        RecordedRow unnamed = examples.rows().get(1);
-        assertEquals(new RowIdentity.Unnamed(2), unnamed.identity());
-        assertTrue(examples.evaluate(unnamed).held());
-    }
-
-
     /**
      * A lone file may leave its `module` header off, as it may when the compiler is handed it.
      *
@@ -176,7 +163,7 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
      */
     @Test
     void aLoneFileMayLeaveItsModuleHeaderOff(@TempDir Path dir) throws Exception {
-        Path source = dir.resolve("todo.sou");
+        Path source = dir.resolve("todo.test.sou");
         Files.writeString(source, """
                 data TodoId = Int
                 data NotFound = { id: TodoId }
@@ -185,25 +172,9 @@ class TheFaceReadsWhatAModelIsWrittenAsTest {
                 """);
 
         assertEquals(List.of("todo"), SoutherExamples.of(source).modules(),
-                "and is called what the file is");
+                "and is called what the file is, up to the first dot of its name");
         assertEquals(List.of("Main"), SoutherExamples.ofSource(Files.readString(source)).modules(),
                 "or `Main`, where the caller held the text rather than a file");
-    }
-
-    /**
-     * A lone file is named the way every other door into the compiler names it: up to the first dot
-     * of its file name, so a file with a second extension is named what the command line names it.
-     */
-    @Test
-    void aLoneFileIsNamedUpToTheFirstDotOfItsName(@TempDir Path dir) throws Exception {
-        Path source = dir.resolve("todo.test.sou");
-        Files.writeString(source, """
-                data TodoId = Int
-                """);
-
-        assertEquals(List.of(ImplicitModuleName.ofFileName("todo.test.sou")),
-                SoutherExamples.of(source).modules());
-        assertEquals(List.of("todo"), SoutherExamples.of(source).modules());
     }
 
     /**

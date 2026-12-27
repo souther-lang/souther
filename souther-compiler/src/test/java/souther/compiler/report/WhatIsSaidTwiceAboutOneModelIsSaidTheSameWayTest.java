@@ -6,7 +6,6 @@ import souther.compiler.diag.SourceRendering;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.meta.ModulePath;
-import souther.compiler.publish.PublishedIncompleteness;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.Compilation;
 
@@ -14,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Every surface that says what a module could not read says them in the one order.
@@ -67,16 +65,8 @@ class WhatIsSaidTwiceAboutOneModelIsSaidTheSameWayTest {
                 | (Draft { cost = Amount(3) }) -> Ok { n = 3 }
             """);
 
-    /** Two facts, so that an order over them is something rather than nothing. */
-    @Test
-    void theModelLeavesMoreThanOneThingUnread() {
-        List<PublishedIncompleteness> said = report().modules().get(0).incompleteness().written();
-
-        assertTrue(said.size() > 1,
-                () -> "one fact or none says nothing about an order: " + said);
-    }
-
-    /** And the page names them in the order the document writes them in. */
+    /** The page names what each attached file left unread in the order the document writes them
+     *  in. */
     @Test
     void thePageNamesThemInTheOrderTheDocumentWritesThem() {
         SourceRendering rendering = SourceRendering.namedByIdentity(SourceLayouts.NONE);

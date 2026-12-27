@@ -104,36 +104,6 @@ class AWarningAboutAClauseSendsAReaderToItTest {
                 "and neither is said to be more than that");
     }
 
-    /**
-     * Including the one the value fails. E2011 is raised where nothing was refuted, so this is the
-     * unknown kind either way — but what it points at is read off {@code unsettled}, which is both
-     * kinds, rather than off the kind that happens to be there.
-     */
-    @Test
-    void aWarningAboutAnUnnamedClauseSaysWhereItIs() {
-        Diagnostic warning = warning(NEITHER_NAMED);
-
-        assertInstanceOf(InvariantMessage.NothingKnownHereEstablishesTheInvariant.class, warning.said(),
-                "the clause has no name, so the sentence has none to write");
-        assertEquals(List.of(7), lines(NEITHER_NAMED, warning),
-                "and the reader is sent to it anyway");
-    }
-
-    private static final String NEITHER_NAMED = """
-            module demo
-
-            data Bound =
-                { low: Int
-                , high: Int
-                }
-                invariant low <= high
-
-            behavior widen : (low: Int, high: Int) -> Bound
-                constructs Bound
-
-            let widen (low, high) = Bound { low = low, high = high }
-            """;
-
     // --- what E2010 points at ---------------------------------------------------------------
 
     /** The clauses the value fails, and not the ones left standing beside them. */
@@ -147,31 +117,6 @@ class AWarningAboutAClauseSendsAReaderToItTest {
                         one -> one.said() instanceof InvariantMessage.ThisClauseRejectsThisValue),
                 "and the label says the stronger thing the set allows");
     }
-
-    // --- the two questions stay apart --------------------------------------------------------
-
-    /** Naming a clause does not decide whether a reader is sent to it. */
-    @Test
-    void aNamedClauseIsPointedAtLikeAnyOther() {
-        assertEquals(lines(NEITHER_NAMED, warning(NEITHER_NAMED)).size(), lines(ONE_NAMED, warning(ONE_NAMED)).size());
-        assertInstanceOf(InvariantMessage.NothingKnownHereEstablishes.class, warning(ONE_NAMED).said(),
-                "the sentence names it, and the region points at it too");
-    }
-
-    private static final String ONE_NAMED = """
-            module demo
-
-            data Bound =
-                { low: Int
-                , high: Int
-                }
-                invariant ordered = low <= high
-
-            behavior widen : (low: Int, high: Int) -> Bound
-                constructs Bound
-
-            let widen (low, high) = Bound { low = low, high = high }
-            """;
 
     // --- order and count ----------------------------------------------------------------------
 

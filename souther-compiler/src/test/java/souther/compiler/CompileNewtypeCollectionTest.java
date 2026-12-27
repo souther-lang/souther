@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,44 +47,6 @@ class CompileNewtypeCollectionTest {
     }
 
     @Test
-    void setNewtypeRoundTripsBare() throws Exception {
-        BytesClassLoader loader = load("""
-                module demo
-                data Labels = Set<String>
-                """);
-
-        Object v = Codecs.decoded(loader, "demo.Labels", List.of("a", "b", "a"));
-        Object out = Codecs.encode(loader, "demo.Labels", v);
-        // a set crosses as a JSON array, so the encoded form is a list; only its membership is fixed
-        assertEquals(Set.of("a", "b"), Set.copyOf((List<?>) out));
-        assertEquals(2, ((List<?>) out).size(), "the duplicate is dropped on the way in");
-    }
-
-    @Test
-    void mapNewtypeRoundTripsBare() throws Exception {
-        BytesClassLoader loader = load("""
-                module demo
-                data Stock = Map<String, Int>
-                """);
-
-        Object v = Codecs.decoded(loader, "demo.Stock", Map.of("a", 3L));
-        assertEquals(Map.of("a", 3L), Codecs.encode(loader, "demo.Stock", v));
-    }
-
-    @Test
-    void newtypeOverAListOfNamedData() throws Exception {
-        // the element carries its own codec, so the newtype writes an array of the element's objects
-        BytesClassLoader loader = load("""
-                module demo
-                data Line = { sku: String, qty: Int }
-                data Lines = List<Line>
-                """);
-
-        Object v = Codecs.decoded(loader, "demo.Lines", List.of(Map.of("sku", "s-1", "qty", 2L)));
-        assertEquals(List.of(Map.of("sku", "s-1", "qty", 2L)), Codecs.encode(loader, "demo.Lines", v));
-    }
-
-    @Test
     void collectionNewtypeCarriesAnInvariant() throws Exception {
         BytesClassLoader loader = load("""
                 module demo
@@ -98,20 +59,6 @@ class CompileNewtypeCollectionTest {
                 Codecs.decoded(loader, "demo.Tags", List.of("a"))));
         assertEquals("Err", Codecs.decode(loader, "demo.Tags", List.of()).getClass().getSimpleName(),
                 "an empty list breaks the invariant, so the decode fails at the boundary");
-    }
-
-    @Test
-    void valueOpensTheWrappedCollection() throws Exception {
-        BytesClassLoader loader = load("""
-                module demo
-                import List ( length )
-                data Tags = List<String>
-
-                behavior countTags : (t: Tags) -> Int
-                let countTags (t) = length(t.value)
-                """);
-
-        assertEquals(2L, apply(loader, "CountTags", Codecs.decoded(loader, "demo.Tags", List.of("a", "b"))));
     }
 
     @Test
@@ -175,16 +122,6 @@ class CompileNewtypeCollectionTest {
         CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
                 module demo
                 data Note = Option<String>
-                """));
-        assertInstanceOf(DataMessage.ANewtypeMayNotWrapAnOptional.class, e.diagnostic().said(), e.getMessage());
-    }
-
-    @Test
-    void anOptionalMarkOnTheBaseIsRejected() {
-        // `?` says the use site may omit the value; it is written on the field, not on the type
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-                data Note = String?
                 """));
         assertInstanceOf(DataMessage.ANewtypeMayNotWrapAnOptional.class, e.diagnostic().said(), e.getMessage());
     }

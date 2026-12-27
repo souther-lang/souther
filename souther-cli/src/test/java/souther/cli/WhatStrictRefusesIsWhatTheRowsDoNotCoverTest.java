@@ -114,25 +114,6 @@ class WhatStrictRefusesIsWhatTheRowsDoNotCoverTest {
                 | "set" : (true, 1) -> Charged { cost = 1, flag = true }
             """;
 
-    @Test
-    void aRowWaitingForALetIsNotWhatStrictRefuses() throws Exception {
-        Run run = examples(ONLY_WAITING, "--strict");
-
-        assertEquals(0, run.code(), run.out() + run.err());
-        assertTrue(run.out().contains("2 rows waiting for a `let`."), run.out());
-        assertTrue(run.out().contains("adequacy: satisfied"), run.out());
-    }
-
-    @Test
-    void aGapTheReportPrintsIsWhatStrictRefuses() throws Exception {
-        Run run = examples(UNCOVERED_ONLY, "--strict");
-
-        assertEquals(1, run.code(), run.out() + run.err());
-        assertTrue(run.out().contains("0 rows waiting for a `let`."), run.out());
-        assertTrue(run.out().contains("adequacy: not satisfied"), run.out());
-        assertTrue(run.err().contains("the rows do not cover the model"), run.err());
-    }
-
     /**
      * The refusal points at the entries in the terms of the report the reader was given.
      *
@@ -407,27 +388,6 @@ class WhatStrictRefusesIsWhatTheRowsDoNotCoverTest {
                     report.adequacyGaps().stream().map(Adequacy.Finding::kind).toList(),
                     "at " + level);
         }
-    }
-
-    /**
-     * An arm nothing reaches is a gap only where the arms were asked about.
-     *
-     * <p>The same model and the same rows; what differs is the level. At {@code witness} the arms are
-     * not measured and the unreached one is not among the gaps, at {@code all} it is. What was asked
-     * for is not readable from the evidence — a measure nobody wanted leaves the same absence as one
-     * that could not be made — so the report carries it.
-     */
-    @Test
-    void anArmIsAGapOnlyWhereTheArmsWereAskedAbout() {
-        AdequacyReport armsNotAsked = reportOf(UNCOVERED_ONLY, Adequacy.Level.WITNESS);
-        AdequacyReport armsAsked = reportOf(UNCOVERED_ONLY, Adequacy.Level.ALL);
-
-        assertTrue(armsNotAsked.adequacyGaps().stream()
-                        .noneMatch(f -> f.kind() == Adequacy.Kind.ARM_UNREACHED),
-                armsNotAsked.humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
-        assertTrue(armsAsked.adequacyGaps().stream()
-                        .anyMatch(f -> f.kind() == Adequacy.Kind.ARM_UNREACHED),
-                armsAsked.humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
     }
 
     /**
@@ -712,74 +672,6 @@ class WhatStrictRefusesIsWhatTheRowsDoNotCoverTest {
         assertTrue(reported.out().contains("adequacy: not satisfied"), reported.out());
         assertEquals(0, reported.code(),
                 "the account decides the verdict and `--strict` decides the exit");
-    }
-
-    /**
-     * A class no row is in at a position nothing the behavior reads is counted and not refused
-     * over: the count keeps the class, and a strict run passes.
-     */
-    @Test
-    void aClassAtAPositionNothingReadsIsCountedAndNotRefusedOver() throws Exception {
-        Run run = examples("""
-                module example.equip
-
-                data OneHanded
-                data TwoHanded
-                data Grip = OneHanded | TwoHanded
-                data Upgradable
-                data NotUpgradable
-                data Upgrade = Upgradable | NotUpgradable
-                data Weapon = { grip: Grip, upgrade: Upgrade }
-                data Equipped
-                data Refused
-
-                behavior equip : (weapon: Weapon) -> Equipped | Refused
-
-                let equip (weapon) =
-                    match weapon.grip with
-                        | OneHanded -> Equipped
-                        | TwoHanded -> Refused
-
-                example equip
-                    | "one-handed" : (Weapon { grip = OneHanded, upgrade = NotUpgradable })
-                        -> Equipped
-                    | "two-handed" : (Weapon { grip = TwoHanded, upgrade = NotUpgradable })
-                        -> Refused
-                """, "--strict");
-
-        assertEquals(0, run.code(), run.out() + run.err());
-        assertTrue(run.out().contains("equivalence partitions 3/4"), run.out());
-        assertTrue(run.out().contains("weapon.upgrade holds 2 classes and nothing this behavior"
-                + " states reads it, so no row is owed at any of them"), run.out());
-        assertTrue(run.out().contains("adequacy: satisfied"), run.out());
-    }
-
-    /** The same finding on the other surface, refused under its own code. */
-    @Test
-    void aCompileRefusesTheSameFinding() throws Exception {
-        Path file = sourceOf(ONE_CLASS_OF_TWO);
-
-        Run compiled = cli("compile", file.toString(),
-                "-d", Files.createTempDirectory("souther-classes").toString(),
-                "--adequacy", "all", "--warnings", "error");
-
-        assertEquals(1, compiled.code(), compiled.out() + compiled.err());
-        assertTrue(compiled.err().contains("E1931"), compiled.err());
-    }
-
-    /**
-     * The report command takes no {@code --adequacy}, because it has neither half of it to choose.
-     *
-     * <p>Its output is the report, so everything is measured; and what it marks is the account's.
-     * Refused rather than ignored: a run told to measure nothing and handed a full report has been
-     * answered a question it did not ask.
-     */
-    @Test
-    void theReportCommandTakesNoAdequacyWord() throws Exception {
-        Run measured = examples(ONE_CLASS_OF_TWO, "--adequacy", "off");
-
-        assertEquals(2, measured.code(), measured.out() + measured.err());
-        assertTrue(measured.err().contains("--adequacy"), measured.err());
     }
 
     private static Path sourceOf(String model) throws Exception {

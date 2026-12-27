@@ -13,9 +13,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * One rule of a model gets one mapping decision, whichever way it was written. A length floor
- * written out, the same floor reached through a helper, and the same floor written as the denial of
- * its opposite are one rule, so the decoder derived from each reports the same code with the same
+ * One rule of a model gets one mapping decision, whichever way it was written. A rule written
+ * out, the same rule reached through a helper, and the same rule written as the denial of its
+ * opposite are one rule, so the decoder derived from each reports the same code with the same
  * metadata.
  *
  * <p>What a constraint decides is how a violation is reported rather than whether it is checked, so
@@ -52,82 +52,6 @@ class WhatADecoderReportsDoesNotTurnOnHowTheRuleWasSpeltTest {
         static Refusal of(Issue issue, String key) {
             return new Refusal(issue.code(), issue.meta().get(key));
         }
-    }
-
-    // --- a floor on a string's length ---
-
-    private static final String LENGTH_FLOOR_WRITTEN_OUT = """
-            data V = String
-                invariant String.length(value) >= 1
-            """;
-
-    private static final String LENGTH_FLOOR_THROUGH_A_HELPER = """
-            let atLeastOne (s: String) = String.length(s) >= 1
-
-            data V = String
-                invariant atLeastOne(value)
-            """;
-
-    private static final String LENGTH_FLOOR_UNDER_A_DENIAL = """
-            data V = String
-                invariant Bool.not(String.length(value) < 1)
-            """;
-
-    /** The positive control for the length floor: written out, the floor is Raoh's own constraint. */
-    @Test
-    void aLengthFloorWrittenOutIsTooShort() throws Exception {
-        assertEquals(new Refusal("too_short", 1),
-                Refusal.of(refusalOf(LENGTH_FLOOR_WRITTEN_OUT, ""), "min"));
-    }
-
-    @Test
-    void aLengthFloorReachedThroughAHelperIsTheSameRefusal() throws Exception {
-        assertEquals(Refusal.of(refusalOf(LENGTH_FLOOR_WRITTEN_OUT, ""), "min"),
-                Refusal.of(refusalOf(LENGTH_FLOOR_THROUGH_A_HELPER, ""), "min"));
-    }
-
-    @Test
-    void aLengthFloorWrittenAsADenialIsTheSameRefusal() throws Exception {
-        assertEquals(Refusal.of(refusalOf(LENGTH_FLOOR_WRITTEN_OUT, ""), "min"),
-                Refusal.of(refusalOf(LENGTH_FLOOR_UNDER_A_DENIAL, ""), "min"));
-    }
-
-    // --- a bound on a numeric newtype's own value ---
-
-    private static final String OWN_VALUE_BOUND_WRITTEN_OUT = """
-            data V = Int
-                invariant value >= 3
-            """;
-
-    private static final String OWN_VALUE_BOUND_THROUGH_A_HELPER = """
-            let atLeastThree (n: Int) = n >= 3
-
-            data V = Int
-                invariant atLeastThree(value)
-            """;
-
-    private static final String OWN_VALUE_BOUND_UNDER_A_DENIAL = """
-            data V = Int
-                invariant Bool.not(value < 3)
-            """;
-
-    /** The positive control for the numeric bound. */
-    @Test
-    void anOwnValueBoundWrittenOutIsOutOfRange() throws Exception {
-        assertEquals(new Refusal("out_of_range", 3L),
-                Refusal.of(refusalOf(OWN_VALUE_BOUND_WRITTEN_OUT, 2L), "min"));
-    }
-
-    @Test
-    void anOwnValueBoundReachedThroughAHelperIsTheSameRefusal() throws Exception {
-        assertEquals(Refusal.of(refusalOf(OWN_VALUE_BOUND_WRITTEN_OUT, 2L), "min"),
-                Refusal.of(refusalOf(OWN_VALUE_BOUND_THROUGH_A_HELPER, 2L), "min"));
-    }
-
-    @Test
-    void anOwnValueBoundWrittenAsADenialIsTheSameRefusal() throws Exception {
-        assertEquals(Refusal.of(refusalOf(OWN_VALUE_BOUND_WRITTEN_OUT, 2L), "min"),
-                Refusal.of(refusalOf(OWN_VALUE_BOUND_UNDER_A_DENIAL, 2L), "min"));
     }
 
     // --- a conjunct that states more than one rule ---

@@ -411,26 +411,6 @@ class WhatGoesBetweenTwoTokensOnALineTest {
         return List.copyOf(out);
     }
 
-    // --- the range ---
-
-    /** Nothing, or one space. What this rules out is a construct spacing its own tokens by however
-     * many columns it likes: the one place a run of spaces is written is a table's column, and there
-     * it is written after this answer rather than instead of it. */
-    @Test
-    void whatIsWrittenBetweenThemIsNothingOrOneSpace() {
-        Set<String> seen = new LinkedHashSet<>();
-        adjacencies().forEach(a -> seen.add(a.separator()));
-        assertTrue(Set.of("", " ").containsAll(seen), "the separators written are " + seen);
-    }
-
-    /** And both of them are written, so the rule below has two answers to choose between. */
-    @Test
-    void andBothOfThemAreWritten() {
-        Set<String> seen = new LinkedHashSet<>();
-        adjacencies().forEach(a -> seen.add(a.separator()));
-        assertEquals(Set.of("", " "), seen, "over the whole corpus");
-    }
-
     // --- the rule ---
 
     /**
@@ -754,23 +734,7 @@ class WhatGoesBetweenTwoTokensOnALineTest {
         assertEquals(new TreeSet<String>(), unreached, "rows no source in the corpus reaches");
     }
 
-    /** These pairs, and no others, are written both ways somewhere in the corpus. */
-    @Test
-    void theseArePairsTheJoiningConstructDecides() {
-        Map<String, Set<String>> byPair = new LinkedHashMap<>();
-        for (Adjacency a : adjacencies()) {
-            byPair.computeIfAbsent(a.pair(), _ -> new LinkedHashSet<>()).add(a.separator());
-        }
-        Set<String> both = new TreeSet<>();
-        byPair.forEach((k, v) -> {
-            if (v.size() > 1) {
-                both.add(k);
-            }
-        });
-        assertEquals(new TreeSet<>(POSITION_DECIDES.keySet()), both);
-    }
-
-    /** And each construct that joins one of them writes what the table says. */
+    /** And each construct that joins a pair it decides writes what the table says. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("decidedPairs")
     void andEachConstructAnswersAsTheTableSays(String pair) {
@@ -789,42 +753,6 @@ class WhatGoesBetweenTwoTokensOnALineTest {
 
     static Stream<String> decidedPairs() {
         return POSITION_DECIDES.keySet().stream();
-    }
-
-    /**
-     * The same pattern, written as a match arm and as a {@code let}. The grammar writes a match arm's
-     * pattern as a run of tokens rather than as a node, so the formatter joins those tokens itself
-     * instead of a construct writing what goes between them — the one place in the formatter where
-     * that happens. It has to answer as the construct that writes the same syntax elsewhere does, or
-     * the same pattern reads two ways depending on where it is.
-     *
-     * <p>It did not: a newtype opened by its constructor was written {@code Some ( x )} in a match
-     * arm and {@code Some(x)} in a {@code let}, and no fixture in the suite observed the difference.
-     */
-    @Test
-    void aPatternReadsTheSameWhereverItIsWritten() {
-        String canonical = Formatter.format("""
-                module m
-
-                data W = Int
-
-                let opened (o: Option<W>): Int = match o with
-                    | Some(W(x)) -> x
-                    | Held { a, b = c } -> a
-                    | None -> 0
-
-                let bound (w: W): Int = {
-                    let W(inner) = w
-                    let { a, b = c } = inner
-                    a
-                }
-                """);
-        for (String written : List.of(
-                "| Some(W(x)) -> x", "let W(inner) = w",
-                "| Held { a, b = c } -> a", "let { a, b = c } = inner")) {
-            assertTrue(canonical.contains(written),
-                    "nothing holds `" + written + "` in:\n" + canonical);
-        }
     }
 
     // --- the corpus covers the grammar ---

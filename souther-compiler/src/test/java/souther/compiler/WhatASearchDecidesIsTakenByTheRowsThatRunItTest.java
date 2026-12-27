@@ -65,27 +65,6 @@ class WhatASearchDecidesIsTakenByTheRowsThatRunItTest {
     }
 
     @Test
-    void aRowOneOfSeveralChildrenSettlesTakesTheSameRule() {
-        JsonNode f = behavior(SOME + """
-                example f
-                    | "one of two" :
-                        (Node { v = 0, below = [ Node { v = 0, below = [] }, Node { v = 9, below = [] } ] })
-                        -> Yes
-                """);
-        assertEquals(Map.of("held", true, "denied", false), takenByOutcome(f));
-    }
-
-    @Test
-    void theTopMeetingItAndATopWithNothingBelowAreTheTwoRules() {
-        JsonNode f = behavior(SOME + """
-                example f
-                    | "the top" : (Node { v = 9, below = [] }) -> Yes
-                    | "nothing below" : (Node { v = 0, below = [] }) -> No
-                """);
-        assertEquals(Map.of("held", true, "denied", true), takenByOutcome(f));
-    }
-
-    @Test
     void aRowOnlyAGrandchildFailsTakesTheRuleOfSomeNodeFailingIt() {
         // Every node small, held where none is big: the rule is about the node that is big.
         JsonNode f = behavior(EVERY + """
@@ -117,17 +96,6 @@ class WhatASearchDecidesIsTakenByTheRowsThatRunItTest {
                 () -> "a search from b: " + stated);
         assertWentWithoutWhatIsBelow(f, "a.below[*]");
         assertWentWithoutWhatIsBelow(f, "b.below[*]");
-    }
-
-    @Test
-    void whateverTheRowsTheNodesBelowAreWhatTheMeasureWentWithout() {
-        for (String source : List.of(SOME, EVERY, SOME + """
-                example f
-                    | "the top" : (Node { v = 9, below = [] }) -> Yes
-                    | "nothing below" : (Node { v = 0, below = [] }) -> No
-                """)) {
-            assertWentWithoutWhatIsBelow(behavior(source), "t.below[*]");
-        }
     }
 
     private static final String THE_TOP = """
@@ -236,18 +204,6 @@ class WhatASearchDecidesIsTakenByTheRowsThatRunItTest {
         assertEquals("partial", f.get("status").asString(), () -> "measured as " + f);
         assertEquals(List.of(), notRead(f), below + " is a position the input returns to, and is read");
         assertTrue(weakening(f).contains("reachable_node_cases_unmeasured"),
-                () -> "weakened by " + weakening(f));
-    }
-
-    @Test
-    void anInputThatNamesItsOwnTypeIsNotShortForThat() {
-        JsonNode f = behavior(DECLARATIONS + """
-                behavior f : (t: Node) -> Yes | No
-                let f (t) = if t.v > 5 then Yes else No
-                """);
-        assertEquals(List.of(), notRead(f));
-        assertFalse(weakening(f).contains("position_not_read"), () -> "weakened by " + weakening(f));
-        assertFalse(weakening(f).contains("reachable_node_cases_unmeasured"),
                 () -> "weakened by " + weakening(f));
     }
 

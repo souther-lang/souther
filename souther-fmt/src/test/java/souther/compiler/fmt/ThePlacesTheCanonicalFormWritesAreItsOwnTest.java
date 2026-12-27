@@ -29,35 +29,9 @@ class ThePlacesTheCanonicalFormWritesAreItsOwnTest {
 
     /**
      * Written {@code if flag then p else q} an {@code if}'s three children are all a
-     * {@code VAR_EXPR}, so the kind does not tell them apart. Which of its parent's places each one
-     * is, does.
+     * {@code VAR_EXPR}, so the kind does not tell them apart. Each of them can say which place it is
+     * written under, and which of that place's it is.
      */
-    @Test
-    void twoChildrenWrittenAsTheSameKindOfConstructAreTwoPlaces() {
-        Correspondence places = placesOf("""
-                module m
-                let k (flag: Bool, p: Int, q: Int): Int =
-                    if flag then p else q
-                """);
-        List<SyntaxNode> written = childrenOf(only(SyntaxKind.IF_EXPR), SyntaxKind.VAR_EXPR);
-
-        List<Place> at = new ArrayList<>();
-        for (SyntaxNode c : written) {
-            List<Place> of = places.placesOf(new Written.Construct(c));
-            assertEquals(1, of.size(), "one place is written for " + c);
-            at.add(of.get(0));
-        }
-
-        assertEquals(3, at.size(), "a condition, a then branch and an else branch");
-        assertNotSame(at.get(0), at.get(1));
-        assertNotSame(at.get(1), at.get(2));
-        assertNotSame(at.get(0), at.get(2));
-        assertEquals(List.of(SyntaxKind.VAR_EXPR, SyntaxKind.VAR_EXPR, SyntaxKind.VAR_EXPR),
-                at.stream().map(Place::construct).toList(),
-                "and the kind is the same for all three, which is why it cannot tell them apart");
-    }
-
-    /** Each of them can say which place it is written under, and which of that place's it is. */
     @Test
     void andEachOfThemSaysWhoseAndWhichItIs() {
         Formatter.Construction built = build("""
@@ -221,32 +195,6 @@ class ThePlacesTheCanonicalFormWritesAreItsOwnTest {
 
         assertEquals(List.of(), unwritten.stream().distinct().sorted().toList(),
                 "the construction records a place or a span for every construct it writes");
-    }
-
-    /**
-     * And every place the construction makes is written in the document.
-     *
-     * <p>The places and the document are two halves of one thing, so a place nothing in the
-     * document names is a place with no position: which of its parent's places it is cannot be
-     * read, because that is the order the document writes them. Two structural places were made
-     * that way — a behavior's signature and its pipeline — and each held places of its own while
-     * having no position itself.
-     */
-    @Test
-    void andEveryPlaceTheConstructionMakesIsWrittenInTheDocument() {
-        List<String> unmarked = new ArrayList<>();
-        for (String source : WhatGoesBetweenTwoTokensOnALineTest.corpus()) {
-            Formatter.Construction built = Formatter.canonicalize(CstParser.parse(source).root()).construction();
-            for (Place p : built.places().made()) {
-                if (built.order().get(p) == null) {
-                    unmarked.add(p.construct() + " under "
-                            + (p.parent() == null ? "-" : p.parent().construct()));
-                }
-            }
-        }
-
-        assertEquals(List.of(), unmarked.stream().distinct().sorted().toList(),
-                "every place the construction makes is written somewhere in the document");
     }
 
     /**

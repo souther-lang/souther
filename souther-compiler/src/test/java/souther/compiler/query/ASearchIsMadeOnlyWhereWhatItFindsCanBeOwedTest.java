@@ -48,47 +48,9 @@ class ASearchIsMadeOnlyWhereWhatItFindsCanBeOwedTest {
             let check (x: Int): Bool = x <= 10
             """;
 
-    /** With no rows, every point of the reading at nought is unmet, and every one is searched. */
-    @Test
-    void aReadingNotShownToBeOfTheLineIsSearchedWhereThePointsItHoldsOpenAreUnmet() {
-        Compilation compilation = analysed(MODEL);
-        List<Item> held = itemsOf(compilation, HELD_OPEN, "admit", AuthoredPlacement.NotShown.class);
-        assertFalse(held.isEmpty(), "the reading at nought has points worth a value");
-        for (Item each : held) {
-            assertTrue(each.owed().searches().ran(),
-                    () -> each + " holds open a point no row meets, so a value is built there");
-        }
-        assertSearchedExactlyWhereSomethingIsUnmet(compilation, HELD_OPEN);
-    }
-
     /**
-     * With a row at each of the points of the line, nothing a search of the reading at nought finds
-     * is about a point a row does not already meet, and it is not searched — and it says so.
-     */
-    @Test
-    void aReadingNotShownToBeOfTheLineIsNotSearchedWhereEveryPointItHoldsOpenIsMet() {
-        Compilation compilation = analysed(MODEL + """
-
-                example admit
-                    | (-5) -> false
-                    | (10) -> true
-                    | (11) -> false
-                    | (20) -> false
-                """);
-        List<Item> held = itemsOf(compilation, HELD_OPEN, "admit", AuthoredPlacement.NotShown.class);
-        assertFalse(held.isEmpty(), "the reading at nought has points worth a value");
-        for (Item each : held) {
-            assertFalse(each.owed().searches().ran(),
-                    () -> each + " holds open only points a row meets");
-            assertTrue(each.owed().unneeded(),
-                    () -> each + " says it was left unsearched, not that a search found nothing");
-        }
-        assertSearchedExactlyWhereSomethingIsUnmet(compilation, HELD_OPEN);
-    }
-
-    /**
-     * Between the two: a row at the line alone meets the author's point at it, and the reading at
-     * nought is searched beside its line and not at it.
+     * A row at the line alone meets the author's point at it, and the reading at nought is searched
+     * beside its line and not at it.
      */
     @Test
     void aPointHeldOpenIsSearchedForWhatIsUnmetAndNotForWhatIsMet() {

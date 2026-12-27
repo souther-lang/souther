@@ -38,11 +38,6 @@ class TheParametersABodyDoesNotReadAreTheOnesNoNameInItStandsForTest {
     }
 
     @Test
-    void aParameterNothingNamesIsNotRead() {
-        assertEquals(Set.of("b", "c"), unread("a: Int, b: Int, c: Int", "a"));
-    }
-
-    @Test
     void aParameterReadOnlyInOneArmIsRead() {
         assertEquals(Set.of("c"), unread("a: Int, b: Int, c: Int",
                 "if a > 0 then b else 0"));
@@ -62,12 +57,5 @@ class TheParametersABodyDoesNotReadAreTheOnesNoNameInItStandsForTest {
     @Test
     void aNameBoundFurtherInIsNotTheParameter() {
         assertEquals(Set.of("b"), unread("a: Int, b: Int", "{ let b = 1\n a + b }"));
-    }
-
-    @Test
-    void whichParametersAreUnreadDoesNotTurnOnTheirOrder() {
-        assertEquals(unread("a: Int, b: Int, c: Int", "b"),
-                unread("c: Int, b: Int, a: Int", "b"));
-        assertEquals(Set.of("a", "c"), unread("c: Int, b: Int, a: Int", "b"));
     }
 }

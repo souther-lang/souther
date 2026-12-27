@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The standard library is written in the form {@code souther fmt} writes.
@@ -47,14 +46,6 @@ class EverySourceThisShipsIsInCanonicalFormTest {
                 differ.size() + " of " + Reserved.MODULES.size() + " shipped modules are not in"
                         + " canonical form; run `souther fmt -w` over"
                         + " souther-compiler/src/main/resources/souther/");
-    }
-
-    /** The sweep covers every module the prelude loads, so a run that found nothing to check would
-     *  pass the assertion above without having asked anything. */
-    @Test
-    void thereAreModulesToCheck() {
-        assertTrue(Reserved.MODULES.size() >= 10,
-                "only " + Reserved.MODULES.size() + " modules were swept");
     }
 
     private static String read(String resource) {

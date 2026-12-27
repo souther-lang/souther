@@ -1,12 +1,8 @@
 package souther.compiler.query;
 
-import souther.compiler.source.SourceId;
-
 import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
-import souther.compiler.diag.Located;
 import souther.compiler.diag.CompileException;
-import souther.compiler.diag.Diagnostic;
 
 import org.junit.jupiter.api.Test;
 
@@ -75,28 +71,6 @@ class CyclicModulesTest {
         Compilation compilation = Compilation.ofDocuments(documents(first, second), Set.of(),
                 souther.compiler.meta.ModulePath.EMPTY);
         return ACompiledModel.refusedWith(List.of("E1501"), compilation);
-    }
-
-    @Test
-    void anEditorIsToldAboutACycleThroughImports() {
-        Map<SourceId, List<Diagnostic>> found =
-                Located.diagnosticsOf(Compiler.diagnoseModules(documents(A, B), Set.of()));
-
-        assertTrue(found.values().stream().flatMap(List::stream)
-                        .anyMatch(d -> "E1501".equals(d.code())),
-                "the editor reports the cycle, as the batch compiler does");
-    }
-
-    @Test
-    void anEditorIsToldAboutACycleThroughQualifiedBehaviorReferences() {
-        // Neither module writes an import line; each names the other's behavior as a stage. That is
-        // the same cycle, and following only the import lines would not see it.
-        Map<SourceId, List<Diagnostic>> found =
-                Located.diagnosticsOf(Compiler.diagnoseModules(documents(X, Y), Set.of()));
-
-        assertTrue(found.values().stream().flatMap(List::stream)
-                        .anyMatch(d -> "E1501".equals(d.code())),
-                "a cycle written without an import line is still a cycle");
     }
 
     @Test

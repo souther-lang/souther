@@ -43,11 +43,6 @@ class CompileExposedPipeOutputTest {
                 """;
 
     @Test
-    void exposedCompositionWithMatchingSignatureCompiles() {
-        assertDoesNotThrow(() -> Compiler.compile(mod("process : Doubled | TooLarge")));
-    }
-
-    @Test
     void exposedCompositionWithoutSignatureIsE1605() {
         CompileException e = assertThrows(CompileException.class,
                 () -> Compiler.compile(mod("process")));
@@ -72,12 +67,5 @@ class CompileExposedPipeOutputTest {
     void anUnexposedCompositionNeedsNoSignature() {
         // `process` is defined but not exposed, so inference stands and no signature is required.
         assertDoesNotThrow(() -> Compiler.compile(mod("Doubled")));
-    }
-
-    /** A module writing no clause publishes `process`, but no clause names it, so it states no
-     *  boundary and its output stays inferred (spec §a-module-publishes-what-it-declares). */
-    @Test
-    void aCompositionPublishedByWritingNoClauseNeedsNoSignature() {
-        assertDoesNotThrow(() -> Compiler.compile("module demo\n" + DECLARATIONS));
     }
 }

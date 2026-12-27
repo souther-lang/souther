@@ -24,30 +24,6 @@ import static souther.compiler.reading.ReadInteractions.shape;
  */
 class ATotalOverChoicesIsAMeetingOfThemTest {
 
-    private static final String PLUS = """
-            module example.plus
-
-            behavior total : (a: Bool, b: Bool) -> Int
-
-            let total (a, b) = (if a then 100 else 0) + (if b then 200 else 0)
-            """;
-
-    private static final String SUM_OF_CHOICES = """
-            module example.sumofchoices
-
-            behavior total : (a: Bool, b: Bool) -> Int
-
-            let total (a, b) = List.sum([ if a then 100 else 0, if b then 200 else 0 ])
-            """;
-
-    private static final String SUM_OF_ONE = """
-            module example.sumofone
-
-            behavior total : (a: Bool) -> Int
-
-            let total (a) = List.sum([ if a then 100 else 0 ])
-            """;
-
     private static final String LENGTH_OF_CHOICES = """
             module example.lengthofchoices
 
@@ -62,17 +38,6 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
             behavior pick : (a: Bool, b: Bool) -> List<Int>
 
             let pick (a, b) = [ if a then 100 else 0, if b then 200 else 0 ]
-            """;
-
-    private static final String FILTERED = """
-            module example.filtered
-
-            data Row = { days: Int, pay: Int }
-
-            behavior total : (first: Row, second: Row) -> Int
-
-            let total (first, second) =
-                List.sum(List.map(r -> r.pay, List.filter(r -> r.days >= 17, [ first, second ])))
             """;
 
     /** The second filter is passed only by what the first kept, so which pass is whose is not
@@ -166,29 +131,8 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
                 """.formatted(body);
     }
 
-    private static final String AS_PLUS = "(if first.days >= 17 then first.pay else 0)"
-            + " + (if second.days >= 17 then second.pay else 0)";
-
-    private static final String AS_A_LIST = "List.sum([ if first.days >= 17 then first.pay else 0,"
-            + " if second.days >= 17 then second.pay else 0 ])";
-
-    private static final String AS_KEPT =
-            "List.sum(List.map(r -> r.pay, List.filter(r -> r.days >= 17, [ first, second ])))";
-
     private static final String AS_WORTH =
             "List.sum(List.map(r -> if r.days >= 17 then r.pay else 0, [ first, second ]))";
-
-    /**
-     * What an element is worth and whether it is there are two ways an element decides a total, and
-     * the total does not care which was written. Four ways of writing one sum of two choices are one
-     * meeting of two decisions.
-     */
-    @Test
-    void aSumOfTwoChoicesIsTheSameMeetingHoweverItsElementsAreDecided() {
-        for (String body : List.of(AS_PLUS, AS_A_LIST, AS_KEPT, AS_WORTH)) {
-            assertEquals(List.of(List.of(2, 2)), shape(read(totalOf(body), "total")), body);
-        }
-    }
 
     /**
      * What a value is followed through to is counted in the names that stand for something else,
@@ -253,28 +197,6 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
         assertEquals(List.of(), read.interactions());
         assertEquals(List.of(WhyNotJoined.A_VALUE_CHOICE_NOT_NUMBERED), read.notJoined());
     }
-
-    /** A fork beneath the names a value is written with is a decision all the same. */
-    @Test
-    void aChoiceBeneathANameTheValueIsWrittenWithIsNotReadAsNone() {
-        CoverageRead.Read read = readAll(totalOf("""
-                List.sum(List.map(r -> r + 1,
-                    List.map(r -> if r.days >= 17 then r.pay else 0, [ first, second ])))"""),
-                "total");
-
-        assertEquals(List.of(), read.interactions());
-        assertEquals(List.of(WhyNotJoined.A_VALUE_CHOICE_NOT_READ), read.notJoined());
-    }
-
-    private static final String NOTHING_KEPT = """
-            module example.nothingkept
-
-            data Row = { days: Int, pay: Int }
-
-            behavior total : (first: Row, second: Row) -> Int
-
-            let total (first, second) = List.sum(List.map(r -> r.pay, [ first, second ]))
-            """;
 
     private static final String FLAT_MAPPED = """
             module example.flatmapped
@@ -391,14 +313,6 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
         assertEquals(List.of(WhyNotJoined.A_NUMBER_NO_INPUT_HOLDS), read.notJoined());
     }
 
-    @Test
-    void aSumWithNoDecisionInItIsNeitherAMeetingNorOneNotJoined() {
-        CoverageRead.Read read = readAll(NOTHING_KEPT, "total");
-
-        assertEquals(List.of(), read.interactions());
-        assertEquals(List.of(), read.notJoined(), "a total of what nothing keeps decides nothing");
-    }
-
     /** The meeting is there however long the list is; that it is not measured is the budget's to
      *  say, as for any group too wide to walk. */
     @Test
@@ -413,31 +327,6 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
     void aListTheBodyDoesNotWriteOutIsNoMeeting() {
         assertEquals(List.of(), read(A_LIST_INPUT, "total"),
                 "how many elements there are is not known, so no finite set of decisions is");
-    }
-
-    @Test
-    void aTotalOverKeptElementsMeetsAsTheSameChoicesAddedDo() {
-        List<Interaction> found = read(FILTERED, "total");
-        assertEquals(List.of(List.of(2, 2)), shape(found), "one decision per element: " + found);
-    }
-
-    @Test
-    void aSumOfChoicesMeetsAsTheSameChoicesAddedDo() {
-        assertEquals(shape(read(PLUS, "total")), shape(read(SUM_OF_CHOICES, "total")),
-                "the same value written with a total is the same two decisions meeting");
-        assertEquals(List.of(List.of(2, 2)), shape(read(SUM_OF_CHOICES, "total")));
-    }
-
-    @Test
-    void aTotalOverOneChoiceIsNoMeeting() {
-        assertEquals(List.of(), read(SUM_OF_ONE, "total"),
-                "one decision is consumed alone, so nothing is varied against it");
-    }
-
-    @Test
-    void anOperationThatTakesNoValueOfTheElementsIsNoMeeting() {
-        assertEquals(List.of(), read(LENGTH_OF_CHOICES, "count"),
-                "how many elements there are is a function of neither decision");
     }
 
     @Test

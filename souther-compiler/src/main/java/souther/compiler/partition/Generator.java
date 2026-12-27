@@ -12114,14 +12114,6 @@ public final class Generator {
             return trial.stoppedAmong(ranked);
         }
 
-        /**
-         * Whether the walk handed more rows than {@link RowsHanded} allows and was stopped, which
-         * leaves the rows past it untried.
-         */
-        boolean stoppedAtItsFigure() {
-            return handed.stopped();
-        }
-
         /** The rows left untried: the figure where the walk was stopped at it, otherwise none. */
         @Override
         public SearchShortfall untried() {

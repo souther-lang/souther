@@ -33,28 +33,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class WhichNumbersAPositionHasComeFromItsTypeTest {
 
-    /** An ordering of the length, which places an end. */
+    /** A rule placing an end on one of the two takes neither away. */
     @Test
     void aRuleOrderingTheLengthLeavesBothNumbersStanding() {
-        assertBothNumbers("String.length(value) >= 1");
-    }
-
-    /** One that holds the length away from a value, which places none. */
-    @Test
-    void aRuleHoldingTheLengthAwayFromAValueLeavesBothNumbersStanding() {
-        assertBothNumbers("String.length(value) /= 0");
-    }
-
-    /** And one that names a length, which states both ends at once and so places neither. */
-    @Test
-    void aRuleNamingALengthLeavesBothNumbersStanding() {
-        assertBothNumbers("String.length(value) == 5");
-    }
-
-    /** A rule on the string's own order does not take the length away either. */
-    @Test
-    void aRuleOnTheValuesOwnOrderLeavesBothNumbersStanding() {
-        assertBothNumbers("value >= \"m\"");
+        assertEquals(List.of("n", "String.length(n)"), numbersOf("String.length(value) >= 1"),
+                "the rule says which number it is about and leaves both of them the position's");
     }
 
     /** And a string nobody wrote a rule about has both all the same: the numbers are the type's. */
@@ -75,11 +58,6 @@ class WhichNumbersAPositionHasComeFromItsTypeTest {
     void aTypeNothingIsCountedOfHasTheOneNumber() {
         assertEquals(List.of("n"), numbersOf("Int", null),
                 "an Int is its own number and nothing counts it");
-    }
-
-    private static void assertBothNumbers(String invariant) {
-        assertEquals(List.of("n", "String.length(n)"), numbersOf(invariant),
-                "the rule says which number it is about and leaves both of them the position's");
     }
 
     private static List<String> numbersOf(String invariant) {

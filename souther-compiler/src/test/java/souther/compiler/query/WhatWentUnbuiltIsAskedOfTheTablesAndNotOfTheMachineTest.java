@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
 import souther.compiler.meta.ModulePath;
-import souther.compiler.observe.ArmObservation;
 import souther.compiler.observe.Incompleteness;
 import souther.compiler.source.SourceId;
 
@@ -14,7 +13,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What went unbuilt is asked of the tables, not of the machine.
@@ -134,15 +132,16 @@ class WhatWentUnbuiltIsAskedOfTheTablesAndNotOfTheMachineTest {
                 "it wrote a table, so it is a file whose tables this module could not build");
     }
 
-    /** And the module really is one that checks and emits nothing, so the two above are read of the
-     *  state they are written for. */
+    /** And a file that wrote only a fake, and no row, is answered for where its table is built. */
     @Test
-    void andTheModuleItSaysThisOfChecksAndEmitsNothing() {
-        Db db = checkedDb(List.of(tooWideForTheJvm(""), A_ROW_AND_NO_FAKE));
+    void aSourceThatOnlyWroteAFakeIsAnsweredForWhereItIsBuilt() {
+        String heldByTheJvm = tooWideForTheJvm("")
+                .replaceAll("data Wide = \\{[^}]*\\}", "data Wide = { f0: Int }");
+        Db db = ACompiledModel.compiles(Compilation.ofSources(
+                List.of(heldByTheJvm, "examples for example.wide\n\n" + A_FAKE),
+                ModulePath.EMPTY)).db();
 
-        assertTrue(db.ask(new Bodies.Checked("example.wide")).present(),
-                "the language accepts it");
-        assertTrue(db.ask(new Output.EvaluationLinked("example.wide",
-                ArmObservation.RECORD)).value() == null, "and the JVM will not hold it");
+        assertNotNull(db.ask(new Output.Examples("example.wide", ATTACHED)).value(),
+                "the fake builds here, so the file is answered for — with no rows in it");
     }
 }

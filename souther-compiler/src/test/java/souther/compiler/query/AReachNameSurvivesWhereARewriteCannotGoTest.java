@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What a body says when it leaves the module it was written in, in the one place no walk over an
@@ -93,26 +92,12 @@ class AReachNameSurvivesWhereARewriteCannotGoTest {
     }
 
     /**
-     * The premise. Without a call standing there the rest would pass by finding nothing, and without
-     * the walk missing it the rewrite would have reached it like anything else.
+     * The one call standing in {@code given} is reached by the name the module reading it reaches it
+     * by, though the rewrite that settles that name goes through a walk which never arrives there.
      *
      * <p>The callee does apply what it was handed, so the expansion's body holds a call of its own —
-     * a different node, reached and rewritten like anything in a slot. The one asked about below is
-     * the node in {@code given}, and it is reached by neither.
+     * a different node, reached and rewritten like anything in a slot, and not the one asked about.
      */
-    @Test
-    void theCallStandsWhereAWalkOverTheSlotsDoesNotReach() {
-        Hir.Expr body = taken();
-        List<Hir.Apply> handed = calls(inWhatWasHandedOver(body));
-
-        assertEquals(1, handed.size(),
-                "the recursive helper is called inside the lambda handed to the combinator");
-        assertTrue(calls(throughTheSlots(body)).stream().noneMatch(call -> call == handed.get(0)),
-                "and no walk over the slots reaches that node");
-    }
-
-    /** And it is reached by the name the module reading it reaches it by, though the rewrite that
-     * settles that name goes through a walk which never arrives there. */
     @Test
     void andItIsReachedByTheNameTheReaderReachesItBy() {
         assertEquals(List.of(new ReachName.OfModule(new ValueName.Helper("lib", "flatten"))),

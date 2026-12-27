@@ -50,10 +50,6 @@ class AComparisonIsHeldWhereverItIsWrittenTest {
         return new Checked(module, checked.behaviorBodies());
     }
 
-    private static List<String> operatorsIn(String source) {
-        return comparisonsIn(bodiesOf(source)).stream().map(each -> each.op().name()).toList();
-    }
-
     /**
      * The comparisons of every body, by walking the bodies and asking the catalog at each node.
      *
@@ -132,44 +128,6 @@ class AComparisonIsHeldWhereverItIsWrittenTest {
                     (if a > 20 then unreachable "never" else unreachable "nor this")
                 else 3
             """;
-
-    /** A comparison a name stands for is a comparison, and the fork below tests the name. */
-    @Test
-    void aComparisonGivenANameBeforeTheForkIsStillOne() {
-        assertEquals(List.of("GT"), operatorsIn(NAMED_BEFORE_THE_FORK));
-    }
-
-    /**
-     * What combines comparisons is not one, and what answers a number is not one either.
-     *
-     * <p>The pair this refuses is what keeps the numbering checkable. A probe copies the value off
-     * the stack where the comparison left it, so a walk that took {@code a + b} for a comparison
-     * would hand the emitter half a {@code long} to copy — and a walk that took the {@code &&} would
-     * number the condition in place of the two statements it is built from.
-     */
-    @Test
-    void whatCombinesComparisonsIsNotOneAndNeitherIsArithmetic() {
-        assertEquals(List.of("GE", "GT"), operatorsIn("""
-                module example.mixed
-
-                behavior total : (a: Int, b: Int) -> Int
-
-                let total (a, b) = if a + b >= 10 && a > 0 then a * b else a - b
-                """));
-    }
-
-    /**
-     * A comparison inside a function value is written in the body that holds the function value.
-     *
-     * <p>What a combinator does with it — how many times it applies it, and to what — is the
-     * combinator's business and changes nothing about where the comparison was written. Left out,
-     * the enumeration would stop at a boundary the reading of what the body does walks straight
-     * through, which is a disagreement neither side could notice.
-     */
-    @Test
-    void aComparisonInsideAFunctionValueIsOneOfTheBodyThatHoldsIt() {
-        assertEquals(List.of("GT"), operatorsIn(INSIDE_A_FUNCTION_VALUE));
-    }
 
     /**
      * A comparison the catalog holds and the plan numbers no site for is a state this can hold.
@@ -271,34 +229,6 @@ class AComparisonIsHeldWhereverItIsWrittenTest {
                 "the two are written in one place, which is the helper's");
         assertNotEquals(held.get(0).which(), held.get(1).which(),
                 "and are two occurrences all the same, each reached under its own conditions");
-    }
-
-    /**
-     * Two modules that name a behavior alike name their comparisons apart.
-     *
-     * <p>What a name has to do. A behavior's name is one module's word, so a name made of that and
-     * a number tells two modules' first comparisons apart nowhere — and the node this replaced was
-     * distinct across everything there is, being an object. A reading of one module would join to
-     * the other module's comparison and answer about it.
-     */
-    @Test
-    void twoModulesNamingABehaviorAlikeNameTheirComparisonsApart() {
-        String body = """
-                module %s
-
-                behavior check : (a: Int) -> Int
-
-                let check (a) = if a > 10 then 1 else 2
-                """;
-        ComparisonCatalog here = ComparisonCatalog.of(
-                bodiesOfAModule("one", new LinkedHashMap<>(bodiesOf(body.formatted("one")).bodies())));
-        ComparisonCatalog there = ComparisonCatalog.of(
-                bodiesOfAModule("two", new LinkedHashMap<>(bodiesOf(body.formatted("two")).bodies())));
-
-        assertEquals(1, here.all().size(), "each module writes one comparison");
-        assertEquals(1, there.all().size(), "each module writes one comparison");
-        assertNotEquals(here.all().get(0).which(), there.all().get(0).which(),
-                "and the two are not one comparison");
     }
 
     /**

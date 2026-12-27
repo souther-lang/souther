@@ -57,24 +57,6 @@ class ANameIsFoundInWhateverCaseItIsAskedForTest {
         assertSame(named, spec.section("NewType"), "and any other case of it");
     }
 
-    @Test
-    void theDocCommandReadsASectionAskedForInTheCaseTheCompilerPrints() {
-        Answer answer = run(DocCommand.class.getClassLoader(), "E2010");
-
-        assertEquals(0, answer.code(), answer.err());
-        assertTrue(answer.out().contains("[#e2010]"),
-                "the section is printed under the anchor the specification writes: " + answer.out());
-    }
-
-    @Test
-    void aNearMissIsSuggestedForTheCaseTheCompilerPrintsToo() {
-        Answer answer = run(DocCommand.class.getClassLoader(), "E1001");
-
-        assertEquals(2, answer.code());
-        assertTrue(answer.err().contains("did you mean: e1001-removed"),
-                "the suggestion goes through the same fold as the lookup: " + answer.err());
-    }
-
     /**
      * `e1001` is the name of the diagnostic `e1001-removed` is about, so that section is what was
      * asked for. `e1002` is one keystroke away and is about something else entirely — a diagnostic

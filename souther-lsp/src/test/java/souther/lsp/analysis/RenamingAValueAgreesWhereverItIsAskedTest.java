@@ -17,36 +17,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * What renaming edits does not depend on where the cursor was when it was asked.
  *
- * <p>A behavior is declared twice — the {@code behavior} line says what it is, the {@code let} line
- * says what it does — and both write its name. A value's binding is one place, and a use of it is
- * another; asking from either is asking about the same binding.
- *
- * <p>Both directions used to go through matching the spelling, which is blind to which binding a
- * name belongs to but does at least see every line the name is written on. Answering from
- * resolution has to keep that: an answer that rewrites one of a behavior's two declaration lines
- * leaves the module naming something that is no longer there.
+ * <p>A value's binding is one place, and a use of it is another; asking from either is asking about
+ * the same binding, whichever form binds it. A behavior's places are
+ * {@link ABehaviorIsOneThingWhereverItIsNamedTest}'s.
  */
 class RenamingAValueAgreesWhereverItIsAskedTest {
 
     private static final String URI = "file:///a.sou";
 
-    /**
-     * `g` is declared on line 3 at column 10 and on line 4 at column 5, and used on line 7 at
-     * column 13. `x` is bound on line 8 at column 9 and used on line 9 at column 5.
-     */
+    /** `x` is bound on line 7 at column 9 and used on line 8 at column 5. */
     private static final String SOURCE = """
-            module a exposing ( N, g )
-
-            behavior g : (n: N) -> N
-            let g (n) = n
-
-            behavior h : (n: N) -> N
-            let h (n) = g({
-                let x = n
-                x
-            })
+            module a exposing ( N, h )
 
             data N = { v: Int }
+
+            behavior h : (n: N) -> N
+            let h (n) = {
+                let x = n
+                x
+            }
             """;
 
     private static Map<String, List<TextEdit>> renameFrom(Position pos) {
@@ -67,41 +56,9 @@ class RenamingAValueAgreesWhereverItIsAskedTest {
     }
 
     @Test
-    void renamingABehaviorFromItsSignatureRewritesBothOfItsDeclarations() {
-        Set<String> found = places(renameFrom(new Position(2, 9)));
-
-        assertEquals(Set.of("0:23", "2:9", "3:4", "6:12"), found,
-                "the `exposing` entry, both declaration lines and the one use");
-    }
-
-    @Test
-    void renamingABehaviorFromItsBodyRewritesTheSameLines() {
-        Set<String> found = places(renameFrom(new Position(3, 4)));
-
-        assertEquals(Set.of("0:23", "2:9", "3:4", "6:12"), found);
-    }
-
-    @Test
-    void renamingABehaviorFromAUseRewritesTheSameLines() {
-        Set<String> found = places(renameFrom(new Position(6, 12)));
-
-        assertEquals(Set.of("0:23", "2:9", "3:4", "6:12"), found,
-                "a use is a use of both declarations, not of the signature alone");
-    }
-
-    @Test
     void renamingALocalFromItsUseRewritesTheBindingToo() {
-        Set<String> found = places(renameFrom(new Position(8, 4)));
-
-        assertEquals(Set.of("7:8", "8:4"), found, "the `let x` and the `x` that reads it");
-    }
-
-    @Test
-    void renamingALocalFromItsBindingRewritesTheSameLines() {
-        Set<String> found = places(renameFrom(new Position(7, 8)));
-
-        assertEquals(Set.of("7:8", "8:4"), found,
-                "a binding is what its uses denote, whichever end the question comes from");
+        assertEquals(Set.of("6:8", "7:4"), places(renameFrom(new Position(7, 4))),
+                "the `let x` and the `x` that reads it");
     }
 
     /** Line 3 writes the getter `.v` at column 36; a field getter desugars to a parameter nobody

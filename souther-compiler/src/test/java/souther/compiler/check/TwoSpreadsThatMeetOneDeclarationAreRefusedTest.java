@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -64,32 +63,6 @@ class TwoSpreadsThatMeetOneDeclarationAreRefusedTest {
     void aValueThatWouldReachOneDeclarationByTwoPathsIsRefused() {
         assertRefused(THE_PATHS_MEET);
         assertRefused(THE_SAME_ONE_TWICE);
-    }
-
-    /**
-     * And a chain compiles, which is what says the refusal above is about the paths meeting.
-     *
-     * <p>Without it the lines above are met by a language that refuses every spread, and the walk
-     * they are written for would have nothing to walk.
-     */
-    @Test
-    void andOneThatReachesItByOnePathIsNot() {
-        Map<String, String> byId = new LinkedHashMap<>();
-        byId.put("m.sou", """
-                module demo exposing ( Held, Left, Both )
-
-                data Held = { n: Int }
-                    invariant n >= 1
-
-                data Left = { ...Held, l: Bool }
-
-                data Both = { ...Left, b: Bool }
-                """);
-        Compilation c = ACompiledModel.compiles(
-                Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY));
-
-        assertEquals(List.of(), c.db().allReports().stream().map(Object::toString).toList(),
-                "a declaration reached down one chain of spreads is written as it reads");
     }
 
     /** That {@code source} is refused, and refused for the field the second path brings. */

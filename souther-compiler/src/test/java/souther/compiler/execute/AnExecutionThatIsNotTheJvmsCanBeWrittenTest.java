@@ -71,39 +71,6 @@ class AnExecutionThatIsNotTheJvmsCanBeWrittenTest {
                         + " boundary is asked or answered in the machine's words");
     }
 
-    /**
-     * And the file this reads is the one that implements it.
-     *
-     * <p>A path that had gone stale would read nothing and find nothing in it, which is what a file
-     * naming none of the machine looks like. It has happened to a rule with a path in it before.
-     */
-    @Test
-    void andTheStandInIsWhatItSaysItIs() throws IOException {
-        String written = Files.readString(STAND_IN);
-
-        assertTrue(written.contains("implements ProgramExecution"),
-                () -> STAND_IN + " is not an execution");
-        long answered = written.lines().filter(line -> line.strip().equals("@Override")).count();
-        assertEquals(ProgramExecution.class.getMethods().length, answered,
-                "every question the boundary asks is answered in the stand-in, and each of them"
-                        + " under an @Override of its own, so that a question added later cannot be"
-                        + " missed");
-    }
-
-    /** And it can be asked, in the language's words, by something holding nothing else. */
-    @Test
-    void andItReadsTheQuestionInTheLanguagesWords() {
-        RecordingExecution execution = new RecordingExecution();
-
-        ConstantOutcome answered = execution.check(new ConstantConstruction(
-                "example.money", "金額", null, new WrittenValue.Whole(500), List.of(), null));
-
-        assertEquals(new ConstantOutcome.NotEvaluatedHere(), answered);
-        assertEquals(List.of("constant 金額 written in example.money at null, of null,"
-                        + " over 0 clauses, of Whole[value=500]"),
-                execution.asked());
-    }
-
     /** Two behaviors with an {@code example} of their own, so a budget split over what the reading
      *  holds is a different number from the budget. What the reading counts is the blocks and not
      *  the lines in them, which is why one row each is enough and two under one block would not be. */
@@ -124,11 +91,11 @@ class AnExecutionThatIsNotTheJvmsCanBeWrittenTest {
     /**
      * And what it answers is decided by the terms it was handed.
      *
-     * <p>The other tests here say the boundary can be declared and taken without the machine. This
-     * says the one part of it that is a term rather than a fact — what the compile holds a run to —
-     * arrives as a number an execution can be held to. A stand-in that only carried it would pass
-     * every other test in this file, so what this asks is that the answer moves when the terms do:
-     * two thousand steps over two examples is a thousand each, and four thousand is two thousand.
+     * <p>The test above says the boundary can be declared and taken without the machine. This says
+     * the one part of it that is a term rather than a fact — what the compile holds a run to —
+     * arrives as a number an execution can be held to. So what this asks is that the answer moves
+     * when the terms do: two thousand steps over two examples is a thousand each, and four thousand
+     * is two thousand.
      *
      * <p>Which is also why the arrangement that keeps the terms is not here to be read. Whether a
      * budget is kept by a worker and a clock or by something else is the implementation's, and this

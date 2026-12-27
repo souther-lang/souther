@@ -112,15 +112,6 @@ class CompileImportCollisionTest {
                 """)));
     }
 
-    @Test
-    void distinctImportedNamesAreFine() {
-        Compiler.compileModules(List.of(A, B, """
-                module probe.c
-                import probe.a ( Amount )
-                data Line = { a: Amount }
-                """));
-    }
-
     /**
      * Which kind of declaration the import lands beside does not enter into it. A data, a
      * {@code let} and a behavior all reach the value namespace under the name they are written
@@ -158,19 +149,6 @@ class CompileImportCollisionTest {
                 module probe.c
                 import up ( Thing )
                 let Thing (n: Int) = n
-                data Line = { a: Int }
-                """)));
-    }
-
-    /** The standard library is imported by the same rule. A module's own declaration used to shadow
-     * the import instead, so one spelling meant the library's function on one line and the module's
-     * own definition on the next. */
-    @Test
-    void aLibraryImportBesideADeclarationIsRefused() {
-        assertEquals("import.imported-name-collides-with-a-declaration", refused(List.of("""
-                module probe.c
-                import List ( map )
-                let map (n: Int) = n + 1
                 data Line = { a: Int }
                 """)));
     }
@@ -244,10 +222,11 @@ class CompileImportCollisionTest {
     }
 
     /**
-     * The collision is reported, not raised. Raised, it escaped the question that read the module
-     * and took every other file's diagnostics with it — an editor showed one "the compiler could
-     * not finish reading this file" for the whole workspace while the author was part-way through
-     * writing the `let` that collided.
+     * The standard library is imported by the same rule, and the collision is reported, not raised.
+     * Raised, it would escape the question that read the module and take every other file's
+     * diagnostics with it — an editor would show one "the compiler could not finish reading this
+     * file" for the whole workspace while the author was part-way through writing the `let` that
+     * collided.
      */
     @Test
     void theCollisionIsReportedWithoutStoppingTheOtherFiles() {

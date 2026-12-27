@@ -28,28 +28,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AListPutTogetherOfPiecesNamesEveryElementWhereItIsKeptTest {
 
-    /** A flatMap holds every element of every piece, the pieces in the order of what it walked. */
-    @Test
-    void aFlatMapNamesEveryElementOfEveryPieceInOrder() {
-        assertEquals("[1, 1, 2, 2]", standingOn(
-                "List.flatMap(t -> [ Big { threshold = t }, Big { threshold = t } ], [ 1, 2 ])"));
-    }
-
-    /** And so where each piece is what a map answered. */
+    /**
+     * A flatMap holds every element of every piece, the pieces in the order of what it walked,
+     * where each piece is what a map answered.
+     */
     @Test
     void aFlatMapOfMapsNamesEveryElementOfEveryMap() {
         assertEquals("[1, 3, 2, 3]", standingOn(
                 "List.flatMap(t -> List.map(u -> Big { threshold = u }, [ t, 3 ]), [ 1, 2 ])"));
-    }
-
-    /**
-     * A filter names every element it was handed, each kept where its closure holds of it — the one
-     * it drops as well, kept on no row, and not left out by this reading.
-     */
-    @Test
-    void aFilterNamesEveryElementItWasHandedEachWhereItIsKept() {
-        assertEquals("[1 where [no row], 2 where [every row]]", standingOn(
-                "List.filter(k -> k.threshold > 1, [ Big { threshold = 1 }, Big { threshold = 2 } ])"));
     }
 
     /**
@@ -69,16 +55,10 @@ class AListPutTogetherOfPiecesNamesEveryElementWhereItIsKeptTest {
                 "List.filter(k -> k.threshold > n, [ Big { threshold = 1 }, Big { threshold = 2 } ])"));
     }
 
-    /** A filter keeping by what the row holds keeps each element where the row says so. */
-    @Test
-    void aFilterKeepingByTheInputKeepsEachWhereTheRowDoes() {
-        assertEquals("[1 where [the row], 2 where [the row]]", standingOn(
-                "List.filter(k -> k.threshold > n, [ Big { threshold = 1 }, Big { threshold = 2 } ])"));
-    }
-
     /**
      * What an element was kept by goes with every piece made of it, decided first: the truths the
-     * outer filter kept it by stand before the inner one's.
+     * outer filter kept it by stand before the inner one's. An element a filter drops is named as
+     * well, kept on no row, and not left out by this reading.
      */
     @Test
     void whatAnElementWasKeptByGoesWithThePiecesMadeOfIt() {

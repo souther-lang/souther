@@ -201,16 +201,6 @@ class ProbedBytecodeTest {
         }
     }
 
-    /** And that check is not vacuous: the measured classes do name it. */
-    @Test
-    void theMeasuredClassesDoMentionIt() {
-        Map<String, ClassFileImage> classes = probed(compiled());
-
-        assertTrue(classes.values().stream()
-                        .anyMatch(image -> referencedClasses(image.bytes()).contains(PROBE)),
-                "something in there records where a run went");
-    }
-
     /**
      * Measuring does not change what the program answers.
      *

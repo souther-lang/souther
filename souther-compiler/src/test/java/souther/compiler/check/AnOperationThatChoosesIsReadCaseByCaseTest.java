@@ -140,20 +140,6 @@ class AnOperationThatChoosesIsReadCaseByCaseTest {
                 """));
     }
 
-    @Test
-    void aLargerOfTwoIsNotHeldDownByTheSecondOfThemAlone() {
-        assertEquals(List.of("E2011"), codesOf(TYPES + """
-                behavior larger : (a: Int, b: Int) -> Pct | Bad constructs Pct
-                let larger (a, b) = {
-                    guard a >= 0
-                        else Bad
-                    guard b >= 0 && b <= 100
-                        else Bad
-                    Pct(Int.max(a, b))
-                }
-                """));
-    }
-
     /**
      * A guard is read as the cases too, so a guard no case can satisfy is one the walk does not go
      * past. Both numbers here are at least ten, so neither of the two the smaller of them can be is

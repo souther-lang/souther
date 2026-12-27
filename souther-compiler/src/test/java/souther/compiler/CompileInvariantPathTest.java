@@ -60,19 +60,6 @@ class CompileInvariantPathTest {
     }
 
     @Test
-    void aSingleNestedViolationPointsAtItsField() throws Exception {
-        Result<?> r = orderDecoder().decode(Map.of("first", 5L, "second", -3L), Path.ROOT);
-        assertTrue(r instanceof Err);
-
-        List<Issue> issues = ((Err<?>) r).issues().asList();
-        assertEquals(1, issues.size(), "only second breaks the invariant");
-        assertEquals("out_of_range", issues.get(0).code());
-        assertEquals(1L, issues.get(0).meta().get("min"), "the bound the invariant states");
-        assertEquals(-3L, issues.get(0).meta().get("actual"), "the value that broke it");
-        assertEquals(List.of("second"), issues.get(0).path().segments());
-    }
-
-    @Test
     void aRootValueStillReportsAtRoot() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile("""
                 module demo

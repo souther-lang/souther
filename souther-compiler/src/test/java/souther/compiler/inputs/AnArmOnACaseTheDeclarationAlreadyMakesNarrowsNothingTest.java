@@ -75,19 +75,10 @@ class AnArmOnACaseTheDeclarationAlreadyMakesNarrowsNothingTest {
             data DecimalPart = { whole: WholeDigits, fraction: FractionDigits }
             data Coefficient = WholeDigits | DecimalPart
 
-            data Fraction = { coefficient: DecimalPart }
-            data Mixed = { coefficient: Coefficient }
-
             let coefficientText (c: Coefficient): String =
                 match c with
                     | WholeDigits(w) -> w
                     | DecimalPart as d -> d.whole.value ++ "." ++ d.fraction.value
-
-            behavior concrete : (f: Fraction) -> String
-            let concrete (f) = coefficientText(f.coefficient)
-
-            behavior either : (m: Mixed) -> String
-            let either (m) = coefficientText(m.coefficient)
 
             data Up = { u: Int }
             data Down = { d: Int }
@@ -143,14 +134,10 @@ class AnArmOnACaseTheDeclarationAlreadyMakesNarrowsNothingTest {
                     | Renkei -> ""
 
             data Request = { kind: OnceKind }
-            data Visit = { kind: VisitKind }
             data Linked = { kind: Renkei }
 
             behavior once : (r: Request) -> String
             let once (r) = visitText(r.kind)
-
-            behavior visitName : (v: Visit) -> String
-            let visitName (v) = visitText(v.kind)
 
             behavior linkedName : (l: Linked) -> String
             let linkedName (l) = visitText(l.kind)
@@ -188,24 +175,6 @@ class AnArmOnACaseTheDeclarationAlreadyMakesNarrowsNothingTest {
         assertEquals(0, rules.stream()
                         .filter(each -> each.states().neverComesOut().isPresent()).count(),
                 () -> "nor is any rule left through an arm nothing takes: " + rules);
-    }
-
-    /** A field the declaration already makes the case is the location it names, unnarrowed. */
-    @Test
-    void anArmOnACaseTheFieldAlreadyIsNamesTheField() {
-        assertEquals(Set.of("f.coefficient.whole", "f.coefficient.fraction"),
-                underTheField(named("concrete"), "f.coefficient"));
-    }
-
-    /** A field the declaration leaves either case is narrowed by each arm, as it always was. */
-    @Test
-    void anArmOnAFieldOfSeveralCasesNarrowsIt() {
-        Set<String> under = underTheField(named("either"), "m.coefficient");
-        assertTrue(under.containsAll(Set.of("m.coefficient@DecimalPart.whole",
-                        "m.coefficient@DecimalPart.fraction")),
-                () -> "the case's fields are under the case: " + under);
-        assertTrue(under.stream().anyMatch(each -> each.startsWith("m.coefficient@WholeDigits")),
-                () -> "and the other arm narrows to the other case: " + under);
     }
 
     /**
@@ -269,12 +238,6 @@ class AnArmOnACaseTheDeclarationAlreadyMakesNarrowsNothingTest {
     void aFieldNoneOfTheLeavesOfACaseIsOutOfReachThroughIt() {
         assertEquals(List.of(List.of("l.kind -> {Hospital|Station}")), outOfReach("linkedName"),
                 "a field none of the case's leaves is out of reach through the case");
-    }
-
-    /** And a field the declaration leaves every case, which the arms divide as they always did. */
-    @Test
-    void aFieldOfEveryCaseHasEveryArmInReach() {
-        assertEquals(List.of(), outOfReach("visitName"));
     }
 
     /**

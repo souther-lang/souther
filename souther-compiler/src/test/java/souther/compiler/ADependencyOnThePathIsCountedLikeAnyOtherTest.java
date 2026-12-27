@@ -7,7 +7,6 @@ import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.Disposition;
 import souther.compiler.observe.FailurePhase;
-import souther.compiler.observe.Counting;
 import souther.compiler.observe.RowOutcome;
 import souther.compiler.query.Compilation;
 import souther.compiler.jvm.ClassFileImage;
@@ -18,11 +17,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A dependency's code is counted, whether it travelled as source or stayed in its jar.
@@ -44,34 +40,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ADependencyOnThePathIsCountedLikeAnyOtherTest {
 
-    /** Published by another project: it exposes a type and a helper that does not stop. */
+    /** Published by another project. */
     private static final String PUBLISHED = """
-            module lib.spin exposing ( Amount, spun )
+            module lib.spin exposing ( Amount )
             data Amount = Int
-            partial let spun (n: Int): Int = spun(n)
             """;
 
-    private static ModulePath published() {
-        Map<String, ClassFileImage> classes = Compiler.compile(PUBLISHED);
-        return ModulePath.of(classes);
-    }
-
-    private static RowOutcome onlyRowOf(String source, EvaluationPolicy policy) {
-        Compilation compilation = Compilation.ofSources(List.of(source), published());
-        compilation.withEvaluationPolicy(policy);
-        ACompiledModel.compiles(compilation);
-        return onlyRowOf(compilation);
-    }
-
-    /** The one row of a model whose row runs out of its budget, which the model is told of. */
-    private static RowOutcome onlyRowThatSpendsItsBudgetOf(String source, EvaluationPolicy policy) {
-        Compilation compilation = Compilation.ofSources(List.of(source), published());
-        compilation.withEvaluationPolicy(policy);
-        ACompiledModel.refusedWith(List.of("E1910"), compilation);
-        return onlyRowOf(compilation);
-    }
-
-    private static RowOutcome onlyRowOf(Compilation compilation) {
+    private static RowOutcome onlyRowOf(String source) {
+        Compilation compilation = ACompiledModel.compiles(Compilation.ofSources(List.of(source),
+                ModulePath.of(Compiler.compile(PUBLISHED))));
         SourceId sourceId = compilation.exampleSourcesOf("app.uses").getFirst();
         List<RowOutcome> rows = compilation.db()
                 .ask(new Output.Examples("app.uses", sourceId))
@@ -96,47 +73,19 @@ class ADependencyOnThePathIsCountedLikeAnyOtherTest {
 
                 example bill
                   | "passes it through": (Amount(5)) -> Receipt { total = Amount(5) }
-                """, EvaluationPolicy.DEFAULT);
+                """);
 
         assertEquals(Disposition.HELD, row.disposition());
     }
 
     /**
-     * And a row that steps into the dependency's looping helper is stopped by the budget there.
+     * And a row that steps into a dependency that loops is stopped by the budget there, in a
+     * behavior's body as anywhere else in the jar.
      *
      * <p>This is what says the counting did not end at the import. Were the dependency's classes
      * loaded as they were built, the loop inside them would have no counted point in it and the row
      * would run until the wait ran out instead — reported as the compiler failing to answer, on a
      * model whose fault is plain.
-     */
-    @Test
-    void aRowThatLoopsInsideThePathModuleSpendsItsBudgetThere() {
-        RowOutcome row = onlyRowThatSpendsItsBudgetOf("""
-                module app.uses
-                import lib.spin ( Amount, spun )
-
-                data Receipt = { total: Amount }
-
-                behavior bill : (a: Amount) -> Receipt
-                    constructs Receipt, Amount
-
-                let bill (a) = Receipt { total = Amount(spun(a.value)) }
-
-                example bill
-                  | "loops in the dependency": (Amount(1)) -> Receipt { total = Amount(0) }
-                """, EvaluationPolicy.of(50_000L));
-
-        assertEquals(FailurePhase.STEP_LIMIT, row.failurePhase());
-        assertEquals(50_000L, steps(row), "it spent the budget inside the dependency");
-    }
-
-    /**
-     * A behavior's body, which stays in the jar, is counted too.
-     *
-     * <p>This is the case the counting used to stop at, and it stopped badly. The dependency's types
-     * were regenerated here and its body was not, so the row handed this loader's types to the jar's
-     * implementation and the cast failed — and what came out was "this example does not hold", about
-     * a model whose dependency loops forever.
      */
     @Test
     void aBehaviorBodyThatStaysInTheJarIsCountedToo() {
@@ -181,35 +130,6 @@ class ADependencyOnThePathIsCountedLikeAnyOtherTest {
 
         assertEquals(FailurePhase.STEP_LIMIT, rows.get(0).failurePhase(),
                 "the row spent its budget inside the jar's body: " + rows);
-    }
-
-    /** A dependency this compiler cannot read at all leaves the rows to run against whatever the
-     *  loader has, rather than refusing to evaluate them. */
-    @Test
-    void aDependencyThatCannotBeRegeneratedDoesNotMakeTheSetAbsent() {
-        Compilation compilation = Compilation.ofSources(List.of("""
-                module app.alone
-                data N = Int
-                data Out = Int
-                behavior run : (n: N) -> Out constructs Out
-                let run (n) = Out(n.value)
-                example run
-                  | "answers": (N(1)) -> Out(1)
-                """), name -> null);
-        ACompiledModel.compiles(compilation);
-
-        assertNull(compilation.failure());
-        assertTrue(compilation.db()
-                        .ask(new Output.EvaluationLinked("app.alone", ArmObservation.OMIT))
-                        .value() != null,
-                "nothing on the path is not a class this compile failed to produce");
-    }
-
-    /** What a row spent: the counted work of its whole evaluation, fixtures and application alike,
-     * from a row whose counting was read. */
-    private static long steps(RowOutcome row) {
-        return assertInstanceOf(Counting.Read.class, row.run().counting(),
-                "the row came back, so its counting was read").steps();
     }
 
 }

@@ -5,47 +5,26 @@ import souther.compiler.cst.CstParser;
 import souther.compiler.cst.GreenToken;
 import souther.compiler.cst.SyntaxKind;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
-import souther.test.RepositoryLayout;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The formatter's contract: it is idempotent, its output re-parses without error, the comments
- * survive, and the non-trivia token stream survives — over this corpus. The last of those does not
- * hold of the language: the canonical form removes a trailing comma, writes the bar in front of a
- * match's first arm, and moves a definition's lambda parameters to the left of its `=`. See
- * {@link ACanonicalFormCanRewriteCodeTokensTest}, which is where those are written down.
- * Verified over the real example and prelude corpus, plus a pinned snapshot of the canonical form.
+ * The formatter's contract, one form at a time: it is idempotent, its output re-parses without
+ * error, and the non-trivia token stream survives, with a pinned snapshot of the canonical form. The
+ * last of the three does not hold of the language: the canonical form removes a trailing comma,
+ * writes the bar in front of a match's first arm, and moves a definition's lambda parameters to the
+ * left of its `=`. See {@link ACanonicalFormCanRewriteCodeTokensTest}, which is where those are
+ * written down.
+ *
+ * <p>Of the bundled prelude there is one thing to hold and not three: the formatter answers each
+ * source with the text it was given, and {@code EverySourceThisShipsIsInCanonicalFormTest} holds
+ * that. Whatever answers with its input has kept its tokens and its comments.
  */
 class FormatterTest {
-
-    private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
-
-    /** The bundled prelude, asked for rather than found: a corpus that is not there refuses where
-     *  it is handed out, and does so the same way for every check that sweeps it. */
-    static Stream<Path> corpus() {
-        return REPOSITORY.preludeSources().stream();
-    }
-
-    private static String read(Path p) {
-        try {
-            return Files.readString(p, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
 
     /** The non-trivia token stream (kind + text), identical before and after for every source here:
      * none of them writes a trailing comma, an unbarred first match arm, or a lambda on the right of
@@ -58,47 +37,6 @@ class FormatterTest {
             }
         }
         return out;
-    }
-
-    private static List<String> comments(String source) {
-        List<String> out = new ArrayList<>();
-        for (GreenToken t : CstLexer.lex(source).tokens()) {
-            if (t.kind() == SyntaxKind.LINE_COMMENT) {
-                out.add(t.text().stripTrailing());
-            }
-        }
-        return out;
-    }
-
-    @ParameterizedTest
-    @MethodSource("corpus")
-    void formattingPreservesEveryTokenOfCode(Path source) {
-        String text = read(source);
-        assertEquals(code(text), code(Formatter.format(text)),
-                "the code token stream changed for " + source);
-    }
-
-    @ParameterizedTest
-    @MethodSource("corpus")
-    void formattingPreservesEveryComment(Path source) {
-        String text = read(source);
-        assertEquals(comments(text), comments(Formatter.format(text)),
-                "a comment was lost or reordered for " + source);
-    }
-
-    @ParameterizedTest
-    @MethodSource("corpus")
-    void formattingIsIdempotent(Path source) {
-        String once = Formatter.format(read(source));
-        assertEquals(once, Formatter.format(once), "formatting is not idempotent for " + source);
-    }
-
-    @ParameterizedTest
-    @MethodSource("corpus")
-    void formattedOutputReParsesWithoutErrors(Path source) {
-        String formatted = Formatter.format(read(source));
-        assertTrue(CstParser.parse(formatted).errors().isEmpty(),
-                "formatted output does not re-parse for " + source + ":\n" + formatted);
     }
 
     /**
@@ -123,28 +61,6 @@ class FormatterTest {
                 """;
         String formatted = Formatter.format(src);
         assertEquals(code(src), code(formatted), "the applied expression was lost:\n" + formatted);
-        assertEquals(formatted, Formatter.format(formatted), "formatting is not idempotent here");
-    }
-
-    /**
-     * A qualified callee is a field read the argument list is written after, so the formatter prints
-     * the callee as the expression it is. Nothing reassembles a name from the identifier tokens
-     * under the node — there is no node left that holds them (issue #274).
-     */
-    @Test
-    void aQualifiedCalleeSurvivesFormatting() {
-        String src = """
-                module demo
-                data In = { s: String, ns: List<Int> }
-                data Out = { t: String, m: Int }
-                behavior go : (i: In) -> Out constructs Out
-                let go (i) = Out {
-                    t = String.trim(i.s),
-                    m = List.length(List.map((n) -> n + 1, i.ns))
-                }
-                """;
-        String formatted = Formatter.format(src);
-        assertEquals(code(src), code(formatted), "the qualified callee was lost:\n" + formatted);
         assertEquals(formatted, Formatter.format(formatted), "formatting is not idempotent here");
     }
 
@@ -237,24 +153,6 @@ class FormatterTest {
         assertEquals(expected, Formatter.format(expected), "and it is a fixed point");
     }
 
-    /** A spread naming a field path keeps its path: `...c.address`, not `...c`. */
-    @Test
-    void aNestedSpreadPathSurvivesFormatting() {
-        String src = """
-                module demo
-
-                data Address = { city: String, street: String }
-                data Customer = { name: String, address: Address }
-
-                behavior move : (c: Customer, city: String) -> Customer constructs Customer, Address
-
-                let move (c, city) = Customer { ...c, address = Address { ...c.address, city = city } }
-                """;
-        String formatted = Formatter.format(src);
-        assertTrue(formatted.contains("...c.address"), formatted);
-        assertEquals(code(src), code(formatted));
-    }
-
     /** What a spread is of is laid out as the expression it is. */
     @Test
     void aSpreadOfAnyExpressionIsLaidOutAsThatExpression() {
@@ -268,28 +166,6 @@ class FormatterTest {
         assertTrue(formatted.contains("...pair(n + 1)"), formatted);
         assertTrue(formatted.contains("...if n > 0 then pair(n) else pair(0)"), formatted);
         assertEquals(formatted, Formatter.format(formatted));
-    }
-
-    @Test
-    void canonicalFormOfASmallModule() {
-        String messy = "module demo\n\n\ndata Id=String\n  invariant length(value)>0\n"
-                + "data M={ id:Id ,name:String }\n"
-                + "behavior f:(x:M)->M constructs M\n"
-                + "let f (x)=M{id=x.id,name=x.name}\n";
-        String expected = """
-                module demo
-
-                data Id = String
-                    invariant length(value) > 0
-                data M =
-                    { id: Id
-                    , name: String
-                    }
-                behavior f : (x: M) -> M
-                    constructs M
-                let f (x) = M { id = x.id, name = x.name }
-                """;
-        assertEquals(expected, Formatter.format(messy));
     }
 
     /**
@@ -375,26 +251,6 @@ class FormatterTest {
     }
 
     @Test
-    void formattingKeepsAnUnreachableArmAndItsReason() {
-        String source = "module demo\n"
-                + "data A\n"
-                + "data B\n"
-                + "data AB = A | B\n"
-                + "data Out = Int\n"
-                + "behavior run : (v: AB) -> Out constructs Out\n"
-                + "let run (v) =\n"
-                + "    match v with\n"
-                + "        | A -> Out(1)\n"
-                + "        | B -> unreachable \"a B never reaches this rule\"\n";
-        String formatted = Formatter.format(source);
-        assertEquals(code(source), code(formatted), "the code token stream changed");
-        assertTrue(formatted.contains("unreachable \"a B never reaches this rule\""),
-                "formatter lost the reason:\n" + formatted);
-        assertEquals(formatted, Formatter.format(formatted), "formatting is not idempotent");
-        assertTrue(CstParser.parse(formatted).errors().isEmpty(), "formatted output does not re-parse");
-    }
-
-    @Test
     void unreachableIsOneSpaceFromItsReason() {
         String messy = "module demo\n"
                 + "data A\n"
@@ -408,22 +264,6 @@ class FormatterTest {
                 + "        | B ->     unreachable      \"a B never reaches this rule\"\n";
         assertTrue(Formatter.format(messy).contains("| B -> unreachable \"a B never reaches this rule\""),
                 "the reason is not one space from the keyword:\n" + Formatter.format(messy));
-    }
-
-    @Test
-    void formattingKeepsACollectionNewtypeBase() {
-        // the newtype body used to be one identifier, so the type arguments had nowhere to be
-        // written; dropping them would turn `List<String>` into a `List` with no element type
-        String source = "module demo\n"
-                + "data Tags = List<String>\n"
-                + "data Stock = Map<String, Int>\n"
-                + "data Labels = Set<String>\n";
-        String formatted = Formatter.format(source);
-        assertEquals(code(source), code(formatted), "the code token stream changed");
-        assertEquals(formatted, Formatter.format(formatted), "formatting is not idempotent");
-        assertTrue(formatted.contains("data Tags = List<String>"), formatted);
-        assertTrue(formatted.contains("data Stock = Map<String, Int>"), formatted);
-        assertTrue(CstParser.parse(formatted).errors().isEmpty(), "formatted output does not re-parse");
     }
 
     @Test

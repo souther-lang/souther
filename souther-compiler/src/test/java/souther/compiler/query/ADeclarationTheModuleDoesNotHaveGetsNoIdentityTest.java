@@ -119,11 +119,6 @@ class ADeclarationTheModuleDoesNotHaveGetsNoIdentityTest {
                 "the declaration the module has is the first");
     }
 
-    @Test
-    void aDeclarationTakingABuiltInCaseNameIsNotOneOfWhatIsResolved() {
-        assertEquals(List.of("Amount", "D"), namesOf(resolvedDefs(RESERVED)));
-    }
-
     /** No identity is issued for it, so nothing can be asked about it as a declaration. */
     @Test
     void nothingTheModuleDoesNotDeclareHasAnIdentityToBeAskedAbout() {

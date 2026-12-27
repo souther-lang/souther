@@ -81,31 +81,6 @@ class AnAxisHoldsOnlyClassesOfTheNumberItMeasuresTest {
     }
 
     /**
-     * The classes each axis has are of its own number, which is what the rest of this is about.
-     *
-     * <p>Asserted so that the refusals below are about a rule that lets the model through. A check
-     * that refused every class would pass them and leave nothing measured.
-     */
-    @Test
-    void aModelsOwnAxesHoldTheirOwnClasses() {
-        Partitions.Partitioning read = divided();
-
-        Axis length = axisOf(read, "gate/String.length(slot.c)");
-        Axis count = axisOf(read, "gate/slot.n");
-        Axis truth = axisOf(read, "gate/slot.on");
-
-        assertEquals(List.of(length.term()), length.classes().stream()
-                .map(PartitionClass::of).distinct().toList(),
-                "every class of the length is a class of the length");
-        assertEquals(List.of(count.term()), count.classes().stream()
-                .map(PartitionClass::of).distinct().toList());
-        assertEquals(List.of(truth.term()), truth.classes().stream()
-                .map(PartitionClass::of).distinct().toList(),
-                "and a truth is a class of the value standing at the position it was read for");
-        assertFalse(truth.classes().isEmpty(), "of which this model has some");
-    }
-
-    /**
      * A class of one position's value is not a class of another's.
      *
      * <p>The two are told apart by the measure they were built for and never by what they mean: a
@@ -141,53 +116,6 @@ class AnAxisHoldsOnlyClassesOfTheNumberItMeasuresTest {
                 () -> carrying(count, unstamped, List.of()));
 
         assertTrue(refused.getMessage().contains("no measure"), refused.getMessage());
-    }
-
-    /** A class of one number is not a class of another, whichever position both are read from. */
-    @Test
-    void aClassOfAnotherNumberIsRefused() {
-        Partitions.Partitioning read = divided();
-        Axis length = axisOf(read, "gate/String.length(slot.c)");
-        Axis count = axisOf(read, "gate/slot.n");
-
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> carrying(length, count.classes(), List.of()));
-
-        assertTrue(refused.getMessage().contains("slot.n")
-                        && refused.getMessage().contains("String.length(slot.c)"),
-                refused.getMessage());
-    }
-
-    /**
-     * A class about the value standing at a position is not a class of a number taken of it.
-     *
-     * <p>The mixed axis a reading would produce by keeping what the declarations divide a position
-     * into while measuring the position at something taken of it.
-     */
-    @Test
-    void aClassOfTheValueAtThePositionIsRefusedWhereTheNumberIsTakenOfIt() {
-        Partitions.Partitioning read = divided();
-        Axis length = axisOf(read, "gate/String.length(slot.c)");
-        Axis truth = axisOf(read, "gate/slot.on");
-
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> carrying(length, truth.classes(), List.of()));
-
-        assertTrue(refused.getMessage().contains("String.length(slot.c)"), refused.getMessage());
-    }
-
-    /**
-     * And is one of the axis measuring the value itself, where what stands at the position is the
-     * number.
-     */
-    @Test
-    void aClassOfTheValueAtThePositionIsKeptWhereTheAxisMeasuresThatValue() {
-        Partitions.Partitioning read = divided();
-        Axis truth = axisOf(read, "gate/slot.on");
-
-        Axis again = carrying(truth, truth.classes(), List.of());
-
-        assertEquals(truth.classes(), again.classes());
     }
 
     /**

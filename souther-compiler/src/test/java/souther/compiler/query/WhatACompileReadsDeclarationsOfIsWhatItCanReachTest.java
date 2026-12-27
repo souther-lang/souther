@@ -8,10 +8,8 @@ import souther.compiler.Compiler;
 import souther.compiler.meta.Agreement;
 import souther.compiler.meta.DeclarationAgreement;
 import souther.compiler.meta.PublishedClasses;
-import souther.compiler.meta.ModuleReadback;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
-import souther.compiler.meta.Readback;
 
 import java.util.List;
 import java.util.Map;
@@ -49,22 +47,11 @@ class WhatACompileReadsDeclarationsOfIsWhatItCanReachTest {
             let rename (t, to) = Todo { title = to, done = t.done }
             """;
 
-    /** A module this compilation built, and one it read off the path, are both among them. */
-    @Test
-    void aModuleOnThePathIsAmongWhatThisCompileReadsDeclarationsOf() {
-        PublishedClasses reads = declarationsOf(ROOT, Compiler.compile(SHARED));
-
-        assertInstanceOf(Readback.Ready.class, ModuleReadback.read("example.root", reads, DefaultStdlib.get().names()),
-                "the module being compiled here");
-        assertInstanceOf(Readback.Ready.class, ModuleReadback.read("example.shared", reads, DefaultStdlib.get().names()),
-                "and the one it imports, which arrived compiled");
-    }
-
     /**
      * Two builds importing one compiled module agree.
      *
-     * <p>The end of it: holding a run's declarations against an answer's walks the imports, and the
-     * ordinary shape of a project has one of them arriving from a jar.
+     * <p>Holding a run's declarations against an answer's reads the module compiled here and the
+     * one that arrived from a jar, and either of them missing is answered as unreadable.
      */
     @Test
     void twoBuildsImportingOneCompiledModuleAgree() {

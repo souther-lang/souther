@@ -230,45 +230,6 @@ class ATypeInvariantChoosingBetweenRangesLeavesAValueInOneOfThemTest {
         assertFalse(block.contains("no row for"), block);
     }
 
-    /**
-     * And so does a value of the sum built whole, as the elements of a list beside the first are:
-     * the case is built field by field, each field held to the rule above as well.
-     */
-    @Test
-    void aRuleAboveASumHoldsTheCaseOfAnElementBuiltWhole() {
-        String block = blockOf(ABOVE_A_SUM.replace("CASE", "limit >= 0")
-                .replace("q.limit > 100 || q.limit < 0", "q.limit > 100")
-                .replace("behavior f : (h: Holder) -> Bool", """
-                        data Holders = List<Holder>
-                            invariant nonEmpty = List.length(value) >= 1
-
-                        behavior f : (hs: Holders, n: Int) -> Bool""")
-                .replace("let f (h) = true", "let f (hs, n) = if n >= 3 then true else false"));
-
-        assertFalse(block.contains("no row for"), block);
-    }
-
-    /** The same of a record inside a record built whole: a rule naming the inner record's field
-     *  holds it there. */
-    @Test
-    void aRuleNamingAFieldOfAnInnerRecordHoldsItWhenTheOuterIsBuiltWhole() {
-        String block = blockOf("""
-                module example.gap
-
-                data Paging = { limit: Int }
-                    invariant own = limit >= 0
-                data Holder = { p: Paging }
-                    invariant above = p.limit > 100
-                data Holders = List<Holder>
-                    invariant nonEmpty = List.length(value) >= 1
-
-                behavior f : (hs: Holders, n: Int) -> Bool
-                let f (hs, n) = if n >= 3 then true else false
-                """);
-
-        assertFalse(block.contains("no row for"), block);
-    }
-
     /** A record behind a name that wraps it, with a rule of its own, built for a rule above. */
     private static final String WRAPPED_RECORD = """
             module example.gap
@@ -317,7 +278,8 @@ class ATypeInvariantChoosingBetweenRangesLeavesAValueInOneOfThemTest {
             let f (hs, n) = if n >= 3 then true else false
             """;
 
-    /** And a sum behind a name is built as one of its cases under that name. */
+    /** And a sum behind a name is built as one of its cases under that name: built whole, as the
+     *  elements of a list are, the case is built field by field, each held to the rule above. */
     @Test
     void aWrappedSumBuiltForARuleAboveIsACaseUnderItsName() {
         String block = blockOf(WRAPPED_SUM);

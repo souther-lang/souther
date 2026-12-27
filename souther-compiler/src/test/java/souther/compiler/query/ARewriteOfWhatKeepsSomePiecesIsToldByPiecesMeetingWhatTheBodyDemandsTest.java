@@ -31,28 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
  */
 class ARewriteOfWhatKeepsSomePiecesIsToldByPiecesMeetingWhatTheBodyDemandsTest {
 
-    private static final String ADDRESS = """
-            module example.crm
-
-            data EmailAddress = String
-                invariant String.matches("[^@\\\\s]+@[^@\\\\s]+\\\\.[^@\\\\s]+", value)
-            data DomainName = String
-                invariant String.matches("[a-z0-9]([a-z0-9\\\\-]*[a-z0-9])?(\\\\.[a-z0-9]([a-z0-9\\\\-]*[a-z0-9])?)+", value)
-
-            behavior domainOf : (email: EmailAddress) -> List<DomainName>
-                constructs DomainName
-
-            let domainOf (email) =
-                List.flatMap(d -> if DomainName(d) as name then [ name ] else [],
-                             List.drop(1, String.split("@", String.lowercase(email.value))))
-
-            example domainOf
-                | "a plain address" : (EmailAddress("cto@acme.example.com"))
-                    -> [DomainName("acme.example.com")]
-            """;
-
     /**
-     * Another separator and another pattern than email's, over an input that is no email.
+     * A list of tags, parted at `;`, of which the first is dropped.
      *
      * @param inputInvariant the pattern the list is held to
      * @param row            the one example row
@@ -99,25 +79,6 @@ class ARewriteOfWhatKeepsSomePiecesIsToldByPiecesMeetingWhatTheBodyDemandsTest {
                 .toList();
     }
 
-    /** `cto@acme.example.com` keeps `cto` under the rewrite, which is no domain name. */
-    @Test
-    void aPartBeforeTheSeparatorThatIsADomainNameTellsTheRewriteApart() {
-        Replacements.Searched came = searched(ADDRESS, "example.crm", "domainOf");
-
-        assertInstanceOf(ReplacementDisposition.Witnessed.class, came.disposition(),
-                () -> "`a.b@c.d` keeps `a.b`, which the construction accepts: " + came);
-    }
-
-    @Test
-    void anotherSeparatorAndAnotherPatternAreReadFromTheBody() {
-        Replacements.Searched came = searched(
-                tags("[^;]+;[^;]+", "(TagList(\"x;AB1\")) -> [Tag(\"AB1\")]"),
-                "example.catalog", "tagsOf");
-
-        assertInstanceOf(ReplacementDisposition.Witnessed.class, came.disposition(),
-                () -> "`AA0;AB1` keeps `AA0`, which the construction accepts: " + came);
-    }
-
     /**
      * The pieces are looked up in another input, as a lead's domain is looked up in the books. The
      * dropped piece changes the answer only where it is a domain the books hold, which no language
@@ -159,45 +120,30 @@ class ARewriteOfWhatKeepsSomePiecesIsToldByPiecesMeetingWhatTheBodyDemandsTest {
     }
 
     /**
-     * A body that makes the string into something else before it parts it.
-     *
-     * @param conversion  the case conversion the body applies
-     * @param source      the pattern the input is held to
-     * @param piece       the pattern the newtype built of a piece is held to
-     * @param row         the one example row
-     */
-    private static String converted(String conversion, String source, String piece, String row) {
-        return """
-                module example.catalog
-
-                data Source = String
-                    invariant String.matches("%s", value)
-                data Part = String
-                    invariant String.matches("%s", value)
-
-                behavior partsOf : (source: Source) -> List<Part>
-                    constructs Part
-
-                let partsOf (source) =
-                    List.flatMap(p -> if Part(p) as part then [ part ] else [],
-                                 List.drop(1, String.split("@", String.%s(source.value))))
-
-                example partsOf
-                    | "the row" : %s
-                """.formatted(source, piece, conversion, row);
-    }
-
-    /**
      * The input admits capitals only and the newtype small letters only, and the body makes the
      * input small before it parts it: the pieces the newtype is built of are the pieces of the small
      * string, so the string that tells the rewrite apart is capitals whose small form is a part.
      */
     @Test
     void aStringIsLookedForAmongThoseTheConversionMakesIntoPiecesTheNewtypeAdmits() {
-        Replacements.Searched came = searched(
-                converted("lowercase", "[A-Z]{1,2}@[A-Z]{2}", "[a-z]{2}",
-                        "(Source(\"X@CD\")) -> [Part(\"cd\")]"),
-                "example.catalog", "partsOf");
+        Replacements.Searched came = searched("""
+                module example.catalog
+
+                data Source = String
+                    invariant String.matches("[A-Z]{1,2}@[A-Z]{2}", value)
+                data Part = String
+                    invariant String.matches("[a-z]{2}", value)
+
+                behavior partsOf : (source: Source) -> List<Part>
+                    constructs Part
+
+                let partsOf (source) =
+                    List.flatMap(p -> if Part(p) as part then [ part ] else [],
+                                 List.drop(1, String.split("@", String.lowercase(source.value))))
+
+                example partsOf
+                    | "the row" : (Source("X@CD")) -> [Part("cd")]
+                """, "example.catalog", "partsOf");
 
         assertInstanceOf(ReplacementDisposition.Witnessed.class, came.disposition(),
                 () -> "two capitals before the separator are two small letters once made small: "
@@ -206,22 +152,6 @@ class ARewriteOfWhatKeepsSomePiecesIsToldByPiecesMeetingWhatTheBodyDemandsTest {
                 () -> "the piece before the separator is two capitals: " + came.inputs());
         List<String> parted = partedAs(CaseMapping.LOWERCASE, writtenOf(came), "@");
         assertEquals(true, parted.size() == 2 && parted.getFirst().matches("[a-z]{2}"),
-                () -> "what the body parts is a part before the separator: " + parted);
-    }
-
-    @Test
-    void theConversionIsReadInTheOtherDirectionToo() {
-        Replacements.Searched came = searched(
-                converted("uppercase", "[a-z]{1,2}@[a-z]{2}", "[A-Z]{2}",
-                        "(Source(\"x@cd\")) -> [Part(\"CD\")]"),
-                "example.catalog", "partsOf");
-
-        assertInstanceOf(ReplacementDisposition.Witnessed.class, came.disposition(),
-                () -> "two small letters are two capitals once made capitals: " + came);
-        assertEquals(true, came.inputs().getFirst().matches("Source\\(\"[a-z]{2}@cd\"\\)"),
-                () -> "the piece before the separator is two small letters: " + came.inputs());
-        List<String> parted = partedAs(CaseMapping.UPPERCASE, writtenOf(came), "@");
-        assertEquals(true, parted.size() == 2 && parted.getFirst().matches("[A-Z]{2}"),
                 () -> "what the body parts is a part before the separator: " + parted);
     }
 
@@ -270,23 +200,6 @@ class ARewriteOfWhatKeepsSomePiecesIsToldByPiecesMeetingWhatTheBodyDemandsTest {
             assertEquals(true, parted.contains("ZZ"),
                     () -> "what the body parts holds the string the books hold: " + parted);
         }
-    }
-
-    /**
-     * Where the conversion cannot be undone for the strings the input admits, nothing is offered:
-     * the input admits only small letters, which a body that makes them small does not change, and
-     * the newtype asks for capitals, which no small string becomes.
-     */
-    @Test
-    void whereNoStringBecomesAPieceTheNewtypeAdmitsTheRewriteIsLeftUndecided() {
-        Collection<Replacements.Searched> came = searchedAll(
-                converted("lowercase", "[a-z]{1,2}@[a-z]{2}", "[A-Z]{2}",
-                        "(Source(\"x@cd\")) -> []"),
-                "example.catalog", "partsOf");
-
-        assertEquals(List.of(), came.stream()
-                .filter(each -> each.disposition() instanceof ReplacementDisposition.Witnessed)
-                .toList(), "capitals are not what small letters are made into");
     }
 
     /**

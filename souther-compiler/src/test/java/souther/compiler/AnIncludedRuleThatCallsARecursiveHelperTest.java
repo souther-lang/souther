@@ -34,32 +34,12 @@ class AnIncludedRuleThatCallsARecursiveHelperTest {
                 invariant ok = valid(chain)
             """;
 
-    private static final String APP = """
-            module app.v exposing ( Wrapped, wrap )
-            import lib.v ( Base, Chain )
-            data Wrapped = { ...Base, w: Int }
-            behavior wrap : (c: Chain) -> Wrapped
-            let wrap (c) = Wrapped { chain = c, w = 1 }
-            """;
-
-    @Test
-    void theRuleRunsWhereTheModulesAreCompiledTogether() throws Exception {
-        heldToTheIncludedRule(Compiler.compileModules(List.of(LIB, APP), ModulePath.EMPTY));
-    }
-
-    @Test
-    void theRuleRunsWhereTheIncludingModuleIsCompiledAgainstAJar() throws Exception {
-        Map<String, ClassFileImage> lib = Compiler.compile(LIB);
-        Map<String, ClassFileImage> classes = new HashMap<>(lib);
-        classes.putAll(Compiler.compileModules(List.of(APP), ModulePath.of(lib)));
-        heldToTheIncludedRule(classes);
-    }
-
     /** A helper of the including module under the same name, recursive and saying yes to
-     *  everything, is not the one the included rule reaches. */
+     *  everything, is not the one the included rule reaches: `app.v.Wrapped` accepts a chain whose
+     *  links are all at least zero and refuses one that is not, past its first link. */
     @Test
     void aHelperOfTheIncludingModuleSpelledTheSameIsNotTheOneTheRuleReaches() throws Exception {
-        heldToTheIncludedRule(Compiler.compileModules(List.of(LIB, """
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compileModules(List.of(LIB, """
                 module app.v exposing ( Wrapped )
                 import lib.v ( Base, Chain )
                 let valid (c: Chain): Bool = match c.next with
@@ -68,7 +48,11 @@ class AnIncludedRuleThatCallsARecursiveHelperTest {
                 data Wrapped = { ...Base, w: Int }
                 data Own = { mine: Chain }
                     invariant ok = valid(mine)
-                """), ModulePath.EMPTY));
+                """), ModulePath.EMPTY), getClass().getClassLoader());
+        assertInstanceOf(Ok.class, Codecs.decode(loader, "app.v.Wrapped",
+                Map.of("chain", chainEndingIn(5), "w", 1L)));
+        assertInstanceOf(Err.class, Codecs.decode(loader, "app.v.Wrapped",
+                Map.of("chain", chainEndingIn(-1), "w", 1L)));
     }
 
     /** Two modules each keep a recursive `valid` to themselves, and one type includes a type of
@@ -152,16 +136,6 @@ class AnIncludedRuleThatCallsARecursiveHelperTest {
                 Map.of("chain", Map.of("k", 1L, "next", chainEndingIn(5)), "w", 1L)));
         assertInstanceOf(Err.class, Codecs.decode(loader, "app.v.Wrapped",
                 Map.of("chain", Map.of("k", 1L, "next", chainEndingIn(-1)), "w", 1L)));
-    }
-
-    /** `app.v.Wrapped` accepts a chain whose links are all at least zero and refuses one that is
-     *  not, past its first link. */
-    private void heldToTheIncludedRule(Map<String, ClassFileImage> classes) throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        assertInstanceOf(Ok.class, Codecs.decode(loader, "app.v.Wrapped",
-                Map.of("chain", chainEndingIn(5), "w", 1L)));
-        assertInstanceOf(Err.class, Codecs.decode(loader, "app.v.Wrapped",
-                Map.of("chain", chainEndingIn(-1), "w", 1L)));
     }
 
     /** A chain of two links, the first of which is fine and the second of which is {@code k}. */

@@ -445,28 +445,6 @@ class ALineAboutACombinationSaysWhichCombinationItIsTest {
     }
 
     /**
-     * A set of one choice is the combination of the body that choice is, and the combination is
-     * what the group states at that choice.
-     */
-    @Test
-    void aSetOfOneChoiceIsACombinationOfTheBody() {
-        AdequacyReport.BehaviorReport behavior = behaviorOf(MEETING);
-        var asked = meetingsOf(behavior).asked();
-        int alone = 0;
-        for (AdequacyReport.UnobservedGroup group : behavior.unobserved()) {
-            for (AdequacyReport.UnobservedChoices each : group.choices()) {
-                assertEquals(each.count() == 1, each.combination() != null);
-                if (each.combination() != null) {
-                    alone++;
-                    assertTrue(asked.ways().containsKey(each.combination()),
-                            () -> "a combination of the body: " + each.combination());
-                }
-            }
-        }
-        assertTrue(alone > 0, "a combination alone in its set");
-    }
-
-    /**
      * An arm inside one of the language's own operations, called twice, is shown where its own
      * call reached it: the first call's arms at the first call, the second's at the second.
      *

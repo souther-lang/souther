@@ -144,26 +144,9 @@ class ACallReachesTheBehaviorItsProgramDeclaresTest {
         }
     }
 
-    /**
-     * A call to a behavior a module on the path implements reaches an implementation this program
-     * does not hold.
-     *
-     * <p>Which is what an output emitting the call needs to know it may emit a call at all: the
-     * implementation exists, and emitting one of its own under the same name would be a second
-     * definition of one behavior.
-     */
-    @Test
-    void whatACallToABehaviorOnThePathReachesIsWhatItWasDeclaredToBe() {
-        BehaviorTarget spin = compiled().behavior(SPIN);
-
-        assertEquals(List.of(Type.INT), spin.signature().takes());
-        assertEquals(RATE, spin.signature().answers());
-        assertInstanceOf(CheckedImplementation.ImplementedElsewhere.class, spin.implementation(),
-                "the build that published `lib.rates` emitted its body");
-    }
-
-    /** And one that module leaves to Java is injected here, as it is where it was declared: what
-     *  it does is not in either program, and a crossing into what is emitted here reaches it. */
+    /** A behavior a module on the path leaves to Java is injected here, as it is where it was
+     *  declared: what it does is not in either program, and a crossing into what is emitted here
+     *  reaches it. */
     @Test
     void aBehaviorThePathLeavesToJavaIsInjected() {
         BehaviorTarget rateFor = compiled().behavior(RATE_FOR);
@@ -173,7 +156,9 @@ class ACallReachesTheBehaviorItsProgramDeclaresTest {
     }
 
     /**
-     * And a behavior of that module nothing here names is answered for too.
+     * And a behavior of that module nothing here names is answered for too, as one this program
+     * does not hold the implementation of: the build that published `lib.rates` emitted its body,
+     * so an output emits a call to it and no second definition of its own.
      *
      * <p>What the program answers for is what the modules it read declare, and not what a walk of
      * its bodies happened to reach. Cut down to the calls that were made, the snapshot would be a

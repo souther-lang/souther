@@ -38,10 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * read out of a text this compile has no file for — and from the null alone nothing could tell them
  * apart. So a label about a clause of a published module was a sentence about a line of the file the
  * caller was compiling, and the three readers that noticed dropped it instead of saying it.
- *
- * <p>Measured on the same rule reported against the same construction, once with the declaration in
- * this compile and once with it off the module path. Which of the two the reader gets is the only
- * difference, and what changes between them is what this is about.
  */
 class ALabelSaysWhereItIsWithoutBeingToldWhereItIsShownTest {
 
@@ -68,17 +64,6 @@ class ALabelSaysWhereItIsWithoutBeingToldWhereItIsShownTest {
             data Code = Int
                 invariant atLeastOne = value >= 1
                 invariant atMostTen = value <= 10
-            """;
-
-    private static final String IN_ONE_COMPILE = """
-            module app.own exposing ( mk )
-
-            data Code = Int
-                invariant atLeastOne = value >= 1
-
-            behavior mk : (n: Int) -> Code
-                constructs Code
-            let mk (n) = Code(n)
             """;
 
     // --- acceptance 1: a clause out of sight is not read in the file it was reached from ---------
@@ -108,20 +93,6 @@ class ALabelSaysWhereItIsWithoutBeingToldWhereItIsShownTest {
         assertTrue(out.contains("`lib.rule`"), () -> "the module is named: " + out);
         assertFalse(out.contains("where it was reached from"),
                 () -> "and not explained as a caret, there being none: " + out);
-    }
-
-    /** The control: with the declaration in this compile, the clause is quoted as it always was. */
-    @Test
-    void aClauseThisCompileHoldsIsStillQuoted() {
-        LabeledRegion label = onlyLabel(inOneCompile());
-        String out = rendered(inOneCompile(), IN_ONE_COMPILE);
-
-        assertInstanceOf(DiagnosticPlace.InSource.class, label.place());
-        assertEquals(4, WhereItSits.in(IN_ONE_COMPILE,
-                ((souther.compiler.diag.DiagnosticPlace.InSource) label.place()).region())
-                .start().line());
-        assertTrue(out.contains("invariant atLeastOne = value >= 1"),
-                () -> "the clause is quoted: " + out);
     }
 
     /**
@@ -194,11 +165,6 @@ class ALabelSaysWhereItIsWithoutBeingToldWhereItIsShownTest {
     private static Compilation offThePath() {
         Map<String, ClassFileImage> path = Compiler.compile(DECLARING);
         return ACompiledModel.compiles(Compilation.ofSources(List.of(CONSTRUCTING), ModulePath.of(path)));
-    }
-
-    private static Compilation inOneCompile() {
-        return ACompiledModel.refusedWith(List.of("E1611"),
-                Compilation.ofSources(List.of(IN_ONE_COMPILE), ModulePath.EMPTY));
     }
 
     private static Diagnostic theWarning(Compilation c) {

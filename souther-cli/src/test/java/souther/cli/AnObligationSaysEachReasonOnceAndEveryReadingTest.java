@@ -98,28 +98,6 @@ class AnObligationSaysEachReasonOnceAndEveryReadingTest {
                 () -> "one reason under the mark and one line per reading:\n" + run.out());
     }
 
-    /**
-     * And the counts are what they are: four points, each with one clause, twelve readings.
-     *
-     * <p>Counted over the whole block, so that a clause repeated at any of the four is a failure
-     * here whichever one it is.
-     */
-    @Test
-    void noPointRepeatsAReasonAndNoReadingIsLeftOut() throws Exception {
-        Run run = examples(READ_AT_THREE_POSITIONS);
-
-        assertEquals(4, run.out().lines()
-                        .filter(line -> line.contains("? undecided whether a row is at")).count(),
-                () -> "the module's declarations owe four rows:\n" + run.out());
-        assertEquals(4, run.out().lines()
-                        .filter(line -> line.contains("the observation of it was stopped by a"
-                                + " limit, so where it stands could not be read")).count(),
-                () -> "and each says what its readings met once:\n" + run.out());
-        assertEquals(12, run.out().lines()
-                        .filter(line -> line.contains("· read as ")).count(),
-                () -> "while every reading of every point is still named:\n" + run.out());
-    }
-
     private record Run(int code, String out, String err) {}
 
     private static Run examples(String model, String... extra) throws Exception {

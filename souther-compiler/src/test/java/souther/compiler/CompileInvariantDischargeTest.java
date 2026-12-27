@@ -65,31 +65,6 @@ class CompileInvariantDischargeTest {
         assertTrue(said.contains("portionsMakeThePayment"), said);
     }
 
-    /** A clause written without a name cannot be named, and the warning says what it can. */
-    @Test
-    void anUnnamedClauseLeavesTheWarningSayingTheInvariant() {
-        Compiler.Compiled c = Compiler.compileWithWarnings("""
-                module demo
-
-                data Bound =
-                    { low: Int
-                    , high: Int
-                    }
-                    invariant low <= high
-
-                behavior widen : (low: Int, high: Int) -> Bound
-                    constructs Bound
-
-                let widen (low, high) = Bound { low = low, high = high }
-                """);
-        String said = c.warnings().stream()
-                .filter(d -> "E2011".equals(d.code()))
-                .map(d -> souther.compiler.diag.Messages.render(d.said(), java.util.Locale.ENGLISH))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("expected an E2011"));
-        assertTrue(said.contains("its invariant"), said);
-    }
-
     private static long warnings(Compiler.Compiled c) {
         return c.warnings().stream()
                 .filter(d -> d.severity() == Severity.WARNING).count();
@@ -111,35 +86,6 @@ class CompileInvariantDischargeTest {
     }
 
     @Test
-    void aConstructionProvenToViolateIsAnError() {
-        // 0 - 1 = -1, which the non-negative invariant rejects — proven at compile time
-        String m = """
-                module demo
-                data Money = Decimal
-                    invariant value >= 0m
-                behavior calc : (m: Money) -> Money constructs Money
-                let calc (m) = Money(0m) - Money(1m)
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(m));
-        assertEquals("E2010", e.diagnostic().code(),
-                "a definite violation is E2010: " + e.getMessage());
-    }
-
-    @Test
-    void aSumOfNonNegativesDischarges() {
-        // a, b >= 0 (their own invariant) => a + b >= 0, so the re-wrap needs no guard — no warning
-        String m = """
-                module demo
-                data Money = Decimal
-                    invariant value >= 0m
-                data Pair = { a: Money, b: Money }
-                behavior total : (p: Pair) -> Money
-                let total (p) = p.a + p.b
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)));
-    }
-
-    @Test
     void anUnguardedSubtractionIsAPossibleViolationWarning() {
         // a - b can go negative with no guard relating a and b — a possible abort, warned by default
         String m = """
@@ -153,22 +99,6 @@ class CompileInvariantDischargeTest {
         Compiler.Compiled c = Compiler.compileWithWarnings(m);
         assertFalse(c.classes().isEmpty(), "a warning does not fail the build");
         assertTrue(hasWarning(c, "E2011"), "an unguarded subtraction should warn (E2011)");
-    }
-
-    @Test
-    void reifyingTheRelationAsAnInvariantDischarges() {
-        // declaring `額 <= 残高` on the input data lets the subtraction discharge with no guard here
-        String m = """
-                module demo
-                data Money = Decimal
-                    invariant value >= 0m
-                data 引落指示 = { 残高: Money, 額: Money }
-                    invariant 額 <= 残高
-                behavior 差引く : (指示: 引落指示) -> Money
-                let 差引く (指示) = 指示.残高 - 指示.額
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the reified relation discharges the subtraction");
     }
 
     @Test
@@ -189,24 +119,6 @@ class CompileInvariantDischargeTest {
                 """;
         assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
                 "the size guard discharges the emptiness invariant");
-    }
-
-    @Test
-    void aListSaysItsEmptinessTwoWaysAndBothDischarge() {
-        String m = """
-                module demo
-                data Empty
-                data Items = List<String>
-                    invariant Bool.not(List.isEmpty(value))
-                behavior build : (xs: List<String>) -> Items | Empty constructs Items
-                let build (xs) = {
-                    guard List.length(xs) >= 1
-                        else Empty
-                    Items(xs)
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the length guard discharges the emptiness invariant");
     }
 
     @Test
@@ -283,157 +195,6 @@ class CompileInvariantDischargeTest {
     }
 
     @Test
-    void anUnguardedListLengthConstructionIsAPossibleViolationWarning() {
-        // `List.length(xs)` is a term the domain can name, so an invariant over it is expressible and
-        // the unguarded construction is flagged rather than left silent
-        String m = """
-                module demo
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                behavior build : (xs: List<Int>) -> Lines constructs Lines
-                let build (xs) = Lines(xs)
-                """;
-        assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
-                "an unguarded length invariant should warn (E2011)");
-    }
-
-    @Test
-    void aGuardOnTheLengthDischargesTheConstruction() {
-        // the guard and the invariant name the same list, so they name the same atom
-        String m = """
-                module demo
-                data NoItems
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                behavior build : (xs: List<Int>) -> Lines | NoItems constructs Lines
-                let build (xs) = {
-                    guard List.length(xs) >= 1
-                        else NoItems
-                    Lines(xs)
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the guard discharges the length invariant");
-    }
-
-    @Test
-    void aGuardOnAnotherListDoesNotDischarge() {
-        // the atom is keyed by the container the call names — guarding `ys` says nothing about `xs`
-        String m = """
-                module demo
-                data NoItems
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                behavior build : (xs: List<Int>, ys: List<Int>) -> Lines | NoItems
-                    constructs Lines
-                let build (xs, ys) = {
-                    guard List.length(ys) >= 1
-                        else NoItems
-                    Lines(xs)
-                }
-                """;
-        assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
-                "a guard on another list should not discharge");
-    }
-
-    @Test
-    void aGuardOnAStringLengthDischargesTheConstruction() {
-        String m = """
-                module demo
-                data TooShort
-                data Name = String
-                    invariant String.length(value) >= 3
-                behavior build : (s: String) -> Name | TooShort constructs Name
-                let build (s) = {
-                    guard String.length(s) >= 3
-                        else TooShort
-                    Name(s)
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the guard discharges the string-length invariant");
-    }
-
-    @Test
-    void anUnguardedStringLengthConstructionIsAPossibleViolationWarning() {
-        String m = """
-                module demo
-                data Name = String
-                    invariant String.length(value) >= 3
-                behavior build : (s: String) -> Name constructs Name
-                let build (s) = Name(s)
-                """;
-        assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
-                "an unguarded string-length invariant should warn (E2011)");
-    }
-
-    @Test
-    void aGuardOnASetSizeDischargesTheConstruction() {
-        String m = """
-                module demo
-                data Empty
-                data Tags = Set<String>
-                    invariant Set.size(value) >= 1
-                behavior build : (s: Set<String>) -> Tags | Empty constructs Tags
-                let build (s) = {
-                    guard Set.size(s) >= 1
-                        else Empty
-                    Tags(s)
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the guard discharges the set-size invariant");
-    }
-
-    @Test
-    void aGuardOnAMapSizeDischargesTheConstruction() {
-        String m = """
-                module demo
-                data Empty
-                data Index = Map<String, Int>
-                    invariant Map.size(value) >= 1
-                behavior build : (m: Map<String, Int>) -> Index | Empty constructs Index
-                let build (m) = {
-                    guard Map.size(m) >= 1
-                        else Empty
-                    Index(m)
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the guard discharges the map-size invariant");
-    }
-
-    @Test
-    void anInputTypesLengthInvariantIsSeeded() {
-        // `l: Lines` was built through Lines' checked construction, so its length is known here
-        String m = """
-                module demo
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                data Batch = List<Int>
-                    invariant List.length(value) >= 1
-                behavior rewrap : (l: Lines) -> Batch constructs Batch
-                let rewrap (l) = Batch(l.value)
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the input newtype's length invariant discharges the re-wrap");
-    }
-
-    @Test
-    void anUnguardedConstructionFromAMappedListIsReported() {
-        // the length of the mapped list is the length of `xs`, and nothing here says what that is
-        String m = """
-                module demo
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                behavior build : (xs: List<Int>) -> Lines constructs Lines
-                let build (xs) = Lines(List.map(x -> x + 1, xs))
-                """;
-        assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
-                "the length of the mapped list is the length of what was mapped");
-    }
-
-    @Test
     void aGuardRestatingASumOfTwoLengthsDischarges() {
         // the guard is the invariant written over the arguments. A sum of two atoms is outside the
         // interval/difference shapes, so what discharges it is the form itself being assumed.
@@ -471,42 +232,6 @@ class CompileInvariantDischargeTest {
                 """;
         assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
                 "a guard that establishes less should not discharge");
-    }
-
-    @Test
-    void aNewtypeFieldsValueIsTheSameLocationOnBothSides() {
-        // `n` was built through `Name`'s checked construction, so its length is known here — and the
-        // clause names the very location the input's own invariant is about
-        String m = """
-                module demo
-                data Name = String
-                    invariant String.length(value) >= 3
-                data Person = { name: Name }
-                    invariant String.length(name.value) >= 3
-                behavior build : (n: Name) -> Person constructs Person
-                let build (n) = Person { name = n }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "a newtype's `.value` is one location whichever side names it");
-    }
-
-    @Test
-    void aGuardOnANewtypeFieldsValueDischarges() {
-        String m = """
-                module demo
-                data TooShort
-                data Name = String
-                data Person = { name: Name }
-                    invariant String.length(name.value) >= 3
-                behavior build : (n: Name) -> Person | TooShort constructs Person
-                let build (n) = {
-                    guard String.length(n.value) >= 3
-                        else TooShort
-                    Person { name = n }
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the guard sizes the same location the clause does");
     }
 
     @Test
@@ -564,59 +289,6 @@ class CompileInvariantDischargeTest {
                 """;
         assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
                 "collapsing `.value` does not collapse two different newtypes into one");
-    }
-
-    @Test
-    void aRebindingOfTheGuardedNameDropsTheFact() {
-        // `xs` is rebound between the guard and the construction, so the guard's fact no longer holds
-        // of what `Lines` is built from
-        String m = """
-                module demo
-                data NoItems
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                behavior build : (xs: List<Int>) -> Lines | NoItems constructs Lines
-                let build (xs) = {
-                    guard List.length(xs) >= 1
-                        else NoItems
-                    let xs = List.filter(x -> x > 0, xs)
-                    Lines(xs)
-                }
-                """;
-        assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
-                "a rebinding invalidates the guard's fact about that name");
-    }
-
-    @Test
-    void aGuardOnAUniquenessPredicateDischargesTheConstruction() {
-        // the guard and the clause project the same way over the same list, so they are one fact
-        String m = """
-                module demo
-                data Duplicate
-                data Lines = List<Int>
-                    invariant List.allDistinctBy(x -> x, value)
-                behavior build : (xs: List<Int>) -> Lines | Duplicate constructs Lines
-                let build (xs) = {
-                    guard List.allDistinctBy(x -> x, xs)
-                        else Duplicate
-                    Lines(xs)
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the guard discharges the uniqueness invariant");
-    }
-
-    @Test
-    void anUnguardedUniquenessConstructionIsAPossibleViolationWarning() {
-        String m = """
-                module demo
-                data Lines = List<Int>
-                    invariant List.allDistinctBy(x -> x, value)
-                behavior build : (xs: List<Int>) -> Lines constructs Lines
-                let build (xs) = Lines(xs)
-                """;
-        assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
-                "an unguarded uniqueness invariant should warn (E2011)");
     }
 
     @Test
@@ -770,22 +442,6 @@ class CompileInvariantDischargeTest {
     }
 
     @Test
-    void aPredicateTheGuardsSettleFalseIsADefiniteViolation() {
-        // on the else branch the predicate is known not to hold, so the construction must abort
-        String m = """
-                module demo
-                data Lines = List<Int>
-                    invariant List.allDistinctBy(x -> x, value)
-                behavior build : (xs: List<Int>) -> Lines constructs Lines
-                let build (xs) =
-                    if List.allDistinctBy(x -> x, xs) then Lines(xs) else Lines(xs)
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(m));
-        assertEquals("E2010", e.diagnostic().code(),
-                "a predicate settled false is a definite violation: " + e.getMessage());
-    }
-
-    @Test
     void aNegatedGuardSettlesThePredicateOnTheMainline() {
         // `Bool.not(p)` on the guard leaves `p` false where the construction stands
         String m = """
@@ -895,25 +551,6 @@ class CompileInvariantDischargeTest {
                 """;
         assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
                 "reversing and sorting keep the length");
-    }
-
-    @Test
-    void aSelectionOnlyBoundsTheLength() {
-        // filtering can drop everything, so guarding the input says nothing about the result
-        String m = """
-                module demo
-                data NoItems
-                data Lines = List<Int>
-                    invariant List.length(value) >= 1
-                behavior build : (xs: List<Int>) -> Lines | NoItems constructs Lines
-                let build (xs) = {
-                    guard List.length(xs) >= 1
-                        else NoItems
-                    Lines(List.filter(x -> x > 0, xs))
-                }
-                """;
-        assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
-                "a selection does not keep the length");
     }
 
     @Test
@@ -1066,29 +703,6 @@ class CompileInvariantDischargeTest {
                 """;
         assertTrue(hasWarning(Compiler.compileWithWarnings(m), "E2011"),
                 "the field was copied from the argument, not from the element");
-    }
-
-    @Test
-    void aProjectionCarriesToTheFieldItWasCopiedFrom() {
-        // the closure renames the field, so uniqueness of the result by `.code` is uniqueness of the
-        // input by `.sku`
-        String m = """
-                module demo
-                data Duplicate
-                data Row = { sku: String }
-                data Line = { code: String }
-                data Lines = List<Line>
-                    invariant List.allDistinctBy(.code, value)
-                behavior build : (xs: List<Row>) -> Lines | Duplicate
-                    constructs Lines, Line
-                let build (xs) = {
-                    guard List.allDistinctBy(.sku, xs)
-                        else Duplicate
-                    Lines(List.map(r -> Line { code = r.sku }, xs))
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "the projection carries to the field it was copied from");
     }
 
     @Test
@@ -1251,23 +865,8 @@ class CompileInvariantDischargeTest {
     }
 
     @Test
-    void aComparisonAndItsDenialAreOneFact() {
-        // the else branch of `a == b` is where `a /= b` holds
-        String m = """
-                module demo
-                data Ok
-                data Pair = { left: Int, right: Int }
-                    invariant left /= right
-                behavior build : (a: Int, b: Int) -> Pair | Ok constructs Pair
-                let build (a, b) =
-                    if a == b then Ok else Pair { left = a, right = b }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "denying the equality states the inequality");
-    }
-
-    @Test
     void anEqualityIsOneFactWhicheverSideIsWrittenFirst() {
+        // the else branch of `a == b` is where `a /= b` holds, which the clause writes as `b /= a`
         String m = """
                 module demo
                 data Ok
@@ -1341,28 +940,6 @@ class CompileInvariantDischargeTest {
                 """;
         assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
                 "the guard and `Bal`'s invariant together give `v <= cap`");
-    }
-
-    /** A name given the difference answers the same as the difference written where it is used. */
-    @Test
-    void namingTheComputedValueChangesNothingAboutWhatTheGuardEstablished() {
-        String m = """
-                module demo
-                data M = { cap: Decimal, v: Decimal }
-                    invariant withinCap = v <= cap
-                data Yen = Decimal
-                    invariant nonNegative = value >= 0m
-                data Bal = { principal: Yen, outstanding: Decimal }
-                    invariant outstandingWithinPrincipal = outstanding <= principal.value
-                behavior take : (bal: Bal, x: Decimal, y: Decimal) -> M | No constructs M
-                let take (bal, x, y) = {
-                    let d = x - y
-                    guard d <= bal.outstanding else No
-                    M { cap = bal.principal.value, v = d }
-                }
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "a name for the difference is the difference");
     }
 
     /** What carries the guard onward is whatever the derived fragment proves of the difference

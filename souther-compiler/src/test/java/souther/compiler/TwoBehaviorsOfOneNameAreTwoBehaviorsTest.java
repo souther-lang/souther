@@ -45,15 +45,6 @@ class TwoBehaviorsOfOneNameAreTwoBehaviorsTest {
             let f (i) = Mid { n = i.n }
             """;
 
-    /** A second module declaring `f`, so two foreign ones can meet. */
-    private static final String ALSO = """
-            module app.b exposing ( In, Mid, f )
-            data In = { n: Int }
-            data Mid = { n: Int }
-            behavior f : (i: In) -> Mid constructs Mid
-            let f (i) = Mid { n = i.n * 2 }
-            """;
-
     /** Every diagnostic a compile of {@code sources} reports, as its code. */
     private static List<String> reported(String... sources) {
         return reported(List.of(), sources);
@@ -155,22 +146,6 @@ class TwoBehaviorsOfOneNameAreTwoBehaviorsTest {
         Compilation c = compiled(theirs, own);
         assertEquals(List.of(new ValueName.Behavior("app.a", "f")),
                 dependenciesOf(c, "app.own", "flow"));
-    }
-
-    /** Two behaviors of one name, both reached through their modules, in one composition each. */
-    @Test
-    void twoReachedThroughTheirModules() {
-        String own = """
-                module app.own exposing ( Out, fromA : Out, fromB : Out )
-                data Out = { n: Int }
-                behavior plusA : (m: app.a.Mid) -> Out constructs Out
-                let plusA (m) = Out { n = m.n }
-                behavior plusB : (m: app.b.Mid) -> Out constructs Out
-                let plusB (m) = Out { n = m.n }
-                behavior fromA = app.a.f >-> plusA
-                behavior fromB = app.b.f >-> plusB
-                """;
-        assertEquals(List.of(), reported(THEIRS, ALSO, own));
     }
 
     /**

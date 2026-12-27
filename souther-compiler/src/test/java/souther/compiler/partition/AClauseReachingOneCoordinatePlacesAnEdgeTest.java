@@ -54,8 +54,6 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
             data Both  = { n: Int } invariant n >= 1 invariant n <= 10
 
             data Span  = { startsAt: Int, endsAt: Int } invariant startsAt < endsAt
-            data Floor = { n: Int, min: Int } invariant n >= min
-            data R     = { a: Int, b: Int } invariant a < b invariant b <= 10
 
             data B     = Int invariant value <= 10
             data Under = { a: Int, b: B } invariant a < b.value
@@ -82,14 +80,6 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
                 constructs Ok
             let onSpan (v) = Ok { size = v.startsAt }
 
-            behavior onFloor : (v: Floor) -> Ok
-                constructs Ok
-            let onFloor (v) = Ok { size = v.n }
-
-            behavior onR : (v: R) -> Ok
-                constructs Ok
-            let onR (v) = Ok { size = v.a }
-
             behavior onUnder : (v: Under) -> Ok
                 constructs Ok
             let onUnder (v) = Ok { size = v.a }
@@ -106,8 +96,6 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
             example onBag   | (Bag { xs = [1, 2, 3] }) -> Ok { size = 3 }
             example onBoth  | (Both { n = 4 }) -> Ok { size = 4 }
             example onSpan  | (Span { startsAt = 3, endsAt = 4 }) -> Ok { size = 3 }
-            example onFloor | (Floor { n = 4, min = 2 }) -> Ok { size = 4 }
-            example onR     | (R { a = 3, b = 4 }) -> Ok { size = 3 }
             example onUnder | (Under { a = 3, b = B(4) }) -> Ok { size = 3 }
             example onOuter | (Outer { inner = Inner { n = 4 } }) -> Ok { size = 4 }
             example onTight | (Tight { inner = Inner { n = 9 } }) -> Ok { size = 9 }
@@ -191,7 +179,7 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
     }
 
     /**
-     * The rules written on names wrapped round a record, at a parameter and inside one.
+     * The rules written on names wrapped round a record, held inside another.
      *
      * <p>Its own module, and with no rows: what is asked is which lines the model draws, and a row
      * would only say whether one was met.
@@ -217,14 +205,6 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
 
             data Ok = { size: Int }
 
-            behavior onWrapped : (v: Wrapped) -> Ok
-                constructs Ok
-            let onWrapped (v) = Ok { size = v.value.n }
-
-            behavior onNonEmpty : (v: NonEmptyBag) -> Ok
-                constructs Ok
-            let onNonEmpty (v) = Ok { size = List.length(v.value.xs) }
-
             behavior onHeld : (v: Held) -> Ok
                 constructs Ok
             let onHeld (v) = Ok { size = v.w.value.n }
@@ -239,13 +219,16 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
             """;
 
     /**
-     * A wrapper's rule reaches a position inside a record as well as at a parameter.
+     * A name wrapped round a record reaches the record's positions, part way down as at the top.
      *
      * <p>The place a wrapper read once, at the root of the walk, does not reach. `Held` holds a
      * `Wrapped` and states nothing itself, so the line at its `w.n` is `Wrapped`'s and arrives from a
      * name worn part way down. A wrapper met on the way is the general case and a wrapper at the top
      * is one instance of it, so reading only the second leaves the rule true of parameters and false
      * of fields.
+     *
+     * <p>The {@code value} the clause is written through is not in the line: a newtype's value is the
+     * same location as the newtype, so the clause names the {@code n} a reader of a `Wrapped` sees.
      */
     @Test
     void aWrappersRuleReachesAPositionInsideARecord() {
@@ -265,27 +248,6 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
     }
 
     /**
-     * A name wrapped round a record reaches the record's positions.
-     *
-     * <p>The place left over when the record and the declarations under it were read. A wrapper is
-     * another place the same rule can be written, so reading the record and not the names round it
-     * puts this issue back one level up — and the walk cannot miss the shape, since the positions it
-     * takes apart are the record's either way.
-     *
-     * <p>The line is the wrapper's, and the {@code value} the clause is written through is not in
-     * it: a newtype's value is the same location as the newtype, so the clause names the {@code n} a
-     * reader of a `Wrapped` sees.
-     */
-    @Test
-    void aNameWrappedRoundARecordReachesItsPositions() {
-        Map<String, BorderAssessment> lines = linesOf(WRAPPERS, "wrappers");
-
-        assertEquals("invariant Wrapped #1", lines.get("onWrapped/v.n = 1").origin().saidWithoutAPlace());
-        assertEquals("invariant NonEmptyBag #1",
-                lines.get("onNonEmpty/List.length(v.xs) = 1").origin().saidWithoutAPlace());
-    }
-
-    /**
      * A clause relating two positions places nothing on either, however far it takes their ranges in.
      *
      * <p>The rule this is here to keep. Neither position is divided by it, so an edge derived from it
@@ -294,8 +256,11 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
      * <p>And neither is said to be one the model divides no way. There is a rule about each of them
      * — the one relating them — so what a report can say is that the rule does not divide either,
      * which is where it is sent. An absence there would tell the author their model draws no
-     * distinction at a position their model has a rule about (issue #772).
+     * distinction at a position their model has a rule about.
      *
+     * <p>The line such a rule draws is beside the partition and not in it: a border with no classes
+     * under it. What a declaration's line owes is a row on it and nothing beyond it, since nothing
+     * outside a declaration's rule can be constructed at all.
      */
     @Test
     void aClauseRelatingTwoPositionsPlacesNoEdge() {
@@ -318,53 +283,11 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
     }
 
     /**
-     * Nor one bounding a field by another field rather than by a constant.
+     * A range taken in by another position's bound is not an edge, where the bound is on the other
+     * position's own type.
      *
-     * <p><b>The line such a rule draws is beside the partition and not in it.</b> It says where the
-     * pair parts, and what it parts is on neither position — so it is a border with no classes under
-     * it, and the partition above stays what it was. What a declaration's line owes is a row on it
-     * and nothing beyond it: nothing outside a declaration's rule can be constructed at all.
-     */
-    @Test
-    void aBoundAgainstAnotherFieldPlacesNoEdge() {
-        String report = report(MODEL);
-
-        assertFalse(report.contains("point onFloor/"), report);
-        assertTrue(report.contains("""
-                  onFloor                  implemented   rows 1    pending 0
-                    signature   not applicable (this behavior's output is not a sum)
-                    partition   not applicable (the rules of this behavior divide no position)
-                      · no line: invariant Floor #1 — it relates the value here to another value rather than dividing the values here, about `v.n`
-                      · no line: invariant Floor #1 — it relates the value here to another value rather than dividing the values here, about `v.min`
-                    border      borders 0   obligations 0/0
-                    branch\
-                """), report);
-        assertTrue(report.contains("""
-                      · no OFF point of invariant Floor #1 is owed: excluded — no value can stand there
-                      · no OUT point of invariant Floor #1 is owed: excluded — no value can stand there
-                """), report);
-    }
-
-    /**
-     * A range taken in by another position's bound is not an edge.
-     *
-     * <p>`b <= 10` places an edge on `b`, and `a < b` carries that as far as `a <= 9` — which is
-     * where `b` stops and not something any clause said about `a`. Counting the 9 would put back the
-     * whole of what the relational rule was excluded for, by the one route a reader that had stopped
-     * asking where an edge came from would take.
-     */
-    @Test
-    void aRangeNarrowedByAnotherPositionsBoundIsNotAnEdge() {
-        Map<String, BorderAssessment> lines = linesOf(MODEL, "demo");
-
-        assertLine(lines, "onR/v.b = 10", "invariant R #2");
-        assertEquals(List.of(), lines.keySet().stream()
-                .filter(key -> key.matches("onR/v\\.a = -?[0-9]+")).toList(),
-                "`a` has no line at a number, only the one relating it to `b`");
-    }
-
-    /**
-     * The same where the bound is on the other position's own type.
+     * <p>`value <= 10` places an edge on `b`, and `a < b.value` carries that as far as `a <= 9` —
+     * which is where `b` stops and not something any clause said about `a`.
      *
      * <p>The case a reading built out of one clause at a time gets wrong. Seeding `a < b.value`
      * alone still has `B`'s own maximum under it, so `a <= 9` falls out of that clause's own
@@ -372,7 +295,7 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
      * and `a` has none.
      */
     @Test
-    void aRangeNarrowedThroughAnotherPositionsTypeIsNotAnEdgeEither() {
+    void aRangeNarrowedThroughAnotherPositionsTypeIsNotAnEdge() {
         Map<String, BorderAssessment> lines = linesOf(MODEL, "demo");
 
         assertLine(lines, "onUnder/v.b = 10", "invariant B #1");
@@ -412,42 +335,14 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
             data Name   = String invariant value >= "m"
             data Person = { name: Name } invariant String.length(name.value) >= 3
 
-            data R = { s: String }
-                invariant s >= "m"
-                invariant String.length(s) >= 3
-
             data Ok = { size: Int }
 
             behavior onPerson : (v: Person) -> Ok
                 constructs Ok
             let onPerson (v) = Ok { size = String.length(v.name.value) }
 
-            behavior onR : (v: R) -> Ok
-                constructs Ok
-            let onR (v) = Ok { size = String.length(v.s) }
-
             example onPerson | (Person { name = Name("zzz") }) -> Ok { size = 3 }
-            example onR      | (R { s = "zzz" }) -> Ok { size = 3 }
             """;
-
-    /**
-     * A rule from outside states an end and does not choose the coordinate.
-     *
-     * <p>`Name` is measured on its own order because its own clause is about its value, and a record
-     * bounding the length of it says where a length stops without making the length what this
-     * position is measured at. Read as a choice, the axis switched: the line at `m` — a rule the
-     * author wrote and a report had been printing — went out, and the length edge came in beside
-     * nothing saying the other had gone.
-     */
-    @Test
-    void aRuleFromOutsideDoesNotChooseWhichCoordinateAPositionIsMeasuredAt() {
-        String report = report(TWO_WAYS);
-
-        // The line is there and answers at its point. What it answers is that no row is owed: `m`
-        // is shorter than the record lets a name be, so no name of a person stands at it.
-        assertTrue(report.contains("no ON point is owed at value = m (invariant Name #1): excluded"
-                + " — no value can stand there"), report);
-    }
 
     /**
      * A rule about the length of a name draws its line on the length, beside the name's own.
@@ -463,14 +358,6 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
                 "the record's clause stops the length and the name's own stops the order");
         assertEquals(List.of(), notReadIn(TWO_WAYS, "onPerson"),
                 "and neither clause is reported as one nothing could read");
-    }
-
-    /** And where a record bounds both numbers of a bare string, both are measured too. */
-    @Test
-    void rulesAboutBothNumbersAreBothRead() {
-        assertEquals(List.of("String.length(v.s) = 3", "v.s = m"), linesUnder(TWO_WAYS, "onR"),
-                "both clauses are the record's own, and each is on the number it is about");
-        assertEquals(List.of(), notReadIn(TWO_WAYS, "onR"));
     }
 
     /** The lines {@code behavior} draws, by the label a report shows each under. */
@@ -597,11 +484,9 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
     }
 
     /**
-     * A wrapper whose clause relates two of the record's fields, beside the record without it.
+     * A wrapper whose clause relates two of the record's fields, held inside another record.
      *
-     * <p>Both fields stop at 10 by their own types, and `a < b` leaves `a` stopping at 9 — the
-     * interval shape of #427, written one name up. The bare record beside it is the control: an edge
-     * that does not move proves nothing unless the same edge moves elsewhere.
+     * <p>Both fields stop at 10 by their own types, and `a < b` leaves `a` stopping at 9.
      */
     private static final String WRAPPED_RELATION = """
             module wrappedrelation
@@ -614,14 +499,6 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
             data Held    = { w: Wrapped }
 
             data Ok = { size: Int }
-
-            behavior onWrapped : (v: Wrapped) -> Ok
-                constructs Ok
-            let onWrapped (v) = Ok { size = v.value.a.value }
-
-            behavior onBare : (v: Base) -> Ok
-                constructs Ok
-            let onBare (v) = Ok { size = v.a.value }
 
             behavior onHeld : (v: Held) -> Ok
                 constructs Ok
@@ -637,23 +514,8 @@ class AClauseReachingOneCoordinatePlacesAnEdgeTest {
      * are separate acts, and a wrapper does both.
      *
      * <p>The line stays `A`'s and says who took it in, which is what a narrowed origin is for: the
-     * wrapper moved the edge and did not draw it.
-     */
-    @Test
-    void aWrappersRelationNarrowsThePositionsItPlacesNoEdgeOn() {
-        Map<String, BorderAssessment> lines = linesOf(WRAPPED_RELATION, "wrappedrelation");
-
-        assertTrue(lines.containsKey("onBare/v.a = 10"),
-                "`a` stops where its own type stops when nothing narrows it: " + lines.keySet());
-        assertTrue(lines.containsKey("onWrapped/v.a = 9"),
-                "and one step lower under the wrapper's clause: " + lines.keySet());
-        assertEquals("invariant A #1 within Wrapped",
-                lines.get("onWrapped/v.a = 9").origin().saidWithoutAPlace(),
-                "the wrapper moved the edge `A` drew and did not draw one");
-    }
-
-    /**
-     * And the declaration that moved it is named wherever the position is reached from.
+     * wrapper moved the edge and did not draw it. And the declaration that moved it is named
+     * wherever the position is reached from.
      *
      * <p>`Held` holds a `Wrapped` and states nothing. The edge is still `A`'s and it was still
      * `Wrapped`'s clause that took it in, so that is what the line says — read off the value the

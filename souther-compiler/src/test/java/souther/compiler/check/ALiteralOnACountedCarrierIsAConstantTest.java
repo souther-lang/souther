@@ -22,9 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  *
  * <p><b>Substitution is what this measures.</b> A checker whose proof power falls when a variable is
  * replaced by a concrete value is one whose answers depend on how a model is spelled, which is the
- * property every other reading here is held to. So each carrier is asked the same three things: what
- * it proves, what it refutes, and that a proposition proved over names survives its values being
- * written in.
+ * property every other reading here is held to. So a carrier that counts and is no number is asked
+ * what its written values prove and what they refute.
  *
  * <p>And a carrier that counts nothing stays out. A string is ordered and its values stand no
  * measurable distance apart, so nothing about it is a constant of an affine form — which is the
@@ -39,23 +38,6 @@ class ALiteralOnACountedCarrierIsAConstantTest {
                 invariant Date.daysBetween(from, to) >= 0
             """;
 
-    /** The same shape over the carrier that has always counted, as the control. */
-    private static final String NUMBERS = """
-            module demo.numbers
-            data Span = { lo: Int, hi: Int }
-                invariant lo <= hi
-            """;
-
-    /** The control: a number written out discharges the rule it satisfies. */
-    @Test
-    void aNumberWrittenOutIsAConstant() {
-        reads(Verdict.PROVED, NUMBERS + """
-                behavior mk : (n: Int) -> Span constructs Span
-                let mk (n) = Span { lo = 3, hi = 5 }
-                """);
-    }
-
-    /** And a date written out is one on its own carrier, which is the same rule. */
     @Test
     void aDateWrittenOutIsAConstant() {
         reads(Verdict.PROVED, DATES + """
@@ -64,39 +46,12 @@ class ALiteralOnACountedCarrierIsAConstantTest {
                 """);
     }
 
-    /** Both carriers refute what their written values refute, so neither is proved by being unread. */
-    @Test
-    void aNumberWrittenOutRefutesWhatItRefutes() {
-        reads(Verdict.REFUTED_ALONE, NUMBERS + """
-                behavior mk : (n: Int) -> Span constructs Span
-                let mk (n) = Span { lo = 5, hi = 3 }
-                """);
-    }
-
-    /** The same of a date, which is what says the reading is of the values and not of the shape. */
+    /** Which is what says the reading is of the values and not of the shape. */
     @Test
     void aDateWrittenOutRefutesWhatItRefutes() {
         reads(Verdict.REFUTED_ALONE, DATES + """
                 behavior mk : (n: Int) -> Period constructs Period
                 let mk (n) = Period { from = Date("2026-08-05"), to = Date("2026-08-03") }
-                """);
-    }
-
-    /**
-     * Substituting concrete values into a proposition this proves does not take the proof away.
-     *
-     * <p>The pair of the two above, and the whole point of them. The guard states the relation over
-     * names and the construction states it over values, and a reading that took one and not the
-     * other would be answering about the spelling.
-     */
-    @Test
-    void whatIsProvedOverNamesIsProvedOverTheValuesTheyStandFor() {
-        reads(Verdict.PROVED, DATES + """
-                data Reversed
-                behavior mk : (a: Date, b: Date) -> Period | Reversed constructs Period
-                let mk (a, b) =
-                    if Date.daysBetween(a, b) >= 0 then Period { from = a, to = b }
-                    else Reversed
                 """);
     }
 

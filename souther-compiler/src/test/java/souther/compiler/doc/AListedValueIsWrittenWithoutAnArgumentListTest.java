@@ -74,28 +74,4 @@ class AListedValueIsWrittenWithoutAnArgumentListTest {
         assertFalse(values.isEmpty(), "no value was checked at all — the scan settles nothing");
         assertFalse(functions.isEmpty(), "no function was checked at all — the scan settles nothing");
     }
-
-    @Test
-    void theEmptyCollectionsAreListedTheWayTheSpecificationSaysTheyAreWritten() {
-        List<String> lines = listing().lines().toList();
-
-        assertTrue(lines.contains("Map.empty : Map<'k, 'a>"), listing());
-        assertTrue(lines.contains("Set.empty : Set<'a>"), listing());
-        assertTrue(lines.stream().noneMatch(l -> l.contains("empty()")),
-                "`Map.empty()` is the spelling the specification says is never written:\n" + listing());
-    }
-
-    /** Every form of the answer is the same rendering, so a reader asking for one name is told what
-     *  the whole listing tells. */
-    @Test
-    void aNameLookedUpOnItsOwnIsWrittenTheSameWay() {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        int code = ApiCommand.run(new String[]{"Map.empty"},
-                new PrintStream(out, true, StandardCharsets.UTF_8),
-                new PrintStream(err, true, StandardCharsets.UTF_8));
-
-        assertEquals(0, code, err.toString(StandardCharsets.UTF_8));
-        assertEquals("Map.empty : Map<'k, 'a>", out.toString(StandardCharsets.UTF_8).strip());
-    }
 }

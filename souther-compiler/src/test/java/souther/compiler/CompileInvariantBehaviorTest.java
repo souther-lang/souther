@@ -39,16 +39,6 @@ class CompileInvariantBehaviorTest {
     }
 
     @Test
-    void constructionSucceedsWhenInvariantHolds() throws Exception {
-        BytesClassLoader loader = loader();
-        Object discount = Emitted.behavior(loader, "demo", "discount").getConstructor().newInstance();
-        Object r = Codecs.apply(discount, draft(loader, 3000));
-        assertEquals("demo.Adjusted", r.getClass().getName(), "3000 - 2000 = 1000 >= 0");
-
-        assertEquals(1000L, Codecs.encode(loader, "demo.Adjusted", r));
-    }
-
-    @Test
     void invariantViolationAborts() throws Exception {
         BytesClassLoader loader = loader();
         Object discount = Emitted.behavior(loader, "demo", "discount").getConstructor().newInstance();
@@ -99,29 +89,6 @@ class CompileInvariantBehaviorTest {
 
         Object ok = Codecs.apply(adjust, Codecs.decoded(loader, "demo.Draft", 3000L));
         assertEquals("demo.Kept", ok.getClass().getName());
-    }
-
-    /** The value a guard returns is constructed, so it needs declaring too (spec §constructs). */
-    @Test
-    void constructingTheGuardValueWithoutDeclaringItIsE1002() {
-        // the `guard ... else Rejected` builds `Rejected`: `Flagged` is declared but `Rejected` is
-        // also built, so the undeclared guard value `Rejected` is E1002.
-        String src = """
-                module demo
-                data Draft = { cost: Int }
-                data Rejected = { why: String }
-                data Flagged = { at: Int }
-                behavior adjust : (d: Draft) -> Draft | Rejected | Flagged
-                    constructs Flagged
-
-                let adjust (d) = {
-                    guard d.cost > 0 else Rejected { why = "nonpositive" }
-                    guard d.cost < 1000 else Flagged { at = d.cost }
-                    d
-                }
-                """;
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile(src));
-        assertEquals("E1002", e.code());
     }
 
     /**

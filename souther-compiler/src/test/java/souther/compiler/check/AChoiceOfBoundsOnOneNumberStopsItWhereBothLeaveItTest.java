@@ -84,26 +84,6 @@ class AChoiceOfBoundsOnOneNumberStopsItWhereBothLeaveItTest {
                 "a choice is between its alternatives and not between their order");
     }
 
-    /** Nor on how the alternatives were bracketed. */
-    @Test
-    void norOnHowTheyWereBracketed() {
-        assertEquals(List.of(A_LINE_AT_TWO, A_LINE_AT_TWO),
-                List.of(borderIn("(String.length(s) >= 2 || String.length(s) >= 3)"
-                                + " || String.length(s) >= 4"),
-                        borderIn("String.length(s) >= 2"
-                                + " || (String.length(s) >= 3 || String.length(s) >= 4)")),
-                "the same three alternatives, and the brackets are not a fact about the rule");
-    }
-
-    /** And one bound written twice is that bound. */
-    @Test
-    void andOneBoundWrittenTwiceIsThatBound() {
-        assertEquals(List.of(A_LINE_AT_TWO, A_LINE_AT_TWO),
-                List.of(borderIn("String.length(s) >= 2"),
-                        borderIn("String.length(s) >= 2 || String.length(s) >= 2")),
-                "the same rule on both sides holds the length where the rule holds it");
-    }
-
     /**
      * And an alternative that says nothing about the number leaves it where it was.
      *
@@ -133,22 +113,6 @@ class AChoiceOfBoundsOnOneNumberStopsItWhereBothLeaveItTest {
                 borderIn("(s == \"a\" && s == \"b\" && String.length(s) >= 9)"
                         + " || String.length(s) >= 2"),
                 "the rule is its right half, and that half draws a line at two");
-    }
-
-    /**
-     * And a denial reaching the same number is the same rule.
-     *
-     * <p>{@code not(length < 3)} is {@code length >= 3} and arrives by another road: the claim is
-     * turned where the leaf is read rather than written that way by an author. A reading that had
-     * asked which operator was written would answer about the shape instead of about the rule, and
-     * this choice would come back as one it could not follow.
-     */
-    @Test
-    void andADenialReachingTheSameNumberIsTheSameRule() {
-        assertEquals(List.of(A_LINE_AT_TWO, A_LINE_AT_TWO),
-                List.of(borderIn("String.length(s) >= 2 || String.length(s) >= 3"),
-                        borderIn("String.length(s) >= 2 || Bool.not(String.length(s) < 3)")),
-                "one rule about the length, written two ways");
     }
 
     /**

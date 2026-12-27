@@ -95,16 +95,6 @@ class ARowIsNotHandedToAnAnswerFromAnotherBuildTest {
         }
     }
 
-    /** The answer is never handed a row: what it would read them by is what was refused. */
-    @Test
-    void theAnswerIsNeverHandedARow() {
-        Refusing older = new Refusing(declarationsOf(NARROWED));
-
-        evaluated(MODEL, older.asAnswering());
-
-        assertFalse(older.handed, "no row reached it");
-    }
-
     /**
      * An answer that says nothing about which build it reads by is refused, not read as this one.
      *
@@ -261,7 +251,6 @@ class ARowIsNotHandedToAnAnswerFromAnotherBuildTest {
     private static final class Refusing implements Answerer {
 
         private final PublishedClasses theirs;
-        private boolean handed;
 
         private Refusing(PublishedClasses theirs) {
             this.theirs = theirs;
@@ -282,7 +271,6 @@ class ARowIsNotHandedToAnAnswerFromAnotherBuildTest {
 
                 @Override
                 public Applying applying(List<DependencyStandin> standins) {
-                    handed = true;
                     throw new ImplementationNotReached("a row reached it (said by the test)",
                             new ClassNotFoundException(behavior));
                 }

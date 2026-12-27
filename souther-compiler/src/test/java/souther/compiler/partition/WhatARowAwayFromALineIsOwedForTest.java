@@ -123,13 +123,30 @@ class WhatARowAwayFromALineIsOwedForTest {
         assertEquals(bare.owes(), guarded.owes(), "so both readings owe the same points");
     }
 
-    /** And where nothing stops it, the run is owed to the line and to the order's own end. */
+    /**
+     * An end the order supplies and one a clause wrote are the same shape in a run.
+     *
+     * <p>Nine is the clause's. Zero is the length's own floor, which no clause of the model says,
+     * and the run carries it as an end just as it carries the other. Taken for written because of
+     * its value, it would have nobody to name, and a model that does write
+     * {@code String.length(value) >= 0} would be read as having written nothing.
+     */
     @Test
-    void aRunNothingStopsIsOwedToTheEndOfTheOrder() {
-        FarEnd basis = onlyBasis(AMOUNT, "example.owed", "bare", "a = 0", PointRole.IN);
+    void aRunStopsAtAnEndNoClauseWrote() {
+        BorderAssessment line =
+                borderAt(LENGTH, "example.extent", "take", "String.length(n) = 9");
+        Criterion.Within inside =
+                (Criterion.Within) line.border().demand(PointRole.IN).criterion();
 
-        assertEquals(new FarEnd.AtTheOrderEnd(Towards.ABOVE), basis,
-                "an Int runs on, and no rule says where it stops");
+        assertEquals("take/String.length(n) in 0 <= String.length(n) < 9",
+                line.points().stream().filter(point -> point.role() == PointRole.IN).findFirst()
+                        .orElseThrow().said(),
+                "the run has both ends and the model wrote one of them");
+        assertInstanceOf(BandEnd.AtDomain.class, inside.band().lower(),
+                "the low end is one the rules leave");
+        assertInstanceOf(BandEnd.AtDomain.class, inside.band().upper(),
+                "and so is the high one, which is the same shape though one was written and one"
+                        + " was not");
     }
 
     /**

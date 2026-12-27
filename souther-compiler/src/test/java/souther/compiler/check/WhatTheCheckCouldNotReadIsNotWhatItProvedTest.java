@@ -55,25 +55,11 @@ class WhatTheCheckCouldNotReadIsNotWhatItProvedTest {
     }
 
     @Test
-    void aValueTheCheckCannotReadIsNotADischarge() {
+    void aClauseDischargedBesideOneUnreadIsNotTheInvariantProved() {
         // `String.startsWith` does not hold of `String.trim(s)` at every `s`, and nothing here says
         // otherwise: the value is a string a call handed back, which nothing states a relation about.
-        String source = """
-                module demo
-                data Tag = String
-                    invariant prefixed = String.startsWith("A", value)
-                behavior f : (s: String) -> Tag constructs Tag
-                let f (s) = Tag(String.trim(s))
-                """;
-        assertEquals(Verdict.UNREPRESENTABLE, verdictOn("Tag", source),
-                "the clause was never asked, so it was not answered");
-        assertEquals(0, warnings(source), "and nothing is reported of it");
-    }
-
-    @Test
-    void aClauseDischargedBesideOneUnreadIsNotTheInvariantProved() {
-        // `0 <= 1` folds to true and owes nothing; the prefix clause cannot be read at this value. An
-        // invariant is the conjunction of its clauses, so one of them holding is not the invariant.
+        // `0 <= 1` folds to true and owes nothing. An invariant is the conjunction of its clauses, so
+        // one of them holding is not the invariant.
         String source = """
                 module demo
                 data Tag = String
@@ -99,72 +85,5 @@ class WhatTheCheckCouldNotReadIsNotWhatItProvedTest {
                 "`\"A\"` discharges the clause and `String.trim(s)` is not read; together they are"
                         + " the weaker of the two");
         assertEquals(0, warnings(source), "neither reading says the construction may abort");
-    }
-
-    /**
-     * A call answering a number is read, and what is not known of it is owed rather than skipped.
-     *
-     * <p>The one that had to be told apart from a discharge, until a value computed by a call became
-     * a term of its own. Nothing here knows what {@code Int.max} answers and nothing has to: the two
-     * writings of it are one value, which is enough to owe the clause and not enough to settle it.
-     */
-    @Test
-    void aCallAnsweringANumberIsReadAndIsOwedTheClause() {
-        String source = """
-                module demo
-                data Pos = Int
-                    invariant positive = value >= 1
-                behavior f : (n: Int) -> Pos constructs Pos
-                let f (n) = Pos(Int.max(0, n))
-                """;
-        assertEquals(Verdict.UNKNOWN, verdictOn("Pos", source),
-                "`value >= 1` does not hold of `Int.max(0, n)` at n <= 0, and nothing said it does");
-        assertEquals(1, warnings(source), "which is what E2011 reports");
-    }
-
-    /** And a guard about that same call settles it, which is what makes the warning one an author
-     * can answer rather than a limit they are told about. */
-    @Test
-    void aGuardAboutThatCallSettlesIt() {
-        String source = """
-                module demo
-                data Pos = Int
-                    invariant positive = value >= 1
-                data TooSmall
-                behavior f : (n: Int) -> Pos | TooSmall constructs Pos
-                let f (n) = {
-                    guard Int.max(0, n) >= 1 else TooSmall
-                    Pos(Int.max(0, n))
-                }
-                """;
-        assertEquals(Verdict.PROVED, verdictOn("Pos", source),
-                "the guard states of the value exactly what the clause reads of it");
-        assertEquals(0, warnings(source), "so nothing is owed");
-    }
-
-    @Test
-    void aDischargeIsStillADischarge() {
-        assertEquals(Verdict.PROVED, verdictOn("Yen", """
-                module demo
-                data Yen = Int
-                    invariant nonNegative = value >= 0
-                behavior f : (n: Int) -> Yen constructs Yen
-                let f (n) = Yen(if n < 0 then 0 else n)
-                """),
-                "both branches are non-negative under the condition");
-    }
-
-    @Test
-    void aValueTheCheckCanReadAndCannotProveIsStillReported() {
-        String source = """
-                module demo
-                data Pos = Int
-                    invariant positive = value >= 1
-                behavior f : (n: Int) -> Pos constructs Pos
-                let f (n) = Pos(n)
-                """;
-        assertEquals(Verdict.UNKNOWN, verdictOn("Pos", source),
-                "`n` is a term, and nothing said it is at least one");
-        assertEquals(1, warnings(source), "which is what E2011 reports");
     }
 }

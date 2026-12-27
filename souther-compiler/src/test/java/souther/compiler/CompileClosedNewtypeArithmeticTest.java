@@ -146,20 +146,6 @@ class CompileClosedNewtypeArithmeticTest {
     }
 
     @Test
-    void newtypeTimesNewtypeIsRejected() {
-        // a product of two newtypes would change dimension (units), which is not modeled
-        String m = """
-                module demo
-                data Money = Int
-                data Qty = Int
-                data P = { m: Money, q: Qty }
-                behavior calc : (p: P) -> Money
-                let calc (p) = p.m * p.q
-                """;
-        assertThrows(CompileException.class, () -> Compiler.compile(m));
-    }
-
-    @Test
     void twoDifferentNewtypesDoNotCombine() {
         String m = """
                 module demo

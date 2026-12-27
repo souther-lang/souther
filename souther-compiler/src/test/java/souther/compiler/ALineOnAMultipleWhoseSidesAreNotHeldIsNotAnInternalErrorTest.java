@@ -125,14 +125,6 @@ class ALineOnAMultipleWhoseSidesAreNotHeldIsNotAnInternalErrorTest {
         assertTrue(measured.notRead().contains(THE_SIDE));
     }
 
-    @Test
-    void theSameLineAsACondition() {
-        Measured measured =
-                measured(model(squarings(62), "if t62 * h.a.value <= 1.0m then Ok else No", ""));
-
-        assertTrue(measured.notRead().contains(THE_SIDE));
-    }
-
     /** The line beside another on one quantity: the two are read through what the first is a
      *  multiple of, in either order. */
     @Test

@@ -29,25 +29,7 @@ class AChoiceIsWhereAnAuthorGoesAndNotTheClauseAroundItTest {
     private static final String ANSWER = "data Answer = Yes | No";
 
     /**
-     * A branch nothing reads, beside one that never names the position it leaves open.
-     *
-     * <p>{@code String.reverse(s) /= ""} is a form this reading does not enter, and nothing else
-     * says anything about {@code v.s} — so what leaves it open is the choice, and the sentence says
-     * so and says where the operator is. It said the form was unreadable, which is true of the
-     * branch and is not what an author does anything about at {@code v.s}.
-     */
-    @Test
-    void theValuesReadingNamesTheChoiceAndWhereItIs() {
-        assertEquals(List.of("· not accounted for: invariant N (r) — which values may stand at"
-                        + " v.s: left open by a choice in it whose other alternative this compiler"
-                        + " does not read, at 4:26; written in a form this compiler does not read"),
-                accountedFor("n >= 2 || String.reverse(s) /= \"\"", "v.s"),
-                "the branch beside the one that was read is what an author can act on, and the"
-                        + " sentence says which branch");
-    }
-
-    /**
-     * And two choices leaving one position open are two things to lift.
+     * Two choices leaving one position open are two things to lift.
      *
      * <p>One rule, one position and one word between them, so the operator each was written at is
      * the whole of the difference. Said as one entry, an author lifting the branch they were shown

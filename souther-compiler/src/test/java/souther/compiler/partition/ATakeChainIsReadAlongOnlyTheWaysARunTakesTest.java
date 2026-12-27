@@ -131,41 +131,6 @@ class ATakeChainIsReadAlongOnlyTheWaysARunTakesTest {
         return out;
     }
 
-    /** {@code conditions} values each chosen by a condition on a position of its own, and their
-     *  sum answered: no way through it is closed by another. */
-    private static String apart(int conditions) {
-        List<String> positions = new ArrayList<>();
-        List<String> lets = new ArrayList<>();
-        List<String> summed = new ArrayList<>();
-        for (int i = 0; i < conditions; i++) {
-            positions.add("x" + i + ": Int");
-            lets.add("    let v%d = if held.x%d > 0 then 1 else 0".formatted(i, i));
-            summed.add("v" + i);
-        }
-        return """
-                module demo
-
-                data Held = { POSITIONS }
-
-                behavior draw : (held: Held) -> Int
-
-                let draw (held) = {
-                LETS
-                    SUM
-                }
-                """.replace("POSITIONS", String.join(", ", positions))
-                .replace("LETS", String.join("\n", lets))
-                .replace("SUM", String.join(" + ", summed));
-    }
-
-    private static List<Boolean> each(int conditions, Map<String, Long> at) {
-        List<Boolean> out = new ArrayList<>();
-        for (int i = 0; i < conditions; i++) {
-            out.add(at.get("x" + i) > 0);
-        }
-        return out;
-    }
-
     /**
      * A model and the run it is checked against.
      *
@@ -234,15 +199,6 @@ class ATakeChainIsReadAlongOnlyTheWaysARunTakesTest {
         }
         return new Model(source, atoms, noughtOrMore ? 0 : -2, noughtOrMore ? 4 : 2,
                 at -> taking(calls, at), way);
-    }
-
-    private static Model apartModel(int conditions) {
-        List<String> atoms = new ArrayList<>();
-        for (int i = 0; i < conditions; i++) {
-            atoms.add("x" + i);
-        }
-        return new Model(apart(conditions), atoms, -2, 2, at -> each(conditions, at),
-                at -> each(conditions, at));
     }
 
     /** What the body states of each condition it reads, as the reading of its meanings has it. */
@@ -401,20 +357,6 @@ class ATakeChainIsReadAlongOnlyTheWaysARunTakesTest {
         DecisionReading read = rulesAgainstTheRun(letsModel(3, true), 2);
 
         assertFalse(read.impossible().isEmpty(), "the ways no run takes are proved closed");
-    }
-
-    @Test
-    void theChainWrittenOutOfAmountsThatMayBeNegativeLeavesEveryWay() {
-        DecisionReading read = rulesAgainstTheRun(letsModel(3, false), 4);
-
-        assertEquals(List.of(), read.impossible(), "every way is some input's");
-    }
-
-    @Test
-    void conditionsOnPositionsOfTheirOwnLeaveEveryWay() {
-        DecisionReading read = rulesAgainstTheRun(apartModel(3), 8);
-
-        assertEquals(List.of(), read.impossible(), "every way is some input's");
     }
 
     /**

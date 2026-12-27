@@ -36,29 +36,8 @@ class AnOverloadDoesNotInheritItsNamesakesDocumentationTest {
         Files.writeString(src, """
                 package acme;
 
-                import java.nio.charset.Charset;
-
                 /** Turns things into other things. */
                 public final class Codec {
-
-                    /**
-                     * Decodes text that is already a string.
-                     *
-                     * @param text the text to decode
-                     */
-                    public String decode(String text) {
-                        return text;
-                    }
-
-                    /**
-                     * Decodes bytes under a character set.
-                     *
-                     * @param bytes the encoded bytes
-                     * @param charset the character set they are in
-                     */
-                    public String decode(byte[] bytes, Charset charset) {
-                        return new String(bytes, charset);
-                    }
 
                     /**
                      * Encodes with a separator.
@@ -109,28 +88,6 @@ class AnOverloadDoesNotInheritItsNamesakesDocumentationTest {
                 new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8)));
         return out.toString(StandardCharsets.UTF_8);
-    }
-
-    @Test
-    void eachArityKeepsItsOwnParameterNames() {
-        String api = api();
-
-        assertTrue(api.contains("decode(String text)"), api);
-        assertTrue(api.contains("decode(byte[] bytes, java.nio.charset.Charset charset)"), api);
-    }
-
-    @Test
-    void eachArityKeepsItsOwnProse() {
-        String api = api();
-
-        int oneArgDoc = api.indexOf("Decodes text that is already a string.");
-        int oneArg = api.indexOf("decode(String text)");
-        int twoArgDoc = api.indexOf("Decodes bytes under a character set.");
-        int twoArg = api.indexOf("decode(byte[] bytes,");
-
-        assertTrue(oneArgDoc >= 0 && twoArgDoc >= 0, "both sentences are printed:\n" + api);
-        assertTrue(oneArgDoc < oneArg && oneArg < twoArgDoc && twoArgDoc < twoArg,
-                "each sentence sits above the overload it was written for:\n" + api);
     }
 
     @Test

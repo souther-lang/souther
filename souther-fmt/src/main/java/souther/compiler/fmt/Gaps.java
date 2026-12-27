@@ -143,31 +143,6 @@ final class Gaps {
         return false;
     }
 
-    /** The pairs of code tokens {@code doc} writes next to each other with no boundary between
-     * them. A construct that leaves one out is deciding what goes there by leaving it out, so the
-     * rule holds everywhere only while this is empty. */
-    static List<String> adjacenciesWithNoBoundary(TokenDoc doc) {
-        List<Slot> slots = new ArrayList<>();
-        collect(doc, null, slots);
-        List<String> out = new ArrayList<>();
-        TokenSlot previous = null;
-        boolean boundarySince = true;
-        for (Slot slot : slots) {
-            switch (slot) {
-                case TokenSlot t -> {
-                    if (previous != null && !boundarySince) {
-                        out.add(previous.kind() + " " + t.kind());
-                    }
-                    previous = t;
-                    boundarySince = false;
-                }
-                case GapSlot _ -> boundarySince = true;
-                case TriviaSlot _ -> boundarySince = true;
-            }
-        }
-        return out;
-    }
-
     private static void collect(TokenDoc doc, Within within, List<Slot> out) {
         switch (doc) {
             case TokenDoc.Nil _ -> { }

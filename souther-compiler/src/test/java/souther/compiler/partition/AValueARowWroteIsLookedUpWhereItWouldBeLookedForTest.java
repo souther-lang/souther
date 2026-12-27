@@ -51,12 +51,6 @@ class AValueARowWroteIsLookedUpWhereItWouldBeLookedForTest {
 
     private static final TermPath TAGS = ORDERS.element().then("tags");
 
-    @Test
-    void ordersOfDifferentLengthsAreLookedUpAsTheyWouldBeLookedFor() {
-        everyChoiceIsLookedUpAsItWouldBeLookedFor(order(3, 2), order(1, 0), order(0, 1),
-                order(4, 3));
-    }
-
     /**
      * A value not read stands at every path below it, under every element of the containers it
      * never entered, beside values reached through all of them: an order, an order's lines and

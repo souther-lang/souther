@@ -23,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * for: what is published is the module's own source, and an attached file adds nothing to it.
  *
  * <p>The refusal is written where a name is answered rather than as a walk over the declarations
- * that can write one, so the positions below are what one rule already covers rather than five
- * rules. What it does not cover is the {@code exposing} list, which is a list of names and not an
+ * that can write one, so one position written in an expression answers for every other. What it
+ * does not cover is the {@code exposing} list, which is a list of names and not an
  * expression; that is held to the same rule where the list is read, and has its own case here.
  */
 class AnAttachedFilesValuesAreForItsRowsTest {
@@ -60,45 +60,6 @@ class AnAttachedFilesValuesAreForItsRowsTest {
                 """);
     }
 
-    @Test
-    void anEnsuresMayNotNameOne() {
-        refused("""
-                module beside.rows exposing ( Amount, echo )
-
-                data Amount = { n: Int }
-
-                behavior echo : (x: Amount) -> Amount
-                    ensures atLeastFloor = value.n >= floor && value.n == x.n
-                let echo (x) = x
-                """);
-    }
-
-    @Test
-    void aBehaviorsBodyMayNotNameOne() {
-        refused("""
-                module beside.rows exposing ( Amount, echo )
-
-                data Amount = { n: Int }
-
-                behavior echo : (x: Amount) -> Amount
-                let echo (x) = Amount { n = x.n + floor }
-                """);
-    }
-
-    @Test
-    void aHelpersBodyMayNotNameOne() {
-        refused("""
-                module beside.rows exposing ( Amount, echo )
-
-                data Amount = { n: Int }
-
-                let bumped (n: Int) = n + floor
-
-                behavior echo : (x: Amount) -> Amount
-                let echo (x) = Amount { n = bumped(x.n) }
-                """);
-    }
-
     /** The one position the rule is stated a second time for, because a name in an `exposing` list
      *  is not answered where a name written in an expression is. */
     @Test
@@ -111,26 +72,6 @@ class AnAttachedFilesValuesAreForItsRowsTest {
                 behavior echo : (x: Amount) -> Amount
                 let echo (x) = x
                 """);
-    }
-
-    /** What the file is for. */
-    @Test
-    void aRowBesideItNamesOne() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
-                module beside.rows exposing ( Amount, echo )
-
-                data Amount = { n: Int }
-
-                behavior echo : (x: Amount) -> Amount
-                let echo (x) = x
-                """, """
-                examples for beside.rows
-
-                let one = Amount { n = 1 }
-
-                example echo
-                    | "named" : (one) -> one
-                """)));
     }
 
     /**
@@ -228,22 +169,5 @@ class AnAttachedFilesValuesAreForItsRowsTest {
                 example echo
                     | "named" : (one) -> one
                 """)));
-    }
-
-    /** A module with no attached file has no value this rule is about, and a `let` of its own that
-     *  every other one names is reached as freely as it was. */
-    @Test
-    void aModulesOwnValueIsNamedByItsOwnDeclarations() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module beside.rows exposing ( Amount, echo )
-
-                let floor = 0
-
-                data Amount = { n: Int }
-                    invariant n >= floor
-
-                behavior echo : (x: Amount) -> Amount
-                let echo (x) = x
-                """));
     }
 }

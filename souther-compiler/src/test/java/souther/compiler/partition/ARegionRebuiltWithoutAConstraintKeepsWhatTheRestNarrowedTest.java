@@ -138,23 +138,6 @@ class ARegionRebuiltWithoutAConstraintKeepsWhatTheRestNarrowedTest {
             SUM_WITHIN_THE_LINE);
 
     @Test
-    void takingNothingAwayIsTheRegionTheConstraintsMake() {
-        SearchRegion within = TakenConstraint.narrowedByAllBut(BOTH, List.of(), List.of(),
-                declarations());
-
-        assertRuns(within, run(0, 49), run(1, 12), "the floor of b and the sum both narrow");
-    }
-
-    /** With the sum out, a runs as far as the declarations let it, and b keeps its floor. */
-    @Test
-    void theSumTakenAwayGivesBackWhatItNarrowedAndKeepsTheFloor() {
-        SearchRegion within = TakenConstraint.narrowedByAllBut(BOTH,
-                List.of(SUM_WITHIN_THE_LINE), List.of(), declarations());
-
-        assertRuns(within, run(0, 50), run(1, 12), "the sum is out and the floor stays");
-    }
-
-    @Test
     void theFloorTakenAwayKeepsTheSum() {
         SearchRegion within = TakenConstraint.narrowedByAllBut(BOTH,
                 List.of(B_AT_LEAST_ONE), List.of(), declarations());

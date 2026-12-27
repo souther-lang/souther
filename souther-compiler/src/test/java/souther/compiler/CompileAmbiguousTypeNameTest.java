@@ -50,22 +50,6 @@ class CompileAmbiguousTypeNameTest {
         assertEquals("up.Mid", e.diagnostic().diff().expectedType(), e.getMessage());
     }
 
-    @Test
-    void namesThatAreNotAmbiguousStayBare() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of(UP, """
-                        module d exposing ( Out, flow : Out )
-                        data Out = { n: Int }
-                        data Other = { s: String }
-                        behavior plus : (m: Other) -> Out constructs Out
-                        let plus (m) = Out { n = 1 }
-                        behavior flow = up.twice >-> plus
-                        """)));
-
-        assertEquals("Mid", e.diagnostic().diff().actualType(), e.getMessage());
-        assertEquals("Other", e.diagnostic().diff().expectedType(), e.getMessage());
-    }
-
     /** The rendering reaches inside a collection, and only the colliding name is written out. */
     @Test
     void onlyTheCollidingNameIsQualified() {

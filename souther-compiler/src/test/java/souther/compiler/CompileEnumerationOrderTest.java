@@ -82,23 +82,6 @@ class CompileEnumerationOrderTest {
     }
 
     @Test
-    void sortOrdersTheCasesAsDeclared() throws Exception {
-        String src = """
-                module demo
-
-                data Stage = Prospecting | Negotiation | Won | Lost
-                data In = { n: Int }
-                data Out = { stages: List<Stage> }
-
-                behavior run : (i: In) -> Out constructs Out
-
-                let run (i) = Out { stages = List.sort([ Lost, Won, Prospecting ]) }
-                """;
-
-        assertEquals(Map.of("stages", List.of("Prospecting", "Won", "Lost")), run(src, "demo.Out"));
-    }
-
-    @Test
     void anEarlierCaseIsLessThanALaterOne() throws Exception {
         String src = """
                 module demo

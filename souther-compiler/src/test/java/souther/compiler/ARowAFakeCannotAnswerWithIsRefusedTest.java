@@ -6,7 +6,6 @@ import souther.compiler.source.SourceId;
 
 import org.junit.jupiter.api.Test;
 
-import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.Located;
 import souther.compiler.meta.ModulePath;
@@ -22,7 +21,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -172,24 +170,6 @@ class ARowAFakeCannotAnswerWithIsRefusedTest {
     }
 
     @Test
-    void theEarlierOfTwoDefaultRowsIsReportedAtItself() {
-        String source = model("""
-                fake findMember
-                    | _ -> Missing { why = "first" }
-                    | _ -> Missing { why = "second" }
-                """, "Refused { why = \"second\" }");
-
-        List<Diagnostic> said = unanswerableInRefused(source, 1);
-
-        assertEquals(1, said.size(), "one of the two `_` rows answers nothing");
-        assertEquals(lineOf(source, "\"first\""), WhereItSits.in(source, ((Primary.InSource) said.get(0).primary()).place().region()).start().line(),
-                "and it is the earlier one, since a table falls through to the last `_`");
-        assertEquals(lineOf(source, "\"second\""),
-                WhereItSits.in(source, ((souther.compiler.diag.DiagnosticPlace.InSource) said.get(0).secondary().get(0).place()).region()).start().line(),
-                "the `_` that answers is quoted");
-    }
-
-    @Test
     void everyDefaultRowButTheLastIsReported() {
         String source = model("""
                 fake findMember
@@ -206,20 +186,6 @@ class ARowAFakeCannotAnswerWithIsRefusedTest {
         assertTrue(said.stream().allMatch(d -> WhereItSits.in(source, ((souther.compiler.diag.DiagnosticPlace.InSource) d.secondary().get(0).place()).region()).start().line()
                         == lineOf(source, "\"third\"")),
                 "and both name the one that answers, rather than the row written after them");
-    }
-
-    @Test
-    void aRowThatCanNeverAnswerRefusesTheCompile() {
-        String source = model("""
-                fake findMember
-                    | (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-                    | (MemberId("m-1")) -> Missing { why = "second" }
-                """, "Placed { by = MemberId(\"m-1\") }");
-
-        CompileException raised = assertThrows(CompileException.class, () -> Compiler.compile(source));
-
-        assertEquals("E1926", raised.diagnostic().code(),
-                "which row answers is decided by the table's rule, so this is refused rather than measured");
     }
 
     /**

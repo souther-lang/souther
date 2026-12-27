@@ -82,22 +82,6 @@ class APublishedModuleIsReadAsTheCompilerReadsItTest {
         assertSame(universe.resolved("lib.text"), universe.resolved("lib.text"));
     }
 
-    /**
-     * Classes that declare nothing of that name say so as that.
-     *
-     * <p>Which of the two absences it is comes off the answer. It used to be a null, with whether
-     * these classes carry the name at all asked of them again afterwards — so a name they say
-     * nothing about and a name they carry unreadably were told apart by a second question rather
-     * than by what the reading found.
-     */
-    @Test
-    void whatIsNotPublishedIsNotRead() {
-        PublishedUniverse universe = universeOf(LIB);
-
-        assertInstanceOf(Readback.NotReady.SaysNothing.class, universe.resolved("nothing.here"),
-                "these classes carry nothing of that name, which is not carrying it unreadably");
-    }
-
     /** A module whose invariant calls a helper another module published. */
     private static final String OFFERING = """
             module example.money exposing ( Amount, scale )

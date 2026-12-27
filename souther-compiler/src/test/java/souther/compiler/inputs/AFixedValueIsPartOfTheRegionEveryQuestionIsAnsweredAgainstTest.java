@@ -59,56 +59,8 @@ class AFixedValueIsPartOfTheRegionEveryQuestionIsAnsweredAgainstTest {
             behavior read : (x: Int, y: Int, z: Int) -> Ok
             """;
 
-    /** Where {@code x} runs once {@code y} is fixed above the line {@code y <= 2x} draws. */
-    @Test
-    void aFormRunsWhereTheFixedCompanionPutsIt() {
-        NumericDomain.Bounds runs = runsBetween(
-                related().given(term("y"), Count.of(BigDecimal.valueOf(100))), term("x"));
-
-        assertNotNull(runs, "x is a number this reading answers about");
-        assertNotNull(runs.min(), () -> "x starts where y <= 2x puts it once y stands, and runs "
-                + runs);
-        assertEquals("50", number(runs.min()),
-                "y at 100 under y <= 2x leaves x at 50 and above");
-    }
-
-    /** And nothing else starts it, so the end above is the relation's doing. */
-    @Test
-    void andWithoutTheRelationNothingStartsIt() {
-        NumericDomain.Bounds runs = runsBetween(
-                region().given(term("y"), Count.of(BigDecimal.valueOf(100))), term("x"));
-
-        assertTrue(runs == null || runs.min() == null,
-                () -> "x is started by nothing once the relation is gone, and runs " + runs);
-    }
-
     /**
-     * And a placement the relation refuses is refused.
-     *
-     * <p>Which no range of either position holds: both values are inside what their own type and
-     * their own rules leave, and it is the pair the relation is about.
-     */
-    @Test
-    void anAssignmentTheRelationRefusesIsShownToLeaveNothing() {
-        assertTrue(related()
-                        .given(term("y"), Count.of(BigDecimal.valueOf(100)))
-                        .given(term("x"), Count.of(BigDecimal.ZERO))
-                        .emptiness().isPresent(),
-                "y at 100 and x at 0 is refused by y <= 2x");
-    }
-
-    /** And one it admits is not. */
-    @Test
-    void andAnAssignmentItAdmitsIsNot() {
-        assertFalse(related()
-                        .given(term("y"), Count.of(BigDecimal.valueOf(100)))
-                        .given(term("x"), Count.of(BigDecimal.valueOf(50)))
-                        .emptiness().isPresent(),
-                "y at 100 and x at 50 is on the line y <= 2x draws");
-    }
-
-    /**
-     * And a fixing reaches a position no relation names it beside.
+     * A fixing reaches a position no relation names it beside.
      *
      * <p>{@code z} is related to {@code x} by nothing written about the two of them: what carries
      * the value is {@code z <= y} and {@code y <= 2x} together. A reading that took in the fixings

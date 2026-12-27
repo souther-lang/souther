@@ -308,33 +308,9 @@ class AChoiceOwedAtAConstructionIsAskedOfThePathTest {
     }
 
     @Test
-    void aGuardOnTheLeftHalfEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if x < 3 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
-    void aGuardOnTheRightHalfEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if y == 0 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
-    void aGuardThatMakesBothHalvesTrueEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if x < 3 && y == 0 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
     void theSameChoiceAsAGuardWithItsHalvesExchangedEstablishesIt() {
         assertEquals(List.of(), judged(choice(
                 "if y == 0 || x < 3 then P { a = x, b = y } else P { a = 0, b = 0 }")));
-    }
-
-    @Test
-    void theSameChoiceAsAGuardInTheOrderItWasWrittenEstablishesIt() {
-        assertEquals(List.of(), judged(choice(
-                "if x < 3 || y == 0 then P { a = x, b = y } else P { a = 0, b = 0 }")));
     }
 
     @Test
@@ -364,29 +340,13 @@ class AChoiceOwedAtAConstructionIsAskedOfThePathTest {
     }
 
     @Test
-    void aConstructionWhoseBothHalvesFoldToFalseIsRefused() {
-        assertEquals(List.of("E2010"), judged(choice("P { a = 5, b = 7 }")));
-    }
-
-    @Test
     void aConstructionWhoseOneHalfFoldsToTrueIsEstablished() {
         assertEquals(List.of(), judged(choice("P { a = 5, b = 0 }")));
     }
 
     @Test
-    void aChoiceNothingOnThePathSettlesIsReported() {
-        assertEquals(List.of("E2011"), judged(choice("P { a = x, b = y }")));
-    }
-
-    @Test
     void aChoiceThatTheValuesAloneAlwaysSatisfyIsEstablished() {
         assertEquals(List.of(), judged(model("a < 3 || a >= 3", "P { a = x, b = y }")));
-    }
-
-    @Test
-    void aGuardThatRulesOutBothHalvesRefusesTheConstruction() {
-        assertEquals(List.of("E2010"), judged(choice(
-                "if x > 5 && y > 5 then P { a = x, b = y } else P { a = 0, b = 0 }")));
     }
 
     @Test

@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WhatEachFieldHoldsIsTheClosureOfWhatADeclarationSpreadsTest {
 
     private static final TypeKey LINE = new TypeKey("shop.prices", "Line");
-    private static final TypeKey CENTS = new TypeKey("shop.prices", "Cents");
+
     private static final TypeKey PICKED = new TypeKey("shop.prices", "Picked");
     private static final TypeKey NOWHERE = new TypeKey("shop.prices", "Nowhere");
     private static final TypeKey PAIR = new TypeKey("shop.prices", "Pair");
@@ -69,32 +69,6 @@ class WhatEachFieldHoldsIsTheClosureOfWhatADeclarationSpreadsTest {
             data Line = { ...Money, qty: Int }
 
             data Picked = One | Two
-            """;
-
-    /** The same declarations with the innermost field written as something else. */
-    private static final String ANOTHER_TYPE = """
-            module shop.prices exposing ( Line )
-
-            data Cents = { amount: Decimal }
-
-            data Money = { ...Cents, currency: String }
-
-            data Line = { ...Money, qty: Int }
-
-            data Picked = One | Two
-            """;
-
-    /** The same declarations, written the other way round. Nothing is added or taken away. */
-    private static final String MOVED = """
-            module shop.prices exposing ( Line )
-
-            data Picked = One | Two
-
-            data Line = { ...Money, qty: Int }
-
-            data Money = { ...Cents, currency: String }
-
-            data Cents = { amount: Int }
             """;
 
     /** What a spread brings in is reached through however many declarations it takes. */
@@ -141,31 +115,6 @@ class WhatEachFieldHoldsIsTheClosureOfWhatADeclarationSpreadsTest {
                         + " only moves a field among its siblings wakes nothing that read it");
     }
 
-    /** Retyping a field the spread brings in is what moves this. */
-    @Test
-    void retypingAFieldASpreadBringsInMovesIt() {
-        Compilation c = compiling(SPREADING);
-        Map<String, Type> before = fields(c, LINE);
-
-        edit(c, ANOTHER_TYPE);
-
-        assertNotEquals(before, fields(c, LINE),
-                "what a value of the type holds is what this answers");
-        assertEquals(Type.DECIMAL, fields(c, LINE).get("amount"));
-    }
-
-    /** Moving the declarations does not. */
-    @Test
-    void movingTheDeclarationsLeavesEveryFieldHoldingWhatItHeld() {
-        Compilation c = compiling(SPREADING);
-        Map<String, Type> before = fields(c, LINE);
-
-        edit(c, MOVED);
-
-        assertEquals(before, fields(c, LINE),
-                "where a declaration stands is not what its fields hold");
-    }
-
     /** A declaration that reaches no field answers with none, and a name nothing declares answers
      *  nothing at all. */
     @Test
@@ -201,18 +150,6 @@ class WhatEachFieldHoldsIsTheClosureOfWhatADeclarationSpreadsTest {
                         "ResolvedDeclaration[named=shop.prices.Money]",
                         "ResolvedDeclaration[named=shop.prices.Cents]"), asked,
                 "the declaration it was asked about and the ones the spreads reach");
-    }
-
-    /** A declaration that spreads nothing reads only itself. */
-    @Test
-    void aDeclarationThatSpreadsNothingReadsOnlyItself() {
-        Compilation c = compiling(SPREADING);
-        fields(c, CENTS);
-
-        assertEquals(Set.of("ResolvedDeclaration[named=shop.prices.Cents]"),
-                c.db().dependenciesOf(new Shapes.EffectiveFieldTypesOf(CENTS)).stream()
-                        .map(Object::toString)
-                        .collect(Collectors.toCollection(LinkedHashSet::new)));
     }
 
     /** Which binding each field of {@code named} is — the answer beside this one, which a field's

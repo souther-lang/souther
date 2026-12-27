@@ -28,6 +28,7 @@ class CompileQualifiedTypeRefTest {
             data Amount = Decimal
             """;
 
+    /** And with no import: a qualified name says which module it is of. */
     @Test
     void twoModulesDeclaringTheSameNameAreBothReachedQualified() {
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(A, B, """
@@ -80,14 +81,6 @@ class CompileQualifiedTypeRefTest {
                     { counted: Counting.Amount
                     , priced: Pricing.Amount
                     }
-                """));
-    }
-
-    @Test
-    void aQualifiedReferenceNeedsNoImport() {
-        Compiler.compileModules(List.of(A, """
-                module probe.c exposing ( Line )
-                data Line = { counted: probe.a.Amount }
                 """));
     }
 

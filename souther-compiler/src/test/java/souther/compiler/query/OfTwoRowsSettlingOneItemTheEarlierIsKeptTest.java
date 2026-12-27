@@ -34,16 +34,13 @@ class OfTwoRowsSettlingOneItemTheEarlierIsKeptTest {
 
     private static final RowKey SECOND = new RowKey("f", List.of("(2, 5)"), List.of());
 
-    @Test
-    void theRowThatCameFirstIsTheOneKept() {
-        assertEquals(Set.of(FIRST), tableOf(FIRST, SECOND, SECOND).keeping());
-    }
-
+    /** The earlier is kept where the item was composed for it. */
     @Test
     void whichRowItWasComposedForDoesNotMoveIt() {
         assertEquals(Set.of(FIRST), tableOf(FIRST, SECOND, FIRST).keeping());
     }
 
+    /** And where it was composed for the later one, whichever of the two rows comes first. */
     @Test
     void andTheOtherWayRoundTheOtherOne() {
         assertEquals(Set.of(SECOND), tableOf(SECOND, FIRST, FIRST).keeping());

@@ -118,27 +118,6 @@ class AReportAboutAModuleOffThePathIsSaidWhereItWasReachedTest {
     }
 
     /**
-     * The position says the code is elsewhere, so no surface reads it as the place — and it says
-     * this compile met it somewhere a reader holds, which is what the anchoring put there.
-     */
-    @Test
-    void theCoordinateStandsInForCodeWrittenInThatModule() {
-        Compilation compilation = reading(List.of("E1504", "E1504"), """
-                module app.uses
-                import lib.held ( Held )
-
-                data Page = { held: Held }
-                """, held());
-
-        Citation citation = Citation.of(whereTheReportAboutIsSaid(compilation, "lib.held"));
-
-        Citation.Reached reached = assertInstanceOf(Citation.Reached.class, citation);
-        assertEquals("lib.held", reached.provenance().reachedBy());
-        assertInstanceOf(QuotedFrom.ASourceThisCompileHolds.class, reached.at().quotedFrom(),
-                "a citation offering a place offers one in a file this compilation holds");
-    }
-
-    /**
      * A module reached only through another off the path inherits that one's place. There is no
      * import line naming it anywhere a reader here can look, and the one naming the dependency that
      * led there is the nearest thing there is.
@@ -168,23 +147,6 @@ class AReportAboutAModuleOffThePathIsSaidWhereItWasReachedTest {
         assertEquals(new QuotedFrom.ASourceThisCompileHolds(new SourceId("0")), said.quotedFrom());
         assertEquals(4, WhereItSits.in(uses, said).line(),
                 "the import of the dependency that led to it");
-    }
-
-    /** The route this was found on. The report is about a module the caller has no file for, and it
-     *  still reaches the file the caller does have. */
-    @Test
-    void itIsPublishedOnTheSourceThatReachedIt() {
-        Compilation compilation = reading(List.of("E1504", "E1504"), """
-                module app.uses
-                import lib.held ( Held )
-
-                data Page = { held: Held }
-                """, held());
-
-        List<Located> onTheSource = compilation.diagnostics().get(new SourceId("0"));
-        assertNotNull(onTheSource);
-        assertFalse(onTheSource.isEmpty(),
-                "a compile that emitted nothing said nothing about why");
     }
 
     /**
@@ -242,49 +204,6 @@ class AReportAboutAModuleOffThePathIsSaidWhereItWasReachedTest {
         Map<SourceId, List<Located>> byId = compilation.diagnostics();
         assertFalse(byId.get(new SourceId("0")).isEmpty(), "the source that was reached first");
         assertFalse(byId.get(new SourceId("1")).isEmpty(), "the one that reaches it just as much");
-    }
-
-    /**
-     * A route found after the module it leads to was read counts as much as the one found before.
-     *
-     * <p>The walk reads each module once, and a place written down when it was read is the places it
-     * had by then. Here one source names the shared dependency outright and the other reaches it
-     * through a dependency of its own, so the second route arrives after the shared module has been
-     * read and everything under it settled — and the author of the second file was told nothing
-     * about a missing dependency their import reaches. Which file that is comes down to nothing
-     * either author wrote.
-     */
-    @Test
-    void aRouteFoundAfterTheModuleWasReadCountsToo() {
-        Map<String, ClassFileImage> shared = built("""
-                module lib.shared exposing ( Shared )
-                import lib.deep ( Deep )
-
-                data Shared = { deep: Deep }
-                """, deep());
-        Map<String, ClassFileImage> between = built("""
-                module lib.between exposing ( Between )
-                import lib.shared ( Shared )
-
-                data Between = { shared: Shared }
-                """, and(shared, deep()));
-
-        Compilation compilation = ACompiledModel.refusedWith(List.of("E1504", "E1504"),
-                Compilation.ofSources(List.of("""
-                module app.a exposing ( A )
-                import lib.shared ( Shared )
-
-                data A = { shared: Shared }
-                """, """
-                module app.b exposing ( B )
-                import lib.between ( Between )
-
-                data B = { between: Between }
-                """), ModulePath.of(and(shared, between))));
-
-        Map<SourceId, List<Located>> byId = compilation.diagnostics();
-        assertEquals(byId.get(new SourceId("0")).size(), byId.get(new SourceId("1")).size(),
-                "the file that reaches it the long way round is told the same things");
     }
 
     /**

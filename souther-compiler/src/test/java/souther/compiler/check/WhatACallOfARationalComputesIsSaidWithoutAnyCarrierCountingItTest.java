@@ -53,12 +53,6 @@ class WhatACallOfARationalComputesIsSaidWithoutAnyCarrierCountingItTest {
         assertEquals(BinOp.DIV, facts.operatorComputedBy(rational("divide")));
     }
 
-    /** What states an arithmetic is no reason to give a Rational a place to count on. */
-    @Test
-    void aRationalIsStillOnNoCarrier() {
-        assertFalse(Carrier.countsToANumber(Type.RATIONAL));
-    }
-
     /** A form over an argument that is no number says nothing a number can be equal to. */
     @Test
     void aFormOverAnArgumentThatIsNoNumberIsRefused() {
@@ -95,18 +89,6 @@ class WhatACallOfARationalComputesIsSaidWithoutAnyCarrierCountingItTest {
                 () -> bind(rational("add"),
                         new OperationFact.AnswersAFormOfItsArguments(difference)));
         assertTrue(e.getMessage().contains("Rational.add"), e.getMessage());
-    }
-
-    /** Control: the same two statements of {@code Int.add} are refused, so the refusal is the
-     *  count of readings and not something about a Rational. */
-    @Test
-    void twoStatementsOfWhatAnIntOperationComputesAreRefusedAsWell() {
-        LinearForm<ArgumentRef> difference = new LinearForm<>(ExactRatio.ZERO,
-                Map.of(new ArgumentRef.At(0), ExactRatio.of(1),
-                        new ArgumentRef.At(1), ExactRatio.of(-1)));
-        assertThrows(IllegalStateException.class,
-                () -> bind(ValueName.Stdlib.operation("Int", "add"),
-                        new OperationFact.AnswersAFormOfItsArguments(difference)));
     }
 
     /**

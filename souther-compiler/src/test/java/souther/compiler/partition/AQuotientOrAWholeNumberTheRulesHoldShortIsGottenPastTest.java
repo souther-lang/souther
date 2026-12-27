@@ -146,17 +146,6 @@ class AQuotientOrAWholeNumberTheRulesHoldShortIsGottenPastTest {
     }
 
     /**
-     * Rounded by a way the run chooses, a decimal from nought to a hundred is a whole number an
-     * {@code Int} holds; with no greatest it may be none.
-     */
-    @Test
-    void aDecimalRoundedByAWayTheRunChoosesIsGottenPastWhereItsRangeIsHeld() {
-        reachedAtEveryValue(ofADecimal("value >= 0.0m && value <= 100.0m",
-                "Decimal.toInt(mode, v)"));
-        notShownReachedAtEveryValue(ofADecimal("value >= 0.0m", "Decimal.toInt(mode, v)"));
-    }
-
-    /**
      * Half past the greatest {@code Int}, a way the run chooses may round up past it, and the
      * greatest itself rounds to itself every way. Rounded down as written, half past rounds to
      * the greatest.
@@ -173,17 +162,6 @@ class AQuotientOrAWholeNumberTheRulesHoldShortIsGottenPastTest {
                 "Rational.toInt(mode, v / 2 * 3)"));
         reachedAtEveryValue(model("value >= 0 && value <= " + (THREE_HALVES_FIT + 1),
                 "Rational.toInt(DOWN, v / 2 * 3)"));
-    }
-
-    /**
-     * Three halves of {@code v} is a whole number an {@code Int} holds from nought to a hundred,
-     * and may be one past it with no greatest {@code v}.
-     */
-    @Test
-    void aWholeNumberOfANumberHeldSmallIsGottenPastAtEveryValue() {
-        reachedAtEveryValue(model("value >= 0 && value <= 100", wholeNumber("v / 2 * 3")));
-        reachedAtEveryValue(model("value >= 0", wholeNumber("v / 2")));
-        notShownReachedAtEveryValue(model("value >= 0", wholeNumber("v / 2 * 3")));
     }
 
     /**

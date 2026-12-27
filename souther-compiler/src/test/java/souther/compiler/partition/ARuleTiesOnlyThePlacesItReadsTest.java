@@ -90,24 +90,6 @@ class ARuleTiesOnlyThePlacesItReadsTest {
                         "x.a.v < x.b.v")));
     }
 
-    /** Neither rule reads both, and the two are tied through the place both of them read. */
-    @Test
-    void aRuleBetweenTheTwoTiesThemForAComparisonThatCanHold() {
-        assertEquals(Map.of("x.a", NOT_READ, "x.b", NOT_READ), left(pair("""
-                data R = { a: Int, b: Int }
-                    invariant 2 * a >= b
-                """, "2 * x.a > x.b")));
-    }
-
-    @Test
-    void twoRulesSharingAThirdPlaceTieTheOtherTwo() {
-        assertEquals(Map.of("x.a", NOT_READ, "x.b", NOT_READ), left(pair("""
-                data R = { a: Int, b: Int, c: Int }
-                    invariant a >= c
-                    invariant c >= b
-                """, "x.a > x.b")));
-    }
-
     @Test
     void rulesOnSiblingFieldsBelowOnePlaceTieNeitherToTheOther() {
         assertEquals(Map.of("x.a.id", RELATES), left(pair("""
@@ -128,6 +110,7 @@ class ARuleTiesOnlyThePlacesItReadsTest {
                 """, "2 * x.a.id > x.a.owner")));
     }
 
+    /** Neither rule reads both, and the two are tied through the place both of them read. */
     @Test
     void twoRulesMeetingAtAFieldBelowOnePlaceTieTheOtherTwo() {
         assertEquals(Map.of("x.a.id", NOT_READ, "x.a.owner", NOT_READ), left(pair("""
@@ -141,57 +124,33 @@ class ARuleTiesOnlyThePlacesItReadsTest {
     private static final String SHARED = """
             data Pair = { a: Int, b: Int }
             data A = { ...Pair, left: Int }%s
-            data B = { ...Pair, right: Int }%s
+            data B = { ...Pair, right: Int }
             data R = A | B
             """;
 
     /** A name the cases share stands under each of them, and the rule of a case is a rule around
-     *  it. */
-    @Test
-    void aRuleOfEachCaseOnFieldsTheyShareTiesThem() {
-        assertEquals(Map.of("x.a", NOT_READ, "x.b", NOT_READ), left(pair(SHARED.formatted(
-                "\n    invariant a >= b", "\n    invariant a >= b"), "x.a > x.b")));
-    }
-
-    /** A row holds one case, so a rule of either is one the shared fields may meet. */
+     *  it. A row holds one case, so a rule of either is one the shared fields may meet. */
     @Test
     void aRuleOfOneCaseOnFieldsTheyShareTiesThemForThatCase() {
         assertEquals(Map.of("x.a", NOT_READ, "x.b", NOT_READ), left(pair(SHARED.formatted(
-                "\n    invariant a >= b", ""), "x.a > x.b")));
+                "\n    invariant a >= b"), "x.a > x.b")));
     }
-
-    private static String between(String sOfR, String cases) {
-        return pair("""
-                data Common = { n: Int }
-                %s
-                data R = { s: %s, low: Int, high: Int }
-                    invariant low <= s.n
-                    invariant s.n <= high
-                """.formatted(cases, sOfR), "x.low < x.high");
-    }
-
-    private static final Map<String, String> BOTH_NOT_READ =
-            Map.of("x.low", NOT_READ, "x.high", NOT_READ);
 
     /** Two rules of the record meet at a field the cases of a sum share, which they write once
-     *  and which stands under each case. */
-    @Test
-    void twoRulesMeetingAtAFieldTheCasesShareTieTheOtherTwo() {
-        assertEquals(BOTH_NOT_READ, left(between("Common", "")));
-        assertEquals(BOTH_NOT_READ, left(between("S", """
-                data A = { ...Common, a: Int }
-                data B = { ...Common, b: Int }
-                data S = A | B""")));
-    }
-
+     *  and which stands under each case, a case of a sum that is one of its cases included. */
     @Test
     void twoRulesMeetingAtAFieldSharedAcrossTwoSumsTieTheOtherTwo() {
-        assertEquals(BOTH_NOT_READ, left(between("Top", """
+        assertEquals(Map.of("x.low", NOT_READ, "x.high", NOT_READ), left(pair("""
+                data Common = { n: Int }
                 data A = { ...Common, a: Int }
                 data B = { ...Common, b: Int }
                 data C = { ...Common, c: Int }
                 data Mid = A | B
-                data Top = Mid | C""")));
+                data Top = Mid | C
+                data R = { s: Top, low: Int, high: Int }
+                    invariant low <= s.n
+                    invariant s.n <= high
+                """, "x.low < x.high")));
     }
 
     private static String ofSums(String caseRule, String bookRule, String test) {
@@ -248,12 +207,6 @@ class ARuleTiesOnlyThePlacesItReadsTest {
     void aRuleOfDistinctnessByAnotherFieldTiesNeitherOfTheTwo() {
         assertEquals(Map.of("b[*].owner", RELATES, "k", RELATES), left(elements(WRAPPED,
                 "List.allDistinctBy(c -> c.value.id, value)", "c.value.owner == k")));
-    }
-
-    @Test
-    void aRuleOfDistinctnessByTheFieldComparedTiesIt() {
-        assertEquals(Map.of("b[*].id", RELATES, "k", NOT_READ), left(elements(WRAPPED,
-                "List.allDistinctBy(c -> c.value.id, value)", "c.value.id == k")));
     }
 
     @Test

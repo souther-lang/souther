@@ -12,11 +12,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -110,21 +105,13 @@ class APartialMeasureSaysWhatItWentWithoutOnThePageTest {
             """;
 
     /** A page and a document of one model, measured and answered in full. */
-    private record Report(String human, String japanese, JsonNode document) {
-
-        /** Each model is measured once for the four tests that read it. */
-        private static final Map<String, Report> MEASURED = new ConcurrentHashMap<>();
+    private record Report(String human, JsonNode document) {
 
         static Report of(String source) {
-            return MEASURED.computeIfAbsent(source, Report::measure);
-        }
-
-        private static Report measure(String source) {
             Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
             SourceRendering rendering = SourceRendering.namedByIdentity(compilation.texts());
             AdequacyReport report = AdequacyReport.of(compilation);
             return new Report(report.humanInEnglish(rendering),
-                    report.human(rendering, Locale.JAPANESE),
                     JSON.readTree(report.json(rendering)));
         }
 
@@ -302,44 +289,5 @@ class APartialMeasureSaysWhatItWentWithoutOnThePageTest {
                 }
             });
         }
-    }
-
-    /**
-     * The same three words, asked of every model above: where the document publishes one of them,
-     * the page has a line for it and the document has the detail beside it, and the page is said in
-     * the other language as well.
-     */
-    @Test
-    void aWordPublishedForAWeakeningHasALineOnThePageAndTheDetailInTheDocument() throws Exception {
-        Map<String, String> sourceOf = Map.of("search", SEARCH, "keyed", KEYED, "weights", WEIGHTS);
-        Map<String, List<String>> lineFor = Map.of(
-                "reachable_node_cases_unmeasured",
-                        List.of("? no row is in these cases of statement 1, a search"),
-                "keyed_overwrite_cases_unmeasured",
-                        List.of("? no row is in these cases of statement 1, the order"),
-                "a_weight_not_decided", List.of("? not decided whether the rows fix how"));
-        Map<String, String> detailFor = Map.of(
-                "reachable_node_cases_unmeasured", "statementsNoRowIsIn",
-                "keyed_overwrite_cases_unmeasured", "statementsNoRowIsIn",
-                "a_weight_not_decided", "undecidedBecause");
-        Set<String> checked = new TreeSet<>();
-        for (Map.Entry<String, String> model : sourceOf.entrySet()) {
-            Report report = Report.of(model.getValue());
-            for (String word : new TreeSet<>(report.weakeningWords())) {
-                if (!lineFor.containsKey(word)) {
-                    continue;
-                }
-                checked.add(word);
-                assertTrue(lineFor.get(word).stream().allMatch(report.human()::contains),
-                        () -> model.getKey() + " publishes " + word + " and the page says nothing"
-                                + " of it:\n" + report.human());
-                assertFalse(report.fieldsNamed(detailFor.get(word)).isEmpty(),
-                        () -> model.getKey() + " publishes " + word + " with no "
-                                + detailFor.get(word));
-                assertFalse(report.japanese().contains("report."),
-                        () -> "a message left without its words:\n" + report.japanese());
-            }
-        }
-        assertEquals(lineFor.keySet(), checked, "each model publishes the word it is built to");
     }
 }

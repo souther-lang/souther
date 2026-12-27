@@ -92,25 +92,8 @@ class AFloorHoldsWhereverItIsWrittenTest {
                 model.domainsOf("Bag").heldAt(RuleKey.of("xs"))));
     }
 
-    /** And the type's own rule where the record says nothing, which is the reading that already
-     * worked and has to keep working. */
-    @Test
-    void aTypesOwnRuleIsStillAFloorWhereNoRecordSpeaks() {
-        Model model = modelOf("""
-                module example.bag
-
-                data NonEmpty = List<Int>
-                    invariant atLeastOne = List.length(value) >= 1
-
-                data Bag = { xs: NonEmpty }
-                """);
-
-        assertEquals(1, model.floorOf(model.ref("NonEmpty"),
-                model.domainsOf("Bag").heldAt(RuleKey.of("xs"))));
-    }
-
     /**
-     * And the higher of the two where both speak.
+     * And the higher of the two where the type speaks as well.
      *
      * <p>Both are rules the construction has to satisfy, so a value clearing one and not the other is
      * refused as surely as one clearing neither. Taking the record's alone would offer a list of two

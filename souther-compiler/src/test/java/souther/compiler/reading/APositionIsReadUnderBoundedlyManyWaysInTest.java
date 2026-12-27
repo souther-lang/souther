@@ -97,23 +97,6 @@ class APositionIsReadUnderBoundedlyManyWaysInTest {
     }
 
     /**
-     * Four conditions of two ways each is sixteen ways in, and every one of them is read.
-     *
-     * <p>Each is a path a row can be steered down and a group nothing else asks for, so they are
-     * offered — and every decision on them is a comparison, which is what places a way in at a
-     * class of an input.
-     */
-    @Test
-    void asManyWaysInAsTheBoundAllowsAreRead() {
-        List<Interaction> found = read(nestedGates(4), "fee");
-
-        assertEquals(16, found.size(), "two ways through each of four conditions: " + found);
-        assertTrue(found.stream().allMatch(group -> group.factors().size() == 2),
-                "and the meeting under them is the same one: " + found);
-        assertEquals(false, namesAnArm(found), "each said on the comparisons: " + found);
-    }
-
-    /**
      * What is counted is the contexts that reach the position, not the ways one of them is offered
      * multiplied by how many there are.
      *

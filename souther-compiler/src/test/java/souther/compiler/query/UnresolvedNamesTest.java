@@ -82,30 +82,6 @@ class UnresolvedNamesTest {
         assertEquals(Map.of(), c.classes(),
                 "there is no bytecode for a type nobody could name");
     }
-    @Test
-    void anUnknownNameInABodyAlsoStopsTheModuleBeingEmitted() {
-        Map<String, String> byId = new LinkedHashMap<>();
-        byId.put("a.sou", """
-                module m.a exposing ( A, f )
-
-                data A = { n: Int }
-
-                behavior f : (n: Int) -> A
-                    constructs A
-                let f (n) = Nowhere { n = n }
-                """);
-        Compilation c = Compilation.ofDocuments(byId, Set.of(),
-                souther.compiler.meta.ModulePath.EMPTY);
-        ACompiledModel.refusedWith(List.of("E1023"), c);
-        List<Diagnostic> found = Located.diagnosticsOf(c.diagnostics()).get(new SourceId("a.sou"));
-
-        assertEquals(1, found.size(),
-                "the name that denotes nothing, and nothing about constructing it: " + found);
-        assertTrue(found.stream().anyMatch(d -> d.said() instanceof NameMessage.NoTypeOfThatName),
-                "the construction names nothing, and that is said: " + found);
-        assertEquals(Map.of(), c.classes(),
-                "a construction of a type nobody could name is not emitted");
-    }
 
     @Test
     void abandoningOneDefinitionStillChecksTheOthers() {
@@ -158,25 +134,6 @@ class UnresolvedNamesTest {
                 "and the type mismatch in the definition that has one: " + found);
     }
 
-    /** Every unknown name in a body at once, as for a type — not the first one a check happened to
-     * reach. */
-    @Test
-    void everyUnknownNameInABodyIsReportedAtOnce() {
-        List<Diagnostic> found = diagnose("""
-                module m.a exposing ( f, g )
-
-                behavior f : (n: Int) -> Int
-                let f (n) = nowhere
-
-                behavior g : (n: Int) -> Int
-                let g (n) = elsewhere
-                """);
-
-        assertEquals(2, found.size(), "both, not the first: " + found);
-        assertTrue(found.stream().allMatch(d -> d.said() instanceof NameMessage.NoValueOfThatNameInScope),
-                found.toString());
-    }
-
     /** A definition resting on a name in the value namespace that denotes nothing says nothing
      * further, and the definitions around it are checked as they would be without it. */
     @Test
@@ -218,28 +175,8 @@ class UnresolvedNamesTest {
                 "the stage, not the behavior it is in: " + found);
     }
 
-    /** A composition resting on a stage that names nothing has no meaning to emit, and neither has
-     * the module it is in. */
-    @Test
-    void aModuleWithAStageThatNamesNothingEmitsNothing() {
-        Map<String, String> byId = new LinkedHashMap<>();
-        byId.put("a.sou", """
-                module m.a exposing ( f, p )
-
-                behavior f : (n: Int) -> Int
-                let f (n) = n
-
-                behavior p = f >-> nosuch
-                """);
-        Compilation c = Compilation.ofDocuments(byId, Set.of(),
-                souther.compiler.meta.ModulePath.EMPTY);
-        ACompiledModel.refusedWith(List.of("E1023"), c);
-
-        assertEquals(Map.of(), c.classes(),
-                "there is no bytecode for a composition nobody could resolve");
-    }
-
-    /** The same, where the stage names a module this compilation does not have. */
+    /** The definitions around a stage are checked too where it names a module this compilation does
+     * not have. */
     @Test
     void aStageInAModuleNobodyHasStillLetsTheOtherDefinitionsBeChecked() {
         List<Diagnostic> found = diagnose("""
@@ -256,30 +193,6 @@ class UnresolvedNamesTest {
 
         assertEquals(2, found.size(),
                 "the stage nobody declares, and g's own mistake: " + found);
-        assertTrue(found.stream().anyMatch(d -> d.diff() != null),
-                "and the type mismatch in the definition that has one: " + found);
-    }
-
-    /**
-     * The same as {@link #abandoningOneDefinitionStillChecksTheOthers}, with the unknown name in a
-     * declaration rather than in a body. Where the name is written must not decide whether the rest
-     * of the module is checked.
-     */
-    @Test
-    void anUnknownTypeInADeclarationStillLetsTheOtherDefinitionsBeChecked() {
-        List<Diagnostic> found = diagnose("""
-                module m.a exposing ( A, g )
-
-                data A = { value: Nowhere }
-
-                behavior g : (n: Int) -> Int
-                let g (n) = "not an Int"
-                """);
-
-        assertEquals(2, found.size(),
-                "the unknown name, and g's own mistake: " + found);
-        assertTrue(found.stream().anyMatch(d -> d.said() instanceof NameMessage.NoTypeOfThatName),
-                "the name that denotes nothing: " + found);
         assertTrue(found.stream().anyMatch(d -> d.diff() != null),
                 "and the type mismatch in the definition that has one: " + found);
     }

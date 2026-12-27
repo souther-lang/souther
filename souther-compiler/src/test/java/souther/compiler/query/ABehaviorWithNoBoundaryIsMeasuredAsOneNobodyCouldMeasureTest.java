@@ -102,6 +102,10 @@ class ABehaviorWithNoBoundaryIsMeasuredAsOneNobodyCouldMeasureTest {
      * <p>The stronger half of the same fact. A reading nobody asked for cannot have answered
      * wrongly, and the measure that would have asked has an answer of its own — so the partiality
      * of the analysis stops at the measure and does not reach past it.
+     *
+     * <p>Nor for a behavior whose own boundary was worked out in a module holding a type nobody
+     * could name. Its input has no reading, and a partitioning measured against none would say the
+     * model divides it nowhere, which is what a behavior whose rules part nothing is told.
      */
     @Test
     void whatTheModelDividesItIntoIsNotAsked() {
@@ -111,6 +115,9 @@ class ABehaviorWithNoBoundaryIsMeasuredAsOneNobodyCouldMeasureTest {
         assertEquals(null,
                 compilation.db().ask(new Adequacy.Divided("probe.unresolved", "issue")).value(),
                 "nothing derived what the model divides `issue` into");
+        assertEquals(null,
+                compilation.db().ask(new Adequacy.Divided("probe.unresolved", "receipt")).value(),
+                "an input with no reading is measured nowhere, not measured into nothing");
     }
 
     /** Each measure of it says it could not be made, and says the same thing. */
@@ -171,48 +178,12 @@ class ABehaviorWithNoBoundaryIsMeasuredAsOneNobodyCouldMeasureTest {
     }
 
     /**
-     * The behavior carries the fact once, and the composition carries it from the signature measure
-     * alone.
-     *
-     * <p>Which makes the composition the row that holds this. Its partition measure answers that it
-     * has no subject and goes without nothing, so a signature measure that went back to leaving the
-     * behavior out would leave nothing anywhere saying this behavior could not be measured — while
-     * the declared behavior beside it would go on carrying the fact through the partition measure
-     * and look unchanged.
-     */
-    @Test
-    void theFactIsCarriedOncePerBehavior() {
-        Compilation compilation = measured();
-        AdequacyReport report = AdequacyReport.of(compilation);
-        for (AdequacyReport.ModuleReport module : report.modules()) {
-            for (AdequacyReport.BehaviorReport behavior : module.behaviors()) {
-                // One fact per behavior, and which of the two it is follows from which half of the
-                // boundary was missing. `receipt` has a signature and an input nothing read, so it
-                // carries the other word — and it carries one, not none: a behavior in a module
-                // with a hole in it was not measured over an input it could read.
-                Class<? extends Weakening> owed = "receipt".equals(behavior.name())
-                        ? Weakening.InputNotRead.class : Weakening.BoundaryNotDerived.class;
-                long said = behavior.evidence().weakening().causes().stream()
-                        .filter(owed::isInstance)
-                        .count();
-                assertEquals(1, said,
-                        () -> "what " + behavior.name() + " went without: "
-                                + behavior.evidence().weakening());
-            }
-        }
-
-        PartitionEvidence composed = compilation.db()
-                .ask(new Adequacy.Coverage("probe.unresolved")).value().get("whole");
-        assertEquals(PartitionEvidence.NONE, composed,
-                "a composition is measured at its stages, boundary or no boundary");
-        assertTrue(composed.weakening().isEmpty(),
-                "so its partition measure is short of nothing, and cannot be where the fact came"
-                        + " from");
-    }
-
-    /**
      * The document says what could not be read, in the words it promises, and leaves out the
      * sections it has nothing to fill in.
+     *
+     * <p>The composition is the row that holds the signature measure to saying it. Its partition
+     * measure answers that it has no subject and goes without nothing, so a signature measure that
+     * left the behavior out would leave nothing anywhere saying this behavior could not be measured.
      *
      * <p>Two words and not one, because a reader acts on them differently. {@code issue} has a name
      * in its own declaration that resolved to nothing, and that is where the author looks;

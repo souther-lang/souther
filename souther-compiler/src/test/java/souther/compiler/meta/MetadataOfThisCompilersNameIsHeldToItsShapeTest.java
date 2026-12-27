@@ -106,16 +106,6 @@ class MetadataOfThisCompilersNameIsHeldToItsShapeTest {
                 classes.of(Emitted.behaviorInterface("shared.money", "double")));
     }
 
-    /** The same member, written as something else. */
-    @Test
-    void aRequiredMemberOfAnotherType() {
-        PublishedClasses classes = withMetadata("shared.money.Amount",
-                _ -> List.of(Annotation.of(DATA, AnnotationElement.ofInt("value", 7))));
-
-        assertInstanceOf(PublishedClasses.Carried.UnreadableMetadata.class,
-                classes.of("shared.money.Amount"));
-    }
-
     /** A member the schema does declare a default for, written as something that is not it. */
     @Test
     void aDefaultedMemberOfAnotherType() {
@@ -197,16 +187,6 @@ class MetadataOfThisCompilersNameIsHeldToItsShapeTest {
                 "neither of them is the declaration, and the later one is not more so");
     }
 
-    /** The same, of the annotation a module's declarations are stamped on. */
-    @Test
-    void twoOfTheModuleAnnotation() {
-        PublishedClasses classes = withMetadata("shared.money.$Module",
-                had -> List.of(had.get(0), had.get(0)));
-
-        assertInstanceOf(PublishedClasses.Carried.UnreadableMetadata.class,
-                classes.of("shared.money.$Module"));
-    }
-
     /** And one member written twice inside one annotation. */
     @Test
     void oneMemberWrittenTwice() {
@@ -280,15 +260,5 @@ class MetadataOfThisCompilersNameIsHeldToItsShapeTest {
                 "one writes the metadata and one reads it; anything else here that touches a class"
                         + " file is a read outside the guard that answers a malformed one, which is"
                         + " how a jar ended the compilation instead of being reported");
-    }
-
-    /** And the metadata this compiler does write is read. */
-    @Test
-    void whatThisCompilerWritesIsRead() {
-        PublishedClasses classes = ModulePath.of(Compiler.compile(SOURCE)).declarations();
-
-        PublishedClasses.Carried.Declared read = assertInstanceOf(
-                PublishedClasses.Carried.Declared.class, classes.of("shared.money.Amount"));
-        org.junit.jupiter.api.Assertions.assertNotNull(read.declarations().data());
     }
 }

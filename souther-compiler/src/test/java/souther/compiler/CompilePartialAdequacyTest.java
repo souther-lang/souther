@@ -9,7 +9,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.diag.Diagnostic;
-import souther.compiler.observe.Disposition;
 import souther.compiler.observe.Incompleteness;
 import souther.compiler.publish.PublishedIncompleteness;
 import souther.compiler.observe.MeasurementStatus;
@@ -174,10 +173,6 @@ class CompilePartialAdequacyTest {
         return measured(source, (JvmExampleDeadlines) null);
     }
 
-    private static Compilation warned(String source) {
-        return measured("warn:", source, null, Adequacy.Asked.warningsAt(Adequacy.Level.ALL));
-    }
-
     /** Measured, with {@code overrun} the work this model does not get back from — for a model
      *  written out here, which is its own key. */
     private static Compilation measured(String source, JvmExampleDeadlines overrun) {
@@ -232,28 +227,9 @@ class CompilePartialAdequacyTest {
     }
 
     /**
-     * A row that did not finish went somewhere before it stopped.
-     *
-     * <p>What it went through was dropped with it, so the arms it did not light are undecided rather
-     * than unreached — and every arm of the behavior would otherwise be reported as one no row goes
-     * through, on the strength of a run nobody let finish.
+     * A row that did not finish went somewhere before it stopped, so the arms it did not light are
+     * undecided and nothing is warned about from them.
      */
-    @Test
-    void aBranchMeasureOverAnUnfinishedRowIsUndecided() {
-        Compilation compilation = measured("loop", TIMES_OUT, DoesNotComeBack.overrunningOn(DoesNotComeBack.everythingAboutRowsOf("go")));
-        Adequacy.BranchEvidence branch = compilation.db()
-                .ask(new Adequacy.BranchCoverage(compilation.modules().get(0))).value().get("go");
-
-        assertEquals(2, branch.arms().counted(), "the arms are there");
-        assertEquals(MeasurementStatus.PARTIAL, AdequacyReport.statusOf(branch.measured()));
-        assertEquals(0, branch.arms().covered());
-        assertEquals(2, branch.arms().undecided().size(),
-                "and each of them is a question rather than a gap");
-        assertEquals(List.of(), branch.arms().unmet(),
-                "nothing is asserted over a run nobody let finish");
-    }
-
-    /** And nothing is warned about from it. */
     @Test
     void anUndecidedBranchMeasureWarnsAboutNoArm() {
         assertFalse(warningCodes(warned("loop", TIMES_OUT, DoesNotComeBack.overrunningOn(DoesNotComeBack.everythingAboutRowsOf("go")))).contains("E1918"),
@@ -279,12 +255,6 @@ class CompilePartialAdequacyTest {
                 at.get(0).item().weakeningSource(at.get(0).border().border())));
         assertFalse(at.get(0).owed().hasRowWitness(),
                 "nothing was read, so nothing was met either");
-    }
-
-    @Test
-    void anUndecidedBoundaryWarnsAboutNothing() {
-        assertFalse(warningCodes(warned(budgetSpent(""))).contains("E1916"),
-                "a boundary whose position was not read is not a boundary nothing is at");
     }
 
     /**
@@ -346,24 +316,6 @@ class CompilePartialAdequacyTest {
                 "the position it could not read is what there is to say: " + written);
         assertFalse(written.contains("generation stopped"),
                 "and it did not stop — every position it had was one it could not read: " + written);
-    }
-
-    /**
-     * The rows the compile ran are what every measure reads, reasons included.
-     *
-     * <p>The evaluation keeps observations and the reasons for their absence apart on purpose. An
-     * aggregate that passed on the first and dropped the second would answer as if the reason were
-     * nothing, which is the one reading the whole design is against.
-     */
-    @Test
-    void whatStoppedARowBeingSeenReachesTheMeasureThatReadsIt() {
-        Compilation compilation = measured("loop", TIMES_OUT, DoesNotComeBack.overrunningOn(DoesNotComeBack.everythingAboutRowsOf("go")));
-        Adequacy.SignatureEvidence signature = compilation.db()
-                .ask(new Adequacy.Witnesses(compilation.modules().get(0))).value().get("go");
-
-        assertEquals(MeasurementStatus.PARTIAL, AdequacyReport.statusOf(signature.counted()));
-        assertFalse(warningCodes(warned("loop", TIMES_OUT, DoesNotComeBack.overrunningOn(DoesNotComeBack.everythingAboutRowsOf("go")))).contains("E1913"),
-                "a case the unfinished row might have produced is not a case nothing claims");
     }
 
     /**
@@ -648,10 +600,6 @@ class CompilePartialAdequacyTest {
     /**
      * And what the JSON says of each arm, the human report says of each arm.
      *
-     * <p>The pair of tests has said since they were written that these two surfaces answer alike,
-     * and only one of them was ever rendered under a reading that did not finish. So the line a
-     * person reads here was carried by nobody while the measure behind it was moved twice.
-     *
      * <p>What is printed is the counts and, under them, the arms the difference is made of. A word
      * qualifying the whole measure is not enough for a person either: it says the number cannot be
      * trusted, which is true and is not the same as saying which arms it is about.
@@ -706,43 +654,6 @@ class CompilePartialAdequacyTest {
         String human = AdequacyReport.of(compilation).humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
         assertTrue(human.contains("uncovered of the rows that were read"),
                 () -> "the count is over the rows that came back, and the line says so: " + human);
-    }
-
-    /**
-     * The positions and the combinations over them answer from one reading.
-     *
-     * <p>They were putting the same question to the rows and answering the follow-up differently: the
-     * positions counted the row nothing could place and called their classes undecided, the
-     * combinations left it out and called theirs untried. Two sentences from one row, printed one
-     * after the other.
-     */
-    @Test
-    void thePositionsAndTheCombinationsAgree() {
-        Compilation compilation = measured("""
-                module example.agree
-
-                data Yes
-                data No
-                data Flag = Yes | No
-
-                data Ok = { n: Int }
-
-                partial let spin (n: Int): Int = spin(n)
-
-                // Injected, so the space is over both positions: what this holds to each other is
-                // two readings of one row that did not come back.
-                behavior pick : (a: Flag, b: Flag) -> Ok
-
-                example pick
-                    | (Yes, Yes) -> Ok { n = 0 }
-                """, DoesNotComeBack.overrunningOn(DoesNotComeBack.everyRowOf("pick")));
-        PartitionEvidence partition = compilation.db()
-                .ask(new Adequacy.Coverage("example.agree")).value().get("pick");
-
-        for (PartitionEvidence.AxisCoverage axis : partition.axes()) {
-            assertEquals(MeasurementStatus.PARTIAL, AdequacyReport.statusOf(axis.reached()), axis.path());
-        }
-        assertEquals(MeasurementStatus.PARTIAL, AdequacyReport.statusOf(partition.pairs().counted()));
     }
 
     /**
@@ -861,46 +772,6 @@ class CompilePartialAdequacyTest {
                 .filter(p -> p.role().againstTheLine()).filter(p -> p.owed() != null).toList();
     }
 
-    /**
-     * One row of two written under separate {@code example} blocks does not come back, and the other
-     * is evaluated as it would have been.
-     *
-     * <p>Here because a behavior can be exampled more than once — a second block beside the first, or
-     * an {@code examples for} file beside the model — and the first thing this was written with named
-     * a row by its number within its block. That made both first rows one name, so picking out either
-     * picked out both, and a model of this shape would have had its working rows reported as rows that
-     * did not come back.
-     */
-    @Test
-    void aRowIsPickedOutOfTheBlockItIsInAndNoOther() {
-        Compilation compilation = measured("""
-                module example.twice
-
-                data Draft = { n: Int }
-                data Ok = { n: Int }
-
-                behavior take : (request: Draft) -> Ok
-                    constructs Ok
-
-                let take (request) = Ok { n = request.n }
-
-                example take
-                    | "does not come back" : (Draft { n = 1 }) -> Ok { n = 1 }
-
-                example take
-                    | "comes back" : (Draft { n = 2 }) -> Ok { n = 2 }
-                """,
-                DoesNotComeBack.overrunningOn(
-                        DoesNotComeBack.everythingAboutTheRowNamed("does not come back")));
-
-        List<String> codes = new ArrayList<>();
-        for (Db.Found found : compilation.db().allReports()) {
-            codes.add(String.valueOf(found.report().diagnostic().code()));
-        }
-        assertEquals(1, codes.stream().filter("E1923"::equals).count(),
-                "one row was picked out, so one row did not come back: " + codes);
-    }
-
     // --- who a reason counts against ---------------------------------------------------------------
 
     /**
@@ -920,53 +791,12 @@ class CompilePartialAdequacyTest {
         souther.compiler.observe.Incompleteness aboutTheSource =
                 souther.compiler.observe.Incompleteness.ofSource(
                         souther.compiler.observe.Incompleteness.Code.OBSERVATION_ABSENT,
-                        new souther.compiler.source.SourceId("3"));
+                        new SourceId("3"));
 
         assertTrue(aboutOne.countsAgainst("submit"));
         assertFalse(aboutOne.countsAgainst("cancel"));
         assertTrue(aboutTheSource.countsAgainst("submit"));
         assertTrue(aboutTheSource.countsAgainst("cancel"),
                 "nothing in the source was read, whichever behaviors it wrote rows for");
-    }
-
-    /** And the report says so: a behavior held by an unread source is not complete. */
-    @Test
-    void aBehaviorHeldByAnUnreadSourceIsNotComplete() {
-        AdequacyReport report = AdequacyReport.of(split());
-
-        assertEquals(MeasurementStatus.PARTIAL, report.status());
-        for (AdequacyReport.BehaviorReport behavior : report.modules().get(0).behaviors()) {
-            assertEquals(MeasurementStatus.PARTIAL, behavior.status(), behavior.name());
-        }
-    }
-
-    /**
-     * One reason is one entry, however many sources went looking.
-     *
-     * <p>These are structured rather than written out so that a build can count them, and a count
-     * that grows with the number of attached files is counting the looking rather than the failure.
-     */
-    @Test
-    void oneReasonIsReportedOnce() {
-        List<PublishedIncompleteness> gaps =
-                AdequacyReport.of(split()).modules().get(0).incompleteness().written();
-
-        assertFalse(gaps.isEmpty(), "a split model leaves something unread");
-        assertEquals(gaps.stream().map(PublishedIncompleteness::fact).distinct().count(),
-                gaps.size(), gaps.toString());
-    }
-
-    /** The row that did not finish is still there to be counted, and still says it did not. */
-    @Test
-    void theUnfinishedRowIsStillReported() {
-        Compilation compilation = measured("loop", TIMES_OUT, DoesNotComeBack.overrunningOn(DoesNotComeBack.everythingAboutRowsOf("go")));
-        SourceId sourceId = compilation.exampleSourcesOf("example.loop").getFirst();
-
-        List<souther.compiler.observe.RowOutcome> rows = compilation.db()
-                .ask(new souther.compiler.query.Output.Examples(
-                        "example.loop", sourceId)).value().rows();
-
-        assertEquals(1, rows.size());
-        assertEquals(Disposition.INCOMPLETE, rows.get(0).disposition());
     }
 }

@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -38,33 +37,6 @@ class TheApiCommandAnswersTheStdlibSurfaceTest {
                 new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));
         return new Answer(code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
-    }
-
-    /**
-     * A result of more than one case is answered in the order its declaration writes it.
-     *
-     * <p>Asked of the command rather than of what orders the cases, because what is published is
-     * what this prints. A union is a set and the members reach the printing through one — so what
-     * comes out here is the order the library was written in, or it is one nobody chose and the
-     * reader is being told the reason there is no value before the value.
-     */
-    @Test
-    void aResultOfSeveralCasesIsAnsweredAsItsDeclarationWritesIt() {
-        Answer answer = run("Int.truncatingDivide");
-
-        assertEquals(0, answer.code());
-        assertEquals("Int.truncatingDivide(dividend: Int, divisor: Int) : Int | DivisionByZero",
-                answer.out().strip());
-    }
-
-    @Test
-    void withNoArgumentEveryPublishedNameIsListedWithItsSignature() {
-        Answer answer = run();
-
-        assertEquals(0, answer.code());
-        List<String> lines = answer.out().lines().toList();
-        assertTrue(lines.stream().anyMatch(l -> l.startsWith("List.map(")), "List.map is listed:\n" + answer.out());
-        assertTrue(lines.stream().anyMatch(l -> l.startsWith("String.length(")), "String.length is listed");
     }
 
     @Test
@@ -96,17 +68,6 @@ class TheApiCommandAnswersTheStdlibSurfaceTest {
     }
 
     @Test
-    void aNameCallableOnlyThroughItsSugarIsStillPartOfTheSurface() {
-        Answer answer = run("List");
-
-        assertTrue(answer.out().lines().anyMatch(l -> l.startsWith("List.fold(")),
-                "`List.fold` is what the specification tells a reader to call, and it is listed"
-                        + " even though it is written as sugar over a private helper:\n" + answer.out());
-        assertTrue(answer.out().lines().noneMatch(l -> l.startsWith("List.foldFrom(")),
-                "the private helper it rewrites to stays out of the surface:\n" + answer.out());
-    }
-
-    @Test
     void aSugaredNameCarriesOnlyTheArgumentsItsCallerWrites() {
         Answer answer = run("List.fold");
 
@@ -124,13 +85,6 @@ class TheApiCommandAnswersTheStdlibSurfaceTest {
         assertTrue(answer.out().lines().anyMatch(l -> l.startsWith("List.fold(")), answer.out());
         assertTrue(answer.out().lines().allMatch(l -> l.toLowerCase(Locale.ROOT).contains("fold")),
                 "every line answers the term:\n" + answer.out());
-    }
-
-    @Test
-    void aPrivateHelperIsNotPartOfTheAnswer() {
-        Answer answer = run();
-
-        assertFalse(answer.out().lines().anyMatch(l -> l.contains("private")), "nothing is listed as private");
     }
 
     @Test

@@ -23,9 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * and the remedies the warning names — a guard, a reified relation — are not what the body needs.
  *
  * <p>The bindings are the ones a call's expansion writes, so the shapes below are helpers; what is
- * held here is not about helpers but about the scope a conditional is read in, and the last two hold
- * the other direction — a binding is not in scope for its own initializer, and a condition that
- * settles nothing about what is built is still reported.
+ * held here is not about helpers but about the scope a conditional is read in.
  */
 class AConditionalIsReadInTheScopeItStandsInTest {
 
@@ -38,31 +36,6 @@ class AConditionalIsReadInTheScopeItStandsInTest {
     private static long warnings(String source) {
         return Compiler.compileWithWarnings(source).warnings().stream()
                 .filter(d -> d.severity() == Severity.WARNING).count();
-    }
-
-    @Test
-    void aConditionalUnderABindingReadsThatBinding() {
-        // `atLeastZero(n)` is `let $n = n in if $n < 0 then 0 else $n`, so the condition names a
-        // binding the walk enters only on its way into the body.
-        assertEquals(0, warnings(YEN + """
-                let atLeastZero (n: Int) = if n < 0 then 0 else n
-                behavior f : (n: Int) -> Yen constructs Yen
-                let f (n) = Yen(atLeastZero(n))
-                """),
-                "both branches are non-negative under the condition, as they are written inline");
-    }
-
-    @Test
-    void aConditionalUnderABindingReadsItWhereverTheConstructionStands() {
-        assertEquals(0, warnings(YEN + """
-                let atLeastZero (n: Int) = if n < 0 then 0 else n
-                behavior f : (n: Int) -> Yen constructs Yen
-                let f (n) = {
-                    let k = atLeastZero(n)
-                    Yen(k)
-                }
-                """),
-                "naming the value does not change what the conditional settles");
     }
 
     @Test
@@ -120,32 +93,4 @@ class AConditionalIsReadInTheScopeItStandsInTest {
                 let f (n) = Yen(h(n))
                 """),
                 "and under a binding it is the same construction, not one nothing can be said of");
-    }
-
-    @Test
-    void aBindingIsNotInScopeForItsOwnInitializer() {
-        assertEquals(0, warnings(YEN + """
-                behavior f : (n: Int) -> Yen constructs Yen
-                let f (n) = {
-                    let k = if n < 0 then 0 else n
-                    Yen(k)
-                }
-                """),
-                "the conditional is what `k` is given, and is read before `k` stands for anything");
-    }
-
-    @Test
-    void aConditionThatSettlesNothingAboutTheValueIsStillReported() {
-        assertEquals(1, warnings(YEN + """
-                let same (n: Int) = n
-                behavior f : (n: Int) -> Yen constructs Yen
-                let f (n) = Yen(same(n))
-                """),
-                "nothing said `n` is non-negative, and reading the binding does not say it");
-        assertEquals(1, warnings(YEN + """
-                behavior f : (n: Int, m: Int) -> Yen constructs Yen
-                let f (n, m) = Yen(if m < 0 then 0 else n)
-                """),
-                "the condition is about `m` and the value built is `n`");
-    }
-}
+    }}

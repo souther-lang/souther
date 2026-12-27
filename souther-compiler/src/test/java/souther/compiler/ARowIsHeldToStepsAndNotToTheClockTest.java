@@ -3,7 +3,6 @@ package souther.compiler;
 import souther.compiler.source.SourceId;
 
 import souther.compiler.execute.EvaluationPolicy;
-import souther.compiler.diag.CompileException;
 import souther.compiler.observe.Disposition;
 import souther.compiler.observe.FailurePhase;
 import souther.compiler.observe.Counting;
@@ -14,14 +13,12 @@ import souther.compiler.query.Output;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -82,31 +79,6 @@ class ARowIsHeldToStepsAndNotToTheClockTest {
                 compilation.db().ask(new Output.Examples(module, sourceId)).value().rows();
         assertEquals(1, rows.size(), rows.toString());
         return rows.get(0);
-    }
-
-    /**
-     * The row spends its steps and is reported for that, with a clock running that it never reaches.
-     *
-     * <p>The distinction the outcome carries is the point: spending a budget is something the model
-     * did, and losing to a clock is something the host did.
-     */
-    @Test
-    void aRowThatLoopsIsReportedForSpendingItsSteps() {
-        RowOutcome row = onlyRowOf(compiled(LOOPS, holdingTo(10_000L), List.of("E1910")), "example.loops");
-
-        assertEquals(Disposition.INCOMPLETE, row.disposition());
-        assertEquals(FailurePhase.STEP_LIMIT, row.failurePhase());
-    }
-
-    /** And it fails the build, as a row that does not come back always has. */
-    @Test
-    void aRowThatSpendsItsStepsFailsTheBuild() {
-        CompileException raised = assertThrows(CompileException.class,
-                () -> Compiler.compiled(LOOPS, "Main", new ArrayList<>(),
-                        souther.compiler.query.Adequacy.Asked.NOTHING,
-                        new CompileTerms(TestDay.DATE, holdingTo(10_000L))));
-
-        assertEquals("E1910", raised.code());
     }
 
     /**

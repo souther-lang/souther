@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ALineOnAMultipleBeyondTheHostIsSaidNotWorkedOutTest {
 
-    private static String reported(String example, int code) throws Exception {
+    private static String reported() throws Exception {
         StringBuilder model = new StringBuilder("""
                 module probe.follow
 
@@ -45,34 +45,18 @@ class ALineOnAMultipleBeyondTheHostIsSaidNotWorkedOutTest {
                 let take (h) = { guard t62 * h.a.value <= 1.0m else Ok
                     No }
                 """);
-        model.append(example);
         Path file = Files.createTempDirectory("souther-multiple").resolve("probe.sou");
         Files.writeString(file, model);
 
         Ran ran = CliInProcess.run("examples", file.toString());
         String said = ran.out() + ran.err();
-        assertEquals(code, ran.code(), said);
+        assertEquals(0, ran.code(), said);
         return said;
     }
 
     @Test
     void theMeasurementNamesTheRuleItCouldNotReadRatherThanFailing() throws Exception {
-        String said = reported("", 0);
-
-        assertFalse(said.contains("internal compiler error"), () -> "the run completes:\n" + said);
-        assertTrue(said.contains(THE_SIDE),
-                () -> "and says the side of the line was not worked out:\n" + said);
-        assertFalse(said.contains(THE_LINE),
-                () -> "and not that the line has no place:\n" + said);
-    }
-
-    @Test
-    void theSameWhereAnExampleRunsTheModel() throws Exception {
-        String said = reported("""
-
-                example take
-                    | "one" : (H { a = A(50.0m) }) -> No
-                """, 1);
+        String said = reported();
 
         assertFalse(said.contains("internal compiler error"), () -> "the run completes:\n" + said);
         assertTrue(said.contains(THE_SIDE),

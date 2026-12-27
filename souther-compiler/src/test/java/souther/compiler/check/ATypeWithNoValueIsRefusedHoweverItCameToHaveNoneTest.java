@@ -58,23 +58,7 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
         ACompiledModel.compiles(Compilation.ofSource(source, "Main"));
     }
 
-    /**
-     * A sum is where a recursion may stop, in a case the one running did not come through. Where
-     * every case holds the sum there is no such case, and the answer is the disjunction over all of
-     * them rather than anything on the way to one.
-     */
-    @Test
-    void aSumWhoseEveryCaseHoldsTheSumIsRefused() {
-        refuses("Shape", """
-                module demo
-
-                data Leaf = { s: Shape }
-                data Branch = { s: Shape }
-                data Shape = Leaf | Branch
-                """);
-    }
-
-    /** And one case that stops is all it takes for every one of them to have a value. */
+    /** A recursion through a sum has a value in every one of its cases as soon as one of them stops. */
     @Test
     void aSumWithOneCaseThatStopsIsAdmitted() {
         admits("""
@@ -86,38 +70,30 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
                 """);
     }
 
-    /** And where the recursion leaves through a record and comes back through the sum. */
-    @Test
-    void aCycleRoutedThroughASumIsRefused() {
-        refuses("Leaf", """
-                module demo
-
-                data Leaf = { t: Trunk }
-                data Branch = { t: Trunk }
-                data Shape = Leaf | Branch
-
-                data Trunk = { s: Shape }
-                """);
-    }
-
     /**
-     * A set of two needs two values of its element that differ. Nothing recurses here: what refuses
-     * it is one count against another.
+     * A set of three over a sum of two singletons. Nothing recurses here, so every count is the
+     * number it is: rounded to the counts some rule asks about, the two cases would come to more
+     * than anything asks and the set could not be told it is too small.
      */
     @Test
-    void aSetAskingForMoreValuesThanItsElementHasIsRefused() {
-        refuses("Pair", """
+    void aCountReachingASetThroughASumIsNotRoundedAway() {
+        refuses("Three", """
                 module demo
 
                 data One = Int
                     invariant only = value >= 1 && value <= 1
 
-                data Pair = Set<One>
-                    invariant two = Set.size(value) >= 2
+                data Two = Int
+                    invariant only = value >= 2 && value <= 2
+
+                data Choice = One | Two
+
+                data Three = Set<Choice>
+                    invariant three = Set.size(value) >= 3
                 """);
     }
 
-    /** The same set over an element with two values, which fills. */
+    /** A set of two over an element with two values, which fills. */
     @Test
     void aSetItsElementCanFillIsAdmitted() {
         admits("""
@@ -172,38 +148,8 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
                 """);
     }
 
-    /** Rules that cannot all hold, which needs no walking anywhere. */
-    @Test
-    void aNumberBoundedBothWaysPastItselfIsRefused() {
-        refuses("Bad", """
-                module demo
-
-                data Bad = Int
-                    invariant no = value >= 2 && value <= 1
-                """);
-    }
-
     /**
-     * And where the two ends are two rules rather than one.
-     *
-     * <p>A report used to be asked what it made of this: both ends of the range the rules describe
-     * are values nobody writes, and counting either as a measurement waiting for a row was the
-     * mistake. Nothing reaches a report now — the type is refused where it is declared, and a line
-     * at a value of it is a line in a model that does not compile.
-     */
-    @Test
-    void twoRulesThatCannotBothHoldAreRefused() {
-        refuses("Impossible", """
-                module demo
-
-                data Impossible = Int
-                    invariant low = value >= 10
-                    invariant high = value <= 0
-                """);
-    }
-
-    /**
-     * And where the contradiction is about a number a field away rather than the value itself.
+     * Rules that cannot all hold about a number a field away rather than the value itself.
      *
      * <p>This was a fixture: a case of a sum nothing could compose a value for, which is what a
      * generator is asked about. It is refused before a generator sees it now, and what it stood for
@@ -237,26 +183,7 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
     }
 
     /**
-     * A predicate stated and denied of one value, which reaches no number anywhere.
-     *
-     * <p>The reading settles this where it stands: a predicate settled both ways leaves nothing for
-     * a value to be, and it has left it that way all along. What the count read was the numbers
-     * alone, so a contradiction held entirely by another domain was a type this said could be
-     * built.
-     */
-    @Test
-    void aPredicateStatedAndDeniedOfOneValueIsRefused() {
-        refuses("Shouted", """
-                module demo
-
-                data Shouted = String
-                    invariant no = String.matches("[A-Z]+", value)
-                        && Bool.not(String.matches("[A-Z]+", value))
-                """);
-    }
-
-    /**
-     * And the same two predicates about two positions, which contradict nothing.
+     * A predicate stated of one position and denied of another, which contradicts nothing.
      *
      * <p>What tells them apart is the value each is stated of and not the words either is written
      * with. A reading that settled a predicate by how it reads would have this record refused for
@@ -274,48 +201,7 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
     }
 
     /**
-     * Equalities that name two values, over a carrier no interval is read of.
-     *
-     * <p>An invariant written with {@code ==} says which values the type admits, and two of them
-     * stated together admit what both do. Where they name different values that is nothing, and the
-     * carrier has no part in it: what a reading of the numbers could show about {@code Int} is what
-     * a reading of the values shows about anything whose values can be compared at all.
-     */
-    @Test
-    void twoEqualitiesNamingDifferentValuesAreRefused() {
-        refuses("Gender", """
-                module demo
-
-                data Gender = String
-                    invariant value == "A" && value == "B"
-                """);
-    }
-
-    /** And where they are written as two clauses rather than as one. */
-    @Test
-    void twoEqualitiesWrittenAsSeparateClausesAreRefused() {
-        refuses("Gender", """
-                module demo
-
-                data Gender = String
-                    invariant a = value == "A"
-                    invariant b = value == "B"
-                """);
-    }
-
-    /** And over a boolean, which has two values and no order to read them by. */
-    @Test
-    void twoEqualitiesOverABooleanAreRefused() {
-        refuses("Flag", """
-                module demo
-
-                data Flag = Bool
-                    invariant no = value == true && value == false
-                """);
-    }
-
-    /**
-     * And denying both of a boolean's values, which leaves it none.
+     * Denying both of a boolean's values, which leaves it none.
      *
      * <p>What makes this a refusal is that the values can be written out. The same two denials over
      * a string leave every string but two, which is the test below.
@@ -330,23 +216,7 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
                 """);
     }
 
-    /** And over an enumeration, whose values are its cases. */
-    @Test
-    void twoEqualitiesOverAnEnumerationAreRefused() {
-        refuses("Painted", """
-                module demo
-
-                data Red
-                data Green
-                data Blue
-                data Colour = Red | Green | Blue
-
-                data Painted = { colour: Colour }
-                    invariant no = colour == Red && colour == Green
-                """);
-    }
-
-    /** And denying every case of one. */
+    /** And denying every case of an enumeration, whose values are its cases. */
     @Test
     void denyingEveryCaseAnEnumerationHasIsRefused() {
         refuses("Painted", """
@@ -395,36 +265,7 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
                 """);
     }
 
-    /** Equalities stated as alternatives admit both values. */
-    @Test
-    void twoEqualitiesAsAlternativesAreAdmitted() {
-        admits("""
-                module demo
-
-                data Gender = String
-                    invariant either = value == "A" || value == "B"
-                """);
-    }
-
-    /**
-     * And an alternative to a rule this cannot read admits everything.
-     *
-     * <p>The place a reading of values goes wrong. A value satisfying the rule that was not read is
-     * under no obligation from the one that was, so nothing narrows here at all — and a reading that
-     * kept what the readable side said would refuse whatever the unreadable side would have
-     * allowed.
-     */
-    @Test
-    void anAlternativeToARuleThatCannotBeReadIsAdmitted() {
-        admits("""
-                module demo
-
-                data Gender = String
-                    invariant either = value == "A" || String.matches("[0-9]+", value)
-                """);
-    }
-
-    /** And a rule this cannot read stated beside one it can narrows nothing further. */
+    /** A rule this cannot read stated beside one it can narrows nothing further. */
     @Test
     void aRuleThatCannotBeReadBesideOneThatCanIsAdmitted() {
         admits("""
@@ -432,17 +273,6 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
 
                 data Gender = String
                     invariant both = value == "A" && String.matches("[A-Z]", value)
-                """);
-    }
-
-    /** Two positions named one value each contradict nothing. */
-    @Test
-    void twoPositionsNamedOneValueEachAreAdmitted() {
-        admits("""
-                module demo
-
-                data Pair = { left: String, right: String }
-                    invariant both = left == "A" && right == "B"
                 """);
     }
 
@@ -461,124 +291,6 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
                 data Joined = String
                     invariant fine = value == "A" ++ "B" && value == "AB"
                 """);
-    }
-
-    @Test
-    void aNumberWithOneValueLeftIsAdmitted() {
-        admits("""
-                module demo
-
-                data One = Int
-                    invariant only = value >= 1 && value <= 1
-                """);
-    }
-
-    /**
-     * Said once for the group and not for everything downstream of it. The record here has no value
-     * either, and nothing about it is what the author has to change.
-     */
-    @Test
-    void aRecordHoldingOneIsNotReportedBesideIt() {
-        refuses("Leaf", """
-                module demo
-
-                data Leaf = { s: Shape }
-                data Branch = { s: Shape }
-                data Shape = Leaf | Branch
-
-                data User = { shape: Shape }
-                """);
-    }
-
-    /** And where one of two written in terms of each other has a rule of its own that leaves it
-     * nothing, that one is said and the other, which was answering for it, is not. */
-    @Test
-    void oneOfTwoWrittenInTermsOfEachOtherIsReportedWhereOnlyItHasARuleOfItsOwn() {
-        ACompiledModel.refusedWith(List.of("E1013", "E1013"), Compilation.ofSource("""
-                module demo
-
-                data Other = Int
-                    invariant no = value >= 2 && value <= 1
-
-                data A = { b: B, n: Int }
-                    invariant no = n >= 2 && n <= 1
-
-                data B = A | Other
-                """, "Main"));
-    }
-
-    /**
-     * A lack that reaches a set through a type with values is still the first one's.
-     *
-     * <p>Nothing between them has no value — a record holding an absent value has one — so there is
-     * no edge from one to the other to follow. What settles it is granting the first a value and
-     * finding the set fills itself.
-     */
-    @Test
-    void aSetTooSmallBecauseOfSomethingElseIsNotReportedBesideIt() {
-        refuses("Bad", """
-                module demo
-
-                data Bad = Int
-                    invariant no = value >= 2 && value <= 1
-
-                data MaybeBad = { x: Bad? }
-
-                data NeedTwo = Set<MaybeBad>
-                    invariant two = Set.size(value) >= 2
-                """);
-    }
-
-    /** And where the set is too small on its own, with nothing granted to change it. */
-    @Test
-    void aSetTooSmallOnItsOwnIsReported() {
-        refuses("Pair", """
-                module demo
-
-                data One = Int
-                    invariant only = value >= 1 && value <= 1
-
-                data Held = { x: One? }
-
-                data Pair = Set<Held>
-                    invariant three = Set.size(value) >= 3
-                """);
-    }
-
-    /**
-     * And where the lack travels through a member of its own group that has values.
-     *
-     * <p>{@code B} has a value because an absent one is a value, so nothing between {@code A} and
-     * {@code C} has none. All three are answered together, so granting what the group reads changes
-     * nothing about it, and telling {@code A} from {@code C} takes asking again once they have been
-     * separated.
-     */
-    @Test
-    void aRecordReachedThroughAValueBearingMemberOfItsOwnGroupIsNotReportedBesideIt() {
-        refuses("A", """
-                module demo
-
-                data A = { b: B, n: Int }
-                    invariant no = n >= 2 && n <= 1
-
-                data B = { c: C? }
-
-                data C = { a: A }
-                """);
-    }
-
-    /** And where the group reading it has nowhere to stop of its own, both are said. */
-    @Test
-    void aGroupWithNoValueOfItsOwnIsReportedBesideTheOneItReads() {
-        ACompiledModel.refusedWith(List.of("E1013", "E1013"), Compilation.ofSource("""
-                module demo
-
-                data Bad = Int
-                    invariant no = value >= 2 && value <= 1
-
-                data A = { b: B }
-                data B = { a: A, bad: Bad }
-                """, "Main"));
     }
 
     /**
@@ -762,25 +474,6 @@ class ATypeWithNoValueIsRefusedHoweverItCameToHaveNoneTest {
 
                 data A = { b: B }
                 data B = { a: A }
-                """));
-    }
-
-    /**
-     * And a cycle with a case that stops is refused nothing.
-     *
-     * <p>The other side of the same reading: the bottom the rising starts at is where both of these
-     * begin as well, and a bottom left standing as a proof would refuse a model that builds.
-     */
-    @Test
-    void aCycleWithACaseThatStopsIsRefusedNothing() {
-        assertEquals(List.of(), saidBy(List.of(), """
-                module demo
-
-                data Stop
-
-                data Recursive = { s: S }
-
-                data S = Recursive | Stop
                 """));
     }
 

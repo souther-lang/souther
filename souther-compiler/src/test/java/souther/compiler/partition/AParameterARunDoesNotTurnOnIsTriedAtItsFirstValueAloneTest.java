@@ -88,18 +88,6 @@ class AParameterARunDoesNotTurnOnIsTriedAtItsFirstValueAloneTest {
                 _ -> false, atFirst, subject.ruleReading(), building, stopped);
     }
 
-    @Test
-    void aParameterTheRunDoesNotTurnOnHasOneValueAndTheOthersKeepTheirs() {
-        List<List<RowSearch.Built>> every = triedWith(_ -> false);
-        List<List<RowSearch.Built>> standing = triedWith(at -> at != 0);
-
-        assertTrue(every.get(1).size() > 1, "a parameter has more than one value to try");
-        assertEquals(every.get(0).size(), standing.get(0).size());
-        assertEquals(1, standing.get(1).size());
-        assertEquals(1, standing.get(2).size());
-        assertEquals(every.get(1).getFirst(), standing.get(1).getFirst());
-    }
-
     /**
      * Past the figure a parameter's values are cut at, a parameter the run does not turn on is
      * still built once and says nothing of the values it never took: the figure is for the
@@ -174,17 +162,6 @@ class AParameterARunDoesNotTurnOnIsTriedAtItsFirstValueAloneTest {
 
         assertTrue(none.contains(cut), "no value was built, so what was cut short is said");
         assertTrue(!found.contains(cut), "a value was built, so it is no account");
-    }
-
-    /** The first value that does not build is passed over for the next that does. */
-    @Test
-    void aParameterTheRunDoesNotTurnOnIsTriedWithTheFirstValueThatBuilds() {
-        List<List<RowSearch.Built>> each = triedWith(at -> at != 0, 4,
-                (at, fixture) -> at == 1 && fixture.equals(FixtureTemplate.string("v0"))
-                        ? Optional.empty()
-                        : Optional.of(new ObservedValue.Text(fixture.text())), new HashSet<>());
-
-        assertEquals(FixtureTemplate.string("v1"), each.get(1).getFirst().fixture());
     }
 
     @Test

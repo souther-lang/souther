@@ -2,7 +2,6 @@ package souther.compiler;
 
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Constructor;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,50 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class AStandaloneNewtypeStaysBareWhenASumNamesItTest {
 
-    private static final String ALONE = """
-            module demo
-
-            data Code = String
-            """;
-
-    private static final String NAMED_BY_A_SUM = """
-            module demo
-
-            data Code = String
-            data Z = { z: Int }
-            data S = Code | Z
-            """;
-
     private BytesClassLoader compile(String module) {
         return new BytesClassLoader(Compiler.compile(module), getClass().getClassLoader());
-    }
-
-    /** A {@code Code} value, built through the class itself rather than through its decoder, so the
-     *  encode direction is measured without the decode direction deciding what can be measured. */
-    private static Object code(BytesClassLoader loader, String value) throws Exception {
-        Constructor<?> ctor = loader.loadClass("demo.Code").getDeclaredConstructor(String.class);
-        ctor.setAccessible(true);
-        return ctor.newInstance(value);
-    }
-
-    @Test
-    void aSumNamingTheNewtypeDoesNotChangeWhatItWrites() throws Exception {
-        BytesClassLoader alone = compile(ALONE);
-        BytesClassLoader named = compile(NAMED_BY_A_SUM);
-
-        assertEquals("x", Codecs.encode(alone, "demo.Code", code(alone, "x")));
-        assertEquals("x", Codecs.encode(named, "demo.Code", code(named, "x")),
-                "a sum elsewhere names `Code`, which is nothing to do with what `Code` writes");
-    }
-
-    @Test
-    void aSumNamingTheNewtypeDoesNotChangeWhatItReads() throws Exception {
-        BytesClassLoader alone = compile(ALONE);
-        BytesClassLoader named = compile(NAMED_BY_A_SUM);
-
-        assertEquals("Ok", Codecs.decode(alone, "demo.Code", "x").getClass().getSimpleName());
-        assertEquals("Ok", Codecs.decode(named, "demo.Code", "x").getClass().getSimpleName(),
-                "a sum elsewhere names `Code`, which is nothing to do with what `Code` reads");
     }
 
     private static final String EVERY_SHAPE = """

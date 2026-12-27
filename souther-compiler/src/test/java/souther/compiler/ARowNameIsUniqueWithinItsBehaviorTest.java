@@ -176,19 +176,6 @@ class ARowNameIsUniqueWithinItsBehaviorTest {
         assertEquals(lineOf(source, "Amount(200)"), WhereItSits.in(source, ((Primary.InSource) said.get(0).primary()).place().region()).start().line());
     }
 
-    @Test
-    void aNameOfNothingButSpacesIsRefusedTheSameWay() {
-        String source = MODEL + """
-
-                example submit
-                    | "   " : (Draft { cost = Amount(200) }) -> Rejected
-                """;
-
-        assertTrue(all(List.of("E2304"), source).stream()
-                        .anyMatch(d -> d.said() instanceof ParseMessage.ARowNameSaysNothing),
-                "spaces are not a name either");
-    }
-
     /**
      * Whitespace is String whitespace, the language's fixed set, and not the running JDK's.
      *

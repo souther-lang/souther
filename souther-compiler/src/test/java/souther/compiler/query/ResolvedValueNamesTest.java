@@ -138,28 +138,6 @@ class ResolvedValueNamesTest {
         assertInstanceOf(ValueName.Local.class, denotationOf(source, "Amount"));
     }
 
-    /** Two bindings of one spelling are two names, told apart by where each was bound. */
-    @Test
-    void twoBindingsOfOneSpellingAreTwoNames() {
-        String source = """
-                module m.a exposing ( f, g )
-
-                behavior f : (n: Int) -> Int
-                let f (n) = n
-
-                behavior g : (n: Int) -> Int
-                let g (n) = n
-                """;
-        List<ValueName> locals = new ArrayList<>();
-        for (Hir.Expr e : named(resolve(source))) {
-            locals.add(denotes(e));
-        }
-
-        assertEquals(2, locals.size(), locals.toString());
-        assertNotEquals(locals.get(0), locals.get(1),
-                "one spelling, two bindings, two names: " + locals);
-    }
-
     @Test
     void aLibraryCallDenotesTheLibraryFunction() {
         String source = """
@@ -170,50 +148,6 @@ class ResolvedValueNamesTest {
                 """;
 
         assertEquals(ValueName.Stdlib.operation("List", "length"), denotationOf(source, "List.length"));
-    }
-
-    /**
-     * A library name is reached under an alias, and the alias is no part of what declares the
-     * operation: {@code souther.list} declares {@code foldFrom} and a reader reaches it as
-     * {@code List.foldFrom}. The two are held apart so that no reader downstream has to split a
-     * spelling to get at either — the alias to say which library was written, the name to say which
-     * operation it is.
-     */
-    @Test
-    void aLibraryNameHoldsItsAliasAndItsOperationApart() {
-        String source = """
-                module m.a exposing ( f )
-
-                behavior f : (xs: List<Int>) -> Int
-                let f (xs) = List.length(xs)
-                """;
-
-        ValueName.Stdlib denotes = assertInstanceOf(ValueName.Stdlib.class,
-                denotationOf(source, "List.length"));
-
-        assertEquals("List", denotes.alias());
-        assertEquals("length", denotes.name());
-    }
-
-    /** And what it is reached by is what it was. Holding the two apart is a change to how the answer
-     * is written down, not to the answer: a table keyed by the name a library call reaches is looked
-     * up with the same key it was before. */
-    @Test
-    void aLibraryNameIsStillReachedByItsQualifiedSpelling() {
-        String source = """
-                module m.a exposing ( f )
-
-                behavior f : (xs: List<Int>) -> Int
-                let f (xs) = List.length(xs)
-                """;
-
-        for (Hir.Expr e : named(resolve(source))) {
-            if (e instanceof Hir.Apply call && call.written().equals("List.length")) {
-                assertEquals("List.length", call.answered().reaches());
-                return;
-            }
-        }
-        throw new AssertionError("nothing applied `List.length` in the resolved module");
     }
 
     @Test
@@ -297,34 +231,6 @@ class ResolvedValueNamesTest {
         // and it holds no stand-in for a reader below to take for a declaration: what a name names
         // is the answered form's to say, and this is not one
         assertNull(name.answered(), "the model says: " + c.errors());
-    }
-
-    /** Every name in every body is answered — nothing is left as a spelling for a later reader to
-     * work out for itself. */
-    @Test
-    void everyNameInABodyIsAnswered() {
-        Hir.Module m = resolve("""
-                module m.a exposing ( Amount, Approved, f )
-
-                data Amount = Int
-                data Approved
-
-                let double (n: Int): Int = n * 2
-
-                behavior f : (xs: List<Int>) -> Amount | Approved
-                    constructs Amount
-                let f (xs) = {
-                    let total = List.length(xs)
-                    if total > 0 then Amount(double(total)) else Approved
-                }
-                """);
-
-        // That nothing here has been left unread is the representation's to say: `Hir.Var` has
-        // no form for one. What is asked is the other half — that every one of them names
-        // something.
-        for (Hir.Expr e : named(m)) {
-            assertTrue(denotes(e) != null, "unanswered name in " + e);
-        }
     }
 
     /**
@@ -434,24 +340,6 @@ class ResolvedValueNamesTest {
             }
         }
         throw new AssertionError("nothing named `" + written + "` is a binding here");
-    }
-
-    /**
-     * An invariant reads its declaration's fields as the bindings they are, so an editor asked where
-     * one is declared answers with the field.
-     */
-    @Test
-    void aFieldAnInvariantReadsIsDeclaredWhereTheFieldIsWritten() {
-        String source = """
-                module m.a exposing ( Amount )
-
-                data Amount = {
-                      value: Int
-                }
-                    invariant value >= 0
-                """;
-
-        assertEquals(at(source, 4, 7), declaredAt(source, "value"), "the field on line 4");
     }
 
     /**

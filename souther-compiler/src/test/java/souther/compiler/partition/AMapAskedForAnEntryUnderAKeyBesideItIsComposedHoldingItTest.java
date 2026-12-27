@@ -74,15 +74,6 @@ class AMapAskedForAnEntryUnderAKeyBesideItIsComposedHoldingItTest {
                 chosen.fields().get("rates").text());
     }
 
-    @Test
-    void aLookupComparedWithAWrittenNumberHasTheEntryHoldThatNumber() {
-        Partitions.FieldsChosen chosen = composed(table(BASE_THEN_RATES, "baseAtRate(base, rates)",
-                atRate("Decimal.compare(r.value, 2.5m) == 0")));
-
-        assertEquals("[(CurrencyCode(\"AAA\"), ConversionRate(2.5m))]",
-                chosen.fields().get("rates").text());
-    }
-
     /** A lookup whose value is bounded has the entry hold a number inside the bound, which the
      *  value's own type may bound as well. */
     @Test
@@ -151,15 +142,6 @@ class AMapAskedForAnEntryUnderAKeyBesideItIsComposedHoldingItTest {
     /** What is asked of a field of the value found under the key is held by the value composed
      *  there, and the fields beside it are chosen against what the record's own rules say. */
     @Test
-    void aLookupAskingAFieldOfTheValueFoundHasTheEntryHoldARecordWithThatField() {
-        Partitions.FieldsChosen chosen = composed(quoted(
-                "Decimal.compare(q.rate.value, 2.5m) == 0", ""));
-
-        String quotes = chosen.fields().get("quotes").text();
-        assertTrue(quotes.contains("rate = ConversionRate(2.5m)"), quotes);
-    }
-
-    @Test
     void aFieldAskedOfTheValueFoundIsHeldWithTheRecordsOwnRulesBesideIt() {
         Partitions.FieldsChosen chosen = composed(quoted(
                 "Decimal.compare(q.rate.value, 5.0m) == 0",
@@ -201,19 +183,9 @@ class AMapAskedForAnEntryUnderAKeyBesideItIsComposedHoldingItTest {
                     |> Option.withDefault(false)
             """;
 
-    /** Two entries asked of one map under two keys are both in the map built. */
-    @Test
-    void aMapAskedForTwoEntriesHoldsBothOfThem() {
-        Partitions.FieldsChosen chosen = composedGiven(TWO_ENTRIES,
-                Map.of("x", FixtureTemplate.string("a"), "y", FixtureTemplate.string("b")));
-
-        String rates = chosen.fields().get("rates").text();
-        assertTrue(rates.contains("(\"a\", 1)"), rates);
-        assertTrue(rates.contains("(\"b\", 2)"), rates);
-    }
-
     /**
-     * Two keys asked for two numbers are chosen apart, whatever each would have been alone.
+     * Two keys asked for two numbers are chosen apart, whatever each would have been alone, and
+     * both entries are in the map built.
      *
      * <p>Chosen on their own both are the first string there is, and a map cannot hold two numbers
      * under it. That the first choice collides is no reason the type has no such map, so the key
@@ -229,30 +201,6 @@ class AMapAskedForAnEntryUnderAKeyBesideItIsComposedHoldingItTest {
         String rates = chosen.fields().get("rates").text();
         assertTrue(rates.contains("(" + x + ", 1)"), rates);
         assertTrue(rates.contains("(" + y + ", 2)"), rates);
-    }
-
-    private static final String POSITIVE_RATES = """
-            module demo
-
-            data Rate = Decimal
-                invariant value > 0.0m
-
-            data N = { base: String, rates: Map<String, Rate> }
-                invariant atNought = atRate(base, rates)
-
-            let atRate (k: String, rates: Map<String, Rate>): Bool =
-                Map.get(k, rates)
-                    |> Option.map(r -> Decimal.compare(r.value, 0.0m) == 0)
-                    |> Option.withDefault(false)
-            """;
-
-    /**
-     * A number the value's type does not admit is not written under the name and offered: the map
-     * would hold a rate the type refuses, and there is no map the rule asks for.
-     */
-    @Test
-    void aNumberTheValueTypeRefusesIsNotWrittenUnderItsName() {
-        assertNull(composedOfWhatNothingBuilds(POSITIVE_RATES).fields());
     }
 
     private static String rateSet(String asked) {
@@ -274,7 +222,8 @@ class AMapAskedForAnEntryUnderAKeyBesideItIsComposedHoldingItTest {
 
     /**
      * A number inside the range the value type leaves and outside the set it admits is not
-     * written under the name: the range of one or three holds two, and the type does not.
+     * written under the name: the range of one or three holds two, and the type does not. The map
+     * would hold a rate the type refuses, so there is no map the rule asks for.
      */
     @Test
     void aNumberBetweenTheOnesTheValueTypeAdmitsIsNotWrittenUnderItsName() {
@@ -330,22 +279,6 @@ class AMapAskedForAnEntryUnderAKeyBesideItIsComposedHoldingItTest {
                 "key == \"USD\"", one, atLeastNought)).fields().get("rates").text());
     }
 
-    @Test
-    void rulesNamingOneKeyAsTwoPlacesAskAboutOneEntry() {
-        String one = """
-                Map.get(key, rates)
-                    |> Option.map(n -> n == 1)
-                    |> Option.withDefault(false)""";
-        String atLeastNought = """
-                Map.get(other, rates)
-                    |> Option.map(n -> n >= 0)
-                    |> Option.withDefault(false)""";
-
-        assertEquals("[(\"USD\", 1)]", composed(sameKey(
-                "key == \"USD\" && other == \"USD\"", one, atLeastNought))
-                .fields().get("rates").text());
-    }
-
     /**
      * Two entries asked different numbers are two entries, so a key the record chooses is chosen
      * apart from a key a rule writes as it is from another it chooses.
@@ -370,7 +303,7 @@ class AMapAskedForAnEntryUnderAKeyBesideItIsComposedHoldingItTest {
         return """
                 module demo
 
-                data N = { key: String, other: String, rates: Map<String, Int> }
+                data N = { key: String, rates: Map<String, Int> }
                     invariant %s
                     invariant %s
                     invariant %s

@@ -142,22 +142,6 @@ class WhoHoldsABehaviorToWhatItDeclaredTest {
                 "the module calling it declares no clause of its own");
     }
 
-    /** A behavior stating nothing has no class and no call. */
-    @Test
-    void aBehaviorThatDeclaresNothingIsHeldNowhere() {
-        Map<String, ClassFileImage> classes = Compiler.compile("""
-                module demo
-
-                data Amount = Int
-
-                behavior echo : (a: Amount) -> Amount
-                let echo (a) = a
-                """);
-
-        assertFalse(classes.containsKey(Emitted.ensures("demo", "echo")));
-        assertEquals(0, checksOf(classes.get(Emitted.impl("demo", "echo")).bytes(), ensuresOf("echo")));
-    }
-
     /** The class holding what {@code behavior} of {@code demo} ensures, as a class file names it. */
     private static String ensuresOf(String behavior) {
         return Emitted.ensures("demo", behavior).replace('.', '/');

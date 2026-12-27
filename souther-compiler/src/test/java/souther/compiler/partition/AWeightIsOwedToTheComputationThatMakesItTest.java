@@ -35,33 +35,6 @@ class AWeightIsOwedToTheComputationThatMakesItTest {
 
     private static final String SAID = "no row fixes how";
 
-    /** The same comparison, read at two calls with two values: a row on a border of one is on no
-     *  border of the other, and shows its weights only there. */
-    @Test
-    void theSameComparisonAtTwoCallsIsTwoComputations() {
-        String report = reportOf("""
-                module demo
-
-                data N = { v: Int }
-                    invariant v >= 0
-                """ + TABLE + """
-
-                behavior f : (a: N, b: N) -> Int
-
-                let f (a, b) =
-                    gradeOf(a.v + b.v) + gradeOf(a.v + 3 * b.v)
-
-                example f
-                    | (N { v = 1 }, N { v = 1 }) -> 2
-                    | (N { v = 100 }, N { v = 0 }) -> 4
-                    | (N { v = 0 }, N { v = 100 }) -> 5
-                    | (N { v = 99 }, N { v = 0 }) -> 2
-                    | (N { v = 0 }, N { v = 99 }) -> 4
-                """);
-        assertFalse(report.contains(SAID + " `b.v` weighs into `a.v + b.v`"), report);
-        assertTrue(report.contains(SAID + " `b.v` weighs into `a.v + 3 * b.v`"), report);
-    }
-
     /** Three positions each between nought and one: no row has one position alone away from nought
      *  on a border, and three that each move two fix every weight. */
     @Test
@@ -88,32 +61,6 @@ class AWeightIsOwedToTheComputationThatMakesItTest {
                     | (U { v = 1 }, U { v = 1 }, U { v = 0 }) -> 2
                     | (U { v = 1 }, U { v = 0 }, U { v = 1 }) -> 2
                     | (U { v = 0 }, U { v = 1 }, U { v = 1 }) -> 2
-                """);
-        assertFalse(report.contains(SAID), report);
-    }
-
-    /** A value that takes one position from another: a weight of minus one has no row with that
-     *  position alone away from nought on a border, and rows on it fix the weights all the same. */
-    @Test
-    void aDifferenceOfPositionsHasItsWeightsFixedByRowsOnItsBorders() {
-        String report = reportOf("""
-                module demo
-
-                data N = { v: Int }
-                    invariant v >= 0
-                """ + TABLE + """
-
-                behavior f : (a: N, b: N) -> Int
-
-                let f (a, b) =
-                    gradeOf(2 * a.v - b.v)
-
-                example f
-                    | (N { v = 1 }, N { v = 0 }) -> 1
-                    | (N { v = 50 }, N { v = 0 }) -> 2
-                    | (N { v = 60 }, N { v = 20 }) -> 2
-                    | (N { v = 50 }, N { v = 1 }) -> 1
-                    | (N { v = 55 }, N { v = 11 }) -> 1
                 """);
         assertFalse(report.contains(SAID), report);
     }

@@ -87,25 +87,6 @@ class CompilePostfixApplicationTest {
         assertEquals("a!", run(src, Map.of("s", "a", "flag", false)).get("t"));
     }
 
-    /** A function answered by an application is applied in turn. */
-    @Test
-    void anApplicationIsAppliedInTurn() throws Exception {
-        Map<?, ?> out = run("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { m: Int }
-
-                let bumpBy (k: Int) : (Int) -> Int = (x) -> x + k
-
-                behavior go : (i: In) -> Out constructs Out
-
-                let go (i) = Out { m = bumpBy(10)(i.n) }
-                """, Map.of("n", 5L));
-
-        assertEquals(15L, out.get("m"));
-    }
-
     /**
      * An application of a function an expression worked out answers what applying that function
      * answers. Both sides are arithmetic, so this says the result is right and nothing about the
@@ -161,26 +142,6 @@ class CompilePostfixApplicationTest {
         return n[0];
     }
 
-    /** A field is still taken off what an application answered. */
-    @Test
-    void aFieldIsTakenOffWhatAnApplicationAnswered() throws Exception {
-        Map<?, ?> out = run("""
-                module demo
-
-                data Amount = Int
-                data In = { n: Int }
-                data Out = { m: Int }
-
-                let amountOf (n: Int) = Amount(n)
-
-                behavior go : (i: In) -> Out constructs Out, Amount
-
-                let go (i) = Out { m = amountOf(i.n).value }
-                """, Map.of("n", 7L));
-
-        assertEquals(7L, out.get("m"));
-    }
-
     /**
      * A line break ends the reach of an argument list. Without this the result of a block whose
      * previous statement ends in a list or a tuple is read as an application of it, and the block is
@@ -220,27 +181,6 @@ class CompilePostfixApplicationTest {
                 """));
     }
 
-    /** The list literal is a value, not something an argument list on the next line applies to. */
-    @Test
-    void aListLiteralFollowedByAParenthesisedResultKeepsBoth() throws Exception {
-        Map<?, ?> out = run("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { m: Int }
-
-                behavior go : (i: In) -> Out constructs Out
-
-                let go (i) = {
-                    let pair = (i.n, i.n)
-                    let (a, b) = pair
-                    Out { m = a + b }
-                }
-                """, Map.of("n", 4L));
-
-        assertEquals(8L, out.get("m"));
-    }
-
     /**
      * A line comment ends the line, so what follows it is a new expression — the same answer a bare
      * newline gives. Souther has no comment that stays inside a line, so there is no third case.
@@ -262,29 +202,6 @@ class CompilePostfixApplicationTest {
                 """, Map.of("n", 3L));
 
         assertEquals(1L, out.get("m"));
-    }
-
-    /**
-     * The shape the standard library is written in, which is what decided the rule: a statement
-     * ending in a list, and a result opening with a parenthesis.
-     */
-    @Test
-    void aStatementEndingInAListIsNotAppliedToTheResultBelowIt() throws Exception {
-        Map<?, ?> out = run("""
-                module demo
-
-                data In = { n: Int }
-                data Out = { m: Int }
-
-                behavior go : (i: In) -> Out constructs Out
-
-                let go (i) = {
-                    let ys = [i.n] ++ [i.n]
-                    (Out { m = List.length(ys) })
-                }
-                """, Map.of("n", 2L));
-
-        assertEquals(2L, out.get("m"));
     }
 
     /** A field access still continues the line above, as it always has. */

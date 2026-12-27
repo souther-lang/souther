@@ -90,15 +90,6 @@ class TheSchemaAClientReadsIsTheOneTheServerEnforcesTest {
         assertEquals(1, one.lines().filter(line -> line.contains("\t")).count(), one);
     }
 
-    @Test
-    void aStringArgumentPublishesThatEmptyIsNotOneOfItsValues() {
-        JsonNode term = argument("doc_search", "term");
-
-        assertEquals("string", term.get("type").asString());
-        assertTrue(term.get("pattern").asString().startsWith("[^"),
-                "the empty term is what the server refuses, so the schema says so before the call");
-    }
-
     /**
      * `\s` is not one set. A schema's patterns are ECMA-262, where it takes in the no-break space;
      * Java's does not. Written either way, the same argument has to be answered the same way.

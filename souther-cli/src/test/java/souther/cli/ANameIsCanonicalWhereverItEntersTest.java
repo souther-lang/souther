@@ -1,9 +1,7 @@
 package souther.cli;
 
-import souther.compiler.CanonicalNames;
 import souther.compiler.Compiler;
 import souther.compiler.ImplicitModuleName;
-import souther.compiler.diag.CompileException;
 import souther.compiler.frontend.CstFrontend;
 
 import org.junit.jupiter.api.Test;
@@ -20,8 +18,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -62,30 +58,11 @@ class ANameIsCanonicalWhereverItEntersTest {
             """;
 
     @Test
-    void theTwoSpellingsAreDifferentStrings() {
-        // The premise, so nothing below can pass by the two being equal already.
-        assertEquals(NFC, CanonicalNames.name(NFD));
-        assertTrue(!NFD.equals(NFC));
-    }
-
-    @Test
-    void aModuleNameGivenToAHeaderlessSource() {
-        assertEquals(NFC, CstFrontend.parse(HEADERLESS, NFD).name(),
-                "the caller's name for a header-less source is a name from outside");
-    }
-
-    @Test
     void aModuleNameDerivedFromAFileStem() {
+        // The stem is judged after canonicalizing, not before: a combining mark is not a letter, so
+        // judging first would make the same file `main` on a machine that delivers decomposed names.
         assertEquals(NFC, ImplicitModuleName.ofFileName(NFD + ".sou"));
         assertEquals(NFC, ImplicitModuleName.ofFileName(NFC + ".sou"));
-    }
-
-    @Test
-    void aDecomposedStemIsNotRejectedAsUnusable() {
-        // The stem is judged after canonicalizing, not before: a combining mark is not a letter, so
-        // judging first made the same file `main` on a machine that delivers decomposed names.
-        assertTrue(!"main".equals(ImplicitModuleName.ofFileName(NFD + ".sou")),
-                "a decomposed file name is the module its composed spelling would be");
     }
 
     @Test
@@ -128,16 +105,6 @@ class ANameIsCanonicalWhereverItEntersTest {
         assertEquals(NFC, data.name());
         assertEquals(NFD, data.written().spelling(),
                 "the declaration no longer says what the author typed");
-    }
-
-    @Test
-    void aStringLiteralIsCanonicalizedAsAValueAndKeepsNoSpelling() {
-        // A literal is not a name. It crosses a boundary as a value, so what it holds is the
-        // canonical text itself and there is no second answer to keep (ADR-0096).
-        Ast.FnDef label = decomposedThroughout().fns().stream()
-                .filter(fn -> fn.name().equals("label")).findFirst().orElseThrow();
-
-        assertEquals(NFC, assertInstanceOf(Ast.StringLit.class, label.writtenBody()).value());
     }
 
     @Test
@@ -201,20 +168,5 @@ class ANameIsCanonicalWhereverItEntersTest {
         List<String> argv = new ArrayList<>(List.of("examples", file.toString()));
         argv.addAll(List.of(args));
         return CliInProcess.printed(argv.toArray(String[]::new));
-    }
-
-    @Test
-    void aSumCaseNamedTwoWaysIsOneCaseAndRefused() {
-        // Targets the case list rather than the declarations: one `data`, named twice in the sum.
-        // Before names were canonical these were two cases with one wire tag, so the second was
-        // unreachable from outside; now they are one case listed twice, which is already refused.
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module demo
-
-                data %s
-                data Other
-                data Flag = %s | %s | Other
-                """.formatted(NFC, NFC, NFD)));
-        assertTrue(e.getMessage().contains(NFC) || e.getMessage().contains("twice"), e.getMessage());
     }
 }

@@ -263,14 +263,6 @@ class AnEqualityPastAConversionARowNeedNotWorkOutIsReadTest {
                 "String.lowercase(%s)", "a.com")));
     }
 
-    /** The same where what holds it short is the strings its format admits. */
-    @Test
-    void anEmailWhoseFormatHoldsItShortGetsPastTheConversionAtEveryString() {
-        assertEquals(List.of("domains[*]"), unansweredIn(heldBy(
-                "String.matches(\"[^\\\\s]{1,64}\", value)", "String.lowercase(%s)",
-                "a.com")));
-    }
-
     /**
      * Whatever holds the email short, the relation is read as where it is held to 254: a length
      * rule is held as a number whatever length it names, where the strings it leaves are no
@@ -443,18 +435,10 @@ class AnEqualityPastAConversionARowNeedNotWorkOutIsReadTest {
         assertEquals(List.of("b image [\"String.uppercase\"]"), sharp);
     }
 
-    /** An email of any length is read as one held short: the strings the map is not exact on
-     *  stop the run only past what a {@code String} holds, and are open for nothing. */
-    @Test
-    void anEmailOfAnyLengthIsReadAsOneHeldShort() {
-        assertEquals(leftOpenFor(heldBy("String.length(value) <= 254", "String.lowercase(%s)",
-                        "a.com")),
-                leftOpenFor(heldBy("String.matches(\"[^\\\\s]+\", value)",
-                        "String.lowercase(%s)", "a.com")));
-    }
-
     /** Two conversions in turn, the second handed what the first answered: an email held short
-     *  and one of any length are read alike, and the list read beside them is read whole. */
+     *  and one of any length are read alike, and the list read beside them is read whole. The
+     *  strings the map is not exact on stop the run only past what a {@code String} holds, and are
+     *  open for nothing. */
     @Test
     void anEmailHeldShortGetsPastTwoConversionsInTurn() {
         String twice = "String.uppercase(String.lowercase(%s))";

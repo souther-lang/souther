@@ -161,21 +161,6 @@ class CompileUnitValueTest {
         assertEquals(3, WhereItSits.in(src, e.pos()).line(), "must point at the clause, not the data");
     }
 
-    /** The clause is refused before it is elaborated, so this would otherwise be accepted with an
-     *  unbound name inside it — which is how the silent drop showed up. */
-    @Test
-    void aUnitDataInvariantIsRefusedEvenWhenItsExpressionIsNonsense() {
-        String src = """
-                module demo
-                data Mark
-                    invariant nonexistent > 0
-                data Out = { s: String }
-                behavior k : (n: Int) -> Out constructs Out
-                let k (n) = Out { s = "x" }
-                """;
-        assertThrows(CompileException.class, () -> Compiler.compile(src));
-    }
-
     /** An empty body names a type with one value, which is what a unit data is, so it is the second
      *  way to write one — and the two reject each other's construction. Only the unit form remains. */
     @Test

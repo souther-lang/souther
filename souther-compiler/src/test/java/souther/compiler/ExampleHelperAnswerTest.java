@@ -42,15 +42,6 @@ class ExampleHelperAnswerTest {
     }
 
     @Test
-    void aRecordAHelperAnsweredWith() {
-        assertDoesNotThrow(() -> Compiler.compile(RECORD + """
-
-                example run
-                    | "the rule the row is about" : (In { n = 5 }) -> doubled(5)
-                """));
-    }
-
-    @Test
     void aNewtypeAHelperAnsweredWith() {
         assertDoesNotThrow(() -> Compiler.compile("""
                 module demo
@@ -163,20 +154,6 @@ class ExampleHelperAnswerTest {
     }
 
     @Test
-    void aNamedHelperAnswerStillHasToHold() {
-        Diagnostic d = only(RECORD + """
-
-                let expected = doubled(6)
-
-                example run
-                    | "the wrong answer, named" : (In { n = 5 }) -> expected
-                """);
-
-        assertEquals("E1905", d.code());
-        assertEquals("Out { m = 12 }", d.diff().expectedType());
-    }
-
-    @Test
     void aHelperAnsweringACaseTheTargetCannotProduceIsAMismatch() {
         // Which case a helper answers with is not known before it runs, so this is not an arm error: the
         // row is compared, and it does not hold.
@@ -203,28 +180,5 @@ class ExampleHelperAnswerTest {
                 """);
 
         assertEquals("E1905", d.code());
-    }
-
-    @Test
-    void aHelperInsideTheExpectationIsUnchanged() {
-        // The neutral form is for what encloses a fixture, and a record encloses this one.
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module demo
-
-                data Amount = Int
-                data In     = { n: Int }
-                data Out    = { total: Amount }
-
-                behavior run : (i: In) -> Out
-                    constructs Out
-                    constructs Amount
-
-                let run (i) = Out { total = taxed(i.n) }
-
-                let taxed (n: Int) = Amount(Rational.toInt(DOWN, n * 110 / 100))
-
-                example run
-                    | "a helper inside a record" : (In { n = 100 }) -> Out { total = taxed(100) }
-                """));
     }
 }

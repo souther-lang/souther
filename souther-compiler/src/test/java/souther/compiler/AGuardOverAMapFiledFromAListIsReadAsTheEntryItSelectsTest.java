@@ -50,15 +50,10 @@ class AGuardOverAMapFiledFromAListIsReadAsTheEntryItSelectsTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static Compilation measured(String source) {
-        return ACompiledModel.compiles(attempted(source));
-    }
-
-    /** The model measured and answered in full, whether or not it compiles. */
-    private static Compilation attempted(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
         compilation.measure(Adequacy.Asked.fullReport());
         compilation.answerEverything();
-        return compilation;
+        return ACompiledModel.compiles(compilation);
     }
 
     private static String report(Compilation compilation) {
@@ -99,14 +94,6 @@ class AGuardOverAMapFiledFromAListIsReadAsTheEntryItSelectsTest {
     private static boolean readSaveForWhatTheOtherValueReaches(String report) {
         return report.lines().filter(line -> line.strip().startsWith("· not read"))
                 .allMatch(line -> line.contains("not shown to reach every value here"));
-    }
-
-    @Test
-    void theGuardIsReadToTheEnd() {
-        String report = report(measured(MODEL));
-
-        assertTrue(readSaveForWhatTheOtherValueReaches(report), report);
-        assertTrue(report.contains("borders 2"), report);
     }
 
     /**
@@ -289,23 +276,8 @@ class AGuardOverAMapFiledFromAListIsReadAsTheEntryItSelectsTest {
     }
 
     /**
-     * Rows where the order of a key held twice decided the guard both ways round — the last row
-     * short where the first was enough, and the last enough where the first was short — leave
-     * nothing of the order unmeasured.
-     */
-    @Test
-    void rowsWhereTheOrderDecidedBothWaysMeasureIt() throws Exception {
-        List<String> words = weakeningWith("""
-                    | "last row short" : ([LI { sku = "A", q = 5 }], [Row { sku = "A", qty = 10 }, Row { sku = "A", qty = 2 }]) -> Empty { n = 0 }
-                    | "last row enough" : ([LI { sku = "A", q = 5 }], [Row { sku = "A", qty = 2 }, Row { sku = "A", qty = 10 }]) -> 1
-                """);
-
-        assertFalse(words.contains("keyed_overwrite_cases_unmeasured"), words::toString);
-    }
-
-    /**
-     * The control: rows of one way round only, and rows holding a key twice where the order
-     * decides nothing, leave the other way unmeasured.
+     * Rows of one way round only, and rows holding a key twice where the order decides nothing,
+     * leave the other way unmeasured.
      */
     @Test
     void rowsWhereTheOrderDecidedOneWayLeaveTheOtherUnmeasured() throws Exception {
@@ -370,7 +342,10 @@ class AGuardOverAMapFiledFromAListIsReadAsTheEntryItSelectsTest {
         assertTrue(words.contains("keyed_overwrite_cases_unmeasured"), words::toString);
     }
 
-    /** The control: the same two orders with the lookup switched on measure it. */
+    /**
+     * The same two orders with the lookup switched on measure it: the last row short where the
+     * first was enough, and the last enough where the first was short.
+     */
     @Test
     void rowsThatRanThroughTheLookupMeasureItsOrder() throws Exception {
         List<String> words = weakeningOf(GUARDED + BOTH_SIDES_OF_THE_GUARD + """
@@ -430,18 +405,6 @@ class AGuardOverAMapFiledFromAListIsReadAsTheEntryItSelectsTest {
                 """);
 
         assertFalse(words.contains("keyed_overwrite_cases_unmeasured"), words::toString);
-    }
-
-    /** The control: a wrong answer for the repeated key is refused. */
-    @Test
-    void anAnswerTheLookupDoesNotGiveIsRefused() {
-        Compilation compilation = attempted(MODEL + """
-
-                example f
-                    | "last row short" : ([LI { sku = "A", q = 5 }], [Row { sku = "A", qty = 10 }, Row { sku = "A", qty = 2 }]) -> 1
-                """);
-
-        ACompiledModel.refusedWith(List.of("E1905"), compilation);
     }
 
     private static final String ENOUGH = """

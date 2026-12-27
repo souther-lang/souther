@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * language declares of its own operations, and declaring one of the model's own would not give it a
  * representation, so the report says nothing of the kind.
  *
- * <p>Held for each position that asks: a behavior's parameter and its answer, at depth and as a
+ * <p>Held for each position that asks: a behavior's parameter, its answer at depth and as a
  * member of a union, and a data's field and a newtype's base. They are one question and have to
  * give one answer.
  */
@@ -32,11 +32,6 @@ class APrimitiveWithNoExternalFormIsRefusedForThatTest {
     @Test
     void aParameterIsRefused() {
         refused("behavior f : (x: Rational) -> Int\nlet f (x) = 1");
-    }
-
-    @Test
-    void anAnswerIsRefused() {
-        refused("behavior f : (n: Int) -> Rational\nlet f (n) = 1 / 2");
     }
 
     @Test

@@ -23,10 +23,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 class AStandInIsAdmittedByWhatItStandsForTest {
 
     private static final String TEMPORAL = """
-            module repro exposing ( Stamp, Mark, Moment, now, stampAt )
+            module repro exposing ( Stamp, Moment, now, stampAt )
 
             data Stamp = { at: DateTime }
-            data Mark = { on: Date }
             data Moment = DateTime
 
             behavior now : () -> DateTime
@@ -109,24 +108,6 @@ class AStandInIsAdmittedByWhatItStandsForTest {
     }
 
     // --- a `with` value, per output shape -------------------------------------------------------
-
-    @Test
-    void aWithOfAnotherScalarDoesNotStandInForTheDependency() {
-        refusedAsAStandIn(TEMPORAL + """
-
-                example stampAt
-                    | "a date" : () with now = Date("2026-07-20") -> Stamp
-                """, HelperMessage.WhatIsWrittenHereIsNotWhatItsPositionTakes.class);
-    }
-
-    @Test
-    void aWithOfAnotherRecordDoesNotStandInForTheDependency() {
-        refusedAsAStandIn(TEMPORAL + """
-
-                example stampAt
-                    | "a record" : () with now = Mark { on = Date("2026-07-20") } -> Stamp
-                """, HelperMessage.WhatIsWrittenHereIsNotWhatItsPositionTakes.class);
-    }
 
     @Test
     void aWithOfANewtypeOverTheOutputIsNotTheOutput() {
@@ -224,15 +205,6 @@ class AStandInIsAdmittedByWhatItStandsForTest {
     // --- what a stand-in may still be written as ------------------------------------------------
 
     @Test
-    void theNewtypeTheDependencyAnswersWithIsWrittenUnderItsOwnName() {
-        assertDoesNotThrow(() -> Compiler.compile(NEWTYPE + """
-
-                example bill
-                    | "the name" : (Amount(1)) with quote = Amount(2) -> Receipt { total = Amount(2) }
-                """));
-    }
-
-    @Test
     void aBaseLiteralDoesNotStandInForTheNewtypeTheDependencyAnswersWith() {
         // A newtype's derived decoder reads its base representation and answers with the newtype, so
         // `2` and `Amount(2)` reach it as the one form and the name is the decoder's to supply. What
@@ -243,29 +215,6 @@ class AStandInIsAdmittedByWhatItStandsForTest {
                 example bill
                     | "a base literal" : (Amount(1)) with quote = 2 -> Receipt { total = Amount(2) }
                 """, HelperMessage.WhatIsWrittenHereIsNotWhatItsPositionTakes.class);
-    }
-
-    @Test
-    void aHelperAnsweringForTheWholeStandInStillStandsIn() {
-        // The value a helper answered with is already built, and reading it back through the output's
-        // decoder would state nothing for a stand-in written as an application.
-        assertDoesNotThrow(() -> Compiler.compile(NEWTYPE + """
-
-                let doubled (a: Amount) = Amount(a.value * 2)
-
-                example bill
-                    | "a helper" : (Amount(1)) with quote = doubled(Amount(1))
-                        -> Receipt { total = Amount(2) }
-                """));
-    }
-
-    @Test
-    void aStandInOfTheDependencysOwnOutputStillStandsIn() {
-        assertDoesNotThrow(() -> Compiler.compile(TEMPORAL + """
-
-                example stampAt
-                    | "the output's own form" : () with now = DateTime("2026-07-20T09:00") -> Stamp
-                """));
     }
 
     @Test

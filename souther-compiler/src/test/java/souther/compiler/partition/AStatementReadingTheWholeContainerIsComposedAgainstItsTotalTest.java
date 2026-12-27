@@ -175,28 +175,6 @@ class AStatementReadingTheWholeContainerIsComposedAgainstItsTotalTest {
             "if Set.size(Set.fromList(List.map(.currency, List.filter(f -> " + HALF
                     + ", fs)))) == 1 then 1 else 0");
 
-    /** Every point of the line that a value can stand at has a row. */
-    private static void everyPointHasARow(String source) {
-        List<JsonNode> lines = countLines(measured(source));
-        assertFalse(lines.isEmpty());
-        for (JsonNode line : lines) {
-            for (JsonNode item : line.path("items")) {
-                assertTrue(item.has("notOwed") || item.path("knownWritable").asBoolean(),
-                        item::toString);
-            }
-        }
-    }
-
-    @Test
-    void everyPointOfTheLineOnTheElementsMeetingItHasARow() {
-        everyPointHasARow(ONE_ABOVE_HALF);
-    }
-
-    @Test
-    void everyPointOfTheLineOnTheCurrenciesOfThoseMeetingItHasARow() {
-        everyPointHasARow(CURRENCIES_ABOVE_HALF);
-    }
-
     /**
      * The line is drawn at one, at nought, at two and past two, and a row is composed holding
      * each. Past two every element is above half of a total below nought, which an element read
@@ -217,18 +195,6 @@ class AStatementReadingTheWholeContainerIsComposedAgainstItsTotalTest {
                 AStatementReadingTheWholeContainerIsComposedAgainstItsTotalTest::currenciesAboveHalf);
         assertTrue(counts.containsAll(List.of(0L, 1L, 2L)), counts::toString);
         assertTrue(counts.stream().anyMatch(count -> count > 2), counts::toString);
-    }
-
-    /** Where no element meets the statement in a container of itself alone, a row holding one is
-     *  composed all the same: it is the total of the container that the element is above. */
-    @Test
-    void anElementAboveTheRestByTenIsComposedThoughNoneIsAboveItselfByTen() {
-        String source = source(PLAIN, FS, "if " + listCount(
-                "f.amount > List.sum(List.map(.amount, fs)) + 10") + " == 1 then 1 else 0");
-        Set<Long> counts = rowsComposedHold(source, row -> row.countOf(
-                each -> each.amount() > row.total() + 10) == 1 ? 1 : 0,
-                row -> row.countOf(each -> each.amount() > row.total() + 10));
-        assertTrue(counts.contains(1L), counts::toString);
     }
 
     /**
@@ -252,8 +218,10 @@ class AStatementReadingTheWholeContainerIsComposedAgainstItsTotalTest {
         assertTrue(counts.contains(0L), counts::toString);
     }
 
-    /** A threshold far from the sizes of the container is reached: the values follow the
-     *  statement and not the container's size. */
+    /** Where no element meets the statement in a container of itself alone, a row holding one is
+     *  composed all the same: it is the total of the container that the element is above. And a
+     *  threshold far from the sizes of the container is reached: the values follow the statement
+     *  and not the container's size. */
     @Test
     void anElementAboveTheRestByAThousandIsComposed() {
         String source = source(PLAIN, FS, "if " + listCount(

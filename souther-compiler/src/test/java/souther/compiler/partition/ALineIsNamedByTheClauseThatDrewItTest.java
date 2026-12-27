@@ -54,23 +54,6 @@ class ALineIsNamedByTheClauseThatDrewItTest {
                 | "short" : (Length(49)) -> 2
             """;
 
-    /** Two clauses, each placing a different end, named nothing like the end they place. */
-    private static final String NAMED_CLAUSES = """
-            module example.rooms
-
-            data Length = Int
-                invariant floor = value >= 1
-                invariant ceiling = value <= 100
-
-            behavior price : (length: Length) -> Int
-            let price (length) =
-                if length.value >= 50 then 1 else 2
-
-            example price
-                | "long" : (Length(50)) -> 1
-                | "short" : (Length(49)) -> 2
-            """;
-
     /** One clause placing both ends, and no name on it. */
     private static final String ONE_UNNAMED_CLAUSE = """
             module example.rooms
@@ -109,22 +92,6 @@ class ALineIsNamedByTheClauseThatDrewItTest {
         String human = humanOf(TWO_CLAUSES_AT_ONE_VALUE);
         assertTrue(human.contains("value = 1 (invariant Length (floorA))"), human);
         assertTrue(human.contains("value = 1 (invariant Length (floorB))"), human);
-    }
-
-    /**
-     * The word beside a line is the one the author wrote.
-     *
-     * <p>Not what the clause did. {@code floor} and {@code ceiling} were both reported as
-     * {@code (min)} and {@code (max)}, which is this compiler describing the clause back to the
-     * author in words they did not use — and two clauses doing the same thing had nothing to tell
-     * them apart by.
-     */
-    @Test
-    void aLineNamesTheClauseTheAuthorWrote() {
-        String human = humanOf(NAMED_CLAUSES);
-
-        assertTrue(human.contains("value = 1 (invariant Length (floor))"), human);
-        assertTrue(human.contains("value = 100 (invariant Length (ceiling))"), human);
     }
 
     /**

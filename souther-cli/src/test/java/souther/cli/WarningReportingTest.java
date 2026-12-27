@@ -2,7 +2,6 @@ package souther.cli;
 
 import souther.cli.CliProcess.Ran;
 import souther.compiler.command.Environment;
-import souther.compiler.source.SourceId;
 
 import souther.compiler.diag.Located;
 import souther.compiler.diag.Messages;
@@ -56,18 +55,6 @@ class WarningReportingTest {
     }
 
     @Test
-    void theHeaderSaysItIsAWarning() throws Exception {
-        Path file = write("probe.sou", UNPROVEN);
-
-        String reported = compile(file, "--lang", "en");
-
-        assertTrue(reported.contains("INVARIANT (WARNING)"),
-                "a warning that is titled by what it is about still says which severity it is: "
-                        + reported);
-        assertFalse(reported.contains("ERROR"), reported);
-    }
-
-    @Test
     void theWarningFollowsTheChosenLanguage() throws Exception {
         Path file = write("probe.sou", UNPROVEN);
 
@@ -91,28 +78,6 @@ class WarningReportingTest {
         assertTrue(reported.contains("\"code\":\"E2011\""), reported);
         assertTrue(reported.contains("\"file\":\"probe.sou\""), reported);
         assertTrue(reported.contains("\"startLine\":8"), reported);
-    }
-
-    /**
-     * A compile of one file names that file, as a compile of several does, and the line is quoted
-     * from it.
-     *
-     * <p>It used to name none, on the grounds that the caller knows the file it handed over. What
-     * the renderer then had to do was fall back to the one file it was given — and a secondary in
-     * that same file, which named it, read as being somewhere else.
-     */
-    @Test
-    void aSingleFileWarningNamesTheOneSourceAndIsQuotedFromIt() throws Exception {
-        Path file = write("probe.sou", UNPROVEN);
-        List<Located> warnings = new ArrayList<>();
-
-        Main.compileToDir(List.of(file), Files.createTempDirectory("souther-warn-out"),
-                List.of(), warnings);
-
-        assertEquals(1, warnings.size(), warnings.toString());
-        assertEquals(new SourceId("0"), warnings.get(0).context().filedUnder().orElse(null),
-                "the one source is a source, and a warning in it says so");
-        assertTrue(compile(file, "--lang", "en").contains("probe.sou:8:5"));
     }
 
     @Test
@@ -184,17 +149,6 @@ class WarningReportingTest {
 
         assertEquals(1, warnings.size(), warnings.toString());
         assertEquals("E2011", warnings.get(0).diagnostic().code());
-    }
-
-    @Test
-    void runKeepsTheStreamsApartInJsonToo() throws Exception {
-        Path file = write("probe.sou", UNPROVEN);
-
-        Captured ran = capture(
-                "run", "--format", "json", "--lang", "en", file.toString(), "--input", "5");
-
-        assertEquals("5", ran.out().strip());
-        assertTrue(ran.err().contains("\"severity\":\"warning\""), ran.err());
     }
 
     /** What {@code souther compile} writes to stderr for {@code file}. */

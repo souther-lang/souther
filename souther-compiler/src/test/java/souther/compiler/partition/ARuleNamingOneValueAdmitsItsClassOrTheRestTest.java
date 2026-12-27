@@ -38,20 +38,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class ARuleNamingOneValueAdmitsItsClassOrTheRestTest {
 
     @Test
-    void anEqualityHeldAdmitsTheValueAndBrokenAdmitsTheRest() {
-        assertEquals(Map.of(true, List.of("= 3"), false, List.of("/= 3")),
-                admittedOn("x == 3"));
-    }
-
-    @Test
     void anInequalityHeldAdmitsTheRestAndBrokenAdmitsTheValue() {
         assertEquals(Map.of(true, List.of("/= 3"), false, List.of("= 3")),
                 admittedOn("x /= 3"));
     }
 
     /**
-     * A value singled out beside a line is a class of its own, and the decision admits it or the
-     * rest as it does where equalities alone divide the position.
+     * An equality held admits the value and broken admits the rest, where the value is singled out
+     * beside a line.
      *
      * <p>The cut at ten makes the runs, and three is taken out of the one below it: the classes
      * are three, the run below ten without it, and the run from ten up. The rest is both of the

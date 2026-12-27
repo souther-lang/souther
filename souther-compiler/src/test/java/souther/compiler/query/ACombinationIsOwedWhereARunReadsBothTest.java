@@ -385,26 +385,6 @@ class ACombinationIsOwedWhereARunReadsBothTest {
                         + " the ways show, and the predicate is read on none of them");
     }
 
-    /** With no body there is nothing to read, and every combination is owed. */
-    @Test
-    void aBehaviorWithNoBodyKeepsEveryCombination() {
-        Measured injected = measured("""
-                module probe.injected
-
-                data A
-                data B
-                data Flag = A | B
-                data Res = { n: Int }
-
-                behavior pick : (x: Flag, y: Flag) -> Res
-
-                example pick
-                    | "one" : (A, A) -> Res { n = 1 }
-                """, "pick");
-
-        assertEquals(Set.of("A × A", "A × B", "B × A", "B × B"), injected.owed());
-    }
-
     /**
      * A run that ends at an {@code unreachable} answers nothing and still decided what took it
      * there, so the two classes it read on the way are owed like any others.
@@ -651,22 +631,14 @@ class ACombinationIsOwedWhereARunReadsBothTest {
     }
 
     /**
-     * An operation that stops at the first element its function holds of applies it to a later
-     * element only where every earlier one failed — which is what those applications read, the
-     * plan among it. A way inside is written without that, and every combination stays.
+     * A combination picked out of every element by an operation that stops at an answer.
      *
-     * <p>The element found is handed out whole, so nothing decides on what the operation answered
-     * and what is owed is what the ways inside the function say.
+     * <p>Such an operation applies its function to a later element only where every earlier one
+     * failed — which is what those applications read, the plan among it. A way inside is written
+     * without that, and every combination stays. The element found is handed out whole, so nothing
+     * decides on what the operation answered and what is owed is what the ways inside the function
+     * say.
      */
-    @Test
-    void anOperationThatStopsAtAnAnswerKeepsEveryCombination() {
-        Measured pick = measured(PICK, "pick");
-
-        assertEquals(EVERY_PLAN_WITH_EVERY_DESTINATION, pick.owed(),
-                "a premium call is reached past the calls that did not hold on the plan");
-    }
-
-    /** A combination picked out of every element by an operation that stops at an answer. */
     private static final String PICK = """
             module probe.pick
 

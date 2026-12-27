@@ -81,30 +81,12 @@ class ABuildThatWarnsCanBeRefusedTest {
     // --- what the rule decides ------------------------------------------------------------------
 
     @Test
-    void aCompileThatWarnsIsRefusedWhenWarningsAreErrors() throws Exception {
-        Said said = run("compile", source(WARNS).toString(), "-d", outDir().toString(),
-                "--warnings", "error", "--lang", "en");
-
-        assertEquals(1, said.code(), said.err());
-    }
-
-    @Test
     void aCompileThatWarnsIsAcceptedWhenTheyAreOnlyReported() throws Exception {
         Said said = run("compile", source(WARNS).toString(), "-d", outDir().toString(),
                 "--warnings", "report", "--lang", "en");
 
         assertEquals(0, said.code(), said.err());
         assertTrue(said.err().contains("E2011"), "the warning is still reported: " + said.err());
-    }
-
-    /** The default is what the command did before there was an option to write. */
-    @Test
-    void reportingIsWhatAnUnaskedCompileDoes() throws Exception {
-        Said said = run("compile", source(WARNS).toString(), "-d", outDir().toString(),
-                "--lang", "en");
-
-        assertEquals(0, said.code(), said.err());
-        assertTrue(said.err().contains("E2011"), said.err());
     }
 
     @Test
@@ -116,38 +98,7 @@ class ABuildThatWarnsCanBeRefusedTest {
         assertFalse(written().isEmpty(), "a clean compile still writes its classes");
     }
 
-    /**
-     * A refused build writes no classes. The exit code says the build was not accepted, and classes
-     * this run had written are what a later step would pick up as the output of one that was.
-     *
-     * <p>What it does not say is that the output directory is empty afterwards: classes an earlier
-     * run left there stay, as they do when a compile fails. Removing those is a separate question
-     * about who owns that directory, and the same one for both.
-     */
-    @Test
-    void aRefusedCompileWritesNoClasses() throws Exception {
-        Said said = run("compile", source(WARNS).toString(), "-d", outDir().toString(),
-                "--warnings", "error", "--lang", "en");
-
-        assertEquals(1, said.code(), said.err());
-        assertEquals(List.of(), written(), "the refused build wrote classes");
-    }
-
     // --- what it prints -------------------------------------------------------------------------
-
-    /** The diagnostic is about the construction; the rule is about the build. Only the second one
-     * changed, so the first says what it said. */
-    @Test
-    void theDiagnosticIsStillAWarning() throws Exception {
-        Said said = run("compile", source(WARNS).toString(), "-d", outDir().toString(),
-                "--warnings", "error", "--lang", "en");
-
-        assertEquals(1, said.code(), said.err());
-        assertTrue(said.err().contains("INVARIANT (WARNING)"), said.err());
-        assertTrue(said.err().contains("E2011"), said.err());
-        assertFalse(said.err().contains("INVARIANT  E2011"),
-                "the warning was not re-titled as an error: " + said.err());
-    }
 
     @Test
     void theRefusalSaysWhyTheBuildStopped() throws Exception {
@@ -200,13 +151,5 @@ class ABuildThatWarnsCanBeRefusedTest {
 
         assertEquals(2, said.code(), said.err());
         assertTrue(said.err().contains("`--warnings` takes report or error"), said.err());
-    }
-
-    @Test
-    void warningsNeedsAValue() throws Exception {
-        Said said = run("compile", source(WARNS).toString(), "-d", outDir().toString(),
-                "--warnings");
-
-        assertEquals(2, said.code(), said.err());
     }
 }

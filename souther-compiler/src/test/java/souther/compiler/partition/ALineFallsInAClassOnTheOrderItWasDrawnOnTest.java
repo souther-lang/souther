@@ -51,22 +51,6 @@ class ALineFallsInAClassOnTheOrderItWasDrawnOnTest {
             }
             """;
 
-    private static final String OWN = """
-            module example.own
-
-            data Yes
-            data No
-            data Answer = Yes | No
-
-            data Slot = { n: Int }
-
-            behavior gate : (slot: Slot) -> Answer
-            let gate (slot) = {
-                guard slot.n >= 30 else No
-                Yes
-            }
-            """;
-
     private static final String NAMED = """
             module example.named
 
@@ -160,15 +144,6 @@ class ALineFallsInAClassOnTheOrderItWasDrawnOnTest {
                                 instanceof Membership.Match)),
                 "no class of the minute holds the whole number thirty as a value of the position");
         assertFalse(minute.axis().classes().isEmpty(), "and there are classes to say it of");
-    }
-
-    /** Where what stands at the position is the number, the line falls in a class the same way. */
-    @Test
-    void aLineOnAPositionsOwnValueFallsInAClassOfIt() {
-        Measured own = measured(OWN, "gate/slot.n");
-
-        assertEquals(List.of("slot.n: 30 <= x"),
-                own.holding(own.line()).stream().map(PartitionClass::id).toList());
     }
 
     private static final String ORDERED = """

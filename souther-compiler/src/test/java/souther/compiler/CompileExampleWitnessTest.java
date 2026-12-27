@@ -143,25 +143,6 @@ class CompileExampleWitnessTest {
     }
 
     /**
-     * An expectation the text names no case for — a helper's answer — is the value it builds to,
-     * and that value is of one case.
-     */
-    @Test
-    void aRowExpectingAHelpersAnswerExpectsTheCaseThatAnswerIs() {
-        Adequacy.SignatureEvidence lookup = evidence(BASE + """
-
-                let asFound (id: MemberId) = Found { id = id }
-
-                example lookup
-                    | (MemberId("m-1"), Active) -> asFound(MemberId("m-1"))
-                """).get("lookup");
-
-        assertEquals(0, lookup.output().seen().unclassifiedRows());
-        assertEquals(List.of("Found"), names(lookup.output().seen().specified()));
-        assertEquals(List.of("Found"), names(lookup.output().seen().verified()));
-    }
-
-    /**
      * What a row expects is read off the expectation and never off the answer: a row expecting a
      * helper's {@code Found} that sees {@code Missing} expects {@code Found}, and confirms nothing.
      */

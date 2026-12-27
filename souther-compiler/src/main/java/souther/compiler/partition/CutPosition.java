@@ -317,17 +317,6 @@ public record CutPosition(Level written, ExactRatio per) implements Comparable<C
         return value.compareTo(line);
     }
 
-    /** The same, asked of a place of the order this line falls on. */
-    public int compare(souther.compiler.numeric.Place at) {
-        ExactRatio line = exactly();
-        // The same two answers as above, and the second for the same reason: an order with no
-        // numbers is never scaled, so its places compare as they stand — and two carriers' places
-        // brought together say so themselves rather than arriving here as a null.
-        return at instanceof Count count && line != null
-                ? count.exactly().compareTo(line)
-                : at.compareTo(written.asAPlace());
-    }
-
     /**
      * What {@link #justBeyond} comes to: a whole number of the quantity's units to start looking
      * from, an order with no numbers to start from at all, or which way the exact arithmetic could

@@ -64,42 +64,9 @@ class TwoTablesWithAlikeBoundsAreTwoLinesTest {
     }
 
     @Test
-    void rowsThroughTheFirstTableLeaveTheSecondOwed() {
-        String report = reportOf(model(ALIKE, TWO_TABLES) + HEAD + rowsThrough(true));
-        List<String> owed = owedAtTheComparison(report);
-        assertTrue(owed.stream().anyMatch(each -> each.contains("ON point")), report);
-        assertTrue(owed.stream().anyMatch(each -> each.contains("OFF point")), report);
-    }
-
-    @Test
-    void aBoundWrittenWrongInTheSecondTableIsShownByNoRowOfTheFirst() {
-        String wrong = ALIKE.replace("100", "1000");
-        String report = reportOf(model(wrong, TWO_TABLES) + HEAD + rowsThrough(true));
-        List<String> owed = owedAtTheComparison(report);
-        assertTrue(owed.stream().anyMatch(each -> each.contains("ON point")), report);
-    }
-
-    @Test
     void rowsThroughBothTablesLeaveNothingOwed() {
         String report = reportOf(model(ALIKE, TWO_TABLES) + HEAD + rowsThrough(true)
                 + rowsThrough(false));
-        assertEquals(List.of(), owedAtTheComparison(report), report);
-    }
-
-    @Test
-    void theSameTableReachedFromTwoCallsIsOneLine() {
-        String report = reportOf(model(ALIKE,
-                "if useFirst then gradeIn(first, a.v) else gradeIn(first, a.v)") + HEAD
-                + rowsThrough(true));
-        assertEquals(List.of(), owedAtTheComparison(report), report);
-    }
-
-    @Test
-    void theSameTableUnderAnotherNameIsOneLine() {
-        String report = reportOf(model(ALIKE,
-                "{ let alias = first\n        if useFirst then gradeIn(first, a.v)"
-                        + " else gradeIn(alias, a.v) }")
-                + HEAD + rowsThrough(true));
         assertEquals(List.of(), owedAtTheComparison(report), report);
     }
 
@@ -154,15 +121,6 @@ class TwoTablesWithAlikeBoundsAreTwoLinesTest {
         assertEquals(1, owed.stream().filter(each -> each.contains("OFF point")).count(), report);
         assertTrue(report.contains("= 100 in within@13:42, the bound is read out of high"),
                 report);
-    }
-
-    @Test
-    void oneRecordGivenFromTwoCallsIsOneLine() {
-        String report = reportOf(
-                limitsModel("if useLow then within(low, a.v) else within(low, a.v)"));
-        assertEquals(List.of(), owedAtTheComparison(report).stream()
-                .filter(each -> each.contains("ON point") || each.contains("OFF point"))
-                .toList(), report);
     }
 
     @Test

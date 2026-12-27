@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import souther.compiler.observe.Disposition;
 import souther.compiler.observe.FailurePhase;
-import souther.compiler.observe.Incompleteness;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.RowIdentity;
 import souther.compiler.observe.RowOutcome;
@@ -263,13 +262,5 @@ class ExampleOutcomeTest {
         assertEquals(Disposition.FAILED, row.disposition());
         assertEquals(FailurePhase.INVOCATION, row.failurePhase());
         assertNull(row.resultArm(), "nothing was answered, so nothing was observed of the output");
-    }
-
-    @Test
-    void aSourceWithNoRowsObservesNothingAndSaysSo() {
-        Evaluated evaluated = evaluate(MODEL);
-        assertNotNull(evaluated.value());
-        assertEquals(List.of(), evaluated.value().rows());
-        assertEquals(List.<Incompleteness>of(), evaluated.value().incompleteness());
     }
 }

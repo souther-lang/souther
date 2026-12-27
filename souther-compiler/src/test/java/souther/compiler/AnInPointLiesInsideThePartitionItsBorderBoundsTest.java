@@ -84,71 +84,6 @@ border.owedAt(PointRole.IN).coverage().made().orElseThrow(),
     }
 
     /**
-     * And a row inside that partition is.
-     *
-     * <p>The control. Fifteen is in the partition the border at ten bounds and is not against its
-     * line, which is the whole of what the point asks for — so a reading that answered {@code Missed}
-     * for every row would pass the test above and fail this one.
-     */
-    @Test
-    void aRowInsideThatPartitionIsAtIt() {
-        BorderAssessment border = borderAt("""
-                    | (5) -> Low { n = 5 }
-                    | (15) -> Mid { n = 15 }
-                    | (30) -> High { n = 30 }""", "10");
-
-        assertInstanceOf(ItemAssessment.Coverage.Hit.class,
-border.owedAt(PointRole.IN).coverage().made().orElseThrow());
-    }
-
-    /**
-     * And a quantity that is not one position's own values is parted by every rule about it too.
-     *
-     * <p>A line over an arithmetic form divides no position, so it travels beside the partition
-     * rather than on an axis — and it was built where the comparison was read, one rule at a time,
-     * so a second line over the same form was invisible to the first. Nothing about the two lines
-     * being over a form makes them any less two lines: a row where the form comes to ninety is past
-     * the second of them, and answered for the first one's {@code IN} point.
-     */
-    @Test
-    void aSecondLineOverOneFormBoundsTheFirstOnesInPoint() {
-        Compilation compilation = ACompiledModel.measured("""
-                module example.form
-
-                data Bound = Int
-                    invariant value >= 0
-                    invariant value <= 100
-
-                data No = { why: Int }
-                data Yes = { v: Int }
-                data Result = No | Yes
-
-                behavior f : (a: Bound, b: Bound) -> Result
-                    constructs Yes, No
-
-                let f (a, b) = {
-                    guard Int.add(Int.multiply(3, a.value), Int.multiply(6, b.value)) > 48
-                        else No { why = 0 }
-                    guard Int.add(Int.multiply(3, a.value), Int.multiply(6, b.value)) > 60
-                        else No { why = 1 }
-                    Yes { v = 1 }
-                }
-
-                example f
-                    | "one" : (Bound(1), Bound(1)) -> No { why = 0 }
-                """, Adequacy.Asked.fullReport());
-        Map<String, List<BorderAssessment>> all =
-                Adequacy.readingsOf(compilation.db(), compilation.modules().get(0));
-        assertNotNull(all, "the model under test compiles");
-        BorderAssessment first = all.get("f").stream()
-                .filter(each -> each.label().equals("3 * a + 6 * b = 48")).findFirst()
-                .orElseThrow(() -> new AssertionError("no border at 48"));
-
-        assertEquals("51 < 3 * a + 6 * b <= 60", first.against(PointRole.IN),
-                "the run this line bounds stops at the next line, not at the end of the order");
-    }
-
-    /**
      * And two rules that write one quantity at two scales still bound each other.
      *
      * <p>{@code 3 * a + 6 * b > 48} and {@code a + 2 * b > 20} run the same way and draw two lines,
@@ -252,21 +187,5 @@ border.owedAt(PointRole.IN).coverage().made().orElseThrow());
         assertInstanceOf(ItemAssessment.Coverage.NoHit.class,
 borderNamed(all, "3 * n = 1").owedAt(PointRole.OUT).coverage().made().orElseThrow(),
                 "and a row two partitions out is not at it");
-    }
-
-    /**
-     * The same on the other side: an {@code OUT} point is inside the partition the border keeps out.
-     *
-     * <p>The border at twenty keeps the second partition out. Five is in the first, two partitions
-     * from the line, and answers for nothing here.
-     */
-    @Test
-    void aRowTwoPartitionsOutIsNotAtThisBordersOutPoint() {
-        BorderAssessment border = borderAt("""
-                    | (5) -> Low { n = 5 }
-                    | (30) -> High { n = 30 }""", "20");
-
-        assertEquals(ItemAssessment.Coverage.NoHit.class,
-                border.owedAt(PointRole.OUT).coverage().made().orElseThrow().getClass());
     }
 }

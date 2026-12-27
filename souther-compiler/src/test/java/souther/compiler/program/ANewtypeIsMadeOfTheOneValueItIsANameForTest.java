@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,8 +34,6 @@ class ANewtypeIsMadeOfTheOneValueItIsANameForTest {
 
     private static final String MODULE = """
             module demo
-
-            data Amount = Int
 
             data Common = { id: Int, tag: String }
             """;
@@ -68,14 +65,5 @@ class ANewtypeIsMadeOfTheOneValueItIsANameForTest {
                 () -> new CheckedData.Newtype(common, List.of()));
 
         assertTrue(refused.getMessage().contains("Common"), refused::getMessage);
-    }
-
-    /** And the shape a newtype is declared with is taken, so the refusal is about the shape and not
-     *  about the arm. */
-    @Test
-    void andTheOneItIsDeclaredWithIsTaken() {
-        CheckedData.Newtype amount = new CheckedData.Newtype(shapeOf("Amount"), List.of());
-
-        assertEquals(shapeOf("Amount").fields().getFirst().type(), amount.wrapped());
     }
 }

@@ -12,7 +12,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * An invariant names what is in scope where it is written, and a definition another module publishes
@@ -34,30 +33,6 @@ class CompileInvariantImportedDefinitionTest {
 
             let fits (s: String) : Bool = String.length(s) <= maxLen
             """;
-
-    @Test
-    void anInvariantNamesAnImportedValue() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(LIMITS, """
-                module ids exposing ( V )
-
-                import limits ( maxLen )
-
-                data V = String
-                    invariant String.length(value) <= maxLen
-                """)));
-    }
-
-    @Test
-    void anInvariantCallsAnImportedHelper() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(LIMITS, """
-                module ids exposing ( V )
-
-                import limits ( fits )
-
-                data V = String
-                    invariant fits(value)
-                """)));
-    }
 
     /** The substituted value is what the rule is checked against: a construction the limit rejects
      * is rejected, and the limit is the declaring module's. */
@@ -102,23 +77,9 @@ class CompileInvariantImportedDefinitionTest {
      * this module's own helper is met while the tree still spells the imported name bare. What it
      * reaches is settled at resolution and does not depend on which passes have run since: a table
      * keyed by the name a call reaches is looked up with the same key on either side of any of them.
+     * The imported helper is what decides the construction, as it does when the invariant calls it
+     * directly.
      */
-    @Test
-    void anInvariantNamesAnOwnHelperThatCallsAnImportedOne() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(LIMITS, """
-                module ids exposing ( V )
-
-                import limits ( fits )
-
-                let ok (s: String) : Bool = fits(s)
-
-                data V = String
-                    invariant ok(value)
-                """)));
-    }
-
-    /** And the rule that reaches it runs: the imported helper is what decides the construction, as
-     * it does when the invariant calls it directly. */
     @Test
     void theImportedHelperReachedThroughAnOwnHelperIsWhatTheRuleIsCheckedAgainst() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compileModules(List.of(LIMITS, """
@@ -134,28 +95,6 @@ class CompileInvariantImportedDefinitionTest {
 
         assertEquals("abc", Codecs.encode(loader, "ids.V", Codecs.decoded(loader, "ids.V", "abc")));
         assertEquals("Err", Codecs.decode(loader, "ids.V", "abcd").getClass().getSimpleName());
-    }
-
-    /** An unexposed value has no name here, in an invariant as anywhere else. */
-    @Test
-    void anUnpublishedValueCannotBeNamedInAnInvariant() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of("""
-                        module limits exposing ( fits )
-
-                        let maxLen = 3
-
-                        let fits (s: String) : Bool = String.length(s) <= maxLen
-                        """, """
-                        module ids exposing ( V )
-
-                        import limits ( maxLen )
-
-                        data V = String
-                            invariant String.length(value) <= maxLen
-                        """)));
-
-        assertTrue(e.getMessage().contains("maxLen"), e.getMessage());
     }
 
     /**

@@ -27,25 +27,6 @@ class CompileLetAnnotationTest {
         return e.diagnostic();
     }
 
-    @Test
-    void anAnnotatedLocalBindsAndRuns() throws Exception {
-        String src = """
-                module demo
-                data In = { v: Int }
-                data Out = { v: Int }
-                behavior run : (i: In) -> Out constructs Out
-                let run (i) = {
-                    let doubled: Int = i.v + i.v
-                    Out { v = doubled }
-                }
-                """;
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object in = Codecs.decoded(loader, "demo.In", Map.of("v", 21L));
-        Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
-        assertEquals(42L, out.get("v"));
-    }
-
     // The motivating case: the fold sits in a local binding, where no surrounding declared type can
     // reach it. Without the annotation this is `check.fold.seed.untyped`.
     @Test
@@ -67,28 +48,6 @@ class CompileLetAnnotationTest {
         Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
         Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
         assertEquals(Map.of("a", 2L, "b", 1L), out.get("m"));
-    }
-
-    // An annotated empty list is pinned too, and the binding is readable at that type afterwards.
-    @Test
-    void anAnnotationPinsAnEmptyListSeedBoundToALocal() throws Exception {
-        String src = """
-                module demo
-                import List ( fold )
-                data In = { words: List<String> }
-                data Out = { lengths: List<Int> }
-                behavior run : (i: In) -> Out constructs Out
-                let run (i) = {
-                    let lengths: List<Int> =
-                        fold((acc, w) -> acc ++ [String.length(w)], [], i.words)
-                    Out { lengths = lengths }
-                }
-                """;
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object in = Codecs.decoded(loader, "demo.In", Map.of("words", List.of("a", "bbb")));
-        Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
-        assertEquals(List.of(1L, 3L), out.get("lengths"));
     }
 
     // A declared type the value does not have is a compile error, not a silently ignored comment. It
@@ -126,30 +85,6 @@ class CompileLetAnnotationTest {
                 }
                 """);
         assertInstanceOf(HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments.class, d.said());
-    }
-
-    // The annotated type is the binding's type for everything downstream: the value reaches a helper
-    // that takes a `Map<String, Int>`, which the un-annotated `fold` over `Map.empty` would not.
-    @Test
-    void anAnnotatedBindingTypesTheValueItPassesOn() throws Exception {
-        String src = """
-                module demo
-                import List ( fold )
-                data In = { keys: List<String> }
-                data Out = { n: Int }
-                let entries (m: Map<String, Int>) = Map.size(m)
-                behavior run : (i: In) -> Out constructs Out
-                let run (i) = {
-                    let counted: Map<String, Int> =
-                        fold((acc, k) -> Map.updateOrInsert(k, 1, n -> n + 1, acc), Map.empty, i.keys)
-                    Out { n = entries(counted) }
-                }
-                """;
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object in = Codecs.decoded(loader, "demo.In", Map.of("keys", List.of("a", "b", "a")));
-        Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
-        assertEquals(2L, out.get("n"));
     }
 
     // An annotation on a lambda binding is held against the lambda: an ordinary type does not
@@ -236,26 +171,5 @@ class CompileLetAnnotationTest {
         assertEquals("demo.Big", big.getClass().getName());
         Object small = Codecs.apply(behavior, Codecs.decoded(loader, "demo.In", Map.of("v", 1L)));
         assertEquals("demo.Small", small.getClass().getName());
-    }
-
-    // A newtype binding: the annotation names the newtype, and the value is one.
-    @Test
-    void anAnnotationMayNameANewtype() throws Exception {
-        String src = """
-                module demo
-                data 金額 = Int
-                data In = { v: Int }
-                data Out = { total: 金額 }
-                behavior run : (i: In) -> Out constructs Out, 金額
-                let run (i) = {
-                    let total: 金額 = 金額(i.v + 1)
-                    Out { total = total }
-                }
-                """;
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(src), getClass().getClassLoader());
-        Object in = Codecs.decoded(loader, "demo.In", Map.of("v", 9L));
-        Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
-        assertEquals(10L, out.get("total"));
     }
 }

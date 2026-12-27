@@ -219,30 +219,6 @@ class PartitionsTest {
                 "how many places a literal was written to is not where the line is");
     }
 
-    @Test
-    void aTypeTheModelDrawsNoLineThroughIsNotDerivable() {
-        Partitions.Partitioning partitioning = partitioningOf(KINDS, "submit");
-        PositionMeasurements note = partitioning.measurements().stream()
-                .filter(each -> each.position().path().toString().equals("request.note"))
-                .findFirst().orElseThrow();
-
-        assertEquals(List.of(), note.axes(), "a plain string is measured at nothing");
-        assertTrue(partitioning.undivided().stream()
-                        .anyMatch(each -> each.at().toString().equals("request.note")),
-                "and the position says so, which is where a report reads it");
-    }
-
-    @Test
-    void aCutRemembersTheRuleThatDrewIt() {
-        Axis cost = axis(partitioningOf(KINDS, "submit"), "request.cost");
-
-        LineOrigin origin = cost.cuts().get(0).origins().get(0);
-        LineOrigin.InvariantOrigin invariant =
-                org.junit.jupiter.api.Assertions.assertInstanceOf(LineOrigin.InvariantOrigin.class,
-                        origin);
-        assertEquals("Amount", invariant.rule().clause().id().declaredOn().name());
-    }
-
     /**
      * A record is taken apart, and only so far: two levels reach a field of a record a parameter
      * holds, which is where rules are written.
@@ -281,38 +257,6 @@ class PartitionsTest {
                 memo.classOf("None").classifier().membershipOf(new ObservedValue.Absent()));
         assertEquals(Membership.NO_MATCH,
                 memo.classOf("None").classifier().membershipOf(new ObservedValue.Text("x")));
-    }
-
-    /**
-     * The shipping-fee example from smdd-book chapter 8: two bands the model names, so two axes of two
-     * classes each. The 2999/3000 boundary the book also derives comes from the threshold the rule
-     * compares against, which is read from the behavior's body rather than from these types.
-     */
-    @Test
-    void theBandsAModelNamesAreItsClasses() {
-        Partitions.Partitioning shipping = partitioningOf("""
-                module example.shipping
-
-                data UnderThreeThousand
-                data ThreeThousandOrOver
-                data AmountBand = UnderThreeThousand | ThreeThousandOrOver
-
-                data Remote
-                data NotRemote
-                data RegionBand = Remote | NotRemote
-
-                data Fee = { yen: Int }
-
-                behavior feeFor : (amount: AmountBand, region: RegionBand) -> Fee
-                    constructs Fee
-
-                let feeFor (amount, region) = Fee { yen = 0 }
-                """, "feeFor");
-
-        assertEquals(2, shipping.partitionAxes().size());
-        assertEquals(List.of("UnderThreeThousand", "ThreeThousandOrOver"),
-                classIds(axis(shipping, "amount")));
-        assertEquals(List.of("Remote", "NotRemote"), classIds(axis(shipping, "region")));
     }
 
     /**

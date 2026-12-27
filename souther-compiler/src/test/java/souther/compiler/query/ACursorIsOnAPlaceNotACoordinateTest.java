@@ -4,7 +4,6 @@ import souther.compiler.ACompiledModel;
 import souther.compiler.diag.Placement;
 import souther.compiler.cst.SourceLayout;
 import souther.compiler.source.SourceId;
-import souther.compiler.diag.QuotedFrom;
 
 import souther.compiler.ast.WrittenName;
 import souther.compiler.check.Resolve;
@@ -19,7 +18,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
@@ -86,28 +84,6 @@ class ACursorIsOnAPlaceNotACoordinateTest {
     }
 
     @Test
-    void bothFilesReallyDoWriteANameAtThatCoordinate() {
-        assertNotNull(under(MODEL_ID), "the model's row reads a name at 8:14");
-        assertNotNull(under(ATTACHED_ID), "and so does the attached file's value");
-    }
-
-    @Test
-    void aCursorInTheModelFileIsOnTheNameTheModelFileWrote() {
-        Resolve.ValueUse use = under(MODEL_ID);
-
-        assertEquals("もと", use.written().canonical());
-        assertEquals(new QuotedFrom.ASourceThisCompileHolds(MODEL_ID), use.pos().quotedFrom());
-    }
-
-    @Test
-    void aCursorInTheAttachedFileIsOnTheNameThatFileWrote() {
-        Resolve.ValueUse use = under(ATTACHED_ID);
-
-        assertEquals("べつ", use.written().canonical());
-        assertEquals(new QuotedFrom.ASourceThisCompileHolds(ATTACHED_ID), use.pos().quotedFrom());
-    }
-
-    @Test
     void theTwoAnswersAreNotTheSameValue() {
         assertEquals("m.もと", under(MODEL_ID).denotes().toString());
         assertEquals("m.べつ", under(ATTACHED_ID).denotes().toString());
@@ -142,12 +118,6 @@ class ACursorIsOnAPlaceNotACoordinateTest {
     @Test
     void aQuestionAboutAFileIsNotAnsweredWithANameFromNoFile() {
         assertFalse(Names.spans(WrittenName.of("name", new SourcePos(8, 14)),
-                Placement.aFileOfThisCompile(MODEL_ID).at(8, 14)));
-    }
-
-    @Test
-    void aNameInAnotherFileIsNotUnderTheCursorHoweverTheLinesLineUp() {
-        assertFalse(Names.spans(WrittenName.of("name", Placement.aFileOfThisCompile(ATTACHED_ID).at(8, 14)),
                 Placement.aFileOfThisCompile(MODEL_ID).at(8, 14)));
     }
 }

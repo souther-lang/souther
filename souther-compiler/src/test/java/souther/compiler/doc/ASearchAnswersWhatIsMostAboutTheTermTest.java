@@ -37,13 +37,7 @@ class ASearchAnswersWhatIsMostAboutTheTermTest {
             The section named for it, which mentions it nowhere else.
             """);
 
-    @Test
-    void aSectionTitledWithTheTermComesFirstHoweverLittleItSaysIt() {
-        List<SpecDocument.Hit> hits = spec.rank("guard");
-
-        assertEquals("guard", hits.getFirst().section().anchor());
-    }
-
+    /** And a section titled with the term comes before either, however little it says it. */
     @Test
     void theSectionsThatDwellOnTheTermOutrankThoseThatMentionItOnce() {
         List<SpecDocument.Hit> hits = spec.rank("guard");

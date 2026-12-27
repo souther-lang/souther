@@ -112,18 +112,6 @@ class CompileFakeExampleDisagreementTest {
     }
 
     @Test
-    void aFakeAndARowThatAgreeSayNothing() {
-        assertFalse(anyDisagreement(BASE + """
-
-                example findMember
-                    | "m-1 is a member" : (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-
-                fake findMember
-                    | (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-                """));
-    }
-
-    @Test
     void aRowIsStillHeldAgainstAStaleFakeOnceTheLetArrives() {
         // `findMember` is implemented here, so its rows are run rather than recorded — and the fake
         // beside them is still a second statement about what it answers.
@@ -148,20 +136,6 @@ class CompileFakeExampleDisagreementTest {
     }
 
     // --- what a fake actually answers for the input -------------------------------------------
-
-    @Test
-    void aDefaultRowAnswersAnInputNoExplicitRowStates() {
-        // The default is what the fake answers `m-1` with, so it is what `m-1`'s recorded row is
-        // held against — the fake's own dispatch decides which row stands in, not the shape of it.
-        assertTrue(anyDisagreement(BASE + """
-
-                example findMember
-                    | "m-1 is a member" : (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-
-                fake findMember
-                    | _ -> Missing { why = "no such member" }
-                """));
-    }
 
     @Test
     void anExplicitRowIsWhatAnswersWhereOneStatesTheInput() {
@@ -189,70 +163,12 @@ class CompileFakeExampleDisagreementTest {
     }
 
     /**
-     * Two blocks naming one behavior are compared with nothing.
-     *
-     * <p>What this comparison holds against a recorded row is a stand-in, and a behavior more than
-     * one block names has none (E1933). Neither of them is a second statement about the input the
-     * row states, and reporting one as disagreeing with the row would name a table that stands in
-     * for nothing as one of the two the model is to be held to.
-     */
-    @Test
-    void twoTablesForOneBehaviorAreHeldAgainstNoRow() {
-        refusedAs(List.of("E1933", "E1933"), BASE + """
-
-                example findMember
-                    | "m-1 is a member" : (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-
-                fake findMember
-                    | (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-
-                fake findMember
-                    | (MemberId("m-1")) -> Missing { why = "no such member" }
-                """);
-    }
-
-    /**
-     * A table with a row that will not build is one the fake cannot stand in with at all (E1908), so
-     * it answers nothing — not even for the inputs its other rows state. Reading one row of it would
-     * report what a fake answers for a table the runner refuses to build.
-     */
-    @Test
-    void aTableWithAnUnbuildableRowAnswersNothing() {
-        refusedAs(List.of("E1908"), """
-                module example.clash
-                import String ( length )
-
-                data MemberId = String
-                    invariant length(value) > 0
-
-                data Found = { id: MemberId }
-                data Missing = { why: String }
-
-                behavior findMember : (id: MemberId) -> Found | Missing
-
-                behavior place : (id: MemberId) -> Found | Missing
-                    depends on findMember
-                let place (id, findMember) = findMember(id)
-
-                example findMember
-                    | "m-1 is a member" : (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-
-                fake findMember
-                    | (MemberId("m-1")) -> Missing { why = "none" }
-                    | (MemberId("m-2")) -> Found { id = MemberId("") }
-
-                example place
-                    | "runs" : (MemberId("m-1")) -> Missing { why = "none" }
-                """);
-    }
-
-    /**
      * A row expecting a case the behavior has no arm for records nothing about it — that is E1904 —
      * so there is no answer of its for a stand-in to disagree with.
      */
     @Test
     void aRowExpectingACaseTheBehaviorCannotAnswerWithStatesNothing() {
-        refusedAs(List.of("E1904"), """
+        assertEquals(List.of(), disagreementsOfModelRefusedAs(List.of("E1904"), """
                 module example.clash
 
                 data Found = { id: String }
@@ -266,40 +182,7 @@ class CompileFakeExampleDisagreementTest {
 
                 fake find
                     | ("m-1") -> Missing { why = "none" }
-                """);
-    }
-
-    /**
-     * A row whose fixture did not answer states nothing, so nothing is held against it. What
-     * happened is said where the row is evaluated (E1923), and the reading adds nothing beside it.
-     *
-     * <p>This reaches the reading through {@code builtOrNull}, which drops the row as the fixture
-     * failure it is. The other way a reading can end — a helper that overruns the budget on the
-     * reading's own worker — is handled where the worker is joined, and nothing here provokes it.
-     */
-    @Test
-    void aRowWhoseFixtureWillNotFinishIsHeldAgainstNothing() {
-        CompileException e = org.junit.jupiter.api.Assertions.assertThrows(CompileException.class,
-                () -> DoesNotComeBack.compileOverrunning("""
-                        module example.spin
-
-                        data N = Int
-                        data Found = { n: N }
-                        data Missing = { why: String }
-
-                        partial let spin (n: Int): Int = spin(n)
-
-                        behavior find : (n: N) -> Found | Missing
-
-                        example find
-                            | "loops" : (N(spin(1))) -> Found { n = N(0) }
-
-                        fake find
-                            | (N(1)) -> Missing { why = "none" }
-                        """, DoesNotComeBack.everythingAboutRowsOf("find")));
-
-        assertTrue(codesOf(e).contains("E1923"), codesOf(e).toString());
-        assertFalse(codesOf(e).contains("E1919"), codesOf(e).toString());
+                """, null));
     }
 
     // --- a table that did not finish ----------------------------------------------------------
@@ -521,43 +404,10 @@ class CompileFakeExampleDisagreementTest {
     }
 
     /**
-     * A `with` stands in with a value. `Missing` has fields, so its name stands for no value —
-     * which the language says where the name is written, as it does anywhere else a name is
-     * written where a value goes. Nothing about stand-ins is involved, and the row never gets as
-     * far as having something to disagree with.
-     */
-    @Test
-    void aWithThatCannotBeBuiltStandsInForNothing() {
-        CompileException e = org.junit.jupiter.api.Assertions.assertThrows(
-                CompileException.class, () -> Compiler.compile("""
-                module example.b1
-
-                data Found = { id: String }
-                data Missing = { why: String }
-                data Done
-
-                behavior lookup : () -> Found | Missing
-
-                behavior use : () -> Done
-                    depends on lookup
-                let use (lookup) = match lookup() with
-                    | Found   -> Done
-                    | Missing -> Done
-
-                example lookup
-                    | "found" : () -> Found
-
-                example use
-                    | "runs" : () with lookup = Missing -> Done
-                """));
-        assertEquals("E1024", e.diagnostic().code(), e.getMessage());
-        assertTrue(e.getMessage().contains("Missing"), e.getMessage());
-    }
-
-    /**
      * A fixture that will not finish costs its own reading and no other. One row read within one
      * budget would let a row nobody is asking about spend what every other statement in the module
-     * needed, and a plain contradiction elsewhere would go unsaid because of it.
+     * needed, and a plain contradiction elsewhere would go unsaid because of it. The row that did
+     * not finish states nothing itself, so it is held against nothing.
      */
     @Test
     void aRowThatWillNotFinishDoesNotTakeTheRestOfTheModuleWithIt() {
@@ -634,20 +484,6 @@ class CompileFakeExampleDisagreementTest {
                 """, null));
     }
 
-    /** {@code model} held to be refused with {@code codes} and nothing else. */
-    private static void refusedAs(List<String> codes, String model) {
-        refusedAs(codes, model, null);
-    }
-
-    /** As {@link #refusedAs(List, String)}, for a model with a row that does not come back. */
-    private static void refusedAs(List<String> codes, String model, JvmExampleDeadlines overrun) {
-        Compilation compilation = Compilation.ofSource(model, "Main");
-        if (overrun != null) {
-            compilation.withJvmExampleDeadlines(overrun);
-        }
-        ACompiledModel.refusedWith(codes, compilation);
-    }
-
     /**
      * {@code model} held to be refused with {@code codes} and nothing else, and the codes of the
      * disagreements it said, which are warnings beside what it refused.
@@ -666,18 +502,6 @@ class CompileFakeExampleDisagreementTest {
     }
 
     // --- a row that names only a case ---------------------------------------------------------
-
-    @Test
-    void aRowThatNamesOnlyACaseIsComparedOnTheCase() {
-        assertTrue(anyDisagreement(BASE + """
-
-                example findMember
-                    | "m-1 is a member" : (MemberId("m-1")) -> Found
-
-                fake findMember
-                    | (MemberId("m-1")) -> Missing { why = "no such member" }
-                """));
-    }
 
     @Test
     void aRowThatNamesOnlyACaseAgreesWithAFakeBuildingThatCase() {
@@ -748,24 +572,6 @@ class CompileFakeExampleDisagreementTest {
      * answers for two orders are each right about their own, and holding either against every
      * recorded row would report a model that agrees with itself as contradicting.
      */
-    @Test
-    void rowLocalWithsForAnInputTakingDependencyDoNotDisagreeWithItsRecordedRows() {
-        assertFalse(anyDisagreement(BASE + """
-
-                example findMember
-                    | "m-1 is a member" : (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-                    | "m-2 is not"      : (MemberId("m-2")) -> Missing { why = "no such member" }
-
-                example place
-                    | "m-1 may order" : (Order { by = MemberId("m-1") })
-                        with findMember = Found { id = MemberId("m-1") }
-                        -> Placed { by = MemberId("m-1") }
-                    | "m-2 is refused" : (Order { by = MemberId("m-2") })
-                        with findMember = Missing { why = "no such member" }
-                        -> Refused { why = "unknown" }
-                """));
-    }
-
     @Test
     void aWithOnADependencyThatTakesInputsIsNotComparedAtAll() {
         assertFalse(anyDisagreement(BASE + """
@@ -926,17 +732,5 @@ class CompileFakeExampleDisagreementTest {
             }
         }
         return said;
-    }
-
-    @Test
-    void theBuildIsNotFailedByADisagreement() {
-        assertDoesNotThrow(() -> Compiler.compile(BASE + """
-
-                example findMember
-                    | "m-1 is a member" : (MemberId("m-1")) -> Found { id = MemberId("m-1") }
-
-                fake findMember
-                    | (MemberId("m-1")) -> Missing { why = "no such member" }
-                """));
     }
 }

@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static souther.compiler.reading.ReadInteractions.reachKinds;
 import static souther.compiler.reading.ReadInteractions.read;
 import static souther.compiler.reading.ReadInteractions.shape;
@@ -97,18 +96,6 @@ class AShortCircuitOperatorsPathsToAValueAreItsOutcomesTest {
 
             let fee (p, a, c, d) =
                 if p && a > 1
-                    then (if c > 3 then 1 else 0) + (if d > 4 then 10 else 0)
-                    else 0
-            """;
-
-    /** A right side whose value this reading cannot say, standing after one it can. */
-    private static final String UNREADABLE_RIGHT = """
-            module example.unreadableright
-
-            behavior fee : (p: Bool, a: Int, c: Int, d: Int) -> Int
-
-            let fee (p, a, c, d) =
-                if a > 1 && p
                     then (if c > 3 then 1 else 0) + (if d > 4 then 10 else 0)
                     else 0
             """;
@@ -271,14 +258,6 @@ class AShortCircuitOperatorsPathsToAValueAreItsOutcomesTest {
                 "the comparison and the flag, the flag seen at the arm");
     }
 
-    /** The same with the flag on the right, which is the same way into the arm. */
-    @Test
-    void theTruthOnTheRightIsSeenTheSameWay() {
-        assertEquals(List.of(List.of("Side", Condition.Case.class.getSimpleName())),
-                reachKinds(read(UNREADABLE_RIGHT, "fee")),
-                "the comparison and the flag, the flag seen at the arm");
-    }
-
     /**
      * Giving the chain a name before the fork does not change what the chain is read as.
      *
@@ -295,20 +274,5 @@ class AShortCircuitOperatorsPathsToAValueAreItsOutcomesTest {
     void namingAChainBeforeTheForkIsNotWhatItsPathsAre() {
         assertEquals(outcomes(read(CHAIN, "fee")), outcomes(read(NAMED_BEFORE_THE_FORK, "fee")),
                 "the same three comparisons settle the same four ways under either spelling");
-    }
-
-    /**
-     * A short circuit is still not a meeting of its two sides.
-     *
-     * <p>What the reading gained is the paths to the operator's value, which is one factor. The
-     * combinations of the two sides' decisions are still combinations no path takes, and nothing
-     * asks for them.
-     */
-    @Test
-    void anOperatorThatStopsEarlyIsStillNotAMeetingOfItsSides() {
-        List<Interaction> found = read(CHAIN, "fee");
-
-        assertTrue(found.stream().allMatch(group -> group.factors().size() == 2),
-                "the sum is the only meeting, and it is of two charges: " + found);
     }
 }

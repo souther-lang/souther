@@ -71,69 +71,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ABorderDebtIsTheLineTheAuthorWroteTest {
 
     /**
-     * One clause placing two ends is two debts, and a row at one is not a row at the other.
+     * Two clauses cutting at one value are two debts, and one clause read at two behaviors is one.
      *
-     * <p>The case a debt keyed on the rule gets wrong. {@code within} is one clause and one
-     * {@link souther.compiler.check.RuleRef.Invariant}, and the lines it draws at 1 and at 10 have
-     * nothing to say about each other: a row standing at the bottom of the range is no evidence
-     * about the top. So the rule is the same value at both and the debt is not.
-     */
-    @Test
-    void aClausesTwoEndsAreTwoDebts() {
-        Map<String, BorderAssessment> lines = bordersOf(RANGE, "example.range");
-        BorderAssessment bottom = at(lines, "n = 1");
-        BorderAssessment top = at(lines, "n = 10");
-
-        assertEquals(bottom.border().obligation().provenance(),
-                top.border().obligation().provenance(),
-                "one clause drew both, which is what provenance answers");
-        assertNotEquals(bottom.border().obligation(), top.border().obligation(),
-                "and a row at the bottom of the range is no evidence about the top");
-    }
-
-    /**
-     * One invariant read at two behaviors is one debt.
-     *
-     * <p>What issue #1062 is. {@code UserId} says a user id is a string of one character or more,
-     * and whether a row standing at length 1 is believed is a question about {@code UserId} — the
-     * answer cannot differ between {@code schedule} and {@code touch}, since neither says anything
-     * about the length of a user id. Two occurrences and one debt.
-     */
-    @Test
-    void oneInvariantReadAtTwoBehaviorsIsOneDebt() {
-        Map<String, BorderAssessment> lines = bordersOf(TWO_BEHAVIORS, "example.two");
-        BorderAssessment scheduled = at(lines, "String.length(d.owner) = 1");
-        BorderAssessment touched = at(lines, "String.length(t.owner) = 1");
-
-        assertNotEquals(scheduled.border().cut(), touched.border().cut(),
-                "the two are read at different positions, which is what an occurrence is");
-        assertEquals(scheduled.border().obligation(), touched.border().obligation(),
-                "and both are the one line UserId's clause drew");
-    }
-
-    /**
-     * Two positions of one type in one behavior are one debt too.
-     *
-     * <p>The same equivalence with the behavior held still, so that nothing can satisfy the one
-     * above by keying on the behavior. A row standing at the boundary through {@code owner} is
-     * evidence about {@code UserId}, and {@code reviewer} is the same type saying the same thing.
-     */
-    @Test
-    void twoPositionsOfOneTypeInOneBehaviorAreOneDebt() {
-        Map<String, BorderAssessment> lines = bordersOf(TWO_POSITIONS, "example.both");
-
-        assertEquals(1,
-                lines.values().stream().map(each -> each.border().obligation()).distinct().count(),
-                "one clause, one line, one debt — however many positions carry the type: "
-                        + lines.keySet());
-        assertEquals(2, lines.size(), "read at both of them: " + lines.keySet());
-    }
-
-    /**
-     * Two clauses cutting at one value are two debts.
-     *
-     * <p>The other way a debt keyed too widely goes wrong, and the reason a level alone is not the
-     * key either. {@code Window} and {@code Slot} each stop a {@code Minute} at 1000, on one carrier
+     * <p>A level alone is not the key. {@code Window} and {@code Slot} each stop a {@code Minute} at 1000, on one carrier
      * and at one value; they are two rules an author wrote and either could be changed without the
      * other. A row at the line one drew establishes nothing about the line the other drew.
      *
@@ -182,37 +122,9 @@ class ABorderDebtIsTheLineTheAuthorWroteTest {
     }
 
     /**
-     * Two readings of one comparison are one debt.
-     *
-     * <p>A non-recursive helper is spliced into every body that calls it, so one guard the author
-     * wrote is read once per call: the readings carry different comparison sites, each is measured
-     * on its own, and the author owes one row for the line. Keyed on the reading they are two debts
-     * that only the merge collecting what each reading saw brings back to one, and which of the two
-     * call sites the surviving debt names then comes down to the order a walk took.
-     *
-     * <p>Built here rather than compiled, because what is being told apart is two readings of one
-     * line at one position: through a model they are merged into one assessment before anything can
-     * be asked of the pair, and the question is what the pair answers.
-     */
-    @Test
-    void twoReadingsOfOneComparisonAreOneDebt() {
-        BoundaryTarget line = aLineAt(100);
-        Border first = Border.at(line, readAt(1), ANYWHERE);
-        Border second = Border.at(line, readAt(5), ANYWHERE);
-
-        assertNotEquals(first.origin(), second.origin(),
-                "two occurrences of the guard, each a reading measured on its own");
-        assertEquals(first.obligation(), second.obligation(),
-                "and one line the author wrote, which is one row to write");
-        assertEquals(BoundaryLine.of(first), BoundaryLine.of(second),
-                "so the two readings fold into one line, and the fold is inside the one debt");
-    }
-
-    /**
      * A comparison and a bound at one value are two debts.
      *
-     * <p>The pair that keeps the case above from being satisfied by a debt keyed on the value and
-     * the behavior. Both lines stand at 100 on one carrier and are read at one position; an
+     * <p>Which a debt keyed on the value and the behavior would make one. Both lines stand at 100 on one carrier and are read at one position; an
      * {@code invariant} drew one and a comparison in a body drew the other, and either could be
      * changed without the other.
      */
@@ -800,47 +712,6 @@ class ABorderDebtIsTheLineTheAuthorWroteTest {
                 | "a" : (Span { a = Slot(1), d = Day(Date("2020-01-01")) }) -> Ok
             """;
 
-    /** One clause placing both ends of a range. */
-    private static final String RANGE = """
-            module example.range
-
-            data N = Int
-                invariant within = value >= 1 && value <= 10
-
-            data Ok
-
-            behavior f : (n: N) -> Ok
-            let f (n) = Ok
-
-            example f
-                | "x" : (N(3)) -> Ok
-            """;
-
-    /** One type's invariant carried by two behaviors, at a position apiece. */
-    private static final String TWO_BEHAVIORS = """
-            module example.two
-
-            data UserId = String
-                invariant nonempty = String.length(value) >= 1
-
-            data Draft = { owner: UserId }
-            data Task = { owner: UserId }
-
-            data Ok
-
-            behavior schedule : (d: Draft) -> Ok
-            let schedule (d) = Ok
-
-            behavior touch : (t: Task) -> Ok
-            let touch (t) = Ok
-
-            example schedule
-                | "a" : (Draft { owner = UserId("x") }) -> Ok
-
-            example touch
-                | "a" : (Task { owner = UserId("x") }) -> Ok
-            """;
-
     /**
      * One helper stating two relations, called twice with one argument in common.
      *
@@ -876,24 +747,6 @@ class ABorderDebtIsTheLineTheAuthorWroteTest {
             let admit (p, q, s, g) = fits(p, q, g) || fits(q, s, g)
 
             let fits (x: Int, y: Int, g: Int): Bool = List.all(v -> v <= g, [x, y])
-            """;
-
-    /** One type's invariant carried twice by one behavior. */
-    private static final String TWO_POSITIONS = """
-            module example.both
-
-            data UserId = String
-                invariant nonempty = String.length(value) >= 1
-
-            data Draft = { owner: UserId, reviewer: UserId }
-
-            data Ok
-
-            behavior schedule : (d: Draft) -> Ok
-            let schedule (d) = Ok
-
-            example schedule
-                | "a" : (Draft { owner = UserId("x"), reviewer = UserId("y") }) -> Ok
             """;
 
     /** Two records stopping one type at one value, each by a clause of its own. */

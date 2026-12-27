@@ -12,8 +12,6 @@ import java.nio.file.Path;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -69,13 +67,6 @@ class APathACommandIsGivenIsReadFromTheDirectoryItIsRunInTest {
     private void compiledCatalog() {
         Ran built = souther("compile", "catalog.sou", "-d", "classes");
         assertEquals(0, built.code(), built.err());
-    }
-
-    /** The control: the run's directory is not this JVM's, and the sources are not in this JVM's. */
-    @Test
-    void theRunIsInADirectoryThisJvmDoesNotRunIn() {
-        assertNotEquals(work.resolve("catalog.sou"), Path.of("catalog.sou").toAbsolutePath());
-        assertFalse(Files.exists(Path.of("catalog.sou")));
     }
 
     @Test

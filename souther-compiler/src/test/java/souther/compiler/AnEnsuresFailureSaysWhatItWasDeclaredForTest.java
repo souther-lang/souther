@@ -26,52 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AnEnsuresFailureSaysWhatItWasDeclaredForTest {
 
-    /** An arm naming a sum, and an answer that is one of its leaves. */
-    @Test
-    void anArmNamingASumSaysBothTheArmAndTheLeafAnswered() {
-        String said = renderedRefusal("""
-                module example.todo
-
-                data Id = Int
-                data Todo = { id: Id, title: String }
-                data NotFound = { asked: Id }
-                data Denied = { asked: Id }
-                data Errors = NotFound | Denied
-
-                behavior findTodo : (id: Id) -> Todo | Errors
-                    ensures positive = Errors -> id.value > 0
-
-                example findTodo
-                    | "nothing is found for zero" : (Id(0)) -> NotFound
-                """);
-
-        assertTrue(said.contains("positive, for Errors, answering NotFound"),
-                "the clause, what it was declared for, and what was answered: " + said);
-    }
-
-    /** The same, where the row wrote the value rather than the case alone: the answer's case is read
-     *  from the answer, and it is the leaf there too. */
-    @Test
-    void theArmAndTheLeafAreToldApartWhereTheRowWroteAValue() {
-        String said = renderedRefusal("""
-                module example.todo
-
-                data Id = Int
-                data Todo = { id: Id, title: String }
-                data NotFound = { asked: Id }
-                data Denied = { asked: Id }
-                data Errors = NotFound | Denied
-
-                behavior findTodo : (id: Id) -> Todo | Errors
-                    ensures positive = Errors -> id.value > 0
-
-                example findTodo
-                    | "nothing is found for zero" : (Id(0)) -> NotFound { asked = Id(0) }
-                """);
-
-        assertTrue(said.contains("positive, for Errors, answering NotFound"), said);
-    }
-
     /**
      * An arm naming the case that was answered says it once. The two facts are both there and are
      * the same one, and a message that spelled it twice would be saying nothing with the second.

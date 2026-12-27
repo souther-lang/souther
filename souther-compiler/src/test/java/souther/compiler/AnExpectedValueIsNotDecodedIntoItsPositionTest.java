@@ -23,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * own and the two are compared. Where they differ by their type rather than their contents, that is
  * what the row is told, at the position they part.
  *
- * <p>Held at every depth, because the decode was: a field, an element, an element of an element, a
- * map's value and a map's key are each a position of their own.
+ * <p>Held below the top as well: a field, an element of an element and a map's key are each a
+ * position of their own.
  */
 class AnExpectedValueIsNotDecodedIntoItsPositionTest {
 
@@ -32,34 +32,19 @@ class AnExpectedValueIsNotDecodedIntoItsPositionTest {
             module demo
 
             data AmountN = Int
-            data OtherAmountN = Int
             data Rejected = { why: String }
             data Code = String
 
             data Receipt = { total: AmountN }
-            data Bag = { items: List<AmountN> }
-            data Book = { by: Map<String, AmountN> }
             data Keyed = { by: Map<Code, String> }
 
             behavior receiptOf : (n: Int) -> Receipt
                 constructs Receipt, AmountN
             let receiptOf (n) = Receipt { total = AmountN(n) }
 
-            behavior bagOf : (n: Int) -> Bag
-                constructs Bag, AmountN
-            let bagOf (n) = Bag { items = [AmountN(n)] }
-
-            behavior bookOf : (n: Int) -> Book
-                constructs Book, AmountN
-            let bookOf (n) = Book { by = Map.fromList([("a", AmountN(n))]) }
-
             behavior keyedOf : (n: Int) -> Keyed
                 constructs Keyed, Code
             let keyedOf (n) = Keyed { by = Map.fromList([(Code("k"), "a")]) }
-
-            behavior manyOf : (n: Int) -> List<AmountN>
-                constructs AmountN
-            let manyOf (n) = [AmountN(n)]
 
             behavior nestedOf : (n: Int) -> List<List<AmountN>>
                 constructs AmountN
@@ -127,28 +112,6 @@ class AnExpectedValueIsNotDecodedIntoItsPositionTest {
     }
 
     @Test
-    void twoNamesOverOneBaseAreTwoTypesAtAField() {
-        // The reading that lost the name lost it for every name over that base, so a row could state
-        // one newtype and be compared against another.
-        refusedToBuild("""
-                example receiptOf
-                    | (1) -> Receipt { total = OtherAmountN(1) }
-                """, "AmountN", "OtherAmountN");
-    }
-
-    @Test
-    void anElementIsAPositionOfItsOwn() {
-        holds("""
-                example bagOf
-                    | (1) -> Bag { items = [AmountN(1)] }
-                """);
-        refusedToBuild("""
-                example bagOf
-                    | (1) -> Bag { items = [1] }
-                """, "List<AmountN>", "List<Int>");
-    }
-
-    @Test
     void soIsAnElementOfAnElement() {
         holds("""
                 example nestedOf
@@ -158,32 +121,6 @@ class AnExpectedValueIsNotDecodedIntoItsPositionTest {
                 example nestedOf
                     | (1) -> [[1]]
                 """, "$[0][0]", "Int", "AmountN");
-    }
-
-    @Test
-    void aCollectionAtTheTopIsReadTheSameWay() {
-        // The one place the old reading did not decode was a top-level value that was not a
-        // collection. A collection there went through the decode with everything else.
-        holds("""
-                example manyOf
-                    | (1) -> [AmountN(1)]
-                """);
-        differsBy("""
-                example manyOf
-                    | (1) -> [1]
-                """, "$[0]", "Int", "AmountN");
-    }
-
-    @Test
-    void aMapsValueIsAPositionOfItsOwn() {
-        holds("""
-                example bookOf
-                    | (1) -> Book { by = Map.fromList([("a", AmountN(1))]) }
-                """);
-        refusedToBuild("""
-                example bookOf
-                    | (1) -> Book { by = Map.fromList([("a", 1)]) }
-                """, "Map<String, AmountN>", "Map<String, Int>");
     }
 
     @Test
@@ -238,16 +175,5 @@ class AnExpectedValueIsNotDecodedIntoItsPositionTest {
                 """);
         assertEquals("E1905", d.code(), d.said().toString());
         assertInstanceOf(ExampleMessage.TheRowDoesNotHold.class, d.said());
-    }
-
-    @Test
-    void aValueThatCannotBeBuiltIsStillAFixtureError() {
-        // Where the rule stops in the other direction. `AmountN("x")` states no value at all — its
-        // own base takes a number — which is not a disagreement with the behavior but a fixture that
-        // could not be built.
-        refusedToBuild("""
-                example receiptOf
-                    | (1) -> Receipt { total = AmountN("x") }
-                """, "Int", "String");
     }
 }

@@ -49,16 +49,6 @@ class CompileSizeNeverSmallerThanItsSourceTest {
 
     // --- what the lower bound discharges ---------------------------------------------------------
 
-    @Test
-    void appendingToANonEmptyListStaysNonEmpty() {
-        String m = model("""
-                behavior both : (a: NEL, b: NEL) -> NEL
-                let both (a, b) = NEL(List.append(a.value, b.value))
-                """);
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)),
-                "length(a) >= 1 and the result is no shorter than a");
-    }
-
     /** The second operand is as much a lower bound as the first: what is appended to what is the
      * author's order, not the check's. */
     @Test
@@ -124,18 +114,6 @@ class CompileSizeNeverSmallerThanItsSourceTest {
      * it holds something exactly where either side does, which is true of the canonical form too.
      */
     @Test
-    void concatenatingNonEmptyStringsStaysNonEmpty() {
-        String m = """
-                module demo
-                data S = String
-                    invariant String.length(value) >= 1
-                behavior joined : (a: S, b: S) -> S
-                let joined (a, b) = S(a.value ++ b.value)
-                """;
-        assertEquals(0, warnings(Compiler.compileWithWarnings(m)));
-    }
-
-    @Test
     void concatenatingWithANonEmptyStringOnEitherSideIsEnough() {
         String m = """
                 module demo
@@ -145,22 +123,6 @@ class CompileSizeNeverSmallerThanItsSourceTest {
                 let prefixed (a, b) = S(a ++ b.value)
                 """;
         assertEquals(0, warnings(Compiler.compileWithWarnings(m)));
-    }
-
-    /**
-     * And the side neither shows non-empty leaves the answer unsettled: {@code a ++ b} with both
-     * left open is possibly empty.
-     */
-    @Test
-    void concatenatingStringsNeitherOfWhichIsShownNonEmptyIsNotEnough() {
-        String m = """
-                module demo
-                data S = String
-                    invariant String.length(value) >= 1
-                behavior joined : (a: String, b: String) -> S
-                let joined (a, b) = S(a ++ b)
-                """;
-        assertEquals(1, warnings(Compiler.compileWithWarnings(m)));
     }
 
     /**

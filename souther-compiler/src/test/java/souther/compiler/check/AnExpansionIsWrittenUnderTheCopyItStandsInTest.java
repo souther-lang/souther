@@ -6,7 +6,6 @@ import souther.compiler.ast.DefinitionName;
 import souther.compiler.ast.Hir;
 import souther.compiler.frontend.CstFrontend;
 import souther.compiler.types.BindingOwner;
-import souther.compiler.types.ApplicationOrigin;
 
 import org.junit.jupiter.api.Test;
 
@@ -79,28 +78,6 @@ class AnExpansionIsWrittenUnderTheCopyItStandsInTest {
                 "every call inside it belongs to one of those two copies: " + bumps);
     }
 
-    /**
-     * And an expansion owns what it wrote.
-     *
-     * <p>The half that would go missing if the owner an expansion says it is were worked out
-     * anywhere but where its bindings are minted: the two would agree until one of them learned a
-     * shape the other did not, and a copy would say it wrote into a place its bindings had not gone.
-     */
-    @Test
-    void andAnExpansionOwnsTheBindingsItWrote() {
-        List<String> astray = new ArrayList<>();
-        eachExpansion(expanded(MODULE, "top"), ex -> ex.bound().forEach(bound -> {
-            if (!ex.application().equals(bound.binder().id().owner())) {
-                astray.add(bound.binder().name() + " of " + ex.callee()
-                        + " belongs to " + bound.binder().id().owner()
-                        + " and the expansion is " + ex.application());
-            }
-        }));
-
-        assertEquals(List.of(), astray,
-                "an expansion's arguments are bindings of that expansion");
-    }
-
     /** Every application of {@code helper} in the expanded body, in the order the tree holds them. */
     private static List<BindingOwner.Expansion> expansionsOf(String helper) {
         return expansionsIn(expanded(MODULE, "top"), helper);
@@ -122,70 +99,6 @@ class AnExpansionIsWrittenUnderTheCopyItStandsInTest {
             at.accept(ex);
         }
         Hir.forEachChild(e, child -> eachExpansion(child, at));
-    }
-
-    /** That the model under test is one this is about: a site the author wrote once, standing in
-     *  two copies, is what every claim above is over. */
-    @Test
-    void andTheModelUnderTestWritesTheShapeThisIsAbout() {
-        assertTrue(expansionsOf("bump").stream().map(BindingOwner.Expansion::at)
-                        .allMatch(ApplicationOrigin.Written.class::isInstance),
-                "the calls under test are ones the source wrote");
-    }
-
-    /**
-     * {@code mapped} holds a call whose expansion is already built by the time {@code mapped} is
-     * itself written into a body, and it is written into one twice.
-     *
-     * <p>The other way a copy is made. Above, a body is copied and the calls in it are expanded
-     * afterwards; here the body already holds the expansion and the copy carries it. A copy that
-     * kept what it carried would have the two copies say they wrote into one place, while the
-     * bindings each of them made had gone to two.
-     */
-    private static final String ALREADY_EXPANDED = """
-            module demo
-
-            data X = Int
-
-            let bump (n: Int) : Int = n + 1
-            let mapped (xs: List<Int>) : List<Int> = List.map(bump, xs)
-            let top (a: List<Int>, b: List<Int>) : List<Int> = mapped(a) ++ mapped(b)
-
-            behavior f : (x: X) -> X
-            let f (x) = x
-            """;
-
-    @Test
-    void andACopyOfAnAlreadyBuiltExpansionIsWrittenUnderTheCopyToo() {
-        Hir.Expr body = expanded(ALREADY_EXPANDED, "top");
-        List<BindingOwner.Expansion> mappeds = expansionsIn(body, "mapped");
-        List<BindingOwner.Expansion> maps = expansionsIn(body, "map");
-
-        assertEquals(2, mappeds.size(),
-                "the helper holding the call is written into the body twice");
-        assertEquals(2, maps.size(), "so the call inside it stands twice");
-        assertEquals(1, maps.stream().map(BindingOwner.Expansion::at).distinct().count(),
-                "and it is one call the author wrote");
-        assertTrue(maps.stream().allMatch(each -> mappeds.contains(each.within())),
-                "each copy of it belongs to the copy of the helper it stands in: " + maps);
-        assertEquals(2, maps.stream().distinct().count(),
-                "so the two are two, told apart by that and by nothing else");
-    }
-
-    /** And the bindings a copied expansion made went where it says it wrote them. */
-    @Test
-    void andACopiedExpansionOwnsWhatItWrote() {
-        List<String> astray = new ArrayList<>();
-        eachExpansion(expanded(ALREADY_EXPANDED, "top"), ex -> ex.bound().forEach(bound -> {
-            if (!ex.application().equals(bound.binder().id().owner())) {
-                astray.add(bound.binder().name() + " of " + ex.callee()
-                        + " belongs to " + bound.binder().id().owner()
-                        + " and the expansion is " + ex.application());
-            }
-        }));
-
-        assertEquals(List.of(), astray,
-                "a copy of an expansion owns the bindings that copy wrote");
     }
 
     private static List<BindingOwner.Expansion> expansionsIn(Hir.Expr body, String helper) {

@@ -22,7 +22,6 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The numbers a report gives the lines of a comparison come from the lines, and the order the
@@ -103,13 +102,6 @@ class TheLinesOfAComparisonAreNumberedByTheLinesAndNotByTheWalkTest {
                 }
             });
         }
-    }
-
-    /** The place of a line is said where its words are shared, and the model has such a place. */
-    @Test
-    void theModelsUnderTestShareWordsSoTheOrderIsAskedOfSomething() {
-        List<String> words = wordsOfEachPoint(readingsOf(CLAMPED).get("full"));
-        assertTrue(words.stream().anyMatch(each -> each.contains("(line ")), words::toString);
     }
 
     /** What is held is compared by what it says: the same readings met in another order hold an

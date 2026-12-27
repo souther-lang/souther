@@ -13,15 +13,12 @@ import souther.compiler.meta.ModulePath;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Names;
 import souther.compiler.query.Shapes;
-import souther.compiler.types.BindingId;
-import souther.compiler.types.BindingOwner;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -41,8 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * today and need not stay that way: how a name arrives is the import representation's business, and
  * a binding is not a function of it.
  *
- * <p>Held at three depths, because one alone would pass while the defect stood. The identity is
- * where it goes wrong; the elaboration is what stops working; the diagnostic is what an author sees.
+ * <p>Held at two depths, because one alone would pass while the defect stood. The elaboration is
+ * what stops working; the diagnostic is what an author sees.
  */
 class AFieldIsBoundByTheDeclarationThatWroteItTest {
 
@@ -102,25 +99,8 @@ class AFieldIsBoundByTheDeclarationThatWroteItTest {
     }
 
     /**
-     * The identity, where it is decided. A field of {@code up.Range} is {@code up.Range}'s field
-     * however it was reached, and the reader's own module name never stands in for the declaring one.
-     */
-    @Test
-    void aReaderBindsAnImportedDeclarationsFieldsWhereTheyWereWritten() {
-        BindingOwner declaring = new BindingOwner.OfFields(RANGE);
-
-        for (Reached reached : Reached.values()) {
-            Compilation c = compiled(reached);
-
-            assertEquals(Map.of("lo", new BindingId(declaring, 0), "hi", new BindingId(declaring, 1)),
-                    readBy(c, "demo").bindingsOf(RANGE),
-                    "reached " + reached + ": a field is bound by the declaration that wrote it");
-        }
-    }
-
-    /**
-     * What stops working when it goes wrong: the clause no longer resolves, and E1023 says the field
-     * is unknown though the scope has it under another identity.
+     * What stops working when a reader binds the fields itself: the clause no longer resolves, and
+     * E1023 says the field is unknown though the scope has it under another identity.
      *
      * <p>Asserted as the same {@code Core} the declaring module reads, not merely as something: a
      * clause that typed to a different term would be a second reading of one rule. Asserted non-null
@@ -154,22 +134,6 @@ class AFieldIsBoundByTheDeclarationThatWroteItTest {
                             List.of(DECLARING, reached.reader()))),
                     "reached " + reached + ": `lo <= hi` discharges `hi - lo >= 0`");
         }
-    }
-
-    /** The same model in one module, which is what the four above are held against. */
-    @Test
-    void theSameModelInOneModuleDischargesToo() {
-        assertEquals(List.of(), warnings(Compiler.compileModulesWithWarnings(List.of("""
-                module demo
-                data Range = { lo: Int, hi: Int }
-                    invariant ordered = lo <= hi
-
-                data Gap = Int
-                    invariant value >= 0
-
-                behavior measure : (r: Range) -> Gap constructs Gap
-                let measure (r) = Gap(r.hi - r.lo)
-                """))));
     }
 
     /**

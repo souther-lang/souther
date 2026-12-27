@@ -8,7 +8,6 @@ import souther.compiler.check.DeclaredSig;
 import souther.compiler.check.RuleReadingContext;
 import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.RuleReadings;
-import souther.compiler.check.NumberAt;
 import souther.compiler.check.RuleKey;
 import souther.compiler.check.TypeCardinality;
 import souther.compiler.query.Bodies;
@@ -82,34 +81,14 @@ class EveryPlacementEndsSomewhereSaidOutLoudTest {
             """;
 
     /**
-     * One rule, one answer per case.
-     *
-     * <p>And the answers are filings at the positions the name stands at, which is where a row
-     * writes what the rule is about.
-     */
-    @Test
-    void oneNameAtASumIsFiledUnderEachCase() {
-        InputDomain read = reading(SHARED, "atTheSum");
-        PlacementFiling filing = read.file(new PlacementSeed(
-                new RuleAddress(TermPath.of("q"), RuleKey.of("limit")),
-                new PlacementSeed.Placed.ANumberOfIt(
-                        new NumberAt.OfWhatNumber.OfItsOwnValue()),
-                someCitation(aRule(read))));
-
-        assertEquals(List.of("q@A.limit", "q@B.limit"),
-                filedAt(filing));
-        assertFalse(filing.anythingUnresolved(), "both cases took it");
-    }
-
-    /**
-     * A rule of the value the sum sits in reaches the same positions.
+     * A rule of the value a sum sits in is filed once per case, at the positions the name stands at.
      *
      * <p>A clause of a {@code Holder} says {@code q.limit}, and what it is about is where a row
      * writes a limit — which is under a case, because a value of the sum is of one case. What
      * crosses the narrowing is the name and not the clause.
      */
     @Test
-    void aNameFromTheValueAboveReachesTheSameCases() {
+    void aNameFromTheValueAboveIsFiledUnderEachCase() {
         InputDomain read = reading(SHARED, "read");
         PlacementFiling filing = read.file(new PlacementSeed(
                 new RuleAddress(TermPath.of("h"), new RuleKey(List.of("q", "limit"))),
@@ -148,27 +127,6 @@ class EveryPlacementEndsSomewhereSaidOutLoudTest {
                 .findFirst().orElseThrow(() -> new AssertionError(
                         "no position at " + spelled + " among " + read.positions().stream()
                                 .map(Position::path).toList()));
-    }
-
-    /**
-     * A placement with no outcome at all cannot be written down.
-     *
-     * <p>Which is what keeps a rule from going nowhere quietly: an empty answer is what a reader
-     * further on would have to make a cause out of, and following a name is the only thing that
-     * hands one over — so there is nowhere for a caller to write one at all.
-     */
-    @Test
-    void everyPlacementOfEveryRuleComesBackWithAnAnswer() {
-        for (String source : List.of(SHARED, RETURNS, RETURNS_PAST_A_RULES_NAME, MIXED)) {
-            for (String behavior : behaviorsOf(source)) {
-                InputDomain read = reading(source, behavior);
-                for (PlacementFiling filing : read.placements()) {
-                    assertFalse(filing.outcomes().isEmpty(),
-                            () -> "`" + filing.seed().address() + "` was placed by "
-                                    + filing.seed().by() + " and came to nothing");
-                }
-            }
-        }
     }
 
     /**

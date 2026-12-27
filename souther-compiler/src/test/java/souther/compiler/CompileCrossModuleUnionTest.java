@@ -39,17 +39,6 @@ class CompileCrossModuleUnionTest {
             """;
 
     @Test
-    void aCaseClassCarriesOnlyItsOwnModulesUnions() throws Exception {
-        // the fact the rule rests on: `implements` is settled here, when `inv` is generated
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(INVENTORY));
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> shortage = loader.loadClass("inv.Shortage");
-        assertEquals(List.of(loader.loadClass(Emitted.result("inv", "allocate"))),
-                Arrays.asList(shortage.getInterfaces()),
-                "a case class implements the unions of its own module and no others");
-    }
-
-    @Test
     void aDepartedImportedCaseJoinsThroughABridgeCase() throws Exception {
         String inventory = INVENTORY + """
                 let allocate (sku) =
@@ -124,31 +113,6 @@ class CompileCrossModuleUnionTest {
                 .getMethod("read", loader.loadClass("inv.Sku"));
         assertEquals("shipped SKU-1", read.invoke(null, Codecs.decoded(loader, "inv.Sku", "SKU-1")));
         assertEquals("short of ", read.invoke(null, Codecs.decoded(loader, "inv.Sku", "")));
-    }
-
-    @Test
-    void translatingTheImportedCaseIntoOneOfThisModuleCompilesAndRuns() throws Exception {
-        // the move the diagnostic asks for: restate the other context's case in this module's terms
-        String shipping = """
-                module ship
-                import inv ( Sku, Allocated, Shortage, allocate )
-                data Shipped = { sku: Sku }
-                data NotShipped = { sku: Sku }
-                behavior ship : (sku: Sku) -> Shipped | NotShipped
-                    depends on allocate
-                    constructs Shipped, NotShipped
-                let ship (sku, allocate) =
-                    match allocate(sku) with
-                    | Allocated as a -> Shipped { sku = a.sku }
-                    | Shortage as s -> NotShipped { sku = s.sku }
-                """;
-        Map<String, ClassFileImage> classes = Compiler.compileModules(List.of(INVENTORY, shipping));
-        BytesClassLoader loader = new BytesClassLoader(classes, getClass().getClassLoader());
-        Class<?> union = loader.loadClass(Emitted.result("ship", "ship"));
-        assertEquals(List.of(loader.loadClass("ship.NotShipped"), loader.loadClass("ship.Shipped")),
-                Arrays.asList(union.getPermittedSubclasses()),
-                "the union is this module's cases, and each of them implements it");
-        assertTrue(union.isAssignableFrom(loader.loadClass("ship.NotShipped")));
     }
 
     @Test

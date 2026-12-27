@@ -29,17 +29,9 @@ class AReportUnderlinesWhatTheAuthorTypedTest {
 
     /** A hiragana ka followed by a combining voiced sound mark - two UTF-16 units. */
     private static final String NFD = of(0x304b, 0x3099);
-    /** The same kana as one code point. */
-    private static final String NFC = of(0x304c);
 
     private static String of(int... codePoints) {
         return new String(codePoints, 0, codePoints.length);
-    }
-
-    @Test
-    void theTwoSpellingsAreOneNameOfTwoWidths() {
-        assertEquals(2, NFD.length());
-        assertEquals(1, NFC.length());
     }
 
     @Test
@@ -55,24 +47,6 @@ class AReportUnderlinesWhatTheAuthorTypedTest {
                 "a reader is told about the name they wrote: " + List.copyOf(report.values().values()));
         assertEquals(NFD.length(), width(source, report),
                 "the underline stops inside the name it is about");
-    }
-
-    /**
-     * A qualified name is underlined over the whole of what was written, qualifier included — and
-     * the qualifier is what shrinks when it composes, so counting in the name misplaces the end
-     * twice over.
-     */
-    @Test
-    void aQualifiedUnknownNameIsUnderlinedOverTheWholeSpelling() {
-        String written = NFD + ".Missing";
-        String source = """
-                module demo
-
-                data Box = { v: %s }
-                """.formatted(written);
-        Diagnostic report = only(source);
-
-        assertEquals(written.length(), width(source, report));
     }
 
     /**

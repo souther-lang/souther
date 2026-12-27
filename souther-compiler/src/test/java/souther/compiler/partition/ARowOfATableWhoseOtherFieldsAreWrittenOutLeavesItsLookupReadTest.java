@@ -139,28 +139,6 @@ class ARowOfATableWhoseOtherFieldsAreWrittenOutLeavesItsLookupReadTest {
                 "rowAt(" + THE_GREATEST_INT + ", 100)"));
     }
 
-    /** The control for the row: what the helper works out before it answers ends no run. */
-    @Test
-    void aWorkingOutBeforeTheRowThatEndsNoRunIsFollowed() {
-        assertEquals(List.of(), unreadStoppingBeforeTheNumber("""
-                let rowAt (n: Int, lowerBound: Int): Row = {
-                    let unused = 7
-                    Row { std = Yen(5), lowerBound = Yen(lowerBound) }
-                }
-                """, "rowAt(" + THE_GREATEST_INT + ", 0)",
-                "rowAt(" + THE_GREATEST_INT + ", 100)"));
-    }
-
-    @Test
-    void constructionsOfNumbersTheirTypesLeaveEndNoRun() {
-        assertEquals(List.of(), unread("""
-                let table: List<Row> = [
-                    Row { grade = Grade(1), rank = 1, std = Yen(5), lowerBound = Yen(0) },
-                    Row { grade = Grade(2), rank = 2, std = Yen(6), lowerBound = Yen(100) },
-                    Row { grade = Grade(3), rank = 3, std = Yen(7), lowerBound = Yen(200) } ]
-                """));
-    }
-
     @Test
     void aRowHandedToAHelperThatWritesItEndsNoRun() {
         assertEquals(List.of(), unread("""

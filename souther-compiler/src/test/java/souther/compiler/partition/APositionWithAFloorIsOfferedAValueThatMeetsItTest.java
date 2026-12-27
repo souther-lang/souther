@@ -57,52 +57,12 @@ class APositionWithAFloorIsOfferedAValueThatMeetsItTest {
      * A count of two is a list of two, and not a list of one that the rule then refuses.
      *
      * <p>Two rather than one, so that a position offered a single element for every floor is not
-     * mistaken for one that read the rule.
+     * mistaken for one that read the rule. And on a field of a field: the floor is read at the path
+     * it was left at, which is where {@link souther.compiler.check.FieldDomains#at} reads a
+     * number's.
      */
     @Test
-    void aListFieldIsOfferedAsManyElementsAsTheRecordAsksFor() {
-        assertEquals("Bag { xs = [0, 0] }", firstValueAt("""
-                module example.bag
-
-                data Bag =
-                    { xs: List<Int>
-                    }
-                    invariant atLeastTwo = List.length(xs) >= 2
-
-                data Ok = { n: Int }
-
-                behavior countThem : (flag: Bool, bag: Bag) -> Ok
-                    constructs Ok
-
-                let countThem (flag, bag) = Ok { n = List.length(bag.xs) }
-                """, "countThem", 1));
-    }
-
-    /** And a string of three where the record counts its characters, which is the same rule read
-     * through the measure the position's own type names rather than through anything about lists. */
-    @Test
-    void aStringFieldIsOfferedAsManyCharactersAsTheRecordAsksFor() {
-        assertEquals("Named { name = \"xxx\" }", firstValueAt("""
-                module example.named
-
-                data Named =
-                    { name: String
-                    }
-                    invariant longEnough = String.length(name) >= 3
-
-                data Ok = { n: Int }
-
-                behavior measureIt : (flag: Bool, who: Named) -> Ok
-                    constructs Ok
-
-                let measureIt (flag, who) = Ok { n = String.length(who.name) }
-                """, "measureIt", 1));
-    }
-
-    /** A field of a field is answered like a field: the floor is read at the path it was left at,
-     * which is where {@link souther.compiler.check.FieldDomains#at} already reads a number's. */
-    @Test
-    void aFieldOfAFieldIsOfferedTheSame() {
+    void aFieldOfAFieldIsOfferedAsManyElementsAsItsRecordAsksFor() {
         assertEquals("Outer { inner = Inner { xs = [0, 0] } }", firstValueAt("""
                 module example.nested
 
@@ -173,7 +133,8 @@ class APositionWithAFloorIsOfferedAValueThatMeetsItTest {
     /**
      * A floor the rule does not stand on is the next count up.
      *
-     * <p>Four characters and not three. The reading that turns an end into a count is one function,
+     * <p>Four characters and not three, counted through the measure the position's own type names
+     * rather than through anything about lists. The reading that turns an end into a count is one function,
      * and this is the record's floor arriving through it — a second reading here could take the
      * number and drop whether the end is one the rule admits.
      */

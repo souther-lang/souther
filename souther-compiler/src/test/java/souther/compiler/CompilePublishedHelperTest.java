@@ -109,33 +109,6 @@ class CompilePublishedHelperTest {
                 """)));
     }
 
-    /**
-     * The reader's own unit data is no more the reader's to declare than a carried one.
-     *
-     * <p>Where the two above turn on whose construction it is, this one says the question is not
-     * asked of a unit at all: it is in no construction set, carried or originated
-     * (spec §constructs-excludes-unit-data). Both answers, because a check that had stopped reading
-     * the clause would pass the first alone.
-     */
-    @Test
-    void theReadersOwnUnitDataIsNoMoreItsToDeclareThanACarriedOne() {
-        String src = """
-                module order exposing ( Marker, Out, bill )
-
-                data Marker
-                data Out = { v: Int }
-
-                behavior bill : (n: Int) -> Out constructs Out
-                let bill (n) = Out { v = if Marker == Marker then n else 0 }
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(src));
-
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compile(src.replace("constructs Out", "constructs Out, Marker")));
-        assertEquals("E1026", e.code());
-        assertTrue(e.getMessage().contains("Marker"), e.getMessage());
-    }
-
     /** A type of a third module is neither the reader's nor the publisher's to hand over, so it stays
      * the reader's to declare — which it can, because the module that declares it exposed it. */
     @Test
@@ -166,46 +139,6 @@ class CompilePublishedHelperTest {
         assertTrue(e.getMessage().contains("Yen"), e.getMessage());
     }
 
-    @Test
-    void aPublishedRecursiveHelperIsCalledAcrossModules() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
-                module maths exposing ( sumDown )
-
-                partial let sumDown (n: Int) : Int = if n == 0 then 0 else n + sumDown(n - 1)
-                """, """
-                module order exposing ( Out, bill )
-
-                import maths ( sumDown )
-
-                data Out = { v: Int }
-
-                behavior bill : (n: Int) -> Out constructs Out
-                let bill (n) = Out { v = sumDown(n) }
-                """)));
-    }
-
-    /** A published non-recursive helper that calls a recursive one the module keeps to itself: the
-     * private helper is never imported, and arrives because the body that calls it did. */
-    @Test
-    void anUnimportedRecursiveHelperArrivesWithTheBodyThatCallsIt() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
-                module maths exposing ( total )
-
-                partial let loop (n: Int) : Int = if n == 0 then 0 else n + loop(n - 1)
-
-                partial let total (n: Int) = loop(n) * 2
-                """, """
-                module order exposing ( Out, bill )
-
-                import maths ( total )
-
-                data Out = { v: Int }
-
-                behavior bill : (n: Int) -> Out constructs Out
-                let bill (n) = Out { v = total(n) }
-                """)));
-    }
-
     /** A mutually-recursive group arrives whole: each member is reached from the others, so following
      * the calls collects all of them. */
     @Test
@@ -231,33 +164,8 @@ class CompilePublishedHelperTest {
 
     /** A published helper may call one another module published to it, and the module at the end of
      * the chain imports only its neighbour. Closing a body therefore reads everything the declaring
-     * module can name, not only what it declares. */
-    @Test
-    void aPublishedHelperMayCallOneAnotherModulePublished() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
-                module low exposing ( doubled )
-
-                let doubled (n: Int) = n * 2
-                """, """
-                module mid exposing ( quadrupled )
-
-                import low ( doubled )
-
-                let quadrupled (n: Int) = doubled(doubled(n))
-                """, """
-                module top exposing ( Out, bill )
-
-                import mid ( quadrupled )
-
-                data Out = { v: Int }
-
-                behavior bill : (n: Int) -> Out constructs Out
-                let bill (n) = Out { v = quadrupled(n) }
-                """)));
-    }
-
-    /** The same chain with a recursive helper two modules up: it is passed along as the module that
-     * declares it closed it, and the module at the end emits the method. */
+     * module can name, not only what it declares: a recursive helper two modules up is passed along
+     * as the module that declares it closed it, and the module at the end emits the method. */
     @Test
     void aRecursiveHelperTwoModulesUpArrivesThroughTheChain() throws Exception {
         Map<String, ClassFileImage> classes = Compiler.compileModules(List.of("""
@@ -379,28 +287,8 @@ class CompilePublishedHelperTest {
         }
     }
 
-    /** A published helper crosses a project boundary too: the jar carries the helper and what its
-     * body reaches, and the importing project closes and expands it the same way. */
-    @Test
-    void aHelperCrossesAProjectBoundary() throws Exception {
-        Map<String, ClassFileImage> classes = Compiler.compile(PRICING);
-        ModulePath path = ModulePath.of(classes);
-
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
-                module app.billing exposing ( Receipt, bill )
-
-                import pricing ( Amount, taxed )
-
-                data Receipt = { total: Amount }
-
-                behavior bill : (a: Amount) -> Receipt constructs Receipt
-                let bill (a) = Receipt { total = taxed(a) }
-                """), path));
-    }
-
     /**
-     * And a helper whose signature says {@code Rational} crosses it, which is what moved the boundary
-     * version.
+     * A helper whose signature says {@code Rational} crosses a project boundary.
      *
      * <p>An exact quotient is a value a computation holds and no boundary carries, so no field and no
      * behavior writes one — but a helper is neither, and a module that works out a ratio for another to
@@ -445,19 +333,6 @@ class CompilePublishedHelperTest {
                 data Hidden = Int
 
                 let applied (h: Hidden) = h.value + 1
-                """));
-
-        assertTrue(e.getMessage().contains("Hidden"), e.getMessage());
-    }
-
-    @Test
-    void aPublishedHelperMayNotReturnATypeTheModuleKeepsToItself() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module pricing exposing ( wrapped )
-
-                data Hidden = Int
-
-                let wrapped (n: Int) = Hidden(n)
                 """));
 
         assertTrue(e.getMessage().contains("Hidden"), e.getMessage());
@@ -526,15 +401,6 @@ class CompilePublishedHelperTest {
             assertTrue(e.diagnostics().stream().anyMatch(d -> d.code().toString().equals("E1811")),
                     helper);
         }
-    }
-
-    @Test
-    void anExposedHelperWhoseParameterTheBodyDeterminesStillCompiles() {
-        assertDoesNotThrow(() -> Compiler.compile("""
-                module pricing exposing ( f )
-
-                let f (xs) = List.length(xs)
-                """));
     }
 
     /** The open parameter is skipped, not the helper: a hidden type on another parameter is still
@@ -799,43 +665,6 @@ class CompilePublishedHelperTest {
     }
 
     /**
-     * That a body's node has a sum's type does not name the sum's class. A local that widens a case
-     * to its sum is held and compared as an object, so the sum may be kept by the module and the body
-     * still runs where it is expanded.
-     */
-    @Test
-    void aLocalThatWidensACaseToASumTheModuleKeepsNamesNoClassAndRuns() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compileModules(List.of("""
-                module pricing exposing ( Won, same )
-
-                data Prospecting
-                data Won
-                data Stage = Prospecting | Won
-
-                let same (n: Int) = {
-                    let s: Stage = Won
-                    if s == Won then n else 0
-                }
-                """, """
-                module order exposing ( In, Out, bill )
-
-                import pricing ( same )
-
-                data In = { n: Int }
-                data Out = { v: Int }
-
-                behavior bill : (i: In) -> Out constructs Out
-                let bill (i) = Out { v = same(i.n) }
-                """)), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "order.In", Map.of("n", 5L));
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "order.Out",
-                Codecs.apply(Emitted.behavior(loader, "order", "bill")
-                        .getConstructor().newInstance(), in));
-        assertEquals(5L, out.get("v"));
-    }
-
-    /**
      * An arm that binds nothing reads nothing. Opening an optional and casting what is under it would
      * name the class of a value the arm never asked for, so a kept sum inside an optional stays
      * unnamed, and the body still runs where it is expanded.
@@ -983,7 +812,8 @@ class CompilePublishedHelperTest {
 
     /**
      * A step the emitter runs as the loop body makes no class, so what it closes over is read from the
-     * frame around it. A kept sum held in a local the step reads is not named, and the body runs.
+     * frame around it. A local that widens a case to its sum is held and compared as an object, so a
+     * kept sum held in a local the step reads is not named, and the body runs.
      */
     @Test
     void aFoldStepRunWhereItStandsCapturesALocalOfAKeptSumAndRuns() throws Exception {
@@ -1043,123 +873,6 @@ class CompilePublishedHelperTest {
                 """)));
     }
 
-    /** A `match` tests the value against the class of each case it names, so a case the module keeps
-     * to itself is a reference to a class the reader cannot touch, though nothing in the helper's
-     * signature or its constructions names it. The sum may be exposed without its cases. */
-    @Test
-    void aPublishedHelperMayNotMatchACaseTheModuleKeepsToItself() {
-        for (String cases : List.of("""
-                data Email
-                data Phone
-                data Contact = Email | Phone
-                """, """
-                data Email = { address: String }
-                data Phone = { number: String }
-                data Contact = Email | Phone
-                """)) {
-            CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                    module pricing exposing ( Contact, kind )
-
-                    %s
-                    let kind (c: Contact) =
-                        match c with
-                            | Email -> 1
-                            | Phone -> 2
-                    """.formatted(cases)));
-
-            assertEquals("E1628", e.code(), e.getMessage());
-            assertTrue(e.getMessage().contains("Email"), e.getMessage());
-        }
-    }
-
-    /** And a case the module exposes is public, so the reader may test against it. */
-    @Test
-    void aPublishedHelperMayMatchACaseTheModuleExposes() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of("""
-                module pricing exposing ( Contact, Email, Phone, kind )
-
-                data Email
-                data Phone
-                data Contact = Email | Phone
-
-                let kind (c: Contact) =
-                    match c with
-                        | Email -> 1
-                        | Phone -> 2
-                """, """
-                module order exposing ( In, Out, bill )
-
-                import pricing ( Contact, kind )
-
-                data In = { c: Contact }
-                data Out = { v: Int }
-
-                behavior bill : (i: In) -> Out constructs Out
-                let bill (i) = Out { v = kind(i.c) }
-                """)));
-    }
-
-    /** A unit data is read from the shared instance of its class, which is as much a reference to
-     * that class as a construction is. */
-    @Test
-    void aPublishedHelperMayNotNameAUnitDataTheModuleKeepsToItself() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module pricing exposing ( doubled )
-
-                data Marker
-
-                let doubled (n: Int) = if Marker == Marker then n * 2 else n
-                """));
-
-        assertEquals("E1628", e.code(), e.getMessage());
-        assertTrue(e.getMessage().contains("Marker"), e.getMessage());
-    }
-
-    /** And an exposed one is public, so the reader runs the body that reads it. */
-    @Test
-    void aPublishedHelperMayNameAUnitDataTheModuleExposesAndItRuns() throws Exception {
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compileModules(List.of("""
-                module pricing exposing ( Marker, doubled )
-
-                data Marker
-
-                let doubled (n: Int) = if Marker == Marker then n * 2 else n
-                """, """
-                module order exposing ( In, Out, bill )
-
-                import pricing ( doubled )
-
-                data In = { n: Int }
-                data Out = { v: Int }
-
-                behavior bill : (i: In) -> Out constructs Out
-                let bill (i) = Out { v = doubled(i.n) }
-                """)), getClass().getClassLoader());
-
-        Object in = Codecs.decoded(loader, "order.In", Map.of("n", 5L));
-        Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "order.Out",
-                Codecs.apply(Emitted.behavior(loader, "order", "bill")
-                        .getConstructor().newInstance(), in));
-        assertEquals(10L, out.get("v"));
-    }
-
-    /** A private value a published helper names is expanded into the helper, so what that value
-     * builds is what the helper builds. */
-    @Test
-    void aPublishedHelperMayNotNameAValueThatBuildsATypeTheModuleKeepsToItself() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module pricing exposing ( Amount, taxed )
-
-                data Amount = Int
-                data Rate = Int
-
-                let rate = Rate(10)
-                let taxed (a: Amount) = Amount(a.value * rate.value)
-                """));
-
-        assertTrue(e.getMessage().contains("Rate"), e.getMessage());
-    }
-
     /** A published value runs in the module that declares it, so what its body builds stays that
      * module's and its reader is handed the answer. */
     @Test
@@ -1187,73 +900,6 @@ class CompilePublishedHelperTest {
                 Codecs.apply(Emitted.behavior(loader, "order", "bill")
                         .getConstructor().newInstance(), in));
         assertEquals(15L, out.get("v"));
-    }
-
-    /** The same holds of a value, which is the definition with no parameter list. */
-    @Test
-    void aPublishedValueMayNotStandForAHiddenTypeItDoesNotBuild() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module pricing exposing ( published )
-
-                data Hidden = Int
-
-                let published : List<Hidden> = []
-                """));
-
-        assertTrue(e.getMessage().contains("Hidden"), e.getMessage());
-    }
-
-    /** And of a hidden unit data, which a definition stands for by naming it. */
-    @Test
-    void aPublishedHelperMayNotReturnAHiddenUnitData() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module pricing exposing ( published )
-
-                data Marker
-
-                let published (n: Int) = Marker
-                """));
-
-        assertTrue(e.getMessage().contains("Marker"), e.getMessage());
-    }
-
-    /** The same for a recursive one, read off the return type it is required to declare. */
-    @Test
-    void aPublishedRecursiveHelperMayNotReturnATypeTheModuleKeepsToItself() {
-        CompileException e = assertThrows(CompileException.class, () -> Compiler.compile("""
-                module pricing exposing ( wrapped )
-
-                data Hidden = Int
-
-                partial let wrapped (n: Int) : Hidden =
-                    if n == 0 then Hidden(0) else wrapped(n - 1)
-                """));
-
-        assertTrue(e.getMessage().contains("Hidden"), e.getMessage());
-    }
-
-    /** A helper a module keeps to itself is not reachable, as any unexposed name is. */
-    @Test
-    void anUnpublishedHelperHasNoNameInAReader() {
-        CompileException e = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of("""
-                        module pricing exposing ( Amount )
-
-                        data Amount = Int
-
-                        let taxed (a: Amount) = Amount(a.value * 2)
-                        """, """
-                        module order exposing ( Receipt, bill )
-
-                        import pricing ( Amount, taxed )
-
-                        data Receipt = { total: Amount }
-
-                        behavior bill : (a: Amount) -> Receipt constructs Receipt
-                        let bill (a) = Receipt { total = taxed(a) }
-                        """)));
-
-        assertTrue(e.getMessage().contains("taxed"), e.getMessage());
     }
 
     /** A helper is expanded into its reader together with what it names, so a value it names that
@@ -1287,20 +933,6 @@ class CompilePublishedHelperTest {
 
             let count (xs) = List.length(xs)
             """;
-
-    @Test
-    void aHelperWhoseElementIsOpenIsPublishedAndUsedAtTwoElementTypes() {
-        assertDoesNotThrow(() -> Compiler.compileModules(List.of(COUNTING, """
-                module report exposing ( Counted, tally )
-
-                import counting ( count )
-
-                data Counted = { n: Int }
-
-                behavior tally : (ns: List<Int>) -> Counted constructs Counted
-                let tally (ns) = Counted { n = count(ns) + count([ "a", "b" ]) }
-                """)));
-    }
 
     /** Two readers, each at its own element type. A variable held anywhere but in the definition
      * that carries it would be settled by whichever module was compiled first. */

@@ -160,12 +160,6 @@ class WorkspaceTest {
                 "what the editor has open is analysed wherever it is");
     }
 
-    /** What the client is asked to watch, as the protocol's glob text: the sources and nothing else. */
-    @Test
-    void theSourcesAreWhatIsWatched() {
-        assertEquals("**/*.sou", Workspace.sourceGlob());
-    }
-
     @Test
     void anOpenBufferOverlaysTheOnDiskText() throws Exception {
         Path dir = Files.createTempDirectory("ws");

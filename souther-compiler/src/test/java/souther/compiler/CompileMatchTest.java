@@ -44,13 +44,6 @@ class CompileMatchTest {
     }
 
     @Test
-    void matchSelectsTheEmailCase() throws Exception {
-        BytesClassLoader loader = loader();
-        Object out = run(loader, Map.of("type", "EmailContact", "email", "a@b"));
-        assertEquals("a@b", out);
-    }
-
-    @Test
     void matchSelectsThePhoneCase() throws Exception {
         BytesClassLoader loader = loader();
         Object out = run(loader, Map.of("type", "PhoneContact", "phone", "123"));

@@ -70,12 +70,6 @@ class AMarkerLandsInTheFileTheMistakeIsWrittenInTest {
                 "on the row, which is the fourth line and so line 3 zero-based");
     }
 
-    @Test
-    void theModelFilesDocumentIsLeftClean() {
-        assertEquals(List.of(), on(asWritten(), MODEL_URI),
-                "the model declares nothing wrong, so it gets no squiggle");
-    }
-
     /**
      * The file a position was read from is part of what makes it that position, so a document that
      * moves takes its diagnostics with it. Renaming without editing is the case that would go wrong

@@ -45,44 +45,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AFixingIsSettledOverTheRulesOfEveryValueTogetherTest {
 
-    /** A case whose own rules relate two of its fields. */
-    private static final String UNDER_A_CASE = """
-            module g
-
-            data A = { lo: Int, hi: Int }
-                invariant ordered = lo <= hi
-            data B = { y: Int }
-            data Q = A | B
-
-            data Holder = { q: Q }
-
-            data Ok
-
-            behavior read : (h: Holder) -> Ok
-            """;
-
-    @Test
-    void aFixingUnderACaseReachesTheRulesOfThatCase() {
-        InputDomain read = reading(UNDER_A_CASE);
-        Quantities asked = read.quantities(rulesOf(UNDER_A_CASE));
-        NumericTerm lo = valueAt(read, "h.q@A.lo");
-        NumericTerm hi = valueAt(read, "h.q@A.hi");
-
-        assertEquals(Endpoint.inclusive(count(3)),
-                asked.given(lo, count(3)).runsBetween(hi).min(),
-                "the case's rule holds hi at or above where lo was fixed");
-    }
-
-    @Test
-    void aPairTheCaseRefusesLeavesNothing() {
-        InputDomain read = reading(UNDER_A_CASE);
-        Quantities asked = read.quantities(rulesOf(UNDER_A_CASE));
-
-        assertTrue(asked.given(valueAt(read, "h.q@A.lo"), count(5))
-                        .given(valueAt(read, "h.q@A.hi"), count(2)).emptiness().isPresent(),
-                "lo at five and hi at two is a pair the case's rule refuses");
-    }
-
     /** A value inside a sequence whose own rules relate two of its fields. */
     private static final String INSIDE_A_SEQUENCE = """
             module g

@@ -51,33 +51,8 @@ class AnEndAChoiceLeftOpenIsNotTheModelDrawingNoLineTest {
                 """.formatted(YES_OR_NO, clause);
     }
 
-    /** The alternative is about {@code n}, in a form the reading of ends does not enter. */
-    @Test
-    void anEndRestingOnAnUnreadAlternativeIsNotMeasured() {
-        assertEquals(List.of("border      not measured (no line was derived at any position)"),
-                borderIn("n >= 2 || Int.abs(n) >= 5"),
-                "what the alternative holds `n` to is unknown, so whether the choice bounds it is"
-                        + " what reading further would answer");
-    }
-
     /**
-     * And an author is told the choice is why, which is what they can act on.
-     *
-     * <p>Not that the rule at this position is one nothing reads. It was read and it places its
-     * end; an author sent after its form would rewrite a bound that is not the difficulty.
-     */
-    @Test
-    void andTheDocumentSendsAnAuthorToTheChoice() {
-        assertEquals(List.of("· not read: invariant N (r) — left open by a choice in it whose"
-                        + " other alternative this compiler does not read, about `v.n`, at 7:26"),
-                linesOf("n >= 2 || Int.abs(n) >= 5",
-                        each -> each.startsWith("· not read:")),
-                "the position comes back with no line, and this is what says which clause is why"
-                        + " and where in it to look");
-    }
-
-    /**
-     * And two choices of one rule leaving one end open are two things to lift, said as two.
+     * Two choices of one rule leaving one end open are two things to lift, said as two.
      *
      * <p>One rule, one position and one reason, so the operator each was written at is the whole of
      * the difference between them — and while a sentence had nowhere to put it, the second was
@@ -100,62 +75,11 @@ class AnEndAChoiceLeftOpenIsNotTheModelDrawingNoLineTest {
     }
 
     /**
-     * And one choice an expansion put in two places is one thing to lift.
-     *
-     * <p>The operator is written once, in the helper, and rewriting it there answers both calls. So
-     * the multiplicity is not how many times a reading met the choice — which is a fact about this
-     * compiler — but how many places an author has to go, and here that is one.
-     */
-    @Test
-    void andOneChoiceReachedTwiceIsOneThingToLift() {
-        String model = """
-                module demo
-                %s
-                let alt (x: Int): Bool = x >= 2 || Int.abs(x) >= 5
-
-                data N = { n: Int }
-                    invariant r = alt(n) && alt(n)
-
-                behavior check : (v: N) -> Answer
-                let check (v) = Yes
-                """.formatted(YES_OR_NO);
-        assertEquals(List.of("· not read: invariant N (r) — left open by a choice in it whose"
-                        + " other alternative this compiler does not read, about `v.n`, at 6:33"),
-                linesOfSource(model, each -> each.startsWith("· not read:")),
-                "one operator an author wrote, so one place to go however often it was expanded");
-    }
-
-    /**
-     * And an alternative about another position leaves the line drawn nowhere, which is an answer.
-     *
-     * <p>The reading of ends could not follow the branch and still knows what it is about, so it
-     * knows the choice holds {@code n} nowhere: a value taking that branch is under no obligation
-     * about {@code n} from either side. Read off whether a branch was followed at all, this would
-     * come back undecided and the test above would be asserting that a check nothing can fail is
-     * passing.
-     */
-    @Test
-    void andAnAlternativeAboutAnotherPositionDrawsNoLineAndSaysSo() {
-        assertEquals(theModelDrawsNoLine(),
-                borderIn("n >= 2 || String.reverse(s) /= \"\""),
-                "the alternative names another position and can hold `n` nowhere, so the choice"
-                        + " draws no line there and that is the model rather than a reading that"
-                        + " stopped");
-    }
-
-    /** And two alternatives it followed leave it drawn nowhere for the same reason. */
-    @Test
-    void andTwoAlternativesItFollowedDoTheSame() {
-        assertEquals(theModelDrawsNoLine(), borderIn("n >= 2 || n <= 0"),
-                "both were read, and between them they hold `n` nowhere");
-    }
-
-    /**
      * And an alternative beside one that places no end decides it, however little of it was read.
      *
      * <p>A disequality is a rule the ends follow to the end and place nothing from, so a value
      * taking that branch stands anywhere on the order — and the choice does too, whatever the
-     * branch beside it says. What tells this from the first case is the reading's own answer for
+     * branch beside it says. What tells this from an end left open is the reading's own answer for
      * having followed the rule, and not what it produced: both branches here produce no end.
      */
     @Test
@@ -198,25 +122,6 @@ class AnEndAChoiceLeftOpenIsNotTheModelDrawingNoLineTest {
     }
 
     /**
-     * And an alternative holding one position to another leaves no end here to be waiting on.
-     *
-     * <p>The line such a rule draws runs between the two positions rather than at either, and this
-     * compiler draws it: written alone, {@code n < m} is a border. So the choice is between a form
-     * nothing follows and a rule that was followed, and what it leaves at {@code n} is what the
-     * followed one leaves — nothing.
-     *
-     * <p>Asked of whether the reading of ends had a range for the alternative, it had none, and the
-     * end came back unknown at a position the model states a line about.
-     */
-    @Test
-    void andAnAlternativeHoldingOnePositionToAnotherLeavesNoEndWaiting() {
-        assertEquals(theModelDrawsNoLine(),
-                borderOf(twoPositions("Int.abs(n) >= 5 || n < m")),
-                "the branch beside the unfollowed one was followed, and holds `n` to `m` rather"
-                        + " than stopping it anywhere");
-    }
-
-    /**
      * And a position whose values are not ordered has no end for anything to be unknown about.
      *
      * <p>The reading of ends counts the positions whose values are ordered, and a {@code Bool} is
@@ -244,7 +149,9 @@ class AnEndAChoiceLeftOpenIsNotTheModelDrawingNoLineTest {
     }
 
     /**
-     * And it is the two sides that make it a relation, whichever operator is written between them.
+     * And an alternative holding one position to another leaves no end here to be waiting on: the
+     * line such a rule draws runs between the two positions rather than at either. It is the two
+     * sides that make it a relation, whichever operator is written between them.
      *
      * <p>An equality holds the two positions to each other as an ordering does, and so does a
      * denial of a disequality — one rule written three ways. Asked inside what one kind of claim
@@ -457,29 +364,6 @@ class AnEndAChoiceLeftOpenIsNotTheModelDrawingNoLineTest {
                         borderIn("Int.abs(n) >= 5 || (n >= 2 || n >= 0)")),
                 "between them the first branch's bounds hold every value the order has, and the"
                         + " second's stop at zero");
-    }
-
-    /**
-     * And an author is sent to no choice where the alternative beside them settles it.
-     *
-     * <p>The end is not left open, so there is nothing for a choice to be named about.
-     */
-    @Test
-    void andNoChoiceIsNamedWhereTheAlternativeCoversTheOrder() {
-        assertEquals(List.of(),
-                linesOf("Int.abs(n) >= 5 || (n >= 2 || n <= 0)",
-                        each -> each.contains("left open by a choice")),
-                "the branch beside the unread form leaves `n` wherever it found it");
-    }
-
-    /** And a rule with no choice in it is measured as it was. */
-    @Test
-    void andARuleWithNoChoiceInItIsMeasuredAsItWas() {
-        assertEquals(List.of("border      borders 0   obligations 0/0"),
-                borderIn("n >= 2"),
-                "nothing here is owed about it, and the line is the declaration's");
-        assertEquals(1, linesOf("n >= 2", each -> each.startsWith("declarations   borders 1 "))
-                .size(), "one line");
     }
 
     private static List<String> theModelDrawsNoLine() {

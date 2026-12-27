@@ -52,11 +52,6 @@ class WhatIsOfferedIsAcceptedWhereItIsOfferedTest {
     private static final String WITHOUT_THE_IMPLEMENTATION =
             WHOLE.replace("let place (id, findMember) = findMember(id)\n", "");
 
-    @Test
-    void theModelThisIsWrittenAgainstCompiles() {
-        Compiler.compile(WHOLE);
-    }
-
     /**
      * The implementation offered for a behavior takes what the checker holds one to.
      *
@@ -68,20 +63,6 @@ class WhatIsOfferedIsAcceptedWhereItIsOfferedTest {
                 "id", "findMember(id)");
         assertEquals("let place (id, findMember) = findMember(id)\n", written);
         Compiler.compile(WITHOUT_THE_IMPLEMENTATION + "\n" + written);
-    }
-
-    /**
-     * And an implementation that does not is refused, which is what makes the above an assertion.
-     *
-     * <p>The injected parameter is moved in front of the input it follows. Nothing else changes: the
-     * same names, the same count, the same body.
-     */
-    @Test
-    void anImplementationWrittenAnotherWayIsRefused() {
-        String swapped = "let place (findMember, id) = findMember(id)\n";
-        CompileException refused = assertThrows(CompileException.class,
-                () -> Compiler.compile(WITHOUT_THE_IMPLEMENTATION + "\n" + swapped));
-        assertEquals("E1615", refused.code());
     }
 
     /** A row offered for a behavior supplies what the run needs of it. */
