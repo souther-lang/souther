@@ -176,9 +176,9 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
     }
 
     /**
-     * A model written out whole, read for the lines its rules draw and no row composed at them:
-     * what is asked here is the word a place is left with and the classes it is parted into, which
-     * no composed row moves.
+     * A model written out whole, read for the lines its rules draw and measured for nothing: what
+     * is asked here is the word a place is left with and the classes it is parted into, which no
+     * row moves.
      */
     private static Compilation measured(String source) {
         return measured(List.of(), source);
@@ -189,7 +189,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
     private static Compilation measured(List<String> codes, String source) {
         return SHARED.refusedWith(codes, source, () -> {
             Compilation made = Compilation.ofSource(source, "Main");
-            made.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+            made.measure(Adequacy.Asked.NOTHING);
             return made;
         });
     }
@@ -1744,12 +1744,12 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 .map(each -> each.at().toString()).toList(), filtered);
     }
 
-    /** {@code source} measured as a report of what the rules say, with the rows it runs recording
-     *  where they went, which a witness of a count is found by. No value is composed at a point:
-     *  nothing here asks what a row at one would be. */
+    /** {@code source} read for what its rules say, with the rows it runs recording where they went,
+     *  which a witness of a count is found by. Nothing is measured of those rows: nothing here
+     *  asks which of the points a row is at, or what a row at one would be. */
     private static Compilation reported(String source) {
         Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+        compilation.measure(Adequacy.Asked.NOTHING);
         compilation.observe(RowObservation.RECORD_ARMS);
         return ACompiledModel.compiles(compilation);
     }
@@ -2411,7 +2411,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 behavior m : (p: Pair) -> Bool
                 let m (p) = true
                 """, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -2466,7 +2466,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 behavior m : (d: Deal) -> Bool
                 let m (d) = true
                 """, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -3246,7 +3246,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                 behavior m : (v: %s) -> Bool
                 let m (v) = true
                 """.formatted(declaration, name), "Main");
-        compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
@@ -3764,7 +3764,7 @@ class ARelationLeavesAPlaceUndividedOnlyWhereTheOtherSideIsShownToReachItTest {
                     behavior m : (x: D) -> Bool
                     let m (x) = true
                     """.formatted(apart), "Main");
-            compilation.measure(Adequacy.Asked.fullReport());
+            compilation.measure(Adequacy.Asked.NOTHING);
             boolean heldByNoTwoLists = apart.endsWith("7");
             ACompiledModel.refusedWith(heldByNoTwoLists ? List.of("E1013") : List.of(),
                     compilation);

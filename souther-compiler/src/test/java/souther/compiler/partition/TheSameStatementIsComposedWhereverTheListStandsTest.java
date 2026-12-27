@@ -37,10 +37,13 @@ class TheSameStatementIsComposedWhereverTheListStandsTest {
             data Answer = Yes | No
 
             behavior sched1 : (c: Cat) -> Sched
+            """;
 
-            behavior f : (c: Cat, on: Int) -> Answer
+    private static final String OVER_AN_ANSWER = """
+
+            behavior %1$s : (c: Cat, on: Int) -> Answer
                 depends on sched1
-            let f (c, on, sched1) = if BODY then Yes else No
+            let %1$s (c, on, sched1) = if %2$s then Yes else No
             """;
 
     private static final String THE_INPUT = """
@@ -49,9 +52,12 @@ class TheSameStatementIsComposedWhereverTheListStandsTest {
             data Yes
             data No
             data Answer = Yes | No
+            """;
 
-            behavior f : (on: Int, xs: List<Int>) -> Answer
-            let f (on, xs) = if BODY then Yes else No
+    private static final String OVER_THE_INPUT = """
+
+            behavior %1$s : (on: Int, xs: List<Int>) -> Answer
+            let %1$s (on, xs) = if %2$s then Yes else No
             """;
 
     @Test
@@ -76,9 +82,12 @@ class TheSameStatementIsComposedWhereverTheListStandsTest {
                 "List.any(x -> x <= on, List.map(y -> y + on, LIST))");
         List<String> parted = new ArrayList<>();
         boolean someRowWasFound = false;
-        for (String shape : shapes) {
-            List<String> fromAnswer = kinds(AN_ANSWER, shape.replace("LIST", "sched1(c).value"));
-            List<String> fromInput = kinds(THE_INPUT, shape.replace("LIST", "xs"));
+        Compilation overAnAnswer = everyShape(AN_ANSWER, OVER_AN_ANSWER, shapes, "sched1(c).value");
+        Compilation overTheInput = everyShape(THE_INPUT, OVER_THE_INPUT, shapes, "xs");
+        for (int at = 0; at < shapes.size(); at++) {
+            String shape = shapes.get(at);
+            List<String> fromAnswer = kinds(overAnAnswer, "f" + at);
+            List<String> fromInput = kinds(overTheInput, "f" + at);
             if (!fromAnswer.equals(fromInput)) {
                 parted.add(shape + ": " + fromAnswer + " against " + fromInput);
             }
@@ -91,12 +100,22 @@ class TheSameStatementIsComposedWhereverTheListStandsTest {
         assertTrue(someRowWasFound, "and the shapes held to each other are ones a row was found for");
     }
 
-    /** What the search came to for each rule of the way, in an order that is no rule's. */
-    private static List<String> kinds(String model, String body) {
-        Compilation compilation = ACompiledModel.measured(model.replace("BODY", body),
-                Adequacy.Asked.fullReport());
+    /** One module declaring {@code types} and a behavior for each of {@code shapes}, {@code f0} and
+     *  on, asked of {@code list}: what a search comes to is said of the one behavior. */
+    private static Compilation everyShape(String types, String behavior, List<String> shapes,
+                                          String list) {
+        StringBuilder model = new StringBuilder(types);
+        for (int at = 0; at < shapes.size(); at++) {
+            model.append(behavior.formatted("f" + at, shapes.get(at).replace("LIST", list)));
+        }
+        return ACompiledModel.measured(model.toString(), Adequacy.Asked.fullReport());
+    }
+
+    /** What the search came to for each rule of the way through {@code behavior}, in an order that
+     *  is no rule's. */
+    private static List<String> kinds(Compilation compilation, String behavior) {
         String module = compilation.modules().getFirst();
-        return compilation.db().ask(new Adequacy.DecisionSearch(module, "f")).value().values()
+        return compilation.db().ask(new Adequacy.DecisionSearch(module, behavior)).value().values()
                 .stream().map(each -> each.answer().settlement())
                 .map(each -> each.requirement() instanceof RuleRequirement.Required
                         ? "Required" : each.requirement().getClass().getSimpleName())

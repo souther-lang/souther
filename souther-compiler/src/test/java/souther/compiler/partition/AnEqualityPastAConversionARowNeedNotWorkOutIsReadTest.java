@@ -1,5 +1,6 @@
 package souther.compiler.partition;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -12,7 +13,9 @@ import souther.compiler.query.Compilation;
 import souther.compiler.report.AdequacyReport;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -80,13 +83,29 @@ class AnEqualityPastAConversionARowNeedNotWorkOutIsReadTest {
                 """.formatted(rule);
     }
 
+    /** The report of each source asked about, made once for the class: the tests here ask one
+     *  source several things, and the email held to 254 is what several compare another with. */
+    private static final Map<String, JsonNode> REPORTS = new HashMap<>();
+
+    @AfterAll
+    static void letGo() {
+        REPORTS.clear();
+    }
+
+    /** The report of {@code source} with nothing asked of its rows: what a place is left open for
+     *  is read of the rules. */
+    private static JsonNode reportOf(String source) {
+        return REPORTS.computeIfAbsent(source, each -> {
+            Compilation model = ACompiledModel.measured(each, Adequacy.Asked.NOTHING);
+            return new ObjectMapper().readTree(AdequacyReport.of(model)
+                    .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
+        });
+    }
+
     /** The places of {@code source}'s behavior a region is left open at, by what the report
      *  asks of them. */
     private static List<String> leftOpenIn(String source) {
-        Compilation model = ACompiledModel.measured(source,
-                Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
-        JsonNode report = new ObjectMapper().readTree(AdequacyReport.of(model)
-                .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
+        JsonNode report = reportOf(source);
         List<String> open = new ArrayList<>();
         for (JsonNode module : report.path("modules")) {
             for (JsonNode behavior : module.path("behaviors")) {
@@ -126,10 +145,7 @@ class AnEqualityPastAConversionARowNeedNotWorkOutIsReadTest {
      * What each place is left open for: the place, then the functions whose image is not shown.
      */
     private static List<String> leftOpenFor(String source) {
-        Compilation model = ACompiledModel.measured(source,
-                Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
-        JsonNode report = new ObjectMapper().readTree(AdequacyReport.of(model)
-                .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
+        JsonNode report = reportOf(source);
         List<String> out = new ArrayList<>();
         for (JsonNode module : report.path("modules")) {
             for (JsonNode behavior : module.path("behaviors")) {
@@ -236,10 +252,7 @@ class AnEqualityPastAConversionARowNeedNotWorkOutIsReadTest {
     /** The places of {@code source}'s behavior anything is left unanswered at, whatever the
      *  question: a reading that did not run leaves every place it reads. */
     private static List<String> unansweredIn(String source) {
-        Compilation model = ACompiledModel.measured(source,
-                Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
-        JsonNode report = new ObjectMapper().readTree(AdequacyReport.of(model)
-                .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
+        JsonNode report = reportOf(source);
         List<String> out = new ArrayList<>();
         for (JsonNode module : report.path("modules")) {
             for (JsonNode behavior : module.path("behaviors")) {

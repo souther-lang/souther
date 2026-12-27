@@ -8,9 +8,11 @@ import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.test.ClosedWorldContract;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -104,7 +106,23 @@ class EveryKindOfTermACorpusWritesIsReadForWhatItSaysTest {
             }
             """;
 
-    /** Every checked body of every corpus, and the same again with every line moved down. */
+    /** {@link #bodies} of every corpus as it is written, which both tests read and neither
+     *  changes. */
+    private static List<Core> asWritten;
+
+    private static synchronized List<Core> bodiesAsWritten() {
+        if (asWritten == null) {
+            asWritten = Collections.unmodifiableList(bodies(""));
+        }
+        return asWritten;
+    }
+
+    @AfterAll
+    static synchronized void released() {
+        asWritten = null;
+    }
+
+    /** Every checked body of every corpus, each source with {@code before} written above it. */
     private static List<Core> bodies(String before) {
         List<Core> out = new ArrayList<>();
         List<Map<String, String>> workspaces = new ArrayList<>();
@@ -124,8 +142,14 @@ class EveryKindOfTermACorpusWritesIsReadForWhatItSaysTest {
             Map<String, String> byId = workspaces.get(at);
             wide = byId.containsKey("wide.sou");
             Compilation c = Compilation.ofDocuments(byId, Set.of(), ModulePath.EMPTY);
-            ACompiledModel.refusedWith(refused.get(at), c);
-            // The module written here is held to say nothing at all, warnings included.
+            // The module written here is held to say nothing at all, warnings included, and a corpus
+            // meant to be refused to what refuses it, so each is answered in full. Of the rest what
+            // is read is a checked body, which no row that runs has a part in.
+            if (wide || !refused.get(at).isEmpty()) {
+                ACompiledModel.refusedWith(refused.get(at), c);
+            } else {
+                ACompiledModel.checks(c);
+            }
             if (wide) {
                 assertEquals(List.of(), c.db().allReports().stream().map(Object::toString).toList(),
                         "the module written to reach the rest of the kinds compiles");
@@ -216,7 +240,7 @@ class EveryKindOfTermACorpusWritesIsReadForWhatItSaysTest {
 
     @Test
     void everyKindOfTermTheCorpusWritesIsReached() {
-        Set<String> reached = kindsIn(bodies(""));
+        Set<String> reached = kindsIn(bodiesAsWritten());
         Set<String> declared = named(Set.of(Core.class.getPermittedSubclasses()));
         declared.removeAll(reached);
 
@@ -230,7 +254,7 @@ class EveryKindOfTermACorpusWritesIsReadForWhatItSaysTest {
      */
     @Test
     void movingEveryLineChangesNoReading() {
-        List<TermMeaning> where = read(bodies(""));
+        List<TermMeaning> where = read(bodiesAsWritten());
         List<TermMeaning> moved = read(bodies("\n\n\n"));
 
         assertEquals(where.size(), moved.size(), "the same bodies compile either way");

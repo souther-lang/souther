@@ -11,6 +11,7 @@ import souther.compiler.query.ItemAssessment;
 import souther.compiler.query.PartitionEvidence;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -261,45 +262,57 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
      *
      * <p>Checked against the library's own remainder and not against the rewriting that reads it,
      * for every relation, a moving each way and a moving past the divisor — where the remainder of
-     * the place and the remainder of the moved value part at a stretch of the first.
+     * the place and the remainder of the moved value part at a stretch of the first. Each is a
+     * behavior of one module, and its rows are read as its own.
      */
     @Test
     void theRowsBuiltForAMovedValueStandOnBothSidesOfItsOwnRemainder() {
-        for (String relation : List.of("== 0", "< 2", ">= 5", "/= 3", "> 0", "<= 4")) {
+        Map<String, LongPredicate> relations = new LinkedHashMap<>();
+        relations.put("== 0", r -> r == 0);
+        relations.put("< 2", r -> r < 2);
+        relations.put(">= 5", r -> r >= 5);
+        relations.put("/= 3", r -> r != 3);
+        relations.put("> 0", r -> r > 0);
+        relations.put("<= 4", r -> r <= 4);
+        Map<String, LongPredicate> conditions = new LinkedHashMap<>();
+        relations.forEach((relation, holds) -> {
             for (int by : List.of(1, 3, 6, 10, -4)) {
-                LongPredicate holds = switch (relation) {
-                    case "== 0" -> r -> r == 0;
-                    case "< 2" -> r -> r < 2;
-                    case ">= 5" -> r -> r >= 5;
-                    case "/= 3" -> r -> r != 3;
-                    case "> 0" -> r -> r > 0;
-                    default -> r -> r <= 4;
-                };
-                String condition = "Int.floorMod(x + " + (by < 0 ? "(0 - " + -by + ")" : by)
-                        + ", 7) " + relation;
-                Set<Boolean> sides = new TreeSet<>();
-                for (long x : valuesOfRowsBuiltFor(condition)) {
-                    sides.add(holds.test(Math.floorMod(x + by, 7L)));
-                }
-                assertEquals(Set.of(false, true), sides, condition);
+                conditions.put("Int.floorMod(x + " + (by < 0 ? "(0 - " + -by + ")" : by)
+                        + ", 7) " + relation, x -> holds.test(Math.floorMod(x + by, 7L)));
             }
             for (int by : List.of(0, 3, 6, 9)) {
-                LongPredicate holds = switch (relation) {
-                    case "== 0" -> r -> r == 0;
-                    case "< 2" -> r -> r < 2;
-                    case ">= 5" -> r -> r >= 5;
-                    case "/= 3" -> r -> r != 3;
-                    case "> 0" -> r -> r > 0;
-                    default -> r -> r <= 4;
-                };
-                String condition = "Int.floorMod(" + by + " - x, 7) " + relation;
-                Set<Boolean> sides = new TreeSet<>();
-                for (long x : valuesOfRowsBuiltFor(condition)) {
-                    sides.add(holds.test(Math.floorMod(by - x, 7L)));
-                }
-                assertEquals(Set.of(false, true), sides, condition);
+                conditions.put("Int.floorMod(" + by + " - x, 7) " + relation,
+                        x -> holds.test(Math.floorMod(by - x, 7L)));
             }
+        });
+        StringBuilder model = new StringBuilder("""
+                module demo
+
+                data Ok
+                data No
+                """);
+        Map<String, String> behaviors = new LinkedHashMap<>();
+        for (String condition : conditions.keySet()) {
+            String name = "f" + behaviors.size();
+            behaviors.put(condition, name);
+            model.append("""
+
+                    behavior %1$s : (x: Int, y: Int) -> Ok | No
+                    let %1$s (x, y) = {
+                        guard %2$s else No
+                        Ok
+                    }
+                    """.formatted(name, condition));
         }
+        Map<String, List<BorderAssessment>> lines =
+                Adequacy.readingsOf(measuredModel(model.toString()).db(), "demo");
+        conditions.forEach((condition, holds) -> {
+            Set<Boolean> sides = new TreeSet<>();
+            for (long x : valuesOfRowsBuiltAt(lines.get(behaviors.get(condition)))) {
+                sides.add(holds.test(x));
+            }
+            assertEquals(Set.of(false, true), sides, condition);
+        });
     }
 
     /**
@@ -466,8 +479,13 @@ class AFloorRemainderIsAnOrdinaryNumberOfThePositionItIsTakenOfTest {
 
     /** The first input of every certified row built for the condition, as a number. */
     private static List<Long> valuesOfRowsBuiltFor(String condition) {
+        return valuesOfRowsBuiltAt(linesOf("x: Int, y: Int", condition));
+    }
+
+    /** The first input of every certified row built at {@code lines}, as a number. */
+    private static List<Long> valuesOfRowsBuiltAt(List<BorderAssessment> lines) {
         List<Long> values = new ArrayList<>();
-        for (BorderAssessment border : linesOf("x: Int, y: Int", condition)) {
+        for (BorderAssessment border : lines) {
             for (ItemAssessment.Owed owed : owedItems(border)) {
                 for (ItemAssessment.Attempt attempt : owed.searches().each()) {
                     if (attempt instanceof ItemAssessment.Attempt.Certified certified) {

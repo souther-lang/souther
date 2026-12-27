@@ -143,8 +143,9 @@ class AStringACaseMapIsExactOnConvertsAsTheRunTimeConvertsItTest {
 
     /**
      * What stands beside a code point of the domain does not change what it is sent to: asked of
-     * the code points the conversion moves and one in every so many others, beside the ones that
-     * decide a conversion, and beside one another.
+     * the code points the conversion moves, and of the others, which it sends to themselves, the
+     * ends of each run of them and one in every so many between, beside the ones that decide a
+     * conversion.
      */
     @Test
     void whatStandsBesideACodePointOfTheDomainDoesNotChangeWhatItIsSentTo() {
@@ -153,9 +154,10 @@ class AStringACaseMapIsExactOnConvertsAsTheRunTimeConvertsItTest {
             CodeMap map = mapOf(conversion);
             List<Integer> asked = new ArrayList<>();
             for (CodePoints.Range range : map.domain().ranges()) {
-                for (int codePoint = range.from(); codePoint <= range.to(); codePoint += 61) {
+                for (int codePoint = range.from(); codePoint <= range.to(); codePoint += 997) {
                     asked.add(codePoint);
                 }
+                asked.add(range.to());
             }
             for (int codePoint = 0; codePoint <= 0x1FFFF; codePoint++) {
                 if ((Character.toLowerCase(codePoint) != codePoint
@@ -221,13 +223,15 @@ class AStringACaseMapIsExactOnConvertsAsTheRunTimeConvertsItTest {
     /**
      * What a conversion answers it answers again as it stands: every code point of what it makes
      * of any one code point is one it leaves be, which is what is said of the strings it is not
-     * exactly a map on.
+     * exactly a map on. Asked of every code point that is a character, and of one in every so many
+     * of those left unassigned or to private use, which no conversion names.
      */
     @Test
     void whatAConversionAnswersOfACodePointIsLeftBeByIt() {
         List<String> notLeftBe = new ArrayList<>();
         for (int codePoint = 0; codePoint <= Character.MAX_CODE_POINT; codePoint++) {
-            if (codePoint >= 0xD800 && codePoint <= 0xDFFF) {
+            if ((codePoint >= 0xD800 && codePoint <= 0xDFFF)
+                    || (namedByNoConversion(codePoint) && codePoint % 997 != 0)) {
                 continue;
             }
             String text = Character.toString(codePoint);
@@ -243,6 +247,11 @@ class AStringACaseMapIsExactOnConvertsAsTheRunTimeConvertsItTest {
             }
         }
         assertEquals(List.of(), notLeftBe);
+    }
+
+    private static boolean namedByNoConversion(int codePoint) {
+        int type = Character.getType(codePoint);
+        return type == Character.UNASSIGNED || type == Character.PRIVATE_USE;
     }
 
     private static String escaped(String text) {

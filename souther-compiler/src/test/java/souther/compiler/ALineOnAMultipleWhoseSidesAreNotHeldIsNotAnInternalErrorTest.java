@@ -36,15 +36,27 @@ class ALineOnAMultipleWhoseSidesAreNotHeldIsNotAnInternalErrorTest {
 
     private static final String THE_LINE = "line_at_a_number_no_ratio_holds";
 
-    private static String squarings(int upTo) {
-        StringBuilder chain = new StringBuilder("let sq (x: Decimal): Decimal = x * x\n\nlet t0 = 0.1m\n");
+    /**
+     * {@code t0} is a tenth and each {@code t} after it the fourth power of the one before, so that
+     * {@code t<upTo>} is a tenth to the power four to the {@code upTo}. At 31 that power is two to
+     * the 62.
+     */
+    private static String fourthPowers(int upTo) {
+        StringBuilder chain = new StringBuilder("""
+                let fourth (x: Decimal): Decimal = {
+                    let square = x * x
+                    square * square
+                }
+
+                let t0 = 0.1m
+                """);
         for (int i = 1; i <= upTo; i++) {
-            chain.append("let t").append(i).append(" = sq(t").append(i - 1).append(")\n");
+            chain.append("let t").append(i).append(" = fourth(t").append(i - 1).append(")\n");
         }
         return chain.toString();
     }
 
-    private static String model(String squarings, String body, String example) {
+    private static String model(String powers, String body, String example) {
         return """
                 module probe.follow
 
@@ -59,7 +71,7 @@ class ALineOnAMultipleWhoseSidesAreNotHeldIsNotAnInternalErrorTest {
                 let take (h) = { %s }
 
                 %s
-                """.formatted(squarings, body, example);
+                """.formatted(powers, body, example);
     }
 
     private static final String EXAMPLE = """
@@ -67,7 +79,7 @@ class ALineOnAMultipleWhoseSidesAreNotHeldIsNotAnInternalErrorTest {
                 | "one" : (H { a = A(50.0m) }) -> No
             """;
 
-    private static final String THE_GUARD = "guard t62 * h.a.value <= 1.0m else Ok\n    No";
+    private static final String THE_GUARD = "guard t31 * h.a.value <= 1.0m else Ok\n    No";
 
     /**
      * What one compile of this source says: the errors it raised, by code, and the reasons the
@@ -109,7 +121,7 @@ class ALineOnAMultipleWhoseSidesAreNotHeldIsNotAnInternalErrorTest {
 
     @Test
     void aMultipleWhoseValuesBesideItsLineAreBeyondTheHostIsReportedAsASideNotWorkedOut() {
-        Measured measured = measured(model(squarings(62), THE_GUARD, ""));
+        Measured measured = measured(model(fourthPowers(31), THE_GUARD, ""));
 
         Set<String> words = measured.notRead();
         assertTrue(words.contains(THE_SIDE), () -> "the side is what was not worked out: " + words);
@@ -120,7 +132,7 @@ class ALineOnAMultipleWhoseSidesAreNotHeldIsNotAnInternalErrorTest {
      *  rule beside it is reported the same. */
     @Test
     void anExampleThatRunsTheMultipleIsShortOfRoomAndTheRuleIsReportedTheSame() {
-        Measured measured = measured(List.of("E1941"), model(squarings(62), THE_GUARD, EXAMPLE));
+        Measured measured = measured(List.of("E1941"), model(fourthPowers(31), THE_GUARD, EXAMPLE));
 
         assertTrue(measured.notRead().contains(THE_SIDE));
     }
@@ -130,9 +142,9 @@ class ALineOnAMultipleWhoseSidesAreNotHeldIsNotAnInternalErrorTest {
     @Test
     void aLineBeyondTheHostWithAnotherOnTheSameQuantityIsReportedAsASideNotWorkedOut() {
         for (String body : new String[] {
-                "guard t62 * h.a.value <= 1.0m else Ok\n    guard h.a.value <= 1.0m else Ok\n    No",
-                "guard h.a.value <= 1.0m else Ok\n    guard t62 * h.a.value <= 1.0m else Ok\n    No"}) {
-            Measured measured = measured(model(squarings(62), body, ""));
+                "guard t31 * h.a.value <= 1.0m else Ok\n    guard h.a.value <= 1.0m else Ok\n    No",
+                "guard h.a.value <= 1.0m else Ok\n    guard t31 * h.a.value <= 1.0m else Ok\n    No"}) {
+            Measured measured = measured(model(fourthPowers(31), body, ""));
 
             Set<String> words = measured.notRead();
             assertTrue(words.contains(THE_SIDE), () -> body + ": " + words);

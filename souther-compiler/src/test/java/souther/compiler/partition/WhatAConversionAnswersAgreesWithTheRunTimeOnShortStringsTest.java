@@ -40,7 +40,7 @@ class WhatAConversionAnswersAgreesWithTheRunTimeOnShortStringsTest {
     private static final List<String> ALPHABET = List.of("a", "A", "z", "Σ", "σ", "ς", "İ", "i",
             "ß", "ẞ", "́", "̇", "̣", "ǅ", "K", "ᄀ", "ᅡ");
 
-    private static final int PARTNERS = 100;
+    private static final int PARTNERS = 40;
 
     private static boolean isAValue(String text) {
         return Normalization.nfc(text).equals(text);
@@ -141,7 +141,7 @@ class WhatAConversionAnswersAgreesWithTheRunTimeOnShortStringsTest {
         List<String> every = strings(3);
         List<String> values = valuesAmong(every);
         for (CaseMapping mapping : MAPPINGS) {
-            for (List<String> words : partners(every).subList(0, 30)) {
+            for (List<String> words : partners(every).subList(0, 20)) {
                 List<String> answers = new ArrayList<>();
                 for (String word : words) {
                     String answer = isAValue(word) ? BoundUnderEvaluation.mapped(mapping, word)

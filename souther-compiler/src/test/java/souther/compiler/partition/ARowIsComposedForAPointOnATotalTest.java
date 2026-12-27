@@ -9,12 +9,14 @@ import souther.compiler.query.Adequacy;
 import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.ItemAssessment;
+import souther.compiler.query.RowObservation;
 import souther.compiler.source.SourceId;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -157,12 +159,15 @@ class ARowIsComposedForAPointOnATotalTest {
                     "overTheLastTwoOfThree", "overEveryOtherPosition",
                     "overTheFirstTwoWorkedOut");
 
+    private static final Pattern DECLARES = Pattern.compile("(?m)^data (\\w+)");
+
     /**
-     * The model cut to one behavior each: the declarations before the first behavior, and that
-     * behavior with whatever it defines beside it.
+     * The model cut to one behavior each: that behavior with whatever it defines beside it, and the
+     * declarations it is written with.
      *
      * <p>A row is composed for one behavior and read back against that behavior, so measuring the
-     * others beside it is measuring what no claim here is about, once for every row.
+     * others beside it, or compiling the data only they are over, is work no claim here is about,
+     * once for every row.
      */
     private static final Map<String, String> ALONE = aloneByBehavior();
 
@@ -173,10 +178,25 @@ class ARowIsComposedForAPointOnATotalTest {
             String part = parts[at];
             int colon = part.indexOf(" :");
             if (colon > 0) {
-                out.put(part.substring("\nbehavior ".length(), colon), parts[0] + part);
+                out.put(part.substring("\nbehavior ".length(), colon),
+                        writtenWith(parts[0].split("\n\n"), part));
             }
         }
         return out;
+    }
+
+    /** {@code behavior} under the module's name and the blocks of {@code declared} it names, or one
+     *  of those names in turn. A block is declared before the ones that name it. */
+    private static String writtenWith(String[] declared, String behavior) {
+        String out = behavior;
+        for (int at = declared.length - 1; at > 0; at--) {
+            String below = out;
+            if (DECLARES.matcher(declared[at]).results().anyMatch(each ->
+                    Pattern.compile("\\b" + each.group(1) + "\\b").matcher(below).find())) {
+                out = "\n" + declared[at] + "\n" + out;
+            }
+        }
+        return declared[0] + "\n" + out;
     }
 
     /**
@@ -342,7 +362,7 @@ class ARowIsComposedForAPointOnATotalTest {
 
     /** Whether the point is met, read off the item rather than out of a report's text. */
     private static boolean met(String source, String behavior, String point) {
-        for (BorderAssessment border : lines(source, behavior)) {
+        for (BorderAssessment border : lines(ran(source), behavior)) {
             for (Map.Entry<DomainPoint, ItemAssessment> each : border.items().entrySet()) {
                 // Named by the line and the role together, so a point of the element's own
                 // border is not read as the total's.
@@ -359,7 +379,7 @@ class ARowIsComposedForAPointOnATotalTest {
 
     /** What the compiler says about a model. */
     private static List<String> codesOf(String source) {
-        Compilation compilation = measured(List.of(), source);
+        Compilation compilation = ran(source);
         List<String> said = new ArrayList<>();
         for (Map.Entry<SourceId, List<Located>> each : compilation.diagnostics().entrySet()) {
             for (Located found : each.getValue()) {
@@ -369,19 +389,17 @@ class ARowIsComposedForAPointOnATotalTest {
         return said;
     }
 
-    /** The lines of a behavior of a model that compiles. */
+    /** The lines of a behavior, with a row composed for each point of them. */
     private static List<BorderAssessment> lines(String source, String behavior) {
-        return lines(source, behavior, List.of());
+        return lines(composed(source), behavior);
     }
 
-    /** The same, for a model refused for exactly {@code codes}. */
-    private static List<BorderAssessment> lines(String source, String behavior,
-                                                List<String> codes) {
-        Compilation compilation = measured(codes, source);
+    /** The lines of a behavior as {@code compilation} was asked to read them. */
+    private static List<BorderAssessment> lines(Compilation compilation, String behavior) {
         Map<String, List<BorderAssessment>> read = Adequacy.readingsOf(compilation.db(), MODULE);
-        assertNotNull(read, () -> "the model under test compiles: " + source);
+        assertNotNull(read, "the model under test compiles");
         List<BorderAssessment> lines = read.get(behavior);
-        assertNotNull(lines, () -> behavior + " was measured: " + source);
+        assertNotNull(lines, () -> behavior + " was measured");
         return lines;
     }
 
@@ -394,18 +412,28 @@ class ARowIsComposedForAPointOnATotalTest {
     }
 
     /**
-     * A model measured, and the same answers wherever it is asked for again.
+     * A model with a row composed at its lines, and the same answers wherever it is asked for
+     * again.
      *
      * <p>The claims here walk every point of every line and read a model back for each, so the same
      * few sources are asked for many times over. A measure is settled once and read from then on:
      * what is answered does not depend on who asked, and a compile of the whole model per reading
-     * is the same answer worked out again. Held to be refused with {@code codes}, none for a model
-     * that compiles.
+     * is the same answer worked out again.
      */
-    private static Compilation measured(List<String> codes, String source) {
-        return SHARED.refusedWith(codes, source, () -> {
+    private static Compilation composed(String source) {
+        return SHARED.compiles("composed " + source, () -> {
             Compilation compilation = Compilation.ofSource(source, "Main");
             compilation.measure(Adequacy.Asked.fullReport());
+            return compilation;
+        });
+    }
+
+    /** A model whose example is run and seen at the points it hits, with nothing composed for the
+     *  points it does not. */
+    private static Compilation ran(String source) {
+        return SHARED.compiles("ran " + source, () -> {
+            Compilation compilation = Compilation.ofSource(source, "Main");
+            compilation.observe(RowObservation.RECORD_ARMS);
             return compilation;
         });
     }

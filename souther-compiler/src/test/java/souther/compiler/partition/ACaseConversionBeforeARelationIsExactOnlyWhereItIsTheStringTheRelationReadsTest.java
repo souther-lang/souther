@@ -275,11 +275,13 @@ class ACaseConversionBeforeARelationIsExactOnlyWhereItIsTheStringTheRelationRead
      * What a run reads of the pieces of a split does not turn on the separator it splits at: the
      * relation of the pieces is read whichever code point parts the string, and the code point the
      * address is written with in its pattern, and is never said not shown to reach its values or
-     * not reached at them.
+     * not reached at them. One separator from each run of code points the domain's own leave
+     * between them: before the hyphen, between the full stop and the digits, between the digits
+     * and the letters, and after the letters.
      */
     @Test
     void theRelationOfAPieceOfASplitIsReadWhicheverCodePointPartsTheString() {
-        for (String separator : List.of("@", ",", ";", "#", "~", "/")) {
+        for (String separator : List.of(",", "/", "@", "~")) {
             String source = PICKED_OUT_OF_A_SUM.replace("@", separator);
             NavigableSet<String> reasons = reasons(source);
             assertFalse(reasons.contains("unsupported_syntax"), () -> separator + " " + reasons);

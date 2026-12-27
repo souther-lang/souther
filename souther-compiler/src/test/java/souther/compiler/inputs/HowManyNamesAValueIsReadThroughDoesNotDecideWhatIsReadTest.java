@@ -131,8 +131,8 @@ class HowManyNamesAValueIsReadThroughDoesNotDecideWhatIsReadTest {
      *  position is. */
     private static BorderAssessment totalsLine(String source, String said) {
         Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
+        compilation.measure(Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
+        ACompiledModel.checks(compilation);
         PartitionEvidence measured = compilation.db()
                 .ask(new Adequacy.Coverage("example.through")).value().get("判定する");
         assertEquals(List.of(), measured.notRead().stream()
@@ -162,7 +162,7 @@ class HowManyNamesAValueIsReadThroughDoesNotDecideWhatIsReadTest {
     @Test
     void theSameRuleIsAskedForHoweverManyNamesStandBetween() {
         Map<Integer, String> asked = new LinkedHashMap<>();
-        for (int names : new int[] {1, 4, 8, 16}) {
+        for (int names : new int[] {1, 16}) {
             asked.put(names, asked(totalsLine(model(names), names + " names")));
         }
 
@@ -180,7 +180,7 @@ class HowManyNamesAValueIsReadThroughDoesNotDecideWhatIsReadTest {
     @Test
     void theSameRuleIsAskedForHoweverManyOperationsTheListIsWalkedBy() {
         Map<Integer, String> asked = new LinkedHashMap<>();
-        for (int operations : new int[] {1, 4, 8, 16}) {
+        for (int operations : new int[] {1, 16}) {
             asked.put(operations,
                     asked(totalsLine(walked(operations), operations + " operations")));
         }

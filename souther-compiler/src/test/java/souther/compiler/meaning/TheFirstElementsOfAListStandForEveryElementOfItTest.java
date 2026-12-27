@@ -73,11 +73,12 @@ class TheFirstElementsOfAListStandForEveryElementOfItTest {
             }
             alike++;
             long y = 3 * apart;
-            for (long n = 0; n + apart <= y; n++) {
-                for (long x = -3; x <= 3; x++) {
+            for (long x = -3; x <= 3; x++) {
+                boolean[] on = onEachElement(stated, x, y);
+                for (long n = 0; n + apart <= y; n++) {
                     long at = n;
                     long of = x;
-                    assertEquals(holds(stated, n, x, y), holds(stated, n + apart, x, y),
+                    assertEquals(on[(int) n], on[(int) (n + apart)],
                             () -> stated.spelling() + " at " + at + " and " + (at + apart)
                                     + " with x " + of);
                 }
@@ -105,12 +106,23 @@ class TheFirstElementsOfAListStandForEveryElementOfItTest {
             // Lists ending before the first element, inside the first turn and just past it: past
             // a turn, every element comes round to one of the first ones.
             for (long y = -1; y <= every + 1; y++) {
+                List<boolean[]> onEach = new ArrayList<>();
+                for (long x = -2; x <= 2; x++) {
+                    onEach.add(onEachElement(stated, x, y));
+                }
+                // An element on which the statement holds whatever the row is draws no reading,
+                // and is one of the first ones the list holds.
+                boolean whateverTheRow = false;
+                for (int first = 0; first < every && first <= y; first++) {
+                    int j = first;
+                    whateverTheRow |= onEach.stream().allMatch(on -> on[j]);
+                }
                 for (long x = -2; x <= 2; x++) {
                     boolean some = false;
-                    for (long n = 0; n <= y; n++) {
-                        some |= holds(stated, n, x, y);
+                    for (boolean holds : onEach.get((int) x + 2)) {
+                        some |= holds;
                     }
-                    boolean readSo = false;
+                    boolean readSo = whateverTheRow;
                     // What a reading keeps of the element is read at the element coming round to
                     // the one it is read on.
                     for (TheWholeNumbersAListStartsWith.OnOne one : each) {
@@ -118,15 +130,6 @@ class TheFirstElementsOfAListStandForEveryElementOfItTest {
                             readSo |= holds(one.holding(), n, x, y)
                                     && holds(one.stated(), n, x, y);
                         }
-                    }
-                    // An element on which the statement holds whatever the row is draws no
-                    // reading, and is one of the first ones the list holds.
-                    for (long j = 0; j < every && j <= y; j++) {
-                        boolean everywhere = true;
-                        for (long other = -2; other <= 2; other++) {
-                            everywhere &= holds(stated, j, other, y);
-                        }
-                        readSo |= everywhere;
                     }
                     long end = y;
                     long of = x;
@@ -213,6 +216,16 @@ class TheFirstElementsOfAListStandForEveryElementOfItTest {
                 new Rel[] {Rel.GE, Rel.GT, Rel.EQ}[random.nextInt(3)]);
         return new Proposition.Compared(new Relation.Affine(one.form(), one.proposition()),
                 one.holds() == random.nextBoolean());
+    }
+
+    /** Whether {@code stated} holds on each element of the list that ends at {@code y}, with the
+     *  number at {@code x}. */
+    private static boolean[] onEachElement(Proposition stated, long x, long y) {
+        boolean[] on = new boolean[(int) y + 1];
+        for (int n = 0; n < on.length; n++) {
+            on[n] = holds(stated, n, x, y);
+        }
+        return on;
     }
 
     /** Whether {@code stated} holds with the element at {@code n}, the number at {@code x} and

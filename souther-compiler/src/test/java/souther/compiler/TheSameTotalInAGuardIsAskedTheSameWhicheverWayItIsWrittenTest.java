@@ -147,10 +147,11 @@ class TheSameTotalInAGuardIsAskedTheSameWhicheverWayItIsWrittenTest {
                 "the rows make some combinations and leave some unmade: " + made + " / " + unmade);
     }
 
-    /** The lines of a report that say which values a total draws its borders at. */
+    /** The lines of a report that say which values a total draws its borders at, which the reading
+     *  draws with no row looked for. */
     private static Set<String> bordersRead(String total) {
         Compilation compilation = ACompiledModel.measured(
-                model(total, FIRST_ONLY + SECOND_ONLY), Adequacy.Asked.fullReport());
+                model(total, FIRST_ONLY), Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
         return report.lines().map(String::strip).filter(line -> line.startsWith("· read as"))

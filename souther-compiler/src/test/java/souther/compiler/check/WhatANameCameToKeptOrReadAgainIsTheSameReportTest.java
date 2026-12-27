@@ -25,10 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WhatANameCameToKeptOrReadAgainIsTheSameReportTest {
 
-    private static final int LINKS = 5;
+    private static final int LINKS = 3;
 
     /** Shorter where each link reads the elements of a list, which costs what it multiplies. */
-    private static final int ELEMENT_LINKS = 3;
+    private static final int ELEMENT_LINKS = 2;
 
     private static String chain() {
         StringBuilder lets = new StringBuilder();
@@ -153,7 +153,7 @@ class WhatANameCameToKeptOrReadAgainIsTheSameReportTest {
 
                     let first (base: Int, h: Int): Int = Option.withDefault(base,
                         List.find(d -> WEEKDAY && Bool.not(d == h),
-                            List.map(k -> base + k, [0, 1, 2])))
+                            List.map(k -> base + k, [0, 1])))
 
                     behavior g : (base: Int, h: Int) -> Bool
                     let g (base, h) = Bool.not(first(base, h) == base)

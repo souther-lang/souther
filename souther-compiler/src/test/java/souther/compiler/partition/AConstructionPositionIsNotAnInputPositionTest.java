@@ -234,14 +234,18 @@ class AConstructionPositionIsNotAnInputPositionTest {
 
         List<String> both = new ArrayList<>();
         for (Path source : sources) {
-            String text = code(RepositoryJavaSources.forThisFork().mainText(source));
-            if (!text.contains("ConstructionPlan") || !text.contains("InputDomain")) {
-                continue;
+            // A file whose whole text does not name both has no code that does.
+            String text = RepositoryJavaSources.forThisFork().mainText(source);
+            if (namesBoth(text) && namesBoth(code(text))) {
+                both.add(TheCompilersSources.nameOf(source));
             }
-            both.add(TheCompilersSources.nameOf(source));
         }
         assertEquals(List.of(), both,
                 "a coordinate of the plan is not a position of the input, and these could ask");
+    }
+
+    private static boolean namesBoth(String text) {
+        return text.contains("ConstructionPlan") && text.contains("InputDomain");
     }
 
     /** {@code source} with its comments taken out, which is what this reads. */

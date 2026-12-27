@@ -50,6 +50,10 @@ class OnlyTheAnswerOfAnOperationGoesDownItsOwnArgumentsTest {
                     continue;
                 }
                 String text = Files.readString(source);
+                if (!text.contains("WhatAnOperationAnswers")) {
+                    // Both patterns are written on the name, so neither is in a file without it.
+                    continue;
+                }
                 Matcher declared = DECLARED.matcher(text);
                 boolean goesDown = TAKEN_APART.matcher(text).find();
                 while (declared.find() && !goesDown) {

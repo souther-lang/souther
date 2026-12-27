@@ -108,21 +108,22 @@ class WhatTheRulesProveOverThePositionsTheirEqualitiesLeaveFreeIsSoundAndTouches
         return true;
     }
 
-    /** Whether some point of the box satisfies every rule and breaks the goal. */
-    private static boolean breaks(List<Row> rules, Row goal) {
+    /** The points of the box every rule holds at, which each goal proved of the rules is held at. */
+    private static List<int[]> admitted(List<Row> rules) {
+        List<int[]> out = new ArrayList<>();
         int[] at = new int[ATOMS];
         for (at[0] = -BOX; at[0] <= BOX; at[0]++) {
             for (at[1] = -BOX; at[1] <= BOX; at[1]++) {
                 for (at[2] = -BOX; at[2] <= BOX; at[2]++) {
                     for (at[3] = -BOX; at[3] <= BOX; at[3]++) {
-                        if (!holds(goal, at) && everyRuleHolds(rules, at)) {
-                            return true;
+                        if (everyRuleHolds(rules, at)) {
+                            out.add(at.clone());
                         }
                     }
                 }
             }
         }
-        return false;
+        return out;
     }
 
     private static List<Row> system(Random random) {
@@ -145,11 +146,12 @@ class WhatTheRulesProveOverThePositionsTheirEqualitiesLeaveFreeIsSoundAndTouches
         for (int round = 0; round < 120; round++) {
             List<Row> rules = system(random);
             NumericDomain<String> domain = domain(rules);
+            List<int[]> admitted = admitted(rules);
             for (int i = 0; i < 10; i++) {
                 Row goal = random(random, 3, false);
                 if (domain.entails(form(goal), goal.rel())) {
                     proved++;
-                    if (breaks(rules, goal)) {
+                    if (!admitted.stream().allMatch(at -> holds(goal, at))) {
                         wrong.add(rules + " proves " + goal);
                     }
                 }
@@ -173,24 +175,25 @@ class WhatTheRulesProveOverThePositionsTheirEqualitiesLeaveFreeIsSoundAndTouches
     }
 
     /**
-     * Whether some point breaks the goal and satisfies every rule where the first two positions are
-     * whole numbers and the other two are halves of them: a point of what a decimal can be, so a
-     * point found here is a real counterexample and none found says only that this did not find one.
+     * The points every rule holds at where the first two positions are whole numbers and the other
+     * two are halves of them: points of what a decimal can be, so a goal broken at one is a real
+     * counterexample and a goal broken at none says only that this did not find one.
      */
-    private static boolean breaksWholeAndHalves(List<Row> rules, Row goal) {
+    private static List<int[]> admittedInHalves(List<Row> rules) {
+        List<int[]> out = new ArrayList<>();
         int[] at = new int[ATOMS];
         for (at[0] = -BOX; at[0] <= BOX; at[0] += 2) {
             for (at[1] = -BOX; at[1] <= BOX; at[1] += 2) {
                 for (at[2] = -BOX; at[2] <= BOX; at[2]++) {
                     for (at[3] = -BOX; at[3] <= BOX; at[3]++) {
-                        if (!holdsInHalves(goal, at) && everyRuleHoldsInHalves(rules, at)) {
-                            return true;
+                        if (everyRuleHoldsInHalves(rules, at)) {
+                            out.add(at.clone());
                         }
                     }
                 }
             }
         }
-        return false;
+        return out;
     }
 
     private static boolean everyRuleHoldsInHalves(List<Row> rules, int[] halves) {
@@ -216,11 +219,12 @@ class WhatTheRulesProveOverThePositionsTheirEqualitiesLeaveFreeIsSoundAndTouches
             List<Row> rules = system(random);
             NumericDomain<String> domain =
                     domain(rules, NAMES, Granularity.DISCRETE, Granularity.DENSE);
+            List<int[]> admitted = admittedInHalves(rules);
             for (int i = 0; i < 10; i++) {
                 Row goal = random(random, 3, false);
                 if (domain.entails(form(goal), goal.rel())) {
                     proved++;
-                    if (breaksWholeAndHalves(rules, goal)) {
+                    if (!admitted.stream().allMatch(at -> holdsInHalves(goal, at))) {
                         wrong.add(rules + " proves " + goal);
                     }
                 }

@@ -160,21 +160,24 @@ class AStatementOverTheWaysIsWrittenOutWhereItIsAskedTest {
         assertEquals((1 << 14) - 1, ways.ways().numbersOwed());
     }
 
+    /** Twelve elements, whose cases are past the figure where the total is held to the middle and
+     *  within it on either side of that. */
     @Test
     void casesPastTheFigureAreOnePartNothingReadAndNotOneWhereverAStepWasPast() {
-        for (int elements = 8; elements <= 13; elements++) {
-            for (int threshold = 1; threshold <= elements; threshold += 2) {
-                List<LinearForm<Quantity>> forms = ones(elements);
-                Proposition.WaysToWrite ways = waysOf(forms, totalAtLeast(threshold));
-                Proposition written = new Proposition.OfTheWays(ways, true).written();
-                Set<Integer> numbers = new TreeSet<>();
-                numbersIn(written, numbers);
-                int shape = elements * 100 + threshold;
-                assertTrue(numbers.isEmpty() || written instanceof Proposition.Unread,
-                        () -> "a part nothing read stands inside the cases of " + shape + ": "
-                                + numbers.size());
+        Set<Integer> past = new TreeSet<>();
+        for (int threshold : new int[] {5, 7, 9}) {
+            Proposition.WaysToWrite ways = waysOf(ones(12), totalAtLeast(threshold));
+            Proposition written = new Proposition.OfTheWays(ways, true).written();
+            Set<Integer> numbers = new TreeSet<>();
+            numbersIn(written, numbers);
+            assertTrue(numbers.isEmpty() || written instanceof Proposition.Unread,
+                    () -> "a part nothing read stands inside the cases at " + threshold + ": "
+                            + numbers.size());
+            if (written instanceof Proposition.Unread) {
+                past.add(threshold);
             }
         }
+        assertEquals(Set.of(7), past);
     }
 
     /**

@@ -73,7 +73,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
     /** The comparison the issue was about: read, and what it states is all accounted for. */
     @Test
     void theQuotientUnderAPositiveDivisorIsReadAndAccountedFor() {
-        String report = human(MODEL.formatted("guard b.days > 0 else No",
+        String report = humanOfTheRules(MODEL.formatted("guard b.days > 0 else No",
                 "a.pay / b.days >= 100"));
         assertFalse(report.contains("a quotient by a value that is not a constant"), report);
         assertEquals(withoutWhereTheProductStops(
@@ -96,7 +96,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
             bodies.add(new String[] {BELOW, "a.pay " + turned.get(i) + " 100 * b.days"});
             bodies.add(new String[] {BELOW, "a.pay / b.days " + rel + " 100"});
         }
-        Map<String, List<BorderAssessment>> each = linesOfEach(modelOf(bodies));
+        Map<String, List<BorderAssessment>> each = linesOfEach(read(modelOf(bodies)));
         for (int i = 0; i < bodies.size(); i += 2) {
             assertEquals(withoutWhereTheProductStops(described(each.get("f" + i))),
                     Set.copyOf(described(each.get("f" + (i + 1)))),
@@ -188,8 +188,8 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
         assertTrue(half.stream().anyMatch(line -> line.contains("a.pay=1, b.days=-99.5")),
                 half.toString());
         Set<Boolean> sides = new TreeSet<>();
-        for (BigInteger[] row : rows(linesOfModel(MODEL.formatted("guard b.days > 0 else No",
-                "a.pay / b.days >= 99.5m")))) {
+        for (BigInteger[] row : rows(linesOf(measured(MODEL.formatted("guard b.days > 0 else No",
+                "a.pay / b.days >= 99.5m"))))) {
             sides.add(row[0].multiply(BigInteger.TWO)
                     .compareTo(BigInteger.valueOf(199).multiply(row[1])) >= 0);
         }
@@ -221,7 +221,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
                 relations.add(rel);
             }
         }
-        Map<String, List<BorderAssessment>> each = linesOfEach(modelOf(bodies));
+        Map<String, List<BorderAssessment>> each = linesOfEach(measured(modelOf(bodies)));
         for (int i = 0; i < bodies.size(); i++) {
             Set<Boolean> sides = new TreeSet<>();
             for (BigInteger[] row : rows(each.get("f" + i))) {
@@ -312,7 +312,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
                             let fine = match (if a.pay / b.days >= 100 then Ok else No) with
                                 | Ok -> c.pay > 0
                                 | No -> c.pay < 0""", "fine"})) {
-            String report = human(MODEL.formatted(body[0], body[1]));
+            String report = humanOfTheRules(MODEL.formatted(body[0], body[1]));
             assertTrue(report.contains("comparison@"), () -> body[1] + " compiles\n" + report);
             assertFalse(report.contains("a quotient by a value that is not a constant"),
                     () -> body[1] + "\n" + report);
@@ -344,7 +344,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
      */
     @Test
     void aDivisorOfEitherSignIsReadOnEach() {
-        String report = human(MODEL.formatted("", "a.pay / b.days >= 100"));
+        String report = humanOfTheRules(MODEL.formatted("", "a.pay / b.days >= 100"));
         assertFalse(report.contains("a quotient by a value that is not a constant"), report);
         List<String> onTheDivisor = borders("", "a.pay / b.days >= 100").stream()
                 .filter(line -> line.contains("term=b.days")).toList();
@@ -409,7 +409,8 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
     void aQuotientBehindAnotherPartOfTheElementsStatementIsReadToo() {
         for (String condition : List.of("List.any(x -> x > 5 && 100 / x >= 1, xs)",
                 "List.length(List.filter(x -> x > 5 && 100 / x >= 1, xs)) >= 2")) {
-            String report = human(OVER_A_LIST.formatted("guard " + condition + " else No"));
+            String report = humanOfTheRules(
+                    OVER_A_LIST.formatted("guard " + condition + " else No"));
             assertTrue(report.contains("read as f/xs[*]"), () -> condition + "\n" + report);
             assertFalse(report.contains("a quotient by a value that is not a constant"),
                     () -> condition + "\n" + report);
@@ -422,7 +423,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
      */
     @Test
     void aQuotientByWhatEachApplicationIsHandedIsReadOnEach() {
-        String report = human("""
+        String report = humanOfTheRules("""
                 module demo
 
                 behavior f : (n: Int, a: Int, b: Int) -> Bool
@@ -448,7 +449,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
                 "List.length(List.filter(x -> n / x >= 1, [a, b])) >= 2")) {
             String model = OVER_A_LIST.formatted(
                     "guard a == 0 else No\n    guard " + condition + " else No");
-            String report = human(model);
+            String report = humanOfTheRules(model);
             assertTrue(bordersOfModel(model).stream().noneMatch(line -> line.contains("term=b")),
                     () -> condition + "\n" + report);
             assertTrue(report.contains("no input takes 2 ways through this body"),
@@ -465,7 +466,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
     @Test
     void aCountOfWhatAFilterKeepsIsANumberOnlyWhereEveryElementDivided() {
         for (int least : List.of(1, 2)) {
-            String report = human(OVER_A_LIST.formatted("""
+            String report = humanOfTheRules(OVER_A_LIST.formatted("""
                     guard List.any(x -> x == 0, xs) else No
                         guard List.length(List.filter(x -> 100 / x >= 1, xs)) >= %d else No"""
                     .formatted(least)));
@@ -609,9 +610,10 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
      */
     @Test
     void whatNoLineSaysStaysUnread() {
-        assertTrue(human(MODEL.formatted("guard b.days > 0 else No", "a.pay / b.days >= c.pay"))
+        assertTrue(humanOfTheRules(
+                MODEL.formatted("guard b.days > 0 else No", "a.pay / b.days >= c.pay"))
                 .contains("a quotient by a value that is not a constant"));
-        String product = human(MODEL.formatted("guard b.days > 0 else No",
+        String product = humanOfTheRules(MODEL.formatted("guard b.days > 0 else No",
                 "a.pay * a.pay / b.days >= 100"));
         assertTrue(product.contains("not read: comparison"), product);
     }
@@ -728,7 +730,7 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
      * not as the denial the source would write — the same line and the same points.
      */
     private static List<String> bordersOfModel(String model) {
-        return described(linesOfModel(model));
+        return described(linesOf(read(model)));
     }
 
     /**
@@ -774,22 +776,32 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
         return out.toString();
     }
 
-    private static List<BorderAssessment> linesOfModel(String model) {
-        List<BorderAssessment> lines = linesOfEach(model).get("f");
+    private static List<BorderAssessment> linesOf(Compilation compilation) {
+        List<BorderAssessment> lines = linesOfEach(compilation).get("f");
         assertNotNull(lines, "f was measured");
         return lines;
     }
 
     /** Every behavior's lines, by its name. */
-    private static Map<String, List<BorderAssessment>> linesOfEach(String model) {
+    private static Map<String, List<BorderAssessment>> linesOfEach(Compilation compilation) {
         Map<String, List<BorderAssessment>> read =
-                Adequacy.readingsOf(measured(model).db(), "demo");
+                Adequacy.readingsOf(compilation.db(), "demo");
         assertNotNull(read, "the model under test compiles");
         return read;
     }
 
+    /** The report of {@code model} with rows searched for, which is what says that none was found
+     *  and why. */
     private static String human(String model) {
-        Compilation compilation = measured(model);
+        return reportOf(measured(model));
+    }
+
+    /** The report of what the rules of {@code model} say, with no row searched for. */
+    private static String humanOfTheRules(String model) {
+        return reportOf(read(model));
+    }
+
+    private static String reportOf(Compilation compilation) {
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
     }
@@ -798,18 +810,31 @@ class AComparisonOfAQuotientByAValueIsReadOnEachSignOfTheDivisorTest {
      *  only read them. */
     private static final ACompiledModel.Shared SHARED = new ACompiledModel.Shared();
 
+    /** The same of the models no row is searched for. */
+    private static final ACompiledModel.Shared READ = new ACompiledModel.Shared();
+
     /** And given back when the class is done with them: a fork keeps its JVM, so what is held
      *  statically is held for every class after this one. */
     @AfterAll
     static void released() {
         SHARED.release();
+        READ.release();
     }
 
+    /** {@code model} with a row searched for wherever one is owed. */
     private static Compilation measured(String model) {
-        return SHARED.compiles(model, () -> {
-            Compilation made = Compilation.ofSource(model, "Main");
-            made.measure(Adequacy.Asked.fullReport());
-            return made;
-        });
+        return SHARED.compiles(model, () -> asked(model, Adequacy.Asked.fullReport()));
+    }
+
+    /** {@code model} with its lines and its ways read, and no row searched for. */
+    private static Compilation read(String model) {
+        return READ.compiles(model, () -> asked(model,
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF)));
+    }
+
+    private static Compilation asked(String model, Adequacy.Asked asked) {
+        Compilation made = Compilation.ofSource(model, "Main");
+        made.measure(asked);
+        return made;
     }
 }

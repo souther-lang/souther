@@ -3,6 +3,7 @@ package souther.compiler.partition;
 import souther.compiler.ACompiledModel;
 import souther.compiler.diag.SourceLayouts;
 import souther.compiler.diag.SourceRendering;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.inputs.RunSource;
@@ -166,7 +167,19 @@ class ARunIsOverEveryOccurrenceOfThePathItIsReadFromTest {
         return AdequacyReport.of(measured()).humanInEnglish(SourceRendering.namedByIdentity(SourceLayouts.NONE));
     }
 
+    /** The one model, compiled once for the class: the tests only read it. */
+    private static final ACompiledModel.Shared SHARED = new ACompiledModel.Shared();
+
+    @AfterAll
+    static void release() {
+        SHARED.release();
+    }
+
     private static Compilation measured() {
-        return ACompiledModel.measured(MODEL, Adequacy.Asked.fullReport());
+        return SHARED.compiles(MODULE, () -> {
+            Compilation compilation = Compilation.ofSource(MODEL, "Main");
+            compilation.measure(Adequacy.Asked.fullReport());
+            return compilation;
+        });
     }
 }

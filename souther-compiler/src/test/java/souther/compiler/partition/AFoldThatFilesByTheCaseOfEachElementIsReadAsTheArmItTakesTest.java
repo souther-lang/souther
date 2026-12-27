@@ -226,7 +226,10 @@ class AFoldThatFilesByTheCaseOfEachElementIsReadAsTheArmItTakesTest {
                         new Movement("Stocktake", "a", 3)));
         for (Walked walked : List.of(Walked.AS_WRITTEN, Walked.FROM_THE_END,
                 Walked.FROM_THE_END_OF_THE_REVERSED)) {
-            for (List<Movement> movements : rows) {
+            // The first row comes to one figure handed from its first movement and to another from
+            // its last, which is all a walk the other way changes.
+            for (List<Movement> movements : walked == Walked.AS_WRITTEN ? rows
+                    : rows.subList(0, 1)) {
                 Row any = new Row(movements, Integer.MAX_VALUE);
                 int on = any.shortOf(walked.fromTheEnd()).get("a");
                 Row row = new Row(movements, on + 1);

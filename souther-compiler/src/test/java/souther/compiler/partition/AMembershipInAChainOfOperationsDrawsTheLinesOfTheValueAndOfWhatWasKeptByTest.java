@@ -104,7 +104,7 @@ class AMembershipInAChainOfOperationsDrawsTheLinesOfTheValueAndOfWhatWasKeptByTe
     @Test
     void theLinesAreThoseOfTheValueAndOfWhatWasKeptByWhateverTheChainIs() {
         Compilation compilation = Compilation.ofSource(MODEL, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
+        compilation.measure(Adequacy.Asked.NOTHING);
         ACompiledModel.compiles(compilation);
         Map<String, List<BorderAssessment>> read = Adequacy.readingsOf(compilation.db(), "probe");
         List<String> wrong = new ArrayList<>();

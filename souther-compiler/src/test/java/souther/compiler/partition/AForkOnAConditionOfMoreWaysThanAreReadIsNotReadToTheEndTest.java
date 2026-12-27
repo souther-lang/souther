@@ -23,19 +23,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class AForkOnAConditionOfMoreWaysThanAreReadIsNotReadToTheEndTest {
 
-    /** Forked parts enough that their ways are more than a decision is read for. */
-    private static final int FORKED = 13;
+    /**
+     * Forked parts, and the ways of each: nine four times over are 6561, more than a decision is
+     * read for. Few parts of many ways and not many of two, since every way holds a condition for
+     * each part.
+     */
+    private static final int FORKED = 4;
+    private static final int WAYS = 9;
 
     @Test
     void noWayForTheConditionToReachTheForkLeavesTheCountBehind() {
-        String sum = IntStream.range(0, FORKED)
-                .mapToObj(i -> "(if p" + i + " > 0 then 1 else 2)")
-                .collect(Collectors.joining(" + "));
-        String params = each(i -> "p" + i + ": Int");
-        String names = each(i -> "p" + i);
+        String cases = each(WAYS, i -> "C" + i, " | ");
+        String arms = each(WAYS, i -> "| C" + i + " -> " + i, " ");
+        String sum = each(FORKED, i -> "(match p" + i + " with " + arms + ")", " + ");
+        String params = each(FORKED, i -> "p" + i + ": Kind", ", ");
+        String names = each(FORKED, i -> "p" + i, ", ");
         String source = """
                 module wide
 
+                data Kind = %4$s
                 data Done
                 data Fresh
                 data Seen = { hit: Bool, at: Int }
@@ -50,9 +56,9 @@ class AForkOnAConditionOfMoreWaysThanAreReadIsNotReadToTheEndTest {
                     if s.hit then Done else Fresh
                 }
 
-                behavior fewer : (%1$s) -> Done | Fresh
-                let fewer (%2$s) = if (if p0 > 0 then 1 else 2) > 1 then Done else Fresh
-                """.formatted(params, names, sum);
+                behavior fewer : (p: Kind) -> Done | Fresh
+                let fewer (p) = if (match p with %5$s) > 1 then Done else Fresh
+                """.formatted(params, names, sum, cases, arms);
         DecisionReadings.Compiled compiled = DecisionReadings.compiled(source);
         DecisionReading.Enumeration stopped = new DecisionReading.Enumeration.StoppedAtAFigure(
                 CompositionBudget.PATHS_OF_A_DECISION_READ);
@@ -63,7 +69,7 @@ class AForkOnAConditionOfMoreWaysThanAreReadIsNotReadToTheEndTest {
                 compiled.of("fewer").enumeration(), "the control is read to the end");
     }
 
-    private static String each(IntFunction<String> one) {
-        return IntStream.range(0, FORKED).mapToObj(one).collect(Collectors.joining(", "));
+    private static String each(int many, IntFunction<String> one, String between) {
+        return IntStream.range(0, many).mapToObj(one).collect(Collectors.joining(between));
     }
 }

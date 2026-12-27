@@ -42,16 +42,8 @@ class TheSchemaAClientReadsIsTheOneTheServerEnforcesTest {
      */
     @Test
     void everyWayOfWritingACountIsAnsweredByWhetherTheCountIsInTheDomain() {
-        assertCount("0", true);
-        assertCount("1", true);
-        assertCount("1.0", true);
-        assertCount("1e0", true);
-        assertCount("2147483647", true);
-        assertCount("1.5", false);
-        assertCount("-1", false);
-        assertCount("2147483648", false);
-        assertCount("\"1\"", false);
-        assertCount("null", false);
+        assertCounts(List.of("0", "1", "1.0", "1e0", "2147483647"), true);
+        assertCounts(List.of("1.5", "-1", "2147483648", "\"1\"", "null"), false);
     }
 
     /**
@@ -62,9 +54,7 @@ class TheSchemaAClientReadsIsTheOneTheServerEnforcesTest {
      */
     @Test
     void aCountIsJudgedAsTheNumberSentAndNotAsWhatADoubleCanHold() {
-        assertCount("1.0000000000000000001", false);
-        assertCount("1e-324", false);
-        assertCount("1e400", false);
+        assertCounts(List.of("1.0000000000000000001", "1e-324", "1e400"), false);
     }
 
     /**
@@ -116,19 +106,30 @@ class TheSchemaAClientReadsIsTheOneTheServerEnforcesTest {
     }
 
     private String refusal(String written) {
-        return count(written).get("error").get("message").asString();
+        return serve(limitedTo(written, 1)).getFirst().get("error").get("message").asString();
     }
 
-    private JsonNode count(String written) {
-        return serve("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":"
-                + "\"doc_search\",\"arguments\":{\"term\":\"newtype\",\"limit\":" + written + "}}}")
-                .getFirst();
+    private static String limitedTo(String written, int id) {
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"tools/call\",\"params\":{\"name\":"
+                + "\"doc_search\",\"arguments\":{\"term\":\"newtype\",\"limit\":" + written + "}}}";
     }
 
-    private void assertCount(String written, boolean inDomain) {
-        JsonNode answer = count(written);
+    /** Every one of {@code written} sent as a limit to one server, which reads its documents once,
+     *  and each answered under its own id. */
+    private void assertCounts(List<String> written, boolean inDomain) {
+        String[] requests = new String[written.size()];
+        for (int i = 0; i < written.size(); i++) {
+            requests[i] = limitedTo(written.get(i), i);
+        }
+        List<JsonNode> answers = serve(requests);
 
-        assertEquals(inDomain, answer.has("result"), "limit: " + written + " -> " + answer);
+        assertEquals(written.size(), answers.size(), "one answer for every request: " + answers);
+        for (int i = 0; i < written.size(); i++) {
+            JsonNode answer = answers.get(i);
+            assertEquals(i, answer.get("id").asInt(), "answered in turn: " + answers);
+            assertEquals(inDomain, answer.has("result"),
+                    "limit: " + written.get(i) + " -> " + answer);
+        }
     }
 
     @Test

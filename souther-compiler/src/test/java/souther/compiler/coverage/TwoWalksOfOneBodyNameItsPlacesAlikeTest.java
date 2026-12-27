@@ -1,5 +1,6 @@
 package souther.compiler.coverage;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import souther.compiler.ACompiledModel;
@@ -155,7 +156,23 @@ class TwoWalksOfOneBodyNameItsPlacesAlikeTest {
         return out;
     }
 
-    private static List<Map.Entry<String, Core>> everyBody() {
+    /** Every body walked here, compiled once: a walk reads the trees and leaves them alone. */
+    private static List<Map.Entry<String, Core>> everyBody;
+
+    /** Given back when the class is done with them: a fork keeps its JVM. */
+    @AfterAll
+    static void released() {
+        everyBody = null;
+    }
+
+    private static synchronized List<Map.Entry<String, Core>> everyBody() {
+        if (everyBody == null) {
+            everyBody = compiledBodies();
+        }
+        return everyBody;
+    }
+
+    private static List<Map.Entry<String, Core>> compiledBodies() {
         List<Written> models = new ArrayList<>();
         ConformanceCorpus.all().forEach(corpus ->
                 models.add(new Written(corpus.sources(), corpus.refusedWith())));

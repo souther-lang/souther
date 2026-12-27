@@ -15,25 +15,30 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AContainmentIsReadOverTheValuesNotOverTheStableStartersTest {
 
     static String contains(String alphabet) {
+        return contains(alphabet, 5);
+    }
+
+    private static String contains(String alphabet, int longest) {
         return """
                 module k16
 
                 data T = String
-                    invariant String.matches("%s", value) && String.length(value) <= 5
+                    invariant String.matches("%s", value) && String.length(value) <= %d
 
                 behavior f : (p: T, bc: T) -> Bool
                 let f (p, bc) = String.contains(p.value, bc.value)
-                """.formatted(alphabet);
+                """.formatted(alphabet, longest);
     }
 
     /**
-     * A combining mark, which composes with the letter before it and is no stable starter. The
+     * A combining mark, which composes with the letter before it and is no stable starter. Two
+     * code points are as long as a mark alone, and a mark after a letter, need the strings. The
      * other kinds of code point that are none are asked at night
      * ({@link EveryKindOfCodePointThatIsNoStableStarterIsReadInAContainmentTest}).
      */
     @Test
     void aStringOverLettersAndCombiningMarksIsReadAtBothSides() {
         assertEquals(Map.of(), WhereAStringRelationIsLeftOpen.leftOpen(
-                contains("[a-z\\\\u0300-\\\\u036F]+"), "f"));
+                contains("[a-z\\\\u0300-\\\\u036F]+", 2), "f"));
     }
 }

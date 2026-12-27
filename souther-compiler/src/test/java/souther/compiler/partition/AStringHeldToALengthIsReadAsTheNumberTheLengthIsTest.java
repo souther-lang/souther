@@ -173,8 +173,17 @@ class AStringHeldToALengthIsReadAsTheNumberTheLengthIsTest {
 
     /** What each place of the behavior is left open at, as the report writes it. */
     private static List<String> leftOpenIn(String source) {
-        JsonNode partition = new ObjectMapper().readTree(report(source)).path("modules").get(0)
-                .path("behaviors").get(0).path("partition");
+        return leftOpenAt(partitionIn(report(source)));
+    }
+
+    /** What the report {@code json} says of how its first behavior is divided. */
+    private static JsonNode partitionIn(String json) {
+        return new ObjectMapper().readTree(json).path("modules").get(0).path("behaviors").get(0)
+                .path("partition");
+    }
+
+    /** What each place of {@code partition} is left open at, as the report writes it. */
+    private static List<String> leftOpenAt(JsonNode partition) {
         List<String> open = new ArrayList<>();
         partition.path("unanswered").forEach(each -> each.path("stopped").forEach(stop -> {
             if (!stop.path("leftOpen").isMissingNode()) {
@@ -359,15 +368,13 @@ class AStringHeldToALengthIsReadAsTheNumberTheLengthIsTest {
      */
     @Test
     void aLowercaseOfAStringHeldToTenThousandIsRead() {
-        JsonNode report = new ObjectMapper().readTree(report(emails(
+        JsonNode partition = partitionIn(report(emails(
                 "String.length(value) <= 10000", "String.lowercase(email)")));
-        JsonNode partition = report.path("modules").get(0).path("behaviors").get(0)
-                .path("partition");
         List<String> axes = new ArrayList<>();
         partition.path("axes").forEach(axis -> axes.add(axis.path("path").asString()));
         assertEquals(List.of("domains[*]", "emails[*]"), axes);
         assertEquals(List.of("domains[*] {\"longerThan\":10000,\"atAnyLength\":false,"
                         + "\"imagesNotShown\":[\"String.lowercase\"]}"),
-                leftOpenIn(emails("String.length(value) <= 10000", "String.lowercase(email)")));
+                leftOpenAt(partition));
     }
 }

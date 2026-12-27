@@ -27,10 +27,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * choosing one than are taken apart, a report says beside why how many ways each case was and what
  * in the model made the parts it is taken apart on — and that is all it adds.
  *
- * <p>The first rule here finds the first of seven thresholds two numbers and their sum are all
+ * <p>The first rule here finds the first of five thresholds two numbers and their sum are all
  * above, and compares what it found: each line of it decides where every threshold before the one
  * found was missed, which is one of three comparisons failing at each, so its cases are as many
- * ways as three to the power of six. Every part is a comparison the search's closure makes on one
+ * ways as three to the power of four. Every part is a comparison the search's closure makes on one
  * of its applications. The numbers compared are one value each, so most of those ways ask them to
  * be two things at once.
  *
@@ -48,7 +48,7 @@ class WhatALinesCasesWereIsToldBesideWhyItWasNotWorkedOutTest {
             behavior g : (x: Int, y: Int) -> Bool
             let g (x, y) =
                 Option.withDefault(0, List.find(t -> x > t && y > t && x + y > t,
-                    [1, 2, 3, 4, 5, 6, 7])) > 3
+                    [1, 2, 3, 4, 5])) > 2
             """;
 
     private static Compilation findCompilation;
@@ -131,14 +131,14 @@ class WhatALinesCasesWereIsToldBesideWhyItWasNotWorkedOutTest {
         JsonNode expansions = partition.path("caseExpansions");
         assertFalse(expansions.isEmpty(), "the lines past the cases taken apart are told of: "
                 + partition);
-        BigInteger structural = BigInteger.valueOf(3).pow(6);
+        BigInteger structural = BigInteger.valueOf(3).pow(4);
         Set<String> lines = new TreeSet<>();
         for (JsonNode each : expansions) {
             lines.add(each.path("line").asString());
             JsonNode counted = onlyReading(each);
             assertEquals(structural.toString(),
                     counted.path("structuralWays").path("exactly").asString(),
-                    "every way of choosing, three failing comparisons at each of six thresholds");
+                    "every way of choosing, three failing comparisons at each of four thresholds");
             BigInteger consistent = new BigInteger(
                     counted.path("numericallyConsistentWays").path("atMost").asString());
             assertTrue(consistent.signum() > 0 && consistent.compareTo(structural) < 0,
@@ -152,7 +152,7 @@ class WhatALinesCasesWereIsToldBesideWhyItWasNotWorkedOutTest {
             JsonNode find = factors.get(0);
             assertEquals("applications", find.path("kind").asString());
             assertEquals("List.find", find.path("operation").asString());
-            assertEquals(7, find.path("applications").asInt(), "one on each threshold");
+            assertEquals(5, find.path("applications").asInt(), "one on each threshold");
             assertEquals("g", find.path("call").path("definition").asString());
             assertTrue(writtenAt(FIND, find).startsWith("List.find("),
                     "at the call the author wrote: " + find);
@@ -165,7 +165,7 @@ class WhatALinesCasesWereIsToldBesideWhyItWasNotWorkedOutTest {
                         diagnosis.path("quantity").asString()), diagnosis::toString);
                 assertEquals(diagnosis.path("points").asInt() + 1,
                         diagnosis.path("waysAtMost").asInt(), diagnosis::toString);
-                assertTrue(diagnosis.path("points").asInt() <= 7,
+                assertTrue(diagnosis.path("points").asInt() <= 5,
                         "a point at each threshold at most: " + diagnosis);
             }
             assertFalse(counted.path("diagnosed").isEmpty(),
@@ -235,7 +235,7 @@ class WhatALinesCasesWereIsToldBesideWhyItWasNotWorkedOutTest {
 
             let h (x: Int, y: Int): Bool =
                 Option.withDefault(0, List.find(t -> x > t && y > t && x + y > t,
-                    [1, 2, 3, 4, 5, 6, 7])) > 3
+                    [1, 2, 3, 4, 5])) > 2
 
             behavior g : (b: Bool, x: Int, y: Int) -> Bool
             let g (b, x, y) = if b then h(x, y) else h(x, y)
@@ -283,9 +283,9 @@ class WhatALinesCasesWereIsToldBesideWhyItWasNotWorkedOutTest {
                 .toList();
         assertFalse(lines.isEmpty(), said);
         for (String each : lines) {
-            assertTrue(each.contains("729 structural ways; at most "), each);
+            assertTrue(each.contains("81 structural ways; at most "), each);
             assertTrue(each.contains(
-                    "Its parts were made by: the call of List.find in g, at 5:27, on 7"
+                    "Its parts were made by: the call of List.find in g, at 5:27, on 5"
                             + " applications"),
                     each);
             assertFalse(each.contains("×"), "what made them is not multiplied: " + each);

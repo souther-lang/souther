@@ -278,6 +278,7 @@ class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
     @Test
     void everyClassGeneratedCodeNamesIsOfTheLibraryTheTableSays() throws Exception {
         Map<Library, Set<String>> packages = new TreeMap<>();
+        Map<Path, Map<String, byte[]>> held = new HashMap<>();
         for (Map.Entry<String, Set<ClassDesc>> generated : NAMED.entrySet()) {
             for (ClassDesc each : generated.getValue()) {
                 if (CLASSES.containsKey(binaryName(each))) {
@@ -293,7 +294,10 @@ class GeneratedCodeRunsOnlyOnTheLibrariesItWasGeneratedForTest {
                 assertTrue(said.isPresent(), generated.getKey() + " names " + binaryName(each)
                         + ", whose package the table gives no library");
                 Path artifact = artifactOf(loaded);
-                byte[] metadata = entries(artifact).get(metadata(said.get()));
+                if (!held.containsKey(artifact)) {
+                    held.put(artifact, entries(artifact));
+                }
+                byte[] metadata = held.get(artifact).get(metadata(said.get()));
                 assertTrue(metadata != null, binaryName(each) + " is loaded from " + artifact
                         + ", which says nothing of " + coordinate(said.get()));
                 Properties pom = new Properties();

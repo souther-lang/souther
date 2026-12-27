@@ -69,10 +69,10 @@ class APairIsChosenOnePositionAtATimeTest {
     /**
      * A search that stopped at its bound has not tried everything it had.
      *
-     * <p>Eleven positions of two values each, under a rule on the product of all of them. No reading
+     * <p>Nine positions of two values each, under a rule on the product of all of them. No reading
      * of the ends holds it, and the product is known only once every position has a value, so
      * nothing rules a value out ahead of the search and every assignment is one it would compose.
-     * That is more than the bound, and the rule refuses every one of them. What the reader is owed
+     * That is twice the bound, and the rule refuses every one of them. What the reader is owed
      * is which of the two happened: that everything was refused is a stronger claim than that the
      * search ran out, and it is the one a later reader would take for an impossibility.
      *
@@ -84,7 +84,7 @@ class APairIsChosenOnePositionAtATimeTest {
     void aSearchThatRanOutSaysSoRatherThanThatEverythingWasRefused() throws Exception {
         StringBuilder fields = new StringBuilder("    { a1: Int\n");
         StringBuilder product = new StringBuilder("a1");
-        for (int i = 2; i <= 11; i++) {
+        for (int i = 2; i <= 9; i++) {
             fields.append("    , a").append(i).append(": Int\n");
             product.append(" * a").append(i);
         }

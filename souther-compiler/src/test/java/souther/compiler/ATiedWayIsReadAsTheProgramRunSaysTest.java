@@ -127,11 +127,12 @@ class ATiedWayIsReadAsTheProgramRunSaysTest {
                     .append(" then (if ").append(written(form[1])).append(" then 1 else 2)")
                     .append(" else 3 }\n");
         }
+        // The classes of a position are what the rules divide, which no row is measured for.
         Compilation compilation = ACompiledModel.measured(model.toString(),
-                Adequacy.Asked.fullReport());
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         JsonNode report = JsonMapper.builder().build().readTree(AdequacyReport.of(compilation)
                 .json(SourceRendering.namedByIdentity(compilation.texts())));
-        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(model.toString()),
+        BytesClassLoader loader = new BytesClassLoader(compilation.classes(),
                 ATiedWayIsReadAsTheProgramRunSaysTest.class.getClassLoader());
         TreeSet<String> read = new TreeSet<>();
         TreeSet<String> weighed = new TreeSet<>();

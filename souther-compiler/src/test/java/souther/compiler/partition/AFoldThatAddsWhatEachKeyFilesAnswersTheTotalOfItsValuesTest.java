@@ -336,11 +336,11 @@ class AFoldThatAddsWhatEachKeyFilesAnswersTheTotalOfItsValuesTest {
 
                 let over (src, limit) = Map.filterEntries((_, t) -> t >= limit, netOf(src))
                 """;
-        Compilation one = measured(model.formatted("List<Entry>", ADDING,
+        Compilation one = rulesOf(model.formatted("List<Entry>", ADDING,
                 "List.map(e -> e.inner, src)"));
         assertTrue(json(one).contains("total(src[*].inner.amount by account)"),
                 () -> report(one));
-        Compilation across = measured(model.formatted("List<List<Entry>>", ADDING,
+        Compilation across = rulesOf(model.formatted("List<List<Entry>>", ADDING,
                 "List.map(e -> e.inner, List.flatMap(es -> es, src))"));
         assertTrue(json(across).contains("total(src[*][*].inner.amount by account)"),
                 () -> report(across));
@@ -355,7 +355,7 @@ class AFoldThatAddsWhatEachKeyFilesAnswersTheTotalOfItsValuesTest {
     void anEndOfWhatAHelperMakesOfEachElementIsKeptUnderItsKey() {
         String model = signedOverTheLists(Int.ANY, "").replace("on -> on + signed(p)",
                 "on -> Int.min(on, signed(p))");
-        Compilation compilation = measured(model);
+        Compilation compilation = rulesOf(model);
         assertTrue(report(compilation).contains("about `least({when side@Debit then 1·amount"),
                 () -> report(compilation));
     }
@@ -501,7 +501,7 @@ class AFoldThatAddsWhatEachKeyFilesAnswersTheTotalOfItsValuesTest {
      *  a name given what the step answers, or as a lookup and a filing, is the same total. */
     @Test
     void theSameTotalWrittenAnotherWayIsTheSameLine() {
-        List<String> plain = axisOf(measured(overOneList(ADDING, "")));
+        List<String> plain = axisOf(rulesOf(overOneList(ADDING, "")));
         assertFalse(plain.isEmpty(), "a line is drawn");
         for (String step : List.of(
                 "Map.updateOrInsert(p.account, p.amount, on -> p.amount + on, acc)",
@@ -513,7 +513,7 @@ class AFoldThatAddsWhatEachKeyFilesAnswersTheTotalOfItsValuesTest {
                 match Map.get(p.account, acc) with
                         | None -> Map.insert(p.account, p.amount, acc)
                         | Some on -> Map.insert(p.account, on + p.amount, acc)""")) {
-            Compilation compilation = measured(overOneList(step, ""));
+            Compilation compilation = rulesOf(overOneList(step, ""));
             assertEquals(plain, axisOf(compilation), () -> step + ": " + report(compilation));
         }
     }
@@ -550,7 +550,7 @@ class AFoldThatAddsWhatEachKeyFilesAnswersTheTotalOfItsValuesTest {
                         + " amount = q.amount * 2, fee = q.fee }, postings)"),
                 new Model(ADDING, "List.map(q -> Posting { account = q.account,"
                         + " amount = q.fee, fee = q.amount }, postings)"))) {
-            Compilation compilation = measured(withAFee.formatted(each.step(), each.walked()));
+            Compilation compilation = rulesOf(withAFee.formatted(each.step(), each.walked()));
             assertFalse(json(compilation).contains("total(postings[*].amount"),
                     () -> each + ": " + report(compilation));
             assertTrue(NotRead.in(report(compilation)),
@@ -715,6 +715,12 @@ class AFoldThatAddsWhatEachKeyFilesAnswersTheTotalOfItsValuesTest {
     private static String report(Compilation compilation) {
         return AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
+    }
+
+    /** {@code source} with nothing asked of its rows: which lines its rules draw is read without
+     *  one. */
+    private static Compilation rulesOf(String source) {
+        return ACompiledModel.measured(source, Adequacy.Asked.NOTHING);
     }
 
     /** The source measured, which is a source that compiles. */

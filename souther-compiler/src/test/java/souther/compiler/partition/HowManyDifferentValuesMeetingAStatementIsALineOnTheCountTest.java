@@ -10,7 +10,11 @@ import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.Proposition;
 import souther.compiler.meaning.Quantity;
 import souther.compiler.query.Adequacy;
+import souther.compiler.query.BorderAssessment;
 import souther.compiler.query.Compilation;
+import souther.compiler.query.HowALineIsRead;
+import souther.compiler.query.ItemAssessment;
+import souther.compiler.query.RowObservation;
 import souther.compiler.report.AdequacyReport;
 import souther.compiler.report.GeneratedRows;
 
@@ -22,6 +26,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -92,8 +97,7 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 "Set.size(List.fold((acc, f) -> Set.insert(f.currency, acc), Set.empty,"
                         + " List.filter(f -> f.amount > 0, fs)))",
                 "Map.size(filed(List.map(.currency, List.filter(f -> f.amount > 0, fs))))")) {
-            JsonNode line = only(differentCounts(reportOf(HEAD.formatted(count + " == 1"))));
-            assertEquals(OF_EACH_ELEMENT, line.at("/lineId/target/quantity/counted").asString(),
+            assertEquals("f/" + OF_EACH_ELEMENT, countIn(HEAD.formatted(count + " == 1")).axis(),
                     count);
         }
     }
@@ -102,9 +106,8 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
      *  total meets it. */
     @Test
     void theEntriesAStatementKeepsOfAFoldsMapAreTheValuesWhoseTotalMeetsIt() {
-        JsonNode line = only(differentCounts(reportOf(HEAD.formatted(
-                "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs))) == 1"))));
-        assertEquals(OF_EACH_VALUE, line.at("/lineId/target/quantity/counted").asString());
+        assertEquals("f/" + OF_EACH_VALUE, countIn(HEAD.formatted(
+                "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs))) == 1")).axis());
     }
 
     /**
@@ -113,34 +116,24 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
      */
     @Test
     void aValueIsCountedWhereSomeElementHoldingItMeetsTheStatement() {
-        JsonNode line = only(differentCounts(reportOf(HEAD.formatted(
+        String kept = HEAD.formatted(
                 "Set.size(Set.fromList(List.map(.currency, List.filter(f -> f.amount > 0, fs))))"
-                        + " == 1") + """
+                        + " == 1");
+        assertEquals(List.of("ON 1"), hitIn(countIn(kept + """
                 example f
                     | "one of two above nought" : ([Forecast { currency = "USD", amount = 10 },
                         Forecast { currency = "USD", amount = -10 }]) -> 1
                 """)));
-        assertTrue(pointAt(line, "on").path("hit").asBoolean(), line::toString);
-
-        JsonNode twice = only(differentCounts(reportOf(HEAD.formatted(
-                "Set.size(Set.fromList(List.map(.currency, List.filter(f -> f.amount > 0, fs))))"
-                        + " == 1") + """
+        assertEquals(List.of("ON 1"), hitIn(countIn(kept + """
                 example f
                     | "two of one currency" : ([Forecast { currency = "USD", amount = 10 },
                         Forecast { currency = "USD", amount = 20 }]) -> 1
                 """)));
-        assertTrue(pointAt(twice, "on").path("hit").asBoolean(), twice::toString);
-
-        JsonNode two = only(differentCounts(reportOf(HEAD.formatted(
-                "Set.size(Set.fromList(List.map(.currency, List.filter(f -> f.amount > 0, fs))))"
-                        + " == 1") + """
+        assertEquals(List.of("OFF 2"), hitIn(countIn(kept + """
                 example f
                     | "two currencies" : ([Forecast { currency = "USD", amount = 10 },
                         Forecast { currency = "EUR", amount = 20 }]) -> 0
                 """)));
-        assertFalse(pointAt(two, "on").path("hit").asBoolean(), two::toString);
-        assertTrue(pointsAt(two, "off").stream().anyMatch(off -> off.path("hit").asBoolean()
-                && "2".equals(off.path("against").asString())), two::toString);
     }
 
     /**
@@ -149,41 +142,36 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
      */
     @Test
     void aValueIsCountedWhereWhatItsElementsComeToMeetsTheStatement() {
-        JsonNode cancelled = only(differentCounts(reportOf(HEAD.formatted(
-                "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs))) == 1") + """
+        String kept = HEAD.formatted(
+                "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs))) == 1");
+        assertEquals(List.of("OFF 0"), hitIn(countIn(kept + """
                 example f
                     | "one of two above nought" : ([Forecast { currency = "USD", amount = 10 },
                         Forecast { currency = "USD", amount = -10 }]) -> 0
                 """)));
-        assertFalse(pointAt(cancelled, "on").path("hit").asBoolean(), cancelled::toString);
-        assertTrue(pointsAt(cancelled, "off").stream().anyMatch(off -> off.path("hit").asBoolean()
-                && "0".equals(off.path("against").asString())), cancelled::toString);
-
-        JsonNode kept = only(differentCounts(reportOf(HEAD.formatted(
-                "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs))) == 1") + """
+        assertEquals(List.of("ON 1"), hitIn(countIn(kept + """
                 example f
                     | "below nought on its own" : ([Forecast { currency = "USD", amount = 20 },
                         Forecast { currency = "USD", amount = -10 },
                         Forecast { currency = "EUR", amount = -5 }]) -> 1
                 """)));
-        assertTrue(pointAt(kept, "on").path("hit").asBoolean(), kept::toString);
     }
 
     /** How often a value occurs is what its elements come to as well: a currency held twice is
      *  kept by a statement that it is held twice, and one held once is not. */
     @Test
     void aValueIsCountedWhereHowOftenItOccursMeetsTheStatement() {
-        JsonNode line = only(differentCounts(reportOf(HEAD.formatted(
+        BorderAssessment line = countIn(HEAD.formatted(
                 "Map.size(Map.filterEntries((_, n) -> n >= 2, filed(List.map(.currency, fs))))"
                         + " == 1") + """
                 example f
                     | "one currency twice" : ([Forecast { currency = "USD", amount = 1 },
                         Forecast { currency = "EUR", amount = 1 },
                         Forecast { currency = "USD", amount = 1 }]) -> 1
-                """)));
-        assertEquals("#different fs [fs[*].currency] where [multiplicity(fs[*].currency) >= 2]",
-                line.at("/lineId/target/quantity/counted").asString());
-        assertTrue(pointAt(line, "on").path("hit").asBoolean(), line::toString);
+                """);
+        assertEquals("f/#different fs [fs[*].currency] where [multiplicity(fs[*].currency) >= 2]",
+                line.axis());
+        assertEquals(List.of("ON 1"), hitIn(line));
     }
 
     /**
@@ -201,18 +189,18 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 "Map.size(Map.filterEntries((_, n) -> n > 0, totalsOf(fs)))",
                 "Map.size(Map.filterEntries((_, n) -> n >= 2, filed(List.map(.currency, fs))))")) {
             for (String against : List.of(" >= 2", " == 1")) {
-                JsonNode line = only(differentCounts(reportOf(HEAD.formatted(count + against))));
-                for (JsonNode item : line.path("items")) {
-                    if (item.has("notOwed")) {
-                        assertEquals("no_value_can_stand_there", item.path("notOwed").asString(),
-                                item::toString);
+                BorderAssessment line = countIn(HEAD.formatted(count + against),
+                        HowALineIsRead.VALUES_COMPOSED);
+                for (BorderAssessment.Point point : line.points()) {
+                    if (point.item() instanceof ItemAssessment.NotOwed(var reason)) {
+                        assertEquals(NotOwedReason.NO_VALUE_CAN_STAND_THERE, reason, point::label);
                         continue;
                     }
-                    List<String> because = new ArrayList<>();
-                    item.path("writableBecause").forEach(each -> because.add(each.asString()));
-                    assertTrue(item.path("knownWritable").asBoolean()
-                            && because.contains("a_value_was_built"),
-                            () -> count + against + ": " + item);
+                    ItemAssessment.Owed owed =
+                            assertInstanceOf(ItemAssessment.Owed.class, point.item());
+                    assertTrue(owed.writabilityEvidence().has(
+                            ItemAssessment.WritabilityEvidence.Ground.A_VALUE_WAS_BUILT),
+                            () -> count + against + ": " + point);
                 }
             }
         }
@@ -398,7 +386,7 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
      */
     @Test
     void aLineReachedWhereTheCountIsOneHasRowsComposedForItHoldingOneValue() {
-        JsonNode report = reportOf(HEAD.formatted(
+        JsonNode report = reportWithRowsComposedOf(HEAD.formatted(
                 "Set.size(Set.fromList(List.map(.currency, List.filter(f -> f.amount > 0, fs))))"
                         + " == 1 && List.length(fs) >= 3"));
         JsonNode length = null;
@@ -484,14 +472,12 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                         + " List.filter(f -> f.amount > 0, List.flatMap(d -> d.forecasts, ds))))",
                 "Map.size(filed(List.map(.currency, List.filter(f -> f.amount > 0,"
                         + " List.flatMap(d -> d.forecasts, ds)))))")) {
-            JsonNode line = only(differentCounts(reportOf(ACROSS.formatted(count + " == 1"))));
-            assertEquals(ACROSS_OF_EACH_ELEMENT,
-                    line.at("/lineId/target/quantity/counted").asString(), count);
+            assertEquals("f/" + ACROSS_OF_EACH_ELEMENT,
+                    countIn(ACROSS.formatted(count + " == 1")).axis(), count);
         }
-        JsonNode line = only(differentCounts(reportOf(ACROSS.formatted(
+        assertEquals("f/" + ACROSS_OF_EACH_VALUE, countIn(ACROSS.formatted(
                 "Map.size(Map.filterEntries((_, n) -> n > 0,"
-                        + " totalsOf(List.flatMap(d -> d.forecasts, ds)))) == 1"))));
-        assertEquals(ACROSS_OF_EACH_VALUE, line.at("/lineId/target/quantity/counted").asString());
+                        + " totalsOf(List.flatMap(d -> d.forecasts, ds)))) == 1")).axis());
     }
 
     /**
@@ -502,24 +488,19 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
     void aValueTwoOfTheListsHoldIsCountedOnce() {
         String kept = "Set.size(Set.fromList(List.map(.currency, List.filter(f -> f.amount > 0,"
                 + " List.flatMap(d -> d.forecasts, ds))))) == 1";
-        JsonNode once = only(differentCounts(reportOf(ACROSS.formatted(kept) + """
+        assertEquals(List.of("ON 1"), hitIn(countIn(ACROSS.formatted(kept) + """
                 example f
                     | "one currency in two desks" : ([
                         Desk { forecasts = [Forecast { currency = "USD", amount = 10 }] },
                         Desk { forecasts = [Forecast { currency = "USD", amount = 20 },
                             Forecast { currency = "EUR", amount = -5 }] }]) -> 1
                 """)));
-        assertTrue(pointAt(once, "on").path("hit").asBoolean(), once::toString);
-
-        JsonNode two = only(differentCounts(reportOf(ACROSS.formatted(kept) + """
+        assertEquals(List.of("OFF 2"), hitIn(countIn(ACROSS.formatted(kept) + """
                 example f
                     | "two currencies, one in each desk" : ([
                         Desk { forecasts = [Forecast { currency = "USD", amount = 10 }] },
                         Desk { forecasts = [Forecast { currency = "EUR", amount = 20 }] }]) -> 0
                 """)));
-        assertFalse(pointAt(two, "on").path("hit").asBoolean(), two::toString);
-        assertTrue(pointsAt(two, "off").stream().anyMatch(off -> off.path("hit").asBoolean()
-                && "2".equals(off.path("against").asString())), two::toString);
     }
 
     /**
@@ -528,7 +509,7 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
      */
     @Test
     void aValueIsCountedWhereWhatItsElementsInEveryListComeToMeetsTheStatement() {
-        JsonNode cancelled = only(differentCounts(reportOf(ACROSS.formatted(
+        assertEquals(List.of("OFF 0"), hitIn(countIn(ACROSS.formatted(
                 "Map.size(Map.filterEntries((_, n) -> n > 0,"
                         + " totalsOf(List.flatMap(d -> d.forecasts, ds)))) == 1") + """
                 example f
@@ -536,9 +517,6 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                         Desk { forecasts = [Forecast { currency = "USD", amount = 10 }] },
                         Desk { forecasts = [Forecast { currency = "USD", amount = -10 }] }]) -> 0
                 """)));
-        assertFalse(pointAt(cancelled, "on").path("hit").asBoolean(), cancelled::toString);
-        assertTrue(pointsAt(cancelled, "off").stream().anyMatch(off -> off.path("hit").asBoolean()
-                && "0".equals(off.path("against").asString())), cancelled::toString);
     }
 
     /**
@@ -582,7 +560,7 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
      */
     @Test
     void aStatementReadingTheListHoldingTheElementHasNoRowsChosenAcrossThem() {
-        JsonNode line = only(differentCounts(reportOf(ACROSS.formatted(
+        JsonNode line = only(differentCounts(reportWithRowsComposedOf(ACROSS.formatted(
                 "Set.size(Set.fromList(List.map(.currency, List.flatMap(d ->"
                         + " List.filter(f -> f.amount > List.length(d.forecasts), d.forecasts),"
                         + " ds)))) == 1"))));
@@ -625,10 +603,8 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 "Set.size(List.fold((acc, f) -> Set.insert(f.currency, acc), Set.empty,"
                         + " List.filter(f -> f.amount > 0, List.filter(f -> f.region == \"EU\","
                         + " fs))))")) {
-            JsonNode line = only(differentCounts(reportOf(direct.formatted(count))));
-            assertEquals("#different fs [fs[*].currency] where [fs[*].amount > 0"
-                    + " && fs[*].region == EU]",
-                    line.at("/lineId/target/quantity/counted").asString(), count);
+            assertEquals("f/#different fs [fs[*].currency] where [fs[*].amount > 0"
+                    + " && fs[*].region == EU]", countIn(direct.formatted(count)).axis(), count);
         }
         for (String count : List.of(
                 "Set.size(Set.fromList(List.map(.currency, List.filter(f -> f.amount > 0,"
@@ -637,10 +613,9 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 "Set.size(Set.fromList(List.map(.currency, List.filter(f -> f.amount > 0,"
                         + " List.flatMap(d -> List.filter(f -> f.region == \"EU\", d.forecasts),"
                         + " ds)))))")) {
-            JsonNode line = only(differentCounts(reportOf(across.formatted(count))));
-            assertEquals("#different ds [ds[*].forecasts[*].currency] where"
+            assertEquals("f/#different ds [ds[*].forecasts[*].currency] where"
                     + " [ds[*].forecasts[*].amount > 0 && ds[*].forecasts[*].region == EU]",
-                    line.at("/lineId/target/quantity/counted").asString(), count);
+                    countIn(across.formatted(count)).axis(), count);
         }
     }
 
@@ -679,32 +654,30 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 let f (fs) = if Map.size(Map.filterEntries((_, n) -> n > 0,
                     totalsOf(List.filter(f -> f.region == "EU", fs)))) == 1 then 1 else 0
                 """;
-        String kept = "#different fs [fs[*].currency] where [total(fs[*].amount kept by fs"
+        String kept = "f/#different fs [fs[*].currency] where [total(fs[*].amount kept by fs"
                 + " meeting Ordered[term=fs[*].region, at=EU, proposition=EQ] by currency) > 0"
                 + " && fs[*].region == EU]";
-        JsonNode line = only(differentCounts(reportOf(direct + """
+        BorderAssessment line = countIn(direct + """
                 example f
                     | "one EU currency above nought" : ([
                         Forecast { currency = "USD", amount = 10, region = "EU" },
                         Forecast { currency = "USD", amount = -20, region = "US" },
                         Forecast { currency = "JPY", amount = 5, region = "US" }]) -> 1
-                """)));
-        assertEquals(kept, line.at("/lineId/target/quantity/counted").asString());
-        assertTrue(pointAt(line, "on").path("hit").asBoolean(), line::toString);
-        everyRowComposedAnswersAsItsPointSays(direct.substring("module probe\n\n".length()),
-                "f/" + kept);
+                """);
+        assertEquals(kept, line.axis());
+        assertEquals(List.of("ON 1"), hitIn(line));
+        everyRowComposedAnswersAsItsPointSays(direct.substring("module probe\n\n".length()), kept);
 
-        JsonNode across = only(differentCounts(reportOf(REGIONED + """
+        assertEquals("f/#different ds [ds[*].forecasts[*].currency] where"
+                + " [total(ds[*].forecasts[*].amount kept by ds[*].forecasts meeting"
+                + " Ordered[term=ds[*].forecasts[*].region, at=EU, proposition=EQ] by currency)"
+                + " > 0 && ds[*].forecasts[*].region == EU]",
+                countIn(REGIONED + """
                 behavior f : (ds: List<Desk>) -> Int
                 let f (ds) = if Map.size(Map.filterEntries((_, n) -> n > 0,
                     totalsOf(List.filter(f -> f.region == "EU",
                         List.flatMap(d -> d.forecasts, ds))))) == 1 then 1 else 0
-                """)));
-        assertEquals("#different ds [ds[*].forecasts[*].currency] where"
-                + " [total(ds[*].forecasts[*].amount kept by ds[*].forecasts meeting"
-                + " Ordered[term=ds[*].forecasts[*].region, at=EU, proposition=EQ] by currency)"
-                + " > 0 && ds[*].forecasts[*].region == EU]",
-                across.at("/lineId/target/quantity/counted").asString());
+                """).axis());
     }
 
     /** Movements filed under the field each case of them names its stock by. */
@@ -754,21 +727,19 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 let f (ms) = if Map.size(Map.filterEntries((_, on) -> on > 0, summed(ms))) == 1
                     then 1 else 0
                 """;
-        JsonNode once = only(differentCounts(reportOf(summed + """
+        BorderAssessment once = countIn(summed + """
                 example f
                     | "a receipt and a stocktake of one sku" : ([
                         Receipt { sku = "A", quantity = 5 },
                         Stocktake { sku = "A", counted = 3 }]) -> 1
                     | "two skus" : ([Receipt { sku = "A", quantity = 5 },
                         Stocktake { sku = "B", counted = 3 }]) -> 0
-                """)));
-        assertTrue(once.at("/lineId/target/quantity/counted").asString()
-                .startsWith("#different ms [" + SKU + "] where [total("), once::toString);
-        assertTrue(pointAt(once, "on").path("hit").asBoolean(), once::toString);
-        assertTrue(pointsAt(once, "off").stream().anyMatch(off -> off.path("hit").asBoolean()
-                && "2".equals(off.path("against").asString())), once::toString);
+                """);
+        assertTrue(once.axis().startsWith("f/#different ms [" + SKU + "] where [total("),
+                once::axis);
+        assertEquals(List.of("OFF 2", "ON 1"), hitIn(once));
         everyRowComposedAnswersAsItsPointSays(summed.substring("module probe\n\n".length()),
-                "f/" + once.at("/lineId/target/quantity/counted").asString());
+                once.axis());
 
         String onHand = "module probe\n\n" + MOVEMENTS + """
                 let f (ms) = if Map.size(Map.filterEntries((_, on) -> on > 0, onHand(ms))) == 1
@@ -776,7 +747,7 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                 """;
         // A stocktake puts what it counted in place of what was on hand: counted last, nought is
         // what the sku has.
-        JsonNode put = only(differentCounts(reportOf(onHand + """
+        BorderAssessment put = countIn(onHand + """
                 example f
                     | "a receipt, then nothing counted" : ([
                         Receipt { sku = "A", quantity = 5 },
@@ -784,12 +755,10 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                     | "nothing counted, then a receipt" : ([
                         Stocktake { sku = "A", counted = 0 },
                         Receipt { sku = "A", quantity = 5 }]) -> 1
-                """)));
-        assertTrue(pointAt(put, "on").path("hit").asBoolean(), put::toString);
-        assertTrue(pointsAt(put, "off").stream().anyMatch(off -> off.path("hit").asBoolean()
-                && "0".equals(off.path("against").asString())), put::toString);
+                """);
+        assertEquals(List.of("OFF 0", "ON 1"), hitIn(put));
         everyRowComposedAnswersAsItsPointSays(onHand.substring("module probe\n\n".length()),
-                "f/" + put.at("/lineId/target/quantity/counted").asString());
+                put.axis());
     }
 
     /**
@@ -821,7 +790,8 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
      */
     @Test
     void aStatementReadingTheElementHoldingTheListHasNoRowsChosenAcrossThem() {
-        JsonNode line = only(differentCounts(reportOf("module probe\n\n" + DECLARED + """
+        JsonNode line = only(differentCounts(reportWithRowsComposedOf("module probe\n\n" + DECLARED
+                + """
                 data Desk = { floor: Int, forecasts: List<Forecast> }
 
                 behavior f : (ds: List<Desk>) -> Int
@@ -916,8 +886,8 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
             row = null;
         }
         assertTrue(written > 0, () -> "rows composed for " + compared + ": " + rows);
+        // Every example is run whatever is measured, and one answered another way is an error.
         Compilation run = Compilation.ofSource(source + examples, "Main");
-        run.measure(Adequacy.Asked.fullReport());
         run.answerEverything();
         assertEquals(List.of(), run.errors().stream()
                 .map(each -> each.diagnostic().code() + " " + each.diagnostic().said()).toList(),
@@ -925,11 +895,18 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
                         + "\nout of the rows composed:\n" + rows);
     }
 
+    /** What the model says of itself, with no row measured and none composed. */
     private static JsonNode reportOf(String source) {
-        Compilation compilation = Compilation.ofSource(source, "Main");
-        compilation.measure(Adequacy.Asked.fullReport());
-        ACompiledModel.compiles(compilation);
-        return JSON.readTree(AdequacyReport.of(compilation)
+        return reportOf(source, Adequacy.Asked.NOTHING);
+    }
+
+    /** That, and which of the points a row is composed for. */
+    private static JsonNode reportWithRowsComposedOf(String source) {
+        return reportOf(source, Adequacy.Asked.fullReport());
+    }
+
+    private static JsonNode reportOf(String source, Adequacy.Asked asked) {
+        return JSON.readTree(AdequacyReport.of(ACompiledModel.measured(source, asked))
                 .json(SourceRendering.namedByIdentity(SourceLayouts.NONE)));
     }
 
@@ -961,20 +938,36 @@ class HowManyDifferentValuesMeetingAStatementIsALineOnTheCountTest {
         return lines.getFirst();
     }
 
-    private static JsonNode pointAt(JsonNode line, String point) {
-        return pointsAt(line, point).getFirst();
+    /** The one line {@code source} draws on a count of different values, read against the examples
+     *  it writes and with no row composed. */
+    private static BorderAssessment countIn(String source) {
+        return countIn(source, HowALineIsRead.THE_RULES_ALONE);
     }
 
-    private static List<JsonNode> pointsAt(JsonNode line, String point) {
-        List<JsonNode> out = new ArrayList<>();
-        line.path("items").forEach(each -> {
-            if (point.equals(each.path("point").asString())) {
-                out.add(each);
+    private static BorderAssessment countIn(String source, HowALineIsRead reading) {
+        Compilation compilation = Compilation.ofSource(source, "Main");
+        compilation.observe(RowObservation.RECORD_ARMS);
+        List<BorderAssessment> counts = ACompiledModel.compiles(compilation).db()
+                .ask(new Adequacy.BoundaryReadings("probe", reading))
+                .value().get("f").made().orElseThrow().stream()
+                .filter(each -> each.shape() == BoundaryTarget.Shape.COUNT_OF_DIFFERENT_VALUES)
+                .toList();
+        assertEquals(1, counts.size(), () -> "one line on the count: " + counts);
+        return counts.getFirst();
+    }
+
+    /** The points at and beside {@code line} an example hits, each by its role and the count it is
+     *  at. */
+    private static List<String> hitIn(BorderAssessment line) {
+        List<String> out = new ArrayList<>();
+        for (BorderAssessment.Point point : line.points()) {
+            if ((point.role() == PointRole.ON || point.role() == PointRole.OFF)
+                    && point.item() instanceof ItemAssessment.Owed owed
+                    && ItemAssessment.Coverage.hit(owed.coverage().made().orElseThrow())) {
+                out.add(point.role() + " " + point.against());
             }
-        });
-        if (out.isEmpty()) {
-            throw new AssertionError("a " + point + " point on " + line);
         }
+        out.sort(null);
         return out;
     }
 }

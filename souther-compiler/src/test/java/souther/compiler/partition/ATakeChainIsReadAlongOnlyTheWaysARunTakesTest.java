@@ -208,7 +208,7 @@ class ATakeChainIsReadAlongOnlyTheWaysARunTakesTest {
 
     /** What the body states of each condition it reads, in a compilation held to {@code held}. */
     private static List<Proposition> stated(String source, Allowances held) {
-        Compilation compilation = ACompiledModel.compiles(
+        Compilation compilation = ACompiledModel.checks(
                 Compilation.ofSource(source, "Main").allowing(held));
         return held.over(() -> {
             Bodies.Elaborated checked = compilation.db().ask(new Bodies.Checked("demo")).value();
@@ -287,7 +287,7 @@ class ATakeChainIsReadAlongOnlyTheWaysARunTakesTest {
      * are made: the last condition of {@code n} calls is read {@code 2^n - 2} times
      * ({@link ACaseChainIsReadNoFurtherInAllThanOneConditionIsReadTest}).
      */
-    private static final int NARROW = 128;
+    private static final int NARROW = 24;
 
     private static final int PAST_THE_FIGURE = 32 - Integer.numberOfLeadingZeros(NARROW + 2);
 

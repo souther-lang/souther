@@ -7,6 +7,7 @@ import souther.compiler.meaning.DecisionSubject;
 import souther.compiler.meaning.Proposition;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,10 @@ class ACaseIsRefutedOnlyWhereNoTruthOfItsOpenPartsMakesItHoldTest {
 
     private static final int QUESTIONS = 6;
     private static final int MANY_QUESTIONS = 40;
+
+    /** Pairs enough that, a quarter of the questions settled, the ways of meeting the rest are
+     *  past the truths tried in some draws and not in others. */
+    private static final int PAIRS = 14;
 
     @Test
     void refutedExactlyWhereEveryTruthOfTheOpenQuestionsMakesItFail() {
@@ -73,7 +78,7 @@ class ACaseIsRefutedOnlyWhereNoTruthOfItsOpenPartsMakesItHoldTest {
         for (int drawn = 0; drawn < 120; drawn++) {
             Map<Proposition, Integer> asked = new IdentityHashMap<>();
             List<Proposition> shared = new ArrayList<>();
-            Proposition stated = drawn % 3 == 0 ? clauses(random, asked)
+            Proposition stated = drawn % 10 == 0 ? clauses(random, asked)
                     : statement(random, 7, MANY_QUESTIONS, asked, shared);
             Boolean[] truths = new Boolean[MANY_QUESTIONS];
             for (int at = 0; at < MANY_QUESTIONS; at++) {
@@ -105,27 +110,49 @@ class ACaseIsRefutedOnlyWhereNoTruthOfItsOpenPartsMakesItHoldTest {
                 () -> some + " past the truths tried, " + refuted(yes, no));
     }
 
-    /** Every one of some alternatives of three questions held, drawn at random: a statement that
-     *  most often holds under no truth, which a search refutes only by trying a great many. */
+    /**
+     * Alternatives of two questions, each question in one of them, and past them all eight
+     * alternatives of three more, one for each way the three come out: a statement that holds
+     * under no truth, which a search refutes only by trying the eight again under every way of
+     * meeting the pairs before them. Which questions, and which way each is held, is drawn.
+     */
     private static Proposition clauses(Random random, Map<Proposition, Integer> asked) {
+        List<Integer> questions = new ArrayList<>();
+        for (int question = 0; question < MANY_QUESTIONS; question++) {
+            questions.add(question);
+        }
+        Collections.shuffle(questions, random);
         List<Proposition> all = new ArrayList<>();
-        for (int each = 0; each < 43 * MANY_QUESTIONS / 10; each++) {
+        for (int pair = 0; pair < PAIRS; pair++) {
+            all.add(anyOf(List.of(
+                    question(questions.get(2 * pair), random.nextBoolean(), asked),
+                    question(questions.get(2 * pair + 1), random.nextBoolean(), asked)), asked));
+        }
+        for (int way = 0; way < 8; way++) {
             List<Proposition> literals = new ArrayList<>();
             for (int at = 0; at < 3; at++) {
-                int question = random.nextInt(MANY_QUESTIONS);
-                boolean holds = random.nextBoolean();
-                Proposition literal = new Proposition.Truth(
-                        new DecisionSubject.AnInput(TermPath.of("q" + question)), holds);
-                asked.put(literal, holds ? question + 1 : -(question + 1));
-                literals.add(literal);
+                literals.add(question(questions.get(2 * PAIRS + at), (way & 1 << at) != 0, asked));
             }
-            Proposition clause = new Proposition.Any(literals);
-            asked.put(clause, 0);
-            all.add(clause);
+            all.add(anyOf(literals, asked));
         }
         Proposition stated = new Proposition.All(all);
         asked.put(stated, 0);
         return stated;
+    }
+
+    private static Proposition question(int question, boolean holds,
+                                        Map<Proposition, Integer> asked) {
+        Proposition literal = new Proposition.Truth(
+                new DecisionSubject.AnInput(TermPath.of("q" + question)), holds);
+        asked.put(literal, holds ? question + 1 : -(question + 1));
+        return literal;
+    }
+
+    private static Proposition anyOf(List<Proposition> alternatives,
+                                     Map<Proposition, Integer> asked) {
+        Proposition any = new Proposition.Any(alternatives);
+        asked.put(any, 0);
+        return any;
     }
 
     /** The search as it was when it walked the statement itself, a table of what each part came

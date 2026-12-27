@@ -200,7 +200,8 @@ class CompilePartialAdequacyTest {
      *
      * <p>A row that does not come back is an example whose evaluation gives no answer (E1923), so
      * a model with work that overruns is refused with it, once for each such row, and a model that
-     * comes back compiles.
+     * comes back compiles. What is composed and tried beside the rows of such a model is stopped
+     * by its steps, of which it is given {@link DoesNotComeBack#POLICY}.
      */
     private static Compilation measured(String key, String source, JvmExampleDeadlines overrun,
                                         Adequacy.Asked asked) {
@@ -208,6 +209,7 @@ class CompilePartialAdequacyTest {
         return SHARED.refusedWith(refused, key + ":" + source, () -> {
             Compilation compilation = Compilation.ofSource(source, "Main");
             if (overrun != null) {
+                compilation.withEvaluationPolicy(DoesNotComeBack.POLICY);
                 compilation.withJvmExampleDeadlines(overrun);
             }
             compilation.measure(asked);

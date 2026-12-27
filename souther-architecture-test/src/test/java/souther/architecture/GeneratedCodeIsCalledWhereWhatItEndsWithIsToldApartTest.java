@@ -18,7 +18,9 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LabelTarget;
 import java.lang.reflect.AccessFlag;
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -327,18 +329,30 @@ class GeneratedCodeIsCalledWhereWhatItEndsWithIsToldApartTest {
      * own.
      */
     private static Set<String> handling(List<Read> methods) {
+        // Followed backwards, from what reaches it itself to whoever calls that.
         Set<String> reaching = new HashSet<>();
-        Predicate<Use> reaches = use -> !use.asACall()
-                && (mayReach(use) || reaching.contains(use.key()));
-        boolean moved = true;
-        while (moved) {
-            moved = false;
-            for (Read method : methods) {
-                if (method.uses().stream().anyMatch(reaches)) {
-                    moved |= reaching.add(method.key());
+        Map<String, List<String>> callers = new HashMap<>();
+        for (Read method : methods) {
+            for (Use use : method.uses()) {
+                if (use.asACall()) {
+                    continue;
+                }
+                callers.computeIfAbsent(use.key(), _ -> new ArrayList<>()).add(method.key());
+                if (mayReach(use)) {
+                    reaching.add(method.key());
                 }
             }
         }
+        Deque<String> next = new ArrayDeque<>(reaching);
+        while (!next.isEmpty()) {
+            for (String caller : callers.getOrDefault(next.poll(), List.of())) {
+                if (reaching.add(caller)) {
+                    next.add(caller);
+                }
+            }
+        }
+        Predicate<Use> reaches = use -> !use.asACall()
+                && (mayReach(use) || reaching.contains(use.key()));
         Set<String> handling = new TreeSet<>();
         for (Read method : methods) {
             if (method.uses().stream().anyMatch(use -> use.handled() && reaches.test(use))) {

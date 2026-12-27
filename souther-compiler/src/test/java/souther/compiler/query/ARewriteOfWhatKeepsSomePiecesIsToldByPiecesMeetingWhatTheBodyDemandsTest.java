@@ -273,6 +273,9 @@ class ARewriteOfWhatKeepsSomePiecesIsToldByPiecesMeetingWhatTheBodyDemandsTest {
      * Where a machine for the strings cannot be made, the rewrite is left undecided and the figure
      * the making was refused at is said, as it is for any other figure a search stops at: no string
      * meeting the rules is not the same news as a string nobody could look for.
+     *
+     * <p>A machine for the pattern has a state for each way the last twenty-one code points were
+     * written, so it is refused as it is begun.
      */
     @Test
     void aMachineThatCannotBeMadeSaysTheFigureItWasRefusedAt() {
@@ -282,7 +285,7 @@ class ARewriteOfWhatKeepsSomePiecesIsToldByPiecesMeetingWhatTheBodyDemandsTest {
                 data TagList = String
                     invariant String.matches("[^;]{1,5};[^;]{1,5}", value)
                 data Tag = String
-                    invariant String.matches("a{30000}", value)
+                    invariant String.matches("[ab]*a[ab]{20}", value)
 
                 behavior tagsOf : (list: TagList) -> List<Tag>
                     constructs Tag

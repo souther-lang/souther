@@ -25,7 +25,8 @@ class ARuleTiesOnlyThePlacesItReadsTest {
 
     /** The word each place is left with by the one comparison in {@code source}, by its name. */
     private static Map<String, String> left(String source) {
-        Compilation compilation = ACompiledModel.measured(source, Adequacy.Asked.fullReport());
+        Compilation compilation = ACompiledModel.measured(source,
+                Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
         String report = AdequacyReport.of(compilation)
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
         Map<String, String> out = new LinkedHashMap<>();

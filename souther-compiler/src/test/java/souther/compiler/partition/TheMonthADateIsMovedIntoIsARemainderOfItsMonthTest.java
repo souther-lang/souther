@@ -103,9 +103,9 @@ class TheMonthADateIsMovedIntoIsARemainderOfItsMonthTest {
      *  date's own day, and neither it nor the year is stopped for being a date moved by months. */
     @Test
     void theYearAndTheDayAreReadInTheCasesTheCalendarTellsApart() {
-        assertEquals(Set.of("Date.day(d) 29"), linesOf("", "Date.day(Date.addMonths(1, d)) >= 29"));
-        assertFalse(notRead("", "Date.day(Date.addMonths(1, d)) >= 29").contains("d"));
-        assertFalse(human("", "Date.year(Date.addMonths(1, d)) >= 2027")
+        assertEquals(Set.of("Date.day(d) 29"), linesOf("", "Date.day(Date.addMonths(12, d)) >= 29"));
+        assertFalse(notRead("", "Date.day(Date.addMonths(12, d)) >= 29").contains("d"));
+        assertFalse(human("", "Date.year(Date.addMonths(-1, d)) >= 2027")
                 .contains("a date moved by months"));
     }
 
@@ -138,7 +138,7 @@ class TheMonthADateIsMovedIntoIsARemainderOfItsMonthTest {
                     each[1] + "\n" + human);
             assertFalse(human.contains("states no form of"), each[1] + "\n" + human);
             assertEquals(Set.of(at(MODEL.formatted(each[0], each[1]), each[2])),
-                    sentTo(json(each[0], each[1])), each[1]);
+                    sentTo(json(measured(each[0], each[1]))), each[1]);
         }
     }
 
@@ -158,7 +158,7 @@ class TheMonthADateIsMovedIntoIsARemainderOfItsMonthTest {
 
     /** Each line {@code f} draws, as what it is drawn on and where. */
     private static Set<String> linesOf(String before, String comparison) {
-        List<BorderAssessment> lines = Adequacy.readingsOf(measured(before, comparison).db(),
+        List<BorderAssessment> lines = Adequacy.readingsOf(read(before, comparison).db(),
                 "demo").get("f");
         Set<String> out = new TreeSet<>();
         if (lines != null) {
@@ -169,7 +169,7 @@ class TheMonthADateIsMovedIntoIsARemainderOfItsMonthTest {
 
     /** The positions {@code f} leaves unread. */
     private static Set<String> notRead(String before, String comparison) {
-        Compilation compilation = measured(before, comparison);
+        Compilation compilation = read(before, comparison);
         PartitionEvidence evidence = compilation.db().ask(new Adequacy.Coverage("demo")).value()
                 .get("f");
         Set<String> out = new TreeSet<>();
@@ -180,7 +180,7 @@ class TheMonthADateIsMovedIntoIsARemainderOfItsMonthTest {
     /** The rows every run stops at, as {@code operation where form least..greatest}, read from
      *  the finding of the rule whichever of a stop shown or one not resolved it is. */
     private static List<String> everyRunStops(String before, String comparison) {
-        JsonNode findings = JsonMapper.builder().build().readTree(json(before, comparison))
+        JsonNode findings = JsonMapper.builder().build().readTree(json(read(before, comparison)))
                 .get("modules").get(0).get("behaviors").get(0).get("findings");
         List<String> out = new ArrayList<>();
         for (JsonNode each : findings) {
@@ -233,8 +233,7 @@ class TheMonthADateIsMovedIntoIsARemainderOfItsMonthTest {
                 .humanInEnglish(SourceRendering.namedByIdentity(compilation.texts()));
     }
 
-    private static String json(String before, String comparison) {
-        Compilation compilation = measured(before, comparison);
+    private static String json(Compilation compilation) {
         return AdequacyReport.of(compilation)
                 .json(SourceRendering.namedByIdentity(compilation.texts()));
     }
@@ -245,11 +244,22 @@ class TheMonthADateIsMovedIntoIsARemainderOfItsMonthTest {
         MEASURED.clear();
     }
 
+    /** The model measured in full: its rows looked for, and what a move was stopped for said. */
     private static Compilation measured(String before, String comparison) {
-        return ACompiledModel.compiles(MEASURED.computeIfAbsent(MODEL.formatted(before, comparison),
-                source -> {
-                    Compilation compilation = Compilation.ofSource(source, "Main");
-                    compilation.measure(Adequacy.Asked.fullReport());
+        return asked(before, comparison, Adequacy.Asked.fullReport());
+    }
+
+    /** The model read for its lines and for where a run stops, with no row looked for. */
+    private static Compilation read(String before, String comparison) {
+        return asked(before, comparison, Adequacy.Asked.reportOnly(Adequacy.Level.OFF));
+    }
+
+    private static Compilation asked(String before, String comparison, Adequacy.Asked asked) {
+        return ACompiledModel.compiles(MEASURED.computeIfAbsent(
+                asked.level() + MODEL.formatted(before, comparison), key -> {
+                    Compilation compilation = Compilation.ofSource(
+                            MODEL.formatted(before, comparison), "Main");
+                    compilation.measure(asked);
                     return compilation;
                 }));
     }

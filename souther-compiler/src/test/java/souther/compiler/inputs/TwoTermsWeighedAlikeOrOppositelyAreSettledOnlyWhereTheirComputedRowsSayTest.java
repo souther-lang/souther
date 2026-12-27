@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -38,9 +39,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TwoTermsWeighedAlikeOrOppositelyAreSettledOnlyWhereTheirComputedRowsSayTest {
 
-    private static final long GREATEST = 4;
+    private static final long GREATEST = 2;
 
-    private static final long LEAST = -5;
+    private static final long LEAST = -3;
 
     private static NumericDomain.Bounds run(Long low, Long high) {
         return new NumericDomain.Bounds(low == null ? null : Endpoint.inclusive(Count.of(low)),
@@ -54,13 +55,16 @@ class TwoTermsWeighedAlikeOrOppositelyAreSettledOnlyWhereTheirComputedRowsSayTes
     private static final long[][] WEIGHTS = {{1, -1}, {-1, 1}, {1, 1}, {-1, -1}};
 
     private static final NumericDomain.Bounds[] HELD = {
-        TYPE, run(0L, 4L), run(-2L, 2L), run(-5L, 0L)};
+        TYPE, run(0L, GREATEST), run(-1L, 1L), run(LEAST, 0L)};
 
-    private static final NumericDomain.Bounds[] REACHED = {OPEN, run(0L, 4L), run(-2L, 2L)};
+    private static final NumericDomain.Bounds[] REACHED = {
+        OPEN, run(0L, GREATEST), run(-1L, 1L)};
 
     private static final Rel[] RELATIONS = {Rel.GE, Rel.GT, Rel.LE, Rel.LT, Rel.EQ, Rel.NE};
 
-    private static final long[] CONSTANTS = {-6, -4, -3, -1, 0, 1, 3, 4};
+    /** Nought, a number inside the ends either side of it, the greatest and as far below, and one
+     *  below the least. */
+    private static final long[] CONSTANTS = {-4, -2, -1, 0, 1, 2};
 
     private static Term<String> term(String place, long weight, NumericDomain.Bounds holds,
                                      NumericDomain.Bounds realizes) {
@@ -210,8 +214,9 @@ class TwoTermsWeighedAlikeOrOppositelyAreSettledOnlyWhereTheirComputedRowsSayTes
                               long constant, Rel relation, NumericDomain.Bounds reached,
                               List<OnTheDifference> held) {
         NumericDomain.Bounds mine = terms.get(at).holds();
-        String where = leaves + " for weights " + weights[0] + "," + weights[1] + " held "
-                + terms.get(0).holds() + " " + terms.get(1).holds() + " reaching " + reached
+        // Written out only where something is wrong.
+        Supplier<String> where = () -> leaves + " for weights " + weights[0] + "," + weights[1]
+                + " held " + terms.get(0).holds() + " " + terms.get(1).holds() + " reaching " + reached
                 + " at " + at + " " + constant + " " + relation + " " + held;
         for (long each = LEAST; each <= GREATEST; each++) {
             long value = each;
@@ -221,7 +226,7 @@ class TwoTermsWeighedAlikeOrOppositelyAreSettledOnlyWhereTheirComputedRowsSayTes
             boolean[] sides = sidesOf(weights, at, value, constant, relation, reached, held);
             switch (leaves) {
                 case Leaves.Undivided _ -> assertTrue(sides[0] && sides[1],
-                        "left either way at " + value + ": " + where);
+                        () -> "left either way at " + value + ": " + where.get());
                 case Leaves.Settled settled -> {
                     SettledRun inside = settled.runs().stream()
                             .filter(run -> within(run, value)).findFirst().orElse(null);
@@ -230,11 +235,12 @@ class TwoTermsWeighedAlikeOrOppositelyAreSettledOnlyWhereTheirComputedRowsSayTes
                                 && value >= settled.least().at().floor().orNull().longValue()
                                 && value <= settled.greatest().at().floor().orNull().longValue()) {
                             assertTrue(sides[0] && sides[1],
-                                    "left either way at " + value + ": " + where);
+                                    () -> "left either way at " + value + ": " + where.get());
                         }
                     } else {
                         assertFalse(sides[inside.holds() ? 1 : 0],
-                                "settled " + inside.holds() + " at " + value + ": " + where);
+                                () -> "settled " + inside.holds() + " at " + value + ": "
+                                        + where.get());
                     }
                 }
             }

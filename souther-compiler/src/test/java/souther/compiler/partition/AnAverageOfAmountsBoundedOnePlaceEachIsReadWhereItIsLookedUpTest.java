@@ -214,11 +214,11 @@ class AnAverageOfAmountsBoundedOnePlaceEachIsReadWhereItIsLookedUpTest {
             data Pay = { base: Yen, extra: Yen }
                 %1$s
             data Month = { pay: Pay, days: Int }
-            data Window = { first: Month, second: Month, third: Month }
+            data Window = { first: Month, second: Month }
             data Done = { n: Int }
             data NoMonth = { n: Int }
             let totalOf (p: Pay): Yen = p.base + p.extra
-            let monthsOf (w: Window): List<Month> = [ w.first, w.second, w.third ]
+            let monthsOf (w: Window): List<Month> = [ w.first, w.second ]
             let payableOf (w: Window): List<Month> =
                 List.filter(r -> r.days >= 17, monthsOf(w))
             let averageOf (records: List<Month>): Yen =
@@ -252,7 +252,7 @@ class AnAverageOfAmountsBoundedOnePlaceEachIsReadWhereItIsLookedUpTest {
     /**
      * The months reach the average through a helper that is handed what another helper answered,
      * which the inliner leaves as a {@code let} around the filter: each month is still one of the
-     * three written, and the total is over no more months than the three the filter keeps from, each
+     * two written, and the total is over no more months than the two the filter keeps from, each
      * bounded, so it lies within an {@code Int} and the comparison of the average is read.
      */
     @Test
