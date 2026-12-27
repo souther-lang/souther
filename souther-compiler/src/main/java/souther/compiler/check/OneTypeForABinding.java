@@ -51,6 +51,9 @@ final class OneTypeForABinding {
     private int readings;
     private boolean anyLambda;
     private boolean goingOn;
+    /** Whether a function came to take more in this reading, or in the refused one it goes on
+     *  from. */
+    private boolean learned;
 
     OneTypeForABinding(DeclarationKinds kinds, SumCases sums) {
         this.kinds = kinds;
@@ -96,6 +99,7 @@ final class OneTypeForABinding {
         named.clear();
         standing.clear();
         anyLambda = false;
+        learned = goingOn && learned;
         this.goingOn = goingOn;
     }
 
@@ -134,6 +138,7 @@ final class OneTypeForABinding {
         if (known(given) && TypeOps.assignable(took, given, kinds, sums)
                 && !endless(took, given)) {
             takes.set(position, given);
+            learned = true;
         }
         return given;
     }
@@ -223,13 +228,15 @@ final class OneTypeForABinding {
 
     /**
      * Whether the body is to be read again, a function having come to take more after it was read
-     * somewhere at less. Only where none has are the uses what they are, and one that what the
-     * function takes does not cover is refused: before that it may itself have been given what a
-     * function read at too little answered.
+     * somewhere at less. Where the body was refused, a function having come to take more at all is
+     * enough: what was refused was read as nothing, so no use says it was read at less. Only where
+     * none has are the uses what they are, and one that what the function takes does not cover is
+     * refused: before that it may itself have been given what a function read at too little
+     * answered.
      */
     boolean toReadAgain(Hir.Expr body) {
         readings++;
-        if (anyReadAtLess()) {
+        if (goingOn ? learned : uses.values().stream().anyMatch(this::readAtLess)) {
             return true;
         }
         for (Use use : uses.values()) {
@@ -262,11 +269,7 @@ final class OneTypeForABinding {
                 .findFirst().orElse(null);
     }
 
-    /** Whether a function came to take more after this reading read it somewhere at less. */
-    boolean anyReadAtLess() {
-        return uses.values().stream().anyMatch(this::readAtLess);
-    }
-
+    /** Whether a function came to take more after this reading read it at {@code use}. */
     private boolean readAtLess(Use use) {
         List<Type> takes = settled.getOrDefault(use.function(), List.of());
         return use.read() && IntStream.range(0, Math.min(takes.size(), use.given().size()))

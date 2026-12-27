@@ -33,19 +33,19 @@ class ABodyIsReadAgainOnlyWhereAFunctionWasReadAtLessTest {
         assertEquals(MORE, use(1, MORE));
         assertEquals(MORE, use(2, LESS));
 
-        assertFalse(functions.anyReadAtLess());
+        assertFalse(functions.toReadAgain(null));
     }
 
     @Test
     void aUseBeforeTheWidestIsReadAgain() {
         assertEquals(LESS, use(1, LESS));
         assertEquals(MORE, use(2, MORE));
-        assertTrue(functions.anyReadAtLess());
+        assertTrue(functions.toReadAgain(null));
 
         functions.read(false);
         assertEquals(MORE, use(1, LESS));
         assertEquals(MORE, use(2, MORE));
-        assertFalse(functions.anyReadAtLess());
+        assertFalse(functions.toReadAgain(null));
     }
 
     /** Each function is given what the one after it answers, which is what that one takes. */
@@ -62,7 +62,7 @@ class ABodyIsReadAgainOnlyWhereAFunctionWasReadAtLessTest {
                         : use(chain.get(i - 1), links + i, LESS));
             }
             readings++;
-        } while (functions.anyReadAtLess());
+        } while (functions.toReadAgain(null));
 
         assertEquals(links, readings);
     }

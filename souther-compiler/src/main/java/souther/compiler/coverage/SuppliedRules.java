@@ -7,6 +7,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Which rule each expansion was handed, by the parameter it was handed to.
@@ -30,6 +31,9 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
         byExpansion = Map.copyOf(byExpansion);
     }
 
+    /** What one copy was handed, by what it is a copy of. */
+    public sealed interface Handed {}
+
     /**
      * What one copy of a declaration was handed.
      *
@@ -39,18 +43,30 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
      * finds whichever copy spells one that way, which is the innermost one as often as the right
      * one.
      */
-    public record Handed(souther.compiler.types.ReachName.Declaration declaration,
-                         Map<String, RuleIdentity> rules) {
+    public record ToADeclaration(souther.compiler.types.ReachName.Declaration declaration,
+                                 Map<String, RuleIdentity> rules) implements Handed {
 
-        public Handed {
+        public ToADeclaration {
             rules = Map.copyOf(rules);
+        }
+    }
+
+    /**
+     * That a copy is one of {@code lambda}, and which of its parameters it {@code binds}: the copy
+     * opens with a binding of each, whose type says what arrived there. A function handed to any
+     * other stands in the copy where the parameter was read.
+     */
+    public record ToALambda(RuleOrigin lambda, Set<String> binds) implements Handed {
+
+        public ToALambda {
+            binds = Set.copyOf(binds);
         }
     }
 
     /** What {@code expansion} was handed at {@code parameter}, or null where it was handed none. */
     public RuleIdentity at(BindingOwner expansion, String parameter) {
-        Handed handed = byExpansion.get(expansion);
-        return handed == null ? null : handed.rules().get(parameter);
+        return byExpansion.get(expansion) instanceof ToADeclaration handed
+                ? handed.rules().get(parameter) : null;
     }
 
     /** Which declaration {@code expansion} is a copy of, or null where nothing here says.
@@ -58,25 +74,38 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
      *  {@link DecisionSource.Supplied#declaration} is, so the two are compared as identities and
      *  not as two spellings that happen to agree. */
     public souther.compiler.types.ReachName.Declaration declarationOf(BindingOwner expansion) {
-        Handed handed = byExpansion.get(expansion);
-        return handed == null ? null : handed.declaration();
+        return byExpansion.get(expansion) instanceof ToADeclaration handed
+                ? handed.declaration() : null;
+    }
+
+    /** What {@code expansion} says where it is a copy of {@code lambda}, or null where it is a copy
+     *  of anything else. */
+    public ToALambda copyOf(RuleOrigin lambda, BindingOwner expansion) {
+        return (byExpansion.get(expansion) instanceof ToALambda copy
+                && copy.lambda().equals(lambda)) ? copy : null;
     }
 
     /** What is being built while a body is read. */
     public static final class Builder {
 
-        private final Map<BindingOwner, souther.compiler.types.ReachName.Declaration> of =
-                new LinkedHashMap<>();
-        private final Map<BindingOwner, Map<String, RuleIdentity>> byExpansion =
-                new LinkedHashMap<>();
+        private final Map<BindingOwner, Handed> byExpansion = new LinkedHashMap<>();
 
         /** Says that {@code expansion} is a copy of {@code declaration} and was handed {@code rule}
          *  at {@code parameter}. */
         public void handed(BindingOwner expansion, souther.compiler.types.ReachName.Declaration declaration,
                            String parameter, RuleIdentity rule) {
-            of.putIfAbsent(expansion, declaration);
-            byExpansion.computeIfAbsent(expansion, _ -> new LinkedHashMap<>())
-                    .putIfAbsent(parameter, rule);
+            Map<String, RuleIdentity> rules = new LinkedHashMap<>();
+            rules.put(parameter, rule);
+            if (byExpansion.get(expansion) instanceof ToADeclaration already) {
+                rules.putAll(already.rules());
+            }
+            byExpansion.put(expansion, new ToADeclaration(declaration, rules));
+        }
+
+        /** Says that {@code expansion} is a copy of {@code lambda} that {@code binds} those of its
+         *  parameters. */
+        public void copies(BindingOwner expansion, RuleOrigin lambda, Set<String> binds) {
+            byExpansion.put(expansion, new ToALambda(lambda, binds));
         }
 
         /**
@@ -89,19 +118,14 @@ public record SuppliedRules(Map<BindingOwner, Handed> byExpansion) {
          * for the owner it now stands in.
          */
         public void moved(BindingOwner from, BindingOwner to) {
-            Map<String, RuleIdentity> rules = byExpansion.get(from);
-            if (rules != null) {
-                rules.forEach((parameter, rule) -> handed(to, of.get(from), parameter, rule));
+            Handed handed = byExpansion.get(from);
+            if (handed != null) {
+                byExpansion.putIfAbsent(to, handed);
             }
         }
 
         public SuppliedRules built() {
-            if (byExpansion.isEmpty()) {
-                return NONE;
-            }
-            Map<BindingOwner, Handed> out = new LinkedHashMap<>();
-            byExpansion.forEach((owner, rules) -> out.put(owner, new Handed(of.get(owner), rules)));
-            return new SuppliedRules(out);
+            return byExpansion.isEmpty() ? NONE : new SuppliedRules(byExpansion);
         }
     }
 

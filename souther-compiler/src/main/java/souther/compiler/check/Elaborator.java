@@ -74,7 +74,8 @@ public final class Elaborator {
      * {@code body}, the whole of a definition or a clause, typed, with each function it binds of one
      * type ({@link OneTypeForABinding}): read again for as long as a reading finds a function used
      * at more than it was read at. One refused is read on past everything it is refused for, since a
-     * use after that may say more.
+     * use after that may say more, and is refused only where that said nothing new: what could not
+     * be read may be readable by what was learned beside it.
      */
     static Core elaborateWhole(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
         OneTypeForABinding functions = new OneTypeForABinding(ctx.kinds(), ctx.sums());
@@ -85,9 +86,7 @@ public final class Elaborator {
             try {
                 typed = elaborate(body, env, settling, expected);
             } catch (CompileException refused) {
-                boolean readAtLess = functions.anyReadAtLess();
-                if (!functions.anyLambda()
-                        || !(usedAtMore(body, env, settling, expected) || readAtLess)) {
+                if (!functions.anyLambda() || !learnsGoingOn(body, env, settling, expected)) {
                     throw ofNoKnownType(functions, refused);
                 }
                 continue;
@@ -124,9 +123,9 @@ public final class Elaborator {
                         .build());
     }
 
-    /** Whether reading {@code body} on past what it is refused for finds a function used at more
-     *  than it was read at. */
-    private static boolean usedAtMore(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
+    /** Whether the reading {@code body} was refused in, or reading it on past that, learned more of
+     *  what a function takes. */
+    private static boolean learnsGoingOn(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
         ctx.functions().read(true);
         try {
             elaborate(body, env, ctx, expected);
@@ -1168,8 +1167,8 @@ public final class Elaborator {
         ValueName.Local function = declares != null || ctx.functions() == null
                 ? null : OneTypeForABinding.appliedBy(ex);
         // What it is given at each place the call writes, whatever order they are read in.
-        List<Type> gives = function == null ? null : new ArrayList<>(ctx.functions()
-                .takes(function.id(), ex.bound().size() + ex.given().size()));
+        List<Type> gives = function == null ? null
+                : new ArrayList<>(ctx.functions().takes(function.id(), argumentsWritten(ex)));
         for (int i : lambdasLast(ex.bound())) {
             Hir.Bound b = ex.bound().get(i);
             Type position = null;
@@ -1235,6 +1234,19 @@ public final class Elaborator {
         }
         givenFunctions(ex, decided, env, ctx);
         return new Applied(decided, arguments, inner);
+    }
+
+    /** How many arguments the call {@code ex} is of writes. Read off their places: a lambda the copy
+     *  still names is among those given and those bound. */
+    private static int argumentsWritten(Hir.Expansion ex) {
+        int written = 0;
+        for (Hir.Bound each : ex.bound()) {
+            written = Math.max(written, each.argument() + 1);
+        }
+        for (Hir.Given each : ex.given()) {
+            written = Math.max(written, each.argument() + 1);
+        }
+        return written;
     }
 
     /** In the order they are written, save that one answering a lambda comes after the rest: it is

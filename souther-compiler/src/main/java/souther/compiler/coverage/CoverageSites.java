@@ -21,8 +21,10 @@ import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 import souther.compiler.types.WrittenOwner;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -91,8 +93,7 @@ public final class CoverageSites {
                                        DecisionSources decisions, SuppliedRules supplied) {
         DecisionSource source = decisions.at(fork);
         if (!(source instanceof DecisionSource.Supplied by)) {
-            return source instanceof DecisionSource.HandedToALambda
-                    ? DecidedBy.NOT_SAID : DecidedBy.THE_DECLARATION;
+            return DecidedBy.THE_DECLARATION;
         }
         // The rules this copy was handed, asked of the copy it is and of the parameters the
         // declaration named. Both are answers somebody else already had: which copy this is, the
@@ -1565,6 +1566,11 @@ public final class CoverageSites {
          *  ({@link #closed}). */
         private final Map<BindingId, Core> boundTo = new HashMap<>();
 
+        /** The type each copy the walk went into binds a name at, by the copy and the name. */
+        private final Map<BindingOwner, Map<String, Type>> boundByACopy = new HashMap<>();
+        /** The function values the walk stands in, innermost first. */
+        private final Deque<Core.Block> functionValues = new ArrayDeque<>();
+
         /** Every name the body being walked binds somewhere inside it, which a parameter of the body
          *  is not. */
         private final Set<BindingId> boundInTheBody = new HashSet<>();
@@ -1589,6 +1595,46 @@ public final class CoverageSites {
             this.decisions = decisions;
             this.supplied = supplied;
             this.theWalk = theWalk;
+        }
+
+        /**
+         * Which rule the fork {@code fork}, standing in the copies {@code within}, decides by. Not
+         * said where a parameter of a lambda it rests on is not known to have been handed no
+         * function: another application of that lambda may have handed it another.
+         */
+        private DecidedBy decidedAt(SourceConstructOrigin fork, List<BindingOwner> within) {
+            return decisions.at(fork).lambdas().stream().allMatch(each -> isData(each, within))
+                    ? CoverageSites.decidedAt(fork, within, decisions, supplied)
+                    : DecidedBy.NOT_SAID;
+        }
+
+        /**
+         * Whether what arrived at {@code parameter} is known to hold no function. Read off the type
+         * it was bound at: by the copy of its lambda the fork stands in, or by the function value
+         * the lambda stands as, where it was applied by nothing the body shows. Every function value
+         * round the fork taking one of that name is asked, since they do not say which lambda each
+         * is.
+         */
+        private boolean isData(DecisionSource.LambdaParameter parameter,
+                               List<BindingOwner> within) {
+            for (BindingOwner owner : within) {
+                SuppliedRules.ToALambda copy = supplied.copyOf(parameter.lambda(), owner);
+                if (copy != null) {
+                    Type type = copy.binds().contains(parameter.name())
+                            ? boundByACopy.getOrDefault(owner, Map.of()).get(parameter.name())
+                            : null;
+                    return type != null && !Type.holdsAFunction(type);
+                }
+            }
+            List<Type> types = new ArrayList<>();
+            for (Core.Block each : functionValues) {
+                for (int i = 0; i < each.params().size(); i++) {
+                    if (each.params().get(i).name().equals(parameter.name())) {
+                        types.add(each.paramTypes().get(i));
+                    }
+                }
+            }
+            return !types.isEmpty() && types.stream().noneMatch(Type::holdsAFunction);
         }
 
         /** A number for every walk met, in the order they were met, after every other place. */
@@ -2628,6 +2674,9 @@ public final class CoverageSites {
                         handed.add(li.binder().binding());
                     }
                     boundTo.put(li.binder().binding(), li.value());
+                    // The first of a name is what the copy opens with; any after it is the body's.
+                    boundByACopy.computeIfAbsent(li.binder().binding().owner(),
+                            _ -> new HashMap<>()).putIfAbsent(li.binder().name(), li.bindType());
                     walk(structural.take(new CoreStructure.Edge.LetBody(), li.body()), inside);
                 }
                 // A function value, and its arms are arms: what is written here runs when whatever
@@ -2640,7 +2689,9 @@ public final class CoverageSites {
                 case Core.Block b -> {
                     boolean outside = repeating;
                     repeating = true;
+                    functionValues.push(b);
                     walk(structural.take(new CoreStructure.Edge.BlockBody(), b.body()), inside);
+                    functionValues.pop();
                     repeating = outside;
                 }
                 case Core.ListLit lit -> {
@@ -2678,7 +2729,7 @@ public final class CoverageSites {
                     // calls of one library combinator are one fork inlined twice and are not one
                     // thing to cover, and what tells them apart is the rule each was handed.
                     DecidedBy decided =
-                            decidedAt(iff.origin(), iff.expansion(), decisions, supplied);
+                            decidedAt(iff.origin(), iff.expansion());
                     DraftArm then =
                             armOf(HELD, iff, iff.occurrence(), 0, iff.then(), inside, decided);
                     walk(structural.take(new CoreStructure.Edge.IfThen(), iff.then()), inside);
@@ -2702,7 +2753,7 @@ public final class CoverageSites {
                     // A subject the caller's rule answered is a decision the caller made, and its
                     // arms are one obligation per rule handed in.
                     DecidedBy decided =
-                            decidedAt(m.origin(), m.expansion(), decisions, supplied);
+                            decidedAt(m.origin(), m.expansion());
                     DraftArm[] arms = new DraftArm[m.cases().size()];
                     for (int i = 0; i < m.cases().size(); i++) {
                         Core.Case arm = m.cases().get(i);
@@ -2739,7 +2790,7 @@ public final class CoverageSites {
                     built.requireExhausted();
                     // And what an attempted construction decides by is the value it is given.
                     DecidedBy decided =
-                            decidedAt(ic.origin(), ic.expansion(), decisions, supplied);
+                            decidedAt(ic.origin(), ic.expansion());
                     DraftArm[] arms = new DraftArm[1 + ic.els().size()];
                     arms[0] = armOf(BUILT, ic, ic.occurrence(), 0, ic.then(), inside, decided);
                     walk(structural.take(new CoreStructure.Edge.ConstructedThen(), ic.then()),

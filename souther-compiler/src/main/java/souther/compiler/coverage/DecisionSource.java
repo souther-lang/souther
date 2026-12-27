@@ -1,5 +1,7 @@
 package souther.compiler.coverage;
 
+import souther.compiler.types.RuleOrigin;
+
 import java.util.Set;
 
 /**
@@ -10,17 +12,35 @@ import java.util.Set;
  * into, and a fork deciding by a rule the caller handed in is one per rule handed in.
  *
  * <p>A declaration's fork either rests on one or more of the rules it was handed or it does not, and
- * both are things this reading establishes. A lambda in its body may be handed a rule too, and what
- * hands it over is no declaration's to say ({@link HandedToALambda}). Rests on, and not applies: a
- * fork can test what another helper answered out of a rule without applying the rule itself, and a
- * reading that asked the narrower question called that fork the declaration's own. Whether an
- * occurrence of a supplied fork could be told which rule it was handed is the other half of the
- * question and is answered where the occurrence is ({@link DecidedBy}).
+ * both are things this reading establishes. It may rest on a parameter of a lambda in the body too,
+ * and what one of those is handed is no declaration's to say: which they are is said here
+ * ({@link #lambdas}), and whether what arrived there is a rule is asked where its type is.
+ *
+ * <p>Rests on, and not applies: a fork can test what another helper answered out of a rule without
+ * applying the rule itself, and a reading that asked the narrower question called that fork the
+ * declaration's own. Whether an occurrence of a supplied fork could be told which rule it was
+ * handed is the other half of the question and is answered where the occurrence is
+ * ({@link DecidedBy}).
  */
 public sealed interface DecisionSource {
 
-    /** The declaration decides. Its arguments are what its rule reads and not the rule. */
-    record Own() implements DecisionSource {}
+    /**
+     * The parameters of lambdas the fork stands in that it rests on. Whoever applies such a lambda
+     * decides wherever one of them carries a function, and each application may hand it another.
+     */
+    Set<LambdaParameter> lambdas();
+
+    /** The parameter {@code name} of the lambda {@code lambda} is. */
+    record LambdaParameter(RuleOrigin lambda, String name) {}
+
+    /** No parameter of the declaration decides: what it is given is what its rule reads and not the
+     *  rule. */
+    record Own(Set<LambdaParameter> lambdas) implements DecisionSource {
+
+        public Own {
+            lambdas = Set.copyOf(lambdas);
+        }
+    }
 
     /**
      * The caller decides, through the function parameters named {@code parameters}.
@@ -55,10 +75,12 @@ public sealed interface DecisionSource {
      */
     record Supplied(souther.compiler.types.ReachName.Declaration declaration,
                     java.util.List<String> parameters,
-                    boolean byTheirVerdict) implements DecisionSource {
+                    boolean byTheirVerdict,
+                    Set<LambdaParameter> lambdas) implements DecisionSource {
 
         public Supplied {
             parameters = java.util.List.copyOf(parameters);
+            lambdas = Set.copyOf(lambdas);
             if (parameters.size() != Set.copyOf(parameters).size()) {
                 throw new IllegalArgumentException(
                         "a parameter is named once: " + parameters);
@@ -74,13 +96,6 @@ public sealed interface DecisionSource {
         }
     }
 
-    /** Whoever applies a lambda the body holds decides, by a rule handed to one of its parameters.
-     *  Each application may hand it another, and nothing records which one did. */
-    record HandedToALambda() implements DecisionSource {}
-
-    /** The one {@link Own}, which carries nothing to tell instances apart. */
-    DecisionSource OWN = new Own();
-
-    /** The one {@link HandedToALambda}. */
-    DecisionSource HANDED_TO_A_LAMBDA = new HandedToALambda();
+    /** An {@link Own} resting on no lambda's parameter. */
+    DecisionSource OWN = new Own(Set.of());
 }

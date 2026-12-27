@@ -187,6 +187,15 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         // What another use gives is not what a declaration says: this one may say more.
         rows.put("{ let h = (f, x) -> f(x); h(ofSum, A) + h(onlyA, A) }", List.of());
         rows.put("{ let h = (f, x) -> f(x); h(x -> x, n) + h(inc, n) }", List.of());
+        // One branch says what the other takes, whichever use is written first and with no other.
+        String chosen = "{ let h = (f, x) -> f(x); let k: ((Int) -> Int, Int) -> Int = h; ";
+        String lambda = "h(if n > 0 then inc else x -> x, n)";
+        rows.put(chosen + lambda + " }", List.of());
+        rows.put(chosen + lambda + " + h(inc, n) }", List.of());
+        rows.put(chosen + "h(inc, n) + " + lambda + " }", List.of());
+        rows.put(chosen + "h(if n > 0 then inc else x -> \"s\", n) + h(inc, n) }",
+                List.of("E1807"));
+        rows.put(chosen + "k(if n > 0 then inc else inc, n) + k(inc, n) }", List.of());
 
         assertEquals(rows, said(rows, "", ""));
     }

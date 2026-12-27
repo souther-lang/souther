@@ -31,6 +31,7 @@ import souther.compiler.types.ParameterSlot;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.ReferenceOrigin;
 import souther.compiler.types.RegionSlot;
+import souther.compiler.types.RuleOrigin;
 import souther.compiler.types.SourceConstructOrigin;
 import souther.compiler.types.SourceReferenceOrigin;
 import souther.compiler.types.Type;
@@ -52,6 +53,7 @@ import java.util.SequencedSet;
 import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Expands calls to helper {@code fn}s inline (spec §blocks: a named helper is the same as an inline block).
@@ -373,9 +375,10 @@ public final class HelperInliner {
      * so it is the first binding's under every name, and every application of it is of that binding.
      *
      * <p>{@code named} is the function a name reaches, where the binding was given a name.
+     * {@code rule} is the block the source wrote it as.
      */
     private record ScopedLambda(Hir.FnDef fn, LambdaOrigin origin, ValueName.Local binding,
-                                Hir.NamedFunction named) {}
+                                Hir.NamedFunction named, RuleOrigin rule) {}
 
     /** Where a lambda given to a function parameter was written: what it was handed to, and the
      * lambda's own position. Asked by the
@@ -1781,7 +1784,8 @@ public final class HelperInliner {
                     writing.scopedLambdas().put(alias, new ScopedLambda(aliased,
                             under == null ? null : under.origin(),
                             under == null ? localOf(li.binder()) : under.binding(),
-                            under == null ? namedFunction((Hir.Var) value) : under.named()));
+                            under == null ? namedFunction((Hir.Var) value) : under.named(),
+                            under == null ? RuleOrigin.unwritten() : under.rule()));
                     ExpansionSite.Supplied.Handover crossed =
                             first == null ? null : writing.suppliedFrom().get(first);
                     if (crossed != null) {
@@ -1816,7 +1820,7 @@ public final class HelperInliner {
                 if (!li.annotated() || describes(declares, lambda.params().size())) {
                     writing.scopedLambdas().put(bound, new ScopedLambda(declaredAs(declares,
                             li.name(), lambda.params(), lambda.body(), li.pos()), null,
-                            localOf(li.binder()), lambda.named()));
+                            localOf(li.binder()), lambda.named(), lambda.rule()));
                 }
                 // Read off what the author bound, not off what it became: a name reaching a place
                 // that wants a function is wrapped in a block written at that place, and two names
@@ -1990,6 +1994,10 @@ public final class HelperInliner {
         Arguments arguments =
                 bindArguments(rawCall, call, helper, args, applied, ours, mine, reaches(callee),
                         crossingInto);
+        if (held != null && held.rule().isWritten()) {
+            supplied.copies(mine, held.rule(), arguments.bound().stream()
+                    .map(each -> each.binder().name()).collect(Collectors.toSet()));
+        }
         // A body this compile cannot show is copied with the call site stamped over it, so a report
         // from inside it points at the user's call rather than at a line nobody holds — and the
         // stamp says that is what it is doing, so nothing downstream reads the call as the place the
@@ -2452,7 +2460,8 @@ public final class HelperInliner {
                                         held.writtenBody(), held.pos()),
                                 new LambdaOrigin(handover, arg.pos()),
                                 writing.lambda(lambda).binding(),
-                                writing.lambda(lambda).named());
+                                writing.lambda(lambda).named(),
+                                writing.lambda(lambda).rule());
                         declaredHere.put(lambda, under);
                     }
                 } else if (arg instanceof Hir.Block lambda) {
@@ -2472,7 +2481,7 @@ public final class HelperInliner {
                             declaredAs(declares, f.name(), lambda.params(), lambda.body(),
                                     lambda.pos()),
                             new LambdaOrigin(handover, lambda.pos()), localOf(f),
-                            lambda.named()));
+                            lambda.named(), lambda.rule()));
                     lambdas.add(f.id());
                     given.add(handed);
                     // A block written at this call was written by whoever wrote the call, so what it
