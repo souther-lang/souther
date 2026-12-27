@@ -262,6 +262,20 @@ class CompileTypeVariableTest {
         }
     }
 
+    /** A choice of functions inside another is held as one standing alone is, though the outer one
+     *  is read before what it takes is known. */
+    @Test
+    void aFunctionChosenInsideAnotherIsHeldToo() {
+        String nested = """
+                let use (c: Bool) = firstOf((if c then
+                    (x -> takesS(firstOf((if c then %s else takesS), makesS)))
+                    else takesS), makesS)
+                """;
+        assertDoesNotThrow(() -> compileCore(SEVERAL + nested.formatted("takesS")));
+        assertThrows(CompileException.class,
+                () -> compileCore(SEVERAL + nested.formatted("takesA")));
+    }
+
     /** A call left standing takes what its functions answer together as an expanded one does, and
      *  names no sum none of them does. */
     @Test

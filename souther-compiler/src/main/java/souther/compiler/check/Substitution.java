@@ -193,9 +193,13 @@ final class Substitution {
             ((stands || open(at)) ? after : weighed).add(
                     new OneTypeForAVariable.Reading(at, reading.taken(), reading.argument()));
         }
+        List<OneTypeForAVariable.Reading> all = owner.said.computeIfAbsent(m,
+                _ -> new ArrayList<>());
+        // A body applying one function many times says the same of a variable each time, and what
+        // was weighed once is not weighed again.
+        weighed.removeIf(r -> all.contains(
+                new OneTypeForAVariable.Reading(r.type(), r.taken(), EARLIER)));
         if (!weighed.isEmpty()) {
-            List<OneTypeForAVariable.Reading> all = owner.said.computeIfAbsent(m,
-                    _ -> new ArrayList<>());
             all.addAll(weighed);
             OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(all, kinds, sums);
             owner.decided.put(m, answer.type());

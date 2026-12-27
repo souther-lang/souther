@@ -1122,12 +1122,9 @@ public final class Elaborator {
             }
         }
         for (HeldFunction f : applied.functions()) {
-            Type takes = decided.zonk(f.declared());
-            if (f.readOpen() && states(takes)) {
-                elaborate(f.function(), env, ctx, takes);
-            } else {
-                hold(decided, f.declared(), f.function(), f.type(), ctx.kinds(), ctx.sums(),
-                        f.what());
+            hold(decided, f.declared(), f.function(), f.type(), ctx.kinds(), ctx.sums(), f.what());
+            if (f.readOpen() && !env.readAgain()) {
+                elaborate(f.function(), env, ctx, stated(decided.zonk(f.declared())));
             }
         }
         if (Type.mentions(type, x -> x instanceof Type.MetaVar)) {
@@ -1165,8 +1162,9 @@ public final class Elaborator {
      * variable no value decided may come to more as the body is read, and then a function that took
      * what it stood at may not take what it stands at, so each is held again once the body is read.
      *
-     * <p>{@code readOpen} is whether it was read here while what it takes was open. Its type is then
-     * that variable's and says nothing of its own, so it is read again at what the variable came to.
+     * <p>{@code readOpen} is whether it was read here while what it takes was open. Its type may then
+     * be that variable's and say nothing of its own, so it is read again at what the variable came
+     * to — once, by the outermost application it is read again for ({@link Scope#readAgain}).
      */
     private record HeldFunction(Type declared, Hir.Expr function, Type type, String what,
                                 boolean readOpen) {}
@@ -1215,6 +1213,7 @@ public final class Elaborator {
             Type declared = b.declaredType() == null ? null
                     : TypeOps.resolveParamType(b.declaredType());
             Core value = values[i];
+            boolean readOpen = false;
             if (value == null) {
                 Type position = null;
                 if (declared != null) {
@@ -1224,7 +1223,9 @@ public final class Elaborator {
                 } else if (gives != null) {
                     position = saidByUses(b.value(), gives.get(b.argument()), env, ctx);
                 }
-                value = elaborate(b.value(), env, ctx, position);
+                readOpen = declared != null && position instanceof Type.FnOf fn
+                        && !fn.params().stream().allMatch(Elaborator::states);
+                value = elaborate(b.value(), readOpen ? env.toBeReadAgain() : env, ctx, position);
             }
             Type bindType = value.type();
             if (b.handover() != null && !(bindType instanceof Type.FnOf
@@ -1238,7 +1239,7 @@ public final class Elaborator {
                 bindType = heldTo(decided, declared, ex, b, value, ctx);
                 if (b.handover() != null) {
                     held.add(new HeldFunction(declared, b.value(), value.type(), what(ex, b),
-                            !states(value.type())));
+                            readOpen));
                 }
             }
             if (function != null && b.handover() == null) {

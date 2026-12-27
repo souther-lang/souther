@@ -33,6 +33,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -819,7 +820,7 @@ public final class CallElaborator {
             }
         }
         SignatureApplication.settle(results, answers, bind, ctx.kinds(), ctx.sums());
-        return read;
+        return Collections.unmodifiableSet(read);
     }
 
     private static boolean open(Type t) {
