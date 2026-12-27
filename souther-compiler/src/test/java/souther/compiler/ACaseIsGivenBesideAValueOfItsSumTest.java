@@ -4,8 +4,11 @@ import souther.compiler.diag.CompileException;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -83,6 +86,48 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
         return (Map<?, ?>) Codecs.encode(loader, "demo.Out",
                 Codecs.apply(behavior, Codecs.decoded(loader, "demo.In", in)));
+    }
+
+    /** A fold begun with a case is one of the sum its step needs, whether the fold is a call left
+     *  standing or one expanded into it. */
+    @Test
+    void aFoldBegunWithACaseGrowsToItsSumHoweverItIsCompiled() throws Exception {
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
+                data Out = { list: S, set: S, held: Set<S> }
+
+                behavior run : (r: In) -> Out constructs Out
+
+                let run (r) = Out {
+                    list = List.fold((acc, x) -> match acc with | A -> B | B -> A, A, r.xs),
+                    set = Set.fold((acc, x) -> match acc with | A -> B | B -> A, A, r.st),
+                    held = Set.fold((acc, x) -> Set.insert(x, acc), r.sa, r.st)
+                }
+                """), getClass().getClassLoader());
+
+        Map<?, ?> out = run(loader, Map.of("o", "B", "xs", List.of("B"), "st", List.of("B"),
+                "ts", List.of(), "sa", List.of("A"), "m", Map.of()));
+
+        assertEquals("B", out.get("list"));
+        assertEquals("B", out.get("set"));
+        assertEquals(Set.of("A", "B"), new HashSet<>((Collection<?>) out.get("held")));
+    }
+
+    /** What several positions of a value say nothing of, a function given says. */
+    @Test
+    void whatAnEmptyListInsideAnotherHoldsIsTheFunctionsToSay() {
+        assertEquals("E1812", refused("""
+                let f (p: (List<Int>) -> Bool): List<List<String>> = List.filter(p, [[]])
+                """).diagnostic().code());
+    }
+
+    @Test
+    void aFunctionOfAnotherNumberOfParametersIsRefused() {
+        for (String given : List.of("List.filter(p, [1])", "List.filter((if c then p else p), [1])",
+                "List.mapIndexed(q, [])")) {
+            assertEquals("E1317", refused("""
+                    let f (c: Bool, p: (Int, Int) -> Bool, q: (Int) -> Bool) =\s""" + given + "\n")
+                    .diagnostic().code(), given);
+        }
     }
 
     @Test

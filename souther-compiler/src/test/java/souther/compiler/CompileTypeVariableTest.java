@@ -245,6 +245,34 @@ class CompileTypeVariableTest {
                 """));
     }
 
+    /** What a step answers grows what it accumulates in every call its function is handed through,
+     *  each of which writes a variable of its own for it. */
+    @Test
+    void whatAStepAccumulatesGrowsThroughEveryCallItIsHandedTo() {
+        assertDoesNotThrow(() -> compileCore(SEVERAL + """
+                let inner (step: ('a, Int) -> 'a, seed: 'a, xs: Set<Int>): 'a =
+                    Set.fold(step, seed, xs)
+                let outer (seed: 'a, step: ('a, Int) -> 'a, xs: Set<Int>): 'a =
+                    inner(step, seed, xs)
+                let use (s: S, xs: Set<Int>): (S, List<Int>) = outer((A, []), (acc, n) -> (s, [n]), xs)
+                """));
+    }
+
+    /** What a function answers decides its own variable, though nothing says what it takes, whether
+     *  the callee is expanded or left standing. */
+    @Test
+    void aFunctionNothingSaysTheParameterOfIsHeldToWhatItAnswers() {
+        String unused = "let ignore (f: ('a) -> 'b, g: ('a) -> 'b): List<'b> = []\n";
+        String standing = """
+                partial let ignore (f: ('a) -> 'b, g: ('a) -> 'b): List<'b> = ignore(f, g)
+                """;
+        for (String callee : List.of(unused, standing)) {
+            assertEquals("E1317", refused(callee
+                    + "partial let use (n: Int) = ignore(x -> 1, x -> true)\n").diagnostic().code());
+            refused(callee + "partial let use (n: Int): List<String> = ignore(x -> 1, x -> 1)\n");
+        }
+    }
+
     @Test
     void valuesThatGoTogetherAtNothingAreRefused() {
         refused("let use (n: Int) = last(A, B, A)\n");

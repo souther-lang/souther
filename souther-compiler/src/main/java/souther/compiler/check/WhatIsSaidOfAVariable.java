@@ -4,6 +4,7 @@ import souther.compiler.types.Type;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 /**
  * What an application has read of one of its variables, and the type that comes to.
@@ -63,6 +64,68 @@ final class WhatIsSaidOfAVariable {
             said.add(earlier(reading));
         }
         type = OneTypeForAVariable.completed(stands, answer.type());
+    }
+
+    /**
+     * Reads what functions that are given this variable answer it by, writing at the place of each
+     * of {@code answers} in {@code fits} what it does not go with. What such a function answers is
+     * handed to it again as the variable, so it is a value of it as much as the one it began with,
+     * and the variable is what they come to together: a fold's accumulator is its seed and what its
+     * step answers.
+     *
+     * <p>Where what stands takes the answers, with what it left open filled in by them, it stays.
+     * Where they come to no type any of them names, it is the sum {@code enclosing} answers for what
+     * the variable is so far, if that takes them all.
+     */
+    void grow(List<Type> answers, DeclarationKinds kinds, SumCases sums,
+              UnaryOperator<Type> enclosing, Fit[] fits) {
+        List<OneTypeForAVariable.Reading> all = new ArrayList<>(said);
+        if (stands != null) {
+            all.add(new OneTypeForAVariable.Reading(stands, false, EARLIER));
+        }
+        List<OneTypeForAVariable.Reading> answered = new ArrayList<>();
+        for (int i = 0; i < answers.size(); i++) {
+            answered.add(new OneTypeForAVariable.Reading(answers.get(i), false, i));
+        }
+        OneTypeForAVariable.Answer alone = OneTypeForAVariable.of(answered, kinds, sums);
+        Type filled = type == null || alone.disagrees() != null
+                ? type : OneTypeForAVariable.completed(type, alone.type());
+        if (filled != null && takes(filled, answers, kinds, sums)) {
+            become(filled);
+            return;
+        }
+        all.addAll(answered);
+        OneTypeForAVariable.Answer together = OneTypeForAVariable.of(all, kinds, sums);
+        if (together.disagrees() == null) {
+            become(together.type());
+            return;
+        }
+        Type sum = type == null ? null : enclosing.apply(type);
+        if (sum != null && takes(sum, answers, kinds, sums)) {
+            become(sum);
+            return;
+        }
+        int parts = all.get(together.goTogether()).argument();
+        if (parts != EARLIER) {
+            fits[parts] = together.disagrees();
+        }
+    }
+
+    /** Has the variable be {@code now}, which everything read so far goes together with. */
+    private void become(Type now) {
+        OneTypeForAVariable.Reading reading = new OneTypeForAVariable.Reading(now, false, EARLIER);
+        if (!said.contains(reading)) {
+            said.add(reading);
+        }
+        if (stands != null) {
+            stands = now;
+        }
+        type = now;
+    }
+
+    private static boolean takes(Type type, List<Type> answers, DeclarationKinds kinds,
+                                 SumCases sums) {
+        return answers.stream().allMatch(each -> TypeOps.assignable(each, type, kinds, sums));
     }
 
     /** Says that something is bound at what the variable is so far, which no later reading moves. */

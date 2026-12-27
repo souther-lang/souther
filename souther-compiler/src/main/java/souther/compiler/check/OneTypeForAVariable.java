@@ -4,9 +4,11 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.BiPredicate;
+import java.util.stream.Stream;
 
 /**
  * The one type a variable of a signature stands for in one application, worked out from everything
@@ -117,17 +119,62 @@ final class OneTypeForAVariable {
     /** The one type all of {@code readings} go together at, or null where they do not. One reading
      *  alone goes together. */
     private static Type together(List<Reading> readings, DeclarationKinds kinds, SumCases sums) {
-        List<Reading> given = saying(readings, false);
-        List<Reading> taken = saying(readings, true);
-        if (given.isEmpty() && taken.isEmpty()) {
-            return ofNoValue(types(readings));
+        List<Type> given = types(readings, false);
+        List<Type> taken = types(readings, true);
+        Type type = atThisPosition(given, taken, kinds, sums);
+        boolean related = type != null && (given.stream().allMatch(BottomInfer::answersNoValue)
+                || taken.stream().allMatch(function ->
+                        TypeOps.assignable(type, function, kinds, sums)
+                                || TypeOps.assignable(function, type, kinds, sums)));
+        return related ? type : null;
+    }
+
+    /**
+     * What the values {@code given} say here, or what the functions take where none of them says
+     * anything. Asked of each position a collection or a tuple holds: {@code [[]]} says it is a list
+     * of lists, and what those hold is a function's to say.
+     */
+    private static Type atThisPosition(List<Type> given, List<Type> taken, DeclarationKinds kinds,
+                                       SumCases sums) {
+        List<Type> values = saying(given);
+        List<Type> functions = saying(taken);
+        if (values.isEmpty()) {
+            return functions.isEmpty()
+                    ? ofNoValue(Stream.concat(given.stream(), taken.stream()).toList())
+                    : common(functions, goes(false, kinds, sums), kinds, sums);
         }
-        boolean byValues = !given.isEmpty();
-        Type type = common(types(byValues ? given : taken), goes(byValues, kinds, sums), kinds,
-                sums);
-        return type == null || !byValues || taken.stream().allMatch(function ->
-                TypeOps.assignable(type, function.type(), kinds, sums)
-                        || TypeOps.assignable(function.type(), type, kinds, sums)) ? type : null;
+        Type first = values.getFirst();
+        List<Type> beside = functions.stream().filter(t -> Type.ofOneShape(first, t)).toList();
+        if (beside.isEmpty() || first instanceof Type.FnOf
+                || !values.stream().allMatch(t -> Type.ofOneShape(first, t))) {
+            return common(values, goes(true, kinds, sums), kinds, sums);
+        }
+        List<List<Type>> ofValues = children(values);
+        List<List<Type>> ofFunctions = children(beside);
+        List<Type> come = new ArrayList<>();
+        for (int i = 0; i < ofValues.getFirst().size(); i++) {
+            Type at = atThisPosition(at(ofValues, i), at(ofFunctions, i), kinds, sums);
+            if (at == null) {
+                return null;
+            }
+            come.add(at);
+        }
+        var next = come.iterator();
+        return Type.mapChildren(first, _ -> next.next());
+    }
+
+    private static List<List<Type>> children(List<Type> types) {
+        List<List<Type>> held = new ArrayList<>();
+        for (Type each : types) {
+            List<Type> children = new ArrayList<>();
+            Type.forEachChild(each, children::add);
+            held.add(children);
+        }
+        return Collections.unmodifiableList(held);
+    }
+
+    private static List<Type> at(List<List<Type>> held, int position) {
+        return held.stream().map(children -> children.get(position)).toList();
     }
 
     /**
@@ -151,14 +198,13 @@ final class OneTypeForAVariable {
         return Type.mapChildren(stands, _ -> next.next());
     }
 
-    /** The readings on one side that say what a value is. */
-    private static List<Reading> saying(List<Reading> readings, boolean taken) {
-        return readings.stream().filter(r -> r.taken() == taken
-                && !BottomInfer.answersNoValue(r.type())).toList();
+    /** Those of {@code types} that say what a value is. */
+    private static List<Type> saying(List<Type> types) {
+        return types.stream().filter(t -> !BottomInfer.answersNoValue(t)).toList();
     }
 
-    private static List<Type> types(List<Reading> readings) {
-        return readings.stream().map(Reading::type).toList();
+    private static List<Type> types(List<Reading> readings, boolean taken) {
+        return readings.stream().filter(r -> r.taken() == taken).map(Reading::type).toList();
     }
 
     /** Whether the first may be taken for the second where the second is what is looked for: a value
@@ -212,20 +258,13 @@ final class OneTypeForAVariable {
     private static Type atEachPosition(List<Type> types, BiPredicate<Type, Type> goes,
                                        DeclarationKinds kinds, SumCases sums) {
         Type first = types.getFirst();
-        List<List<Type>> held = new ArrayList<>();
-        for (Type each : types) {
-            if (!Type.ofOneShape(first, each)) {
-                return null;
-            }
-            List<Type> children = new ArrayList<>();
-            Type.forEachChild(each, children::add);
-            held.add(children);
+        if (!types.stream().allMatch(each -> Type.ofOneShape(first, each))) {
+            return null;
         }
+        List<List<Type>> held = children(types);
         List<Type> come = new ArrayList<>();
         for (int i = 0; i < held.getFirst().size(); i++) {
-            int position = i;
-            Type at = common(held.stream().map(children -> children.get(position)).toList(), goes,
-                    kinds, sums);
+            Type at = common(at(held, i), goes, kinds, sums);
             if (at == null) {
                 return null;
             }

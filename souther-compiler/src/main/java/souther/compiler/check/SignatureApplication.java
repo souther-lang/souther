@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntFunction;
+import java.util.function.UnaryOperator;
 
 /**
  * A declared signature applied to what stands at its parameters.
@@ -90,7 +91,7 @@ final class SignatureApplication {
      */
     static List<Fit> settle(List<Type> params, List<Type> stated, Map<String, Type> bind,
                             DeclarationKinds kinds, SumCases sums) {
-        return new After(bind, kinds, sums).decide(params, stated);
+        return new After(bind, kinds, sums, _ -> null).decide(params, stated);
     }
 
     /**
@@ -104,10 +105,14 @@ final class SignatureApplication {
         private final SumCases sums;
         private final Map<String, WhatIsSaidOfAVariable> variables = new HashMap<>();
 
-        After(Map<String, Type> bind, DeclarationKinds kinds, SumCases sums) {
+        private final UnaryOperator<Type> enclosing;
+
+        After(Map<String, Type> bind, DeclarationKinds kinds, SumCases sums,
+              UnaryOperator<Type> enclosing) {
             this.bind = bind;
             this.kinds = kinds;
             this.sums = sums;
+            this.enclosing = enclosing;
         }
 
         @Override
@@ -144,6 +149,27 @@ final class SignatureApplication {
                 bind.put(name, variable.type());
             });
             return List.of(fits);
+        }
+
+        @Override
+        public List<Fit> grow(Type declared, List<Type> answers) {
+            Fit[] fits = new Fit[answers.size()];
+            Arrays.fill(fits, Fit.FITS);
+            // One answering whatever it is given says nothing of what that is.
+            if (declared instanceof Type.Var variable && !answers.contains(declared)) {
+                WhatIsSaidOfAVariable said = variables.computeIfAbsent(variable.name(),
+                        name -> new WhatIsSaidOfAVariable(bind.get(name)));
+                said.grow(answers, kinds, sums, enclosing, fits);
+                if (said.type() != null) {
+                    bind.put(variable.name(), said.type());
+                }
+            }
+            return List.of(fits);
+        }
+
+        @Override
+        public Type enclosing(Type type) {
+            return enclosing.apply(type);
         }
     }
 }

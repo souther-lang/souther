@@ -5,11 +5,13 @@ import souther.compiler.types.Type;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * What one application of a signature has decided about the variables it left open.
@@ -205,6 +207,32 @@ final class Substitution {
                 owner.decided.put(m, at);
             }
         }
+    }
+
+    /**
+     * Decides {@code variable} by what the functions given it answer it by
+     * ({@link WhatIsSaidOfAVariable#grow}), answering for each how it goes with the rest.
+     */
+    List<Fit> grow(Type variable, List<Type> answers, DeclarationKinds kinds, SumCases sums,
+                   UnaryOperator<Type> enclosing) {
+        List<Type> at = answers.stream().map(this::zonk).toList();
+        if (!(variable instanceof Type.MetaVar m) || at.stream().anyMatch(this::open)
+                || (owning(m).at(m) != null && open(m))) {
+            // Something is still open, which is for the deciding to tie together.
+            return decideTogether(Collections.nCopies(answers.size(), variable), answers, kinds,
+                    sums);
+        }
+        Fit[] fits = new Fit[answers.size()];
+        Arrays.fill(fits, Fit.FITS);
+        Substitution owner = owning(m);
+        Type held = owner.at(m);
+        WhatIsSaidOfAVariable said = owner.said.computeIfAbsent(m,
+                _ -> new WhatIsSaidOfAVariable(held == null ? null : zonk(held)));
+        said.grow(at, kinds, sums, enclosing, fits);
+        if (said.type() != null) {
+            owner.decided.put(m, said.type());
+        }
+        return List.of(fits);
     }
 
     /**

@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -22,6 +24,13 @@ import java.util.function.Predicate;
  * variable only where nothing answers it. Those that say nothing of it are read last, together, for
  * an answer that does not depend on it. Which round one is read in follows from what it is declared
  * as and what is settled, and never from where it is written.
+ *
+ * <p>One that {@linkplain #accumulates answers a variable it is given} may move it, as a fold's step
+ * grows the accumulator its seed began. Every reader of a declared signature has that from here.
+ *
+ * <p>A function of another number of parameters than is declared says nothing of any variable: no
+ * position of it lines up with one of the declaration's. Refusing it is the caller's, which holds
+ * each function to what is declared.
  */
 final class FunctionsGiven {
 
@@ -32,6 +41,8 @@ final class FunctionsGiven {
     private final Set<Integer> unread = new LinkedHashSet<>();
     /** The ones with a type of their own that have not been held to what is settled there. */
     private final Set<Integer> untold = new LinkedHashSet<>();
+    /** The accumulating ones that did not read at what they were told, and what that was. */
+    private final Map<Integer, Type.FnOf> stuck = new LinkedHashMap<>();
     private final Set<Position> asked = new HashSet<>();
 
     private FunctionsGiven(List<? extends Given> given, Decisions decisions) {
@@ -48,6 +59,14 @@ final class FunctionsGiven {
 
         /** Decides by every one of {@code actual} together, answering how each goes with the rest. */
         List<Fit> decide(List<Type> declared, List<Type> actual);
+
+        /** Decides {@code variable} by what the functions given it answer it by
+         *  ({@link WhatIsSaidOfAVariable#grow}), answering how each goes with the rest. */
+        List<Fit> grow(Type variable, List<Type> answers);
+
+        /** The sum a case is taken as where it does not stand as what it is, or null where there is
+         *  none. */
+        Type enclosing(Type type);
     }
 
     /** One function an application is given. */
@@ -58,10 +77,10 @@ final class FunctionsGiven {
         /** Its type, where it has one whatever it is given to, and null where it does not. */
         Type own();
 
-        /** Its type read as taking what {@code takes} says, or null where it is not read here.
-         *  Something it takes is still open only where nothing any of the functions says settles
-         *  it. */
-        Type.FnOf readAt(Type.FnOf takes);
+        /** Its type read as taking what {@code takes} says, or null where it is not read here or
+         *  does not read at that. Something it takes is still open only where nothing any of the
+         *  functions says settles it. */
+        Type readAt(Type.FnOf takes);
 
         /** What it says it takes at each of its parameters, where nothing beside it does: one entry
          *  for each function it may turn out to be, null at a position one says nothing of. */
@@ -70,6 +89,13 @@ final class FunctionsGiven {
 
     /** One parameter of one of the functions. */
     private record Position(int function, int parameter) {}
+
+    /** Whether a function declared as this answers a variable it is given, so that what it answers
+     *  is a value it is given next. */
+    static boolean accumulates(Type.FnOf declared) {
+        return declared.result() instanceof Type.Open variable
+                && declared.params().stream().anyMatch(p -> Type.mentions(p, variable::equals));
+    }
 
     /**
      * Reads {@code given} and decides by them, answering how what each says goes with the rest.
@@ -85,15 +111,18 @@ final class FunctionsGiven {
             Type own = given.get(i).own();
             if (own == null) {
                 unread.add(i);
-            } else if (own instanceof Type.FnOf is) {
-                untold.add(i);
-                round.says(i, given.get(i).declared().result(), is.result());
-            } else {
+            } else if (!(own instanceof Type.FnOf)) {
                 round.says(i, given.get(i).declared(), own);
+            } else if (Type.ofOneShape(given.get(i).declared(), own)) {
+                untold.add(i);
+                round.answers(i, own);
             }
         }
         while (true) {
             readWhatIsSettled(round);
+            if (round.isEmpty() && growWhatIsStuck()) {
+                continue;
+            }
             if (round.isEmpty()) {
                 ask(round, answeredByOneUnread());
             }
@@ -129,6 +158,29 @@ final class FunctionsGiven {
         }
     }
 
+    /** Has the functions that could not be read at a case read again at the sum it is taken as, and
+     *  answers whether there is one to read. One stuck at what has moved since is read at that. */
+    private boolean growWhatIsStuck() {
+        boolean again = false;
+        for (Map.Entry<Integer, Type.FnOf> each : stuck.entrySet()) {
+            Type.FnOf declared = given.get(each.getKey()).declared();
+            if (each.getValue().equals(decisions.at(declared))) {
+                Type sum = decisions.enclosing(decisions.at(declared.result()));
+                if (sum == null) {
+                    continue;
+                }
+                decisions.grow(declared.result(), List.of(sum));
+                if (each.getValue().equals(decisions.at(declared))) {
+                    continue;   // nothing moved, so it would read no better now
+                }
+            }
+            unread.add(each.getKey());
+            again = true;
+        }
+        stuck.clear();
+        return again;
+    }
+
     /** Reads every function left, of which nothing says what it takes: it may answer the same
      *  whatever that is. */
     private void readTheRest(Round round) {
@@ -141,10 +193,14 @@ final class FunctionsGiven {
 
     private void read(Round round, int i, Type.FnOf takes) {
         unread.remove(i);
-        Type.FnOf read = given.get(i).readAt(takes);
-        // What it takes is what it was told, and only what it answers is its own.
-        if (read != null) {
-            round.says(i, given.get(i).declared().result(), read.result());
+        Type.FnOf declared = given.get(i).declared();
+        Type read = given.get(i).readAt(takes);
+        if (read == null) {
+            if (accumulates(declared)) {
+                stuck.put(i, takes);
+            }
+        } else if (Type.ofOneShape(declared, read)) {
+            round.answers(i, read);
         }
     }
 
@@ -239,15 +295,29 @@ final class FunctionsGiven {
         private final List<Integer> of = new ArrayList<>();
         private final List<Type> declared = new ArrayList<>();
         private final List<Type> actual = new ArrayList<>();
+        private final Map<Type, Map<Integer, Type>> accumulated = new LinkedHashMap<>();
 
         private boolean isEmpty() {
-            return of.isEmpty();
+            return of.isEmpty() && accumulated.isEmpty();
         }
 
         private void says(int function, Type declares, Type is) {
             of.add(function);
             declared.add(declares);
             actual.add(is);
+        }
+
+        /** Says what the function {@code is} answers: what it takes is what it was told, or is said
+         *  apart, and only this is its own. */
+        private void answers(int function, Type is) {
+            Type.FnOf declares = given.get(function).declared();
+            Type result = ((Type.FnOf) is).result();
+            if (accumulates(declares)) {
+                accumulated.computeIfAbsent(declares.result(), _ -> new LinkedHashMap<>())
+                        .put(function, result);
+            } else {
+                says(function, declares.result(), result);
+            }
         }
 
         /** Says what a function takes at one parameter, written as functions, which is what puts it
@@ -259,13 +329,21 @@ final class FunctionsGiven {
 
         /** Decides, writing each function's fit, and answers whether all of it goes together. */
         private boolean decide() {
+            boolean together = write(of, decisions.decide(declared, actual));
+            for (Map.Entry<Type, Map<Integer, Type>> each : accumulated.entrySet()) {
+                together &= write(List.copyOf(each.getValue().keySet()),
+                        decisions.grow(each.getKey(), List.copyOf(each.getValue().values())));
+            }
+            return together;
+        }
+
+        private boolean write(List<Integer> functions, List<Fit> said) {
             boolean together = true;
-            List<Fit> said = decisions.decide(declared, actual);
             for (int i = 0; i < said.size(); i++) {
                 if (said.get(i) instanceof Fit.Disagrees) {
                     together = false;
-                    if (fits[of.get(i)] instanceof Fit.Fits) {
-                        fits[of.get(i)] = said.get(i);
+                    if (fits[functions.get(i)] instanceof Fit.Fits) {
+                        fits[functions.get(i)] = said.get(i);
                     }
                 }
             }

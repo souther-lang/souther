@@ -236,8 +236,8 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     }
 
     /** A function given: one with a type of its {@code own}, or one answering {@code answers}
-     *  whatever it is told it takes, and taking {@code takes} by its own account where nothing
-     *  tells it. */
+     *  whatever it is told it takes, null where it reads at nothing it is told, and taking
+     *  {@code takes} by its own account where nothing tells it. */
     private record Fn(Type.FnOf declared, Type own, Type answers, Type takes)
             implements FunctionsGiven.Given {
         static Fn answering(Type answers) {
@@ -249,8 +249,8 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         }
 
         @Override
-        public Type.FnOf readAt(Type.FnOf told) {
-            return fn(told.params().getFirst(), answers);
+        public Type readAt(Type.FnOf told) {
+            return answers == null ? null : fn(told.params().getFirst(), answers);
         }
 
         @Override
@@ -260,10 +260,65 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
     }
 
     private static Type decidedBy(Fn... functions) {
+        return decidedFrom(null, functions);
+    }
+
+    /** What the variable comes to where values said {@code from} of it, {@code S} being the sum
+     *  declared with {@code A}. */
+    private static Type decidedFrom(Type from, Fn... functions) {
         Map<String, Type> bind = new HashMap<>();
-        FunctionsGiven.decideBy(List.of(functions),
-                new SignatureApplication.After(bind, KINDS, SUMS));
+        if (from != null) {
+            bind.put("a", from);
+        }
+        FunctionsGiven.decideBy(List.of(functions), new SignatureApplication.After(bind, KINDS,
+                SUMS, type -> type.equals(A) ? S : null));
         return bind.get("a");
+    }
+
+    /** One answering the variable it takes, which it is handed next. */
+    private static Fn step(Type answers) {
+        return new Fn(fn(VAR, VAR), null, answers, null);
+    }
+
+    /** A step's answer and the seed are values of one variable, position by position. */
+    @Test
+    void aStepGrowsWhatItAccumulates() {
+        assertEquals(A, decidedFrom(A, step(A)));
+        assertEquals(S, decidedFrom(A, step(S)));
+        assertEquals(S, decidedFrom(S, step(A)));
+        assertEquals(S, decidedFrom(A, step(B)), "the sum declared with the seed takes both");
+        assertEquals(Type.tuple(List.of(S, Type.list(Type.INT))), decidedFrom(
+                Type.tuple(List.of(A, Type.list(Type.NOTHING))),
+                step(Type.tuple(List.of(S, Type.list(Type.INT))))));
+        assertEquals(A, decidedFrom(A, step(Type.INT)));
+    }
+
+    /** One that does not read at a case is read at the sum declared with it, and at nothing after
+     *  that. */
+    @Test
+    void aStepThatDoesNotReadAtACaseIsReadAtItsSum() {
+        assertEquals(S, decidedFrom(A, step(null)));
+        assertEquals(B, decidedFrom(B, step(null)));
+    }
+
+    /** No position of such a function lines up with one of the declaration's. */
+    @Test
+    void aFunctionOfAnotherNumberOfParametersSaysNothing() {
+        Type two = Type.fn(List.of(A, A), B);
+        for (Type.FnOf declared : List.of(fn(VAR, Type.BOOL), fn(VAR, VAR), fn(Type.INT, VAR))) {
+            assertNull(decidedBy(new Fn(declared, two, null, null)));
+        }
+    }
+
+    /** The values decide a position they say something of, and the functions the one beside it. */
+    @Test
+    void whatTheValuesLeaveOpenInsideACollectionTheFunctionsSay() {
+        Reading value = new Reading(Type.tuple(List.of(A, Type.list(Type.NOTHING))), false, 0);
+        Reading function = new Reading(Type.tuple(List.of(S, Type.list(Type.INT))), true, 1);
+        Type come = Type.tuple(List.of(A, Type.list(Type.INT)));
+
+        assertEquals(come, OneTypeForAVariable.of(List.of(value, function), KINDS, SUMS).type());
+        assertEquals(come, OneTypeForAVariable.of(List.of(function, value), KINDS, SUMS).type());
     }
 
     @Test

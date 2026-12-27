@@ -643,81 +643,26 @@ public final class Elaborator {
     }
 
     /**
-     * Resolves the accumulator type for one function argument (a fold's step) of a helper call,
-     * updating {@code bind}. The step is first typed at the accumulator the value arguments fixed —
-     * the seed's type, which may be a narrow case. That type stands when the step is a fixpoint there
-     * (it reads the seed's fields and returns the same case). Only when the narrow case does not type
-     * (the step matches on the accumulator, which needs its sum) or is not a fixpoint (the step grows
-     * the accumulator into its sum) is the accumulator widened to the sum that case belongs to, and the
-     * step re-typed there. An empty-collection seed's bottom is refined from the block's result along
-     * the way.
+     * A function handed to a call left standing answering {@code returns} where what the call came to
+     * takes {@code must}.
      *
-     * <p>Answers the step as it was read while settling, which is not always what the call holds. A
-     * bottom refined here moves the accumulator after the step was read at the seed's type, so the
-     * step answered was read taking what the call no longer takes. Which step the call holds is
-     * decided once the settlement is final, by {@link CallElaborator}.
-     *
-     * <p>{@code handover} is the parameter the step was handed to, where the callee declares one by
-     * name, and null for a kernel. A step is an accumulator's where what it is declared to answer
-     * is a variable — the one the seed settles and the widening above grows — and answering what
-     * that accumulator does not hold is said as that. Where it is declared to answer a type of its
-     * own there is no accumulator, and the step is reported against the parameter it was handed to.
+     * <p>{@code handover} is the parameter it was handed to, where the callee names one and declares
+     * it to answer a type of its own. One that {@code accumulates} answers what the call is building,
+     * which is no parameter's to report, and it is said as that.
      */
-    public static Core resolveStepBinding(String fnName, Hir.FunctionHandover handover,
-                                          Type.FnOf declaredStep, Hir.Expr stepArg,
-                                          Map<String, Type> bind, Scope env, CheckContext ctx) {
-        Type.FnOf narrow = (Type.FnOf) TypeOps.substitute(declaredStep, bind);
-        Core narrowCore = null;
-        Type narrowGot = null;
-        CompileException narrowFailed = null;
-        try {
-            narrowCore = elaborateBlockArg(fnName, handover, stepArg, narrow, env, ctx);
-            narrowGot = ((Type.FnOf) narrowCore.type()).result();
-        } catch (CompileException e) {
-            narrowFailed = e;
+    static CompileException theFunctionAnswersAnotherType(String fnName,
+                                                          Hir.FunctionHandover handover,
+                                                          boolean accumulates, Hir.Expr function,
+                                                          Type must, Type returns, String what) {
+        if (handover != null) {
+            return theBlockAnswersAnotherType(handover, must, returns, answerRegion(function));
         }
-        if (narrowGot != null) {
-            // What the step answers is one more reading of the variables its result carries, weighed
-            // by the rule every other reading is: it settles what the seed left carrying the bottom
-            // where the seed may stand as it, and nothing else.
-            TypeOps.bindVars(declaredStep.result(), narrowGot, bind, ctx.kinds(), ctx.sums());
-            Type want = TypeOps.substitute(declaredStep.result(), bind);
-            if (want instanceof Type.Var) {
-                return narrowCore;
-            }
-            if (TypeOps.assignable(narrowGot, want, ctx.kinds(), ctx.sums())) {
-                return narrowCore;   // the narrow accumulator is a fixpoint
-            }
+        if (!accumulates) {
+            return doesNotFit(function, returns, must, what);
         }
-        // The step matches on, or grows the accumulator into, the sum the seed's case belongs to.
-        if (declaredStep.result() instanceof Type.Var accVar) {
-            Type sum = TypeOps.enclosingSum(TypeOps.substitute(declaredStep.result(), bind),
-                    ctx.symbols(), ctx.kinds(), ctx.listed());
-            if (sum != null) {
-                Map<String, Type> widened = new HashMap<>(bind);
-                widened.put(accVar.name(), sum);
-                Type.FnOf widenedStep = (Type.FnOf) TypeOps.substitute(declaredStep, widened);
-                Core widenedCore = elaborateBlockArg(fnName, handover, stepArg, widenedStep, env,
-                        ctx);
-                Type got = ((Type.FnOf) widenedCore.type()).result();
-                if (TypeOps.assignable(got, sum, ctx.kinds(), ctx.sums())) {
-                    bind.put(accVar.name(), sum);
-                    return widenedCore;
-                }
-            }
-        }
-        if (narrowGot == null) {
-            throw narrowFailed;   // the narrow type errored and there was no sum to fall back to
-        }
-        if (handover != null && !(declaredStep.result() instanceof Type.Var)) {
-            throw theBlockAnswersAnotherType(handover,
-                    TypeOps.substitute(declaredStep.result(), bind), narrowGot,
-                    answerRegion(stepArg));
-        }
-        throw CompileException.of(Diagnostic.at(answerRegion(stepArg))
+        return CompileException.of(Diagnostic.at(answerRegion(function))
                 .say(new HelperMessage.TheStepAnswersAnotherTypeThanTheAccumulator(fnName,
-                        Type.show(narrowGot),
-                        Type.show(TypeOps.substitute(declaredStep.result(), bind))))
+                        Type.show(returns), Type.show(must)))
                 .build());
     }
 
@@ -1096,13 +1041,23 @@ public final class Elaborator {
         // in order to say which copy it is — the call site is here and nowhere below.
         Core body = elaborate(ex.body(), inner.deciding(decided), ctx.inside(ex.application(), ex.callee(), ex.at()), want);
         Type type = body.type();
+        for (HeldFunction f : applied.functions()) {
+            // One the caller was given itself answers a variable of the caller's, which the body may
+            // have grown, and what this one accumulates in it is grown with that.
+            if (f.declared() instanceof Type.FnOf declared && FunctionsGiven.accumulates(declared)
+                    && f.type() instanceof Type.FnOf is) {
+                decided.grow(declared.result(), List.of(is.result()), ctx.kinds(), ctx.sums(),
+                        at -> enclosing(at, ctx));
+            }
+        }
         if (declaredResult != null) {
             if (ex.handover() != null) {
                 // A block the caller wrote and handed to a call, expanded where the callee applies
                 // it. What it answers decides and is held to what that call's parameter declared,
                 // and a block answering something else is the caller's error, said in the words of
                 // the call they wrote.
-                answered(ex.handover(), decided, declaredResult, ex.body(), body.type(), ctx);
+                answered(ex.handover(), decided, declaredResult, accumulates(ex), ex.body(),
+                        body.type(), ctx);
             } else {
                 // What the body answers decides a variable the arguments left open — a result the
                 // signature relates to a function parameter rather than to a value one.
@@ -1203,6 +1158,17 @@ public final class Elaborator {
                 parameters[i] = TypeOps.resolveParamType(b.declaredType());
                 values[i] = elaborate(b.value(), env, ctx, stated(parameters[i]));
                 arrives[i] = values[i].type();
+            }
+        }
+        if (accumulates(ex)) {
+            // The callee's body hands it what it answered, and where that body is a fold of its own
+            // it is there that the accumulator is found to be more than its seed.
+            Type variable = declaredResult(ex);
+            List<Type> handed = IntStream.range(0, values.length)
+                    .filter(i -> variable.equals(parameters[i])).mapToObj(i -> arrives[i]).toList();
+            if (!handed.isEmpty()) {
+                decided.grow(variable, handed, ctx.kinds(), ctx.sums(),
+                        type -> enclosing(type, ctx));
             }
         }
         List<Fit> fits = decided.decideTogether(Arrays.asList(parameters),
@@ -1394,9 +1360,16 @@ public final class Elaborator {
         if (!applied.isEmpty()) {
             List<GivenFunction> every = new ArrayList<>(all);
             every.addAll(applied);
+            // One a value settled is still open to a function that answers what it is given.
+            Set<Type> grown = new HashSet<>();
+            for (GivenFunction each : every) {
+                if (FunctionsGiven.accumulates(each.declared)) {
+                    grown.add(each.declared.result());
+                }
+            }
             Set<Integer> contesting = FunctionsGiven.contesting(
                     every.stream().map(GivenFunction::declared).toList(),
-                    variable -> !settled(decided.zonk(variable)));
+                    variable -> grown.contains(variable) || !settled(decided.zonk(variable)));
             read = new ArrayList<>(all);
             for (int i = all.size(); i < every.size(); i++) {
                 if (contesting.contains(i)) {
@@ -1414,6 +1387,16 @@ public final class Elaborator {
             @Override
             public List<Fit> decide(List<Type> declared, List<Type> actual) {
                 return decided.decideTogether(declared, actual, ctx.kinds(), ctx.sums());
+            }
+
+            @Override
+            public List<Fit> grow(Type variable, List<Type> answers) {
+                return decided.grow(variable, answers, ctx.kinds(), ctx.sums(), this::enclosing);
+            }
+
+            @Override
+            public Type enclosing(Type type) {
+                return Elaborator.enclosing(type, ctx);
             }
         });
         for (int i = 0; i < all.size(); i++) {
@@ -1441,7 +1424,10 @@ public final class Elaborator {
         private boolean ahead;
         private boolean readOpen;
         private Core read;
+        /** What it was last read taking, whether or not it read at that. */
         private List<Type> readTaking;
+        /** What was wrong where it did not. */
+        private RuntimeException failed;
 
         private GivenFunction(Type.FnOf declared, Hir.Expr function, String what, Type own,
                               Substitution decided, Scope env, CheckContext ctx) {
@@ -1487,23 +1473,24 @@ public final class Elaborator {
         }
 
         @Override
-        public Type.FnOf readAt(Type.FnOf takes) {
-            if (!takes.params().stream().allMatch(Elaborator::settled)) {
-                return null;   // one bound is read at what stays open once all have decided
-            }
-            if (bound != null) {
-                readBound(takes);
-                return read.type() instanceof Type.FnOf is ? is : null;
-            }
-            if (!ahead) {
-                readGiven(takes);
-                return (Type.FnOf) read.type();
-            }
+        public Type readAt(Type.FnOf takes) {
             try {
-                return (Type.FnOf) elaborateFunctionValueOfUnknownAnswer(function, takes.params(),
-                        env, ctx).type();
-            } catch (CompileException | Unanswerable _) {
-                return null;   // the application that types it says what is wrong with it
+                if (ahead) {
+                    return elaborateFunctionValueOfUnknownAnswer(function, takes.params(), env,
+                            ctx).type();
+                }
+                if (bound != null) {
+                    readBound(takes);
+                } else {
+                    readGiven(takes);
+                }
+                return read.type();
+            } catch (CompileException | Unanswerable e) {
+                // Where it is read once more, at what the application came to or where the callee
+                // applies it, is where what is wrong with it is said.
+                read = null;
+                failed = e;
+                return null;
             }
         }
 
@@ -1533,12 +1520,17 @@ public final class Elaborator {
         /** Reads it at what the application came to, where that is not what it was read taking. */
         private void settle() {
             Type.FnOf takes = (Type.FnOf) decided.zonk(declared);
-            if (own != null || takes.params().equals(readTaking)) {
+            boolean reads = bound != null
+                    || takes.params().stream().allMatch(Elaborator::settled);
+            if (own != null || (read != null && (takes.params().equals(readTaking) || !reads))) {
                 return;
+            }
+            if (reads && failed != null && takes.params().equals(readTaking)) {
+                throw failed;
             }
             if (bound != null) {
                 readBound(takes);
-            } else if (takes.params().stream().allMatch(Elaborator::settled)) {
+            } else if (reads) {
                 readGiven(takes);
             }
         }
@@ -1706,14 +1698,35 @@ public final class Elaborator {
         return ex.declaredReturn() == null ? null : TypeOps.successType(ex.declaredReturn());
     }
 
+    /** Whether {@code ex} is a block handed over being applied, where the parameter it was handed to
+     *  declares it to answer a variable it is given ({@link FunctionsGiven#accumulates}). */
+    private static boolean accumulates(Hir.Expansion ex) {
+        Type answers = declaredResult(ex);
+        return ex.handover() != null && answers instanceof Type.MetaVar
+                && ex.bound().stream().anyMatch(b -> b.declaredType() != null
+                        && Type.mentions(TypeOps.resolveParamType(b.declaredType()),
+                                answers::equals));
+    }
+
+    /** The sum a case is taken as where it does not stand as what it is, which is the one declared
+     *  with it, or null where there is none. */
+    static Type enclosing(Type type, CheckContext ctx) {
+        return TypeOps.enclosingSum(type, ctx.symbols(), ctx.kinds(), ctx.listed());
+    }
+
     /**
      * What a block handed over answered, read against what the parameter it was handed to declared
      * it to answer: a variable the declaration leaves open is decided by it, and everything the
-     * declaration states it is held to.
+     * declaration states it is held to. One that {@code accumulates} may move what it was given.
      */
     private static void answered(Hir.FunctionHandover handover, Substitution decided,
-                                 Type declared, Hir.Expr body, Type actual, CheckContext ctx) {
-        if (decided.decide(declared, actual, ctx.kinds(), ctx.sums()) instanceof Fit.Disagrees
+                                 Type declared, boolean accumulates, Hir.Expr body, Type actual,
+                                 CheckContext ctx) {
+        Fit said = accumulates
+                ? decided.grow(declared, List.of(actual), ctx.kinds(), ctx.sums(),
+                        type -> enclosing(type, ctx)).getFirst()
+                : decided.decide(declared, actual, ctx.kinds(), ctx.sums());
+        if (said instanceof Fit.Disagrees
                 || decided.hold(declared, actual, ctx.kinds(), ctx.sums())
                         instanceof Fit.Disagrees) {
             throw theBlockAnswersAnotherType(handover, decided.zonk(declared), actual,

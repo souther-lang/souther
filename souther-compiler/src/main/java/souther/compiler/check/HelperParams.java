@@ -1052,11 +1052,12 @@ final class HelperParams {
                     stated.add(sig.params().get(i) instanceof Type.FnOf || mentions(arg, target)
                             ? null : typed(arg, env));
                 }
-                SignatureApplication.settle(sig.params(), stated, bind, kinds, sums);
+                List<Fit> fits = SignatureApplication.settle(sig.params(), stated, bind, kinds,
+                        sums);
                 for (int i = 0; i < stated.size(); i++) {
-                    if (stated.get(i) != null
-                            && TypeOps.unify(sig.params().get(i), stated.get(i), bind, kinds, sums)
-                                    instanceof Fit.Disagrees) {
+                    if (stated.get(i) != null && (fits.get(i) instanceof Fit.Disagrees
+                            || !TypeOps.admits(TypeOps.substitute(sig.params().get(i), bind),
+                                    stated.get(i), kinds, sums))) {
                         return sig.params();   // the call does not fit; the check reports it
                     }
                 }

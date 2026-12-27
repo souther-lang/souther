@@ -33,13 +33,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.IntStream;
 
 /**
@@ -339,25 +336,7 @@ public final class CallElaborator {
                 params, kept.result(), expected, i -> ca.type(i, params.get(i)), ctx.kinds(),
                 ctx.sums());
         requireValueArgs(call, params, ca, bind);
-        for (int i = 0; i < params.size(); i++) {
-            if (params.get(i) instanceof Type.FnOf declared) {
-                Type.FnOf at = (Type.FnOf) TypeOps.substitute(declared, bind);
-                Type answered = ca.block(i, call.written(), at);
-                // What the function answers settles the rest: this is an application of a declared
-                // signature and nothing more. The fold rule that reads a step's result as an
-                // accumulator to grow is one operation's meaning, and an operation kept standing is
-                // kept because its meaning belongs to whoever reads it, not to this.
-                //
-                // Refused here rather than inside the walk, and by the sentence a value argument is
-                // refused by: both kinds of argument are one rule, and this is the reader that
-                // still has the argument to point at.
-                if (TypeOps.unify(declared.result(), answered, bind, ctx.kinds(), ctx.sums())
-                        instanceof Fit.Disagrees d) {
-                    throw Elaborator.doesNotFit(call.args().get(i), d.actual(), d.expected(),
-                            argument(i, call));
-                }
-            }
-        }
+        settledByFunctions(call, params, null, ca, bind, env, ctx);
         // Every argument stands as what the signature settled it to be taken as, which is known once
         // every argument has been read.
         Applied applied = new Applied(new Type.FnOf(params, kept.result()), bind);
@@ -509,15 +488,6 @@ public final class CallElaborator {
                     ctx.sums(), what);
         }
 
-        /** Argument {@code i} as a block (or a function value standing in for one), returning the
-         * result type the block yields at what {@code takes} says it takes. What {@code takes}
-         * says it answers is what a body that is itself a function is read against. */
-        Type block(int i, String fnName, Type.FnOf takes) {
-            Core c = Elaborator.elaborateBlockArg(fnName, null, args.get(i), takes, env, ctx);
-            cores[i] = c;
-            return ((Type.FnOf) c.type()).result();
-        }
-
         void put(int i, Core c) {
             cores[i] = c;
         }
@@ -540,10 +510,11 @@ public final class CallElaborator {
          * otherwise have its answer stand as something narrower.
          *
          * <p>{@code handover} is the parameter the function was handed to, where the callee names
-         * one, and null for a kernel; a function answering something else is reported against it.
+         * one, and null for a kernel; a function answering something else is reported against it, or
+         * against what the call is building where it {@code accumulates}.
          */
-        void settledAs(int i, String fnName, Hir.FunctionHandover handover, Type.FnOf takes,
-                       String what) {
+        void settledAs(int i, String fnName, Hir.FunctionHandover handover, boolean accumulates,
+                       Type.FnOf takes, String what) {
             Core read = cores[i];
             if (!((Type.FnOf) read.type()).params().equals(takes.params())) {
                 read = Elaborator.elaborateBlockArg(fnName, handover, args.get(i), takes, env,
@@ -555,11 +526,8 @@ public final class CallElaborator {
             }
             Type answered = ((Type.FnOf) read.type()).result();
             if (!TypeOps.assignable(answered, takes.result(), ctx.kinds(), ctx.sums())) {
-                if (handover != null) {
-                    throw Elaborator.theBlockAnswersAnotherType(handover, takes.result(),
-                            answered, Elaborator.answerRegion(args.get(i)));
-                }
-                throw Elaborator.doesNotFit(args.get(i), answered, takes.result(), what);
+                throw Elaborator.theFunctionAnswersAnotherType(fnName, handover, accumulates,
+                        args.get(i), takes.result(), answered, what);
             }
             cores[i] = Elaborator.answering(read, takes.result());
         }
@@ -759,15 +727,7 @@ public final class CallElaborator {
                 i -> ca.type(i, signature.params().get(i)), ctx.kinds(), ctx.sums());
         requireValueArgs(call, signature.params(), ca, bind);
         try {
-            Set<Integer> read = answersTogether(call, signature, declared, ca, bind, env, ctx);
-            for (int i = 0; i < args.size(); i++) {
-                if (signature.params().get(i) instanceof Type.FnOf declaredStep
-                        && !read.contains(i)) {
-                    ca.put(i, Elaborator.resolveStepBinding(call.written(),
-                            handedTo(call, declared, i), declaredStep, args.get(i), bind, env,
-                            ctx));
-                }
-            }
+            settledByFunctions(call, signature.params(), declared, ca, bind, env, ctx);
         } catch (CompileException stepError) {
             int seed = BottomInfer.untypedEmptySeed(ctx.symbols().library(), args, signature, bind);
             if (seed < 0 || !BottomInfer.reportsUnresolvedBottom(stepError)) {
@@ -790,40 +750,28 @@ public final class CallElaborator {
     }
 
     /**
-     * Where several functions this call is given say something of a variable no value settled,
-     * settles it by all of those ({@link FunctionsGiven}). Answers which arguments it read, each of
-     * which is held to the settlement with the rest ({@link #materialized}).
-     *
-     * <p>A step that does not stand at the accumulator the others settle is not among them: that may
-     * be a case the step grows into its sum, which is {@link Elaborator#resolveStepBinding}'s.
+     * Settles by the functions the call is given what its values left of the variables {@code params}
+     * write ({@link FunctionsGiven}), and reads each of those functions. Whether each answers what the
+     * settlement came to is held with the rest of the arguments ({@link #materialized}).
      */
-    private static Set<Integer> answersTogether(Hir.Apply call, Type.FnOf signature,
-                                                StandingSignature declared, CallArgs ca,
-                                                Map<String, Type> bind, Scope env,
-                                                CheckContext ctx) {
+    private static void settledByFunctions(Hir.Apply call, List<Type> params,
+                                           StandingSignature declared, CallArgs ca,
+                                           Map<String, Type> bind, Scope env, CheckContext ctx) {
         List<StepGiven> steps = new ArrayList<>();
-        for (int i = 0; i < signature.params().size(); i++) {
-            if (signature.params().get(i) instanceof Type.FnOf step) {
+        for (int i = 0; i < params.size(); i++) {
+            if (params.get(i) instanceof Type.FnOf step) {
                 steps.add(new StepGiven(call, i, step, handedTo(call, declared, i), bind, env, ctx));
             }
         }
-        List<StepGiven> contesting = new ArrayList<>();
         for (int i : FunctionsGiven.contesting(steps.stream().map(StepGiven::declared).toList(),
                 variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)))) {
-            contesting.add(steps.get(i));
+            steps.get(i).contesting = true;
         }
-        List<Fit> fits = FunctionsGiven.decideBy(contesting,
-                new SignatureApplication.After(bind, ctx.kinds(), ctx.sums()));
-        Set<Integer> read = new HashSet<>();
-        for (int i = 0; i < contesting.size(); i++) {
-            StepGiven step = contesting.get(i);
-            if (step.read != null
-                    && !(step.accumulates() && fits.get(i) instanceof Fit.Disagrees)) {
-                ca.put(step.argument, step.read);
-                read.add(step.argument);
-            }
+        FunctionsGiven.decideBy(steps, new SignatureApplication.After(bind, ctx.kinds(),
+                ctx.sums(), type -> Elaborator.enclosing(type, ctx)));
+        for (StepGiven step : steps) {
+            ca.put(step.argument, step.settled());
         }
-        return Collections.unmodifiableSet(read);
     }
 
     /** A function a standing call is given, as far as it has been read. */
@@ -836,7 +784,12 @@ public final class CallElaborator {
         private final Map<String, Type> bind;
         private final Scope env;
         private final CheckContext ctx;
+        /** Whether another function says something of a variable this one does and no value settled. */
+        private boolean contesting;
         private Core read;
+        /** What it was last read taking, and what was wrong where it did not read at that. */
+        private Type.FnOf readAt;
+        private CompileException failed;
 
         private StepGiven(Hir.Apply call, int argument, Type.FnOf declared,
                           Hir.FunctionHandover handover, Map<String, Type> bind, Scope env,
@@ -850,11 +803,17 @@ public final class CallElaborator {
             this.ctx = ctx;
         }
 
-        /** Whether it answers the next of what it takes, and so may grow it. */
-        private boolean accumulates() {
-            return declared.result() instanceof Type.Var accumulator
-                    && declared.params().stream()
-                            .anyMatch(param -> Type.mentions(param, accumulator::equals));
+        /** It as it was read, at what the call came to take where it did not read before. */
+        private Core settled() {
+            Type.FnOf takes = (Type.FnOf) TypeOps.substitute(declared, bind);
+            if (read != null) {
+                return read;
+            }
+            if (failed != null && takes.params().equals(readAt.params())) {
+                throw failed;
+            }
+            return Elaborator.elaborateBlockArg(call.written(), handover,
+                    call.args().get(argument), takes, env, ctx);
         }
 
         @Override
@@ -871,23 +830,23 @@ public final class CallElaborator {
         }
 
         @Override
-        public Type.FnOf readAt(Type.FnOf takes) {
+        public Type readAt(Type.FnOf takes) {
+            readAt = takes;
             try {
                 read = Elaborator.elaborateBlockArg(call.written(), handover,
                         call.args().get(argument), takes, env, ctx);
+                return read.type();
             } catch (CompileException e) {
-                if (accumulates()
-                        || !takes.params().stream().allMatch(Elaborator::settled)) {
-                    return null;   // read again, and reported, once the others have settled it
-                }
-                throw e;
+                read = null;
+                failed = e;   // said once the others have settled what it takes
+                return null;
             }
-            return (Type.FnOf) read.type();
         }
 
+        /** Asked only where another function has to agree with it. One alone is read as it is. */
         @Override
         public List<List<Type>> saysItTakes() {
-            return Elaborator.saysItTakes(call.args().get(argument), declared.params().size(),
+            return !contesting ? List.of() : Elaborator.saysItTakes(call.args().get(argument), declared.params().size(),
                     TypeOps.substitute(declared.result(), bind), env, ctx);
         }
     }
@@ -926,11 +885,11 @@ public final class CallElaborator {
         for (int i = 0; i < declared.size(); i++) {
             String what = argument(i, call);
             if (declared.get(i) instanceof Type.FnOf step) {
-                // A step declared to answer a variable answers an accumulator, which is no
-                // parameter's to report (Elaborator#resolveStepBinding).
+                // One declared to answer a variable answers what the call came to, which is no
+                // parameter's to report (Elaborator#theFunctionAnswersAnotherType).
                 ca.settledAs(i, call.written(),
                         step.result() instanceof Type.Var ? null : handedTo(call, standing, i),
-                        (Type.FnOf) takes.get(i), what);
+                        FunctionsGiven.accumulates(step), (Type.FnOf) takes.get(i), what);
             } else {
                 ca.requireTyped(i, takes.get(i), what);
             }

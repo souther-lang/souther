@@ -699,10 +699,10 @@ public final class TypeOps {
 
     /**
      * Matches an intrinsic's declared parameter type against an actual argument type, binding any
-     * type variables it carries (spec §intrinsics). One type against one: what the value arguments of
-     * a call say of a variable they share is settled together, by {@link SignatureApplication}, and
-     * this reads what comes after them. A variable not yet settled takes what is read here and every
-     * later occurrence must agree; a composite ({@code List<'a>}, {@code Map<String, 'a>}) recurses into
+     * type variables it carries (spec §intrinsics). One type against one, as a result is read against
+     * the type its position expects: what the arguments of a call say of a variable they share is
+     * settled together, by {@link SignatureApplication}. A variable written at several positions of
+     * {@code param} is what they come to ({@link OneTypeForAVariable}); a composite ({@code List<'a>}, {@code Map<String, 'a>}) recurses into
      * its element; a concrete parameter just requires the argument to be assignable. This is what
      * monomorphises a generic intrinsic — {@code values(m: Map<String, 'a>): List<'a>} learns
      * {@code 'a} from the map so {@link #substitute} can resolve the {@code List<'a>} result.
@@ -718,7 +718,7 @@ public final class TypeOps {
     public static Fit unify(Type param, Type arg, Map<String, Type> bindings,
                             DeclarationKinds kinds, SumCases sums) {
         Map<String, Type> settled = new HashMap<>(bindings);
-        Fit fit = unify(param, arg, settled, kinds, sums, true);
+        Fit fit = settling(param, arg, settled, kinds, sums);
         if (fit instanceof Fit.Disagrees) {
             return fit;
         }
@@ -726,45 +726,26 @@ public final class TypeOps {
         return fit;
     }
 
-    /**
-     * What {@code arg} settles of the variables {@code param} carries, refusing nothing.
-     *
-     * <p>For a caller that requires each argument afterwards, against the parameter type this walk
-     * settled and at the argument's own position. Refusing here as well would answer the same
-     * mismatch twice, and this reading is the one with no argument in its hands.
-     *
-     * <p>Reading every position rather than stopping at the first that disagrees is the difference:
-     * a position this cannot settle says nothing about the ones beside it, and refusing is not this
-     * walk's question.
-     */
-    public static void bindVars(Type param, Type arg, Map<String, Type> bindings,
+    private static Fit settling(Type param, Type arg, Map<String, Type> bindings,
                                 DeclarationKinds kinds, SumCases sums) {
-        unify(param, arg, bindings, kinds, sums, false);
-    }
-
-    private static Fit unify(Type param, Type arg, Map<String, Type> bindings,
-                             DeclarationKinds kinds, SumCases sums,
-                             boolean refusing) {
         switch (param) {
             case Type.Var v -> {
                 Type bound = bindings.get(v.name());
-                if (bound == null || BottomInfer.refines(bound, arg, kinds, sums)) {
-                    // first sight, or a reading that says what an earlier one carrying the
-                    // empty-collection bottom did not (ADR-0028), at whatever depth: an earlier
-                    // `[]` / `Map.empty` / `(0, [])` argument bound the bottom, and a later reading
-                    // fixes it. Order-independent, so insert(k, v, Map.empty) infers V.
-                    bindings.put(v.name(), arg);
-                } else if (arg instanceof Type.Nothing) {
-                    // the empty bottom absorbs into the concrete binding already learned
-                } else if (refusing && !assignable(arg, bound, kinds, sums)
-                        && !assignable(bound, arg, kinds, sums)) {
-                    return new Fit.Disagrees(bound, arg);
+                OneTypeForAVariable.Reading reads =
+                        new OneTypeForAVariable.Reading(arg, false, 1);
+                OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(bound == null
+                        ? List.of(reads)
+                        : List.of(new OneTypeForAVariable.Reading(bound, false, 0), reads),
+                        kinds, sums);
+                if (answer.disagrees() != null) {
+                    return answer.disagrees();
                 }
+                bindings.put(v.name(), answer.type());
             }
             case Type.Compound p when Type.ofOneShape(p, arg) -> {
                 Fit[] disagreed = {null};
                 Type.everyPaired(p, arg, (one, other) -> {
-                    Fit at = unify(one, other, bindings, kinds, sums, refusing);
+                    Fit at = settling(one, other, bindings, kinds, sums);
                     disagreed[0] = at instanceof Fit.Disagrees ? at : null;
                     return disagreed[0] == null;
                 });
@@ -773,7 +754,7 @@ public final class TypeOps {
                 }
             }
             default -> {
-                if (refusing && !assignable(arg, param, kinds, sums)) {
+                if (!assignable(arg, param, kinds, sums)) {
                     return new Fit.Disagrees(param, arg);
                 }
             }
