@@ -126,7 +126,8 @@ public final class Copies {
      * <p>Each is offered closed over its own module and no other ({@link CopiedIdentity}): a helper
      * or a value as closing hands it to a reader ({@link Bodies#carrying}), a value as the constant
      * it folds to where it folds to one, and a type's invariant as its clauses closed the same way.
-     * What another module's definition is enters what this module offers only as what names it, so
+     * What another module's definition is, or an operation of the language, enters what this module
+     * offers only as what names it, so
      * what this module offers moves with what it wrote and not with how another module's definition
      * is said — which is what lets a copy of a copy be compared by the same rule as the copy. What a
      * copy of it holds of those definitions is said beside it ({@link Of#absorbed}), and a reader
@@ -155,12 +156,17 @@ public final class Copies {
             Answer<InvariantSettled> settling = db.ask(new Shapes.Settling(name));
             Answer<Bodies.Expanding.Of> against =
                     db.ask(new Bodies.Expanding(name, InliningPolicy.FULL));
+            // An operation of the language is offered as what names it, so what is offered is closed
+            // with those left standing. What a value folds to is worked out through their bodies.
+            Answer<Bodies.Expanding.Of> naming =
+                    db.ask(new Bodies.Expanding(name, InliningPolicy.DISCHARGE));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             // What a module that did not check offers is not asked: a copy is written of what
             // checked, and a module that did not has said why.
             Answer<Bodies.ModuleCheck.Of> checked = db.ask(new Bodies.ModuleCheck(name));
             if (!settled.present() || !resolved.present() || !settling.present()
-                    || !against.present() || !scope.present() || !checked.present()
+                    || !against.present() || !naming.present() || !scope.present()
+                    || !checked.present()
                     || !checked.value().sound()) {
                 return Answer.absent();
             }
@@ -175,7 +181,7 @@ public final class Copies {
                     roots.add(fn);
                 }
             }
-            Bodies.Carried carried = Bodies.carrying(from, roots, against.value());
+            Bodies.Carried carried = Bodies.carrying(from, roots, naming.value());
             HelperInliner folding = HelperInliner.over(against.value().table(),
                     against.value().graph(), ValueAtAReference.SHARED_PER_REGION)
                     .callingValuesAsMethodsWhereEmitted(scope.value());
@@ -218,8 +224,8 @@ public final class Copies {
                     absorbed.put(target, carried.absorbed().get(def.name()));
                 }
             }
-            HelperInliner closingClauses = HelperInliner.over(against.value().table(),
-                    against.value().graph(), ValueAtAReference.SHARED_PER_REGION);
+            HelperInliner closingClauses = HelperInliner.over(naming.value().table(),
+                    naming.value().graph(), ValueAtAReference.SHARED_PER_REGION);
             for (Hir.Def def : resolved.value().defs()) {
                 if (def instanceof Hir.Data data) {
                     CopyTarget.Invariant target = new CopyTarget.Invariant(data.declares().key());
