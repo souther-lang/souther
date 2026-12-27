@@ -795,10 +795,12 @@ public final class CallElaborator {
             return declared;
         }
 
-        /** What a name in scope is bound at, where that is a function. */
+        /** What a name in scope is bound at, where that is a function and is its type whatever it is
+         *  given to. */
         @Override
         public Type own() {
             return (call.args().get(argument) instanceof Hir.Var.Denoting name
+                    && Elaborator.valueNamed(name, ctx) == null
                     && name.denotes() instanceof ValueName.Local local
                     && env.typeOf(local.id()) instanceof Type.FnOf is) ? is : null;
         }

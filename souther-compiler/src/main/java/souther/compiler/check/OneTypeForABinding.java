@@ -323,29 +323,37 @@ final class OneTypeForABinding {
         writtenOver.write(named, name, named.getOrDefault(of, of));
     }
 
+    /** The function {@code read} names whose uses say what it takes, or null where it names none. */
+    private Standing namedBy(Hir.Expr read) {
+        return read instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local
+                ? standing.get(named.getOrDefault(local.id(), local.id())) : null;
+    }
+
+    /** The value of the function {@code read} names, where its uses say what it takes, and null
+     *  where it names none. What it is bound at is what the uses met so far come to, and one more
+     *  may have it be more, so that is not a type it has whatever it is given to. */
+    Hir.Expr valueNamed(Hir.Expr read) {
+        Standing function = namedBy(read);
+        return function == null ? null : function.li().value();
+    }
+
     /**
      * Says a function standing as a value is given what {@code gives} answers where {@code read}
-     * reads it. Asked only where the reading goes on, or where what the function takes is still to
-     * be known: otherwise the use is held to what the function was read taking.
+     * reads it.
      *
      * <p>Answers what the function answers there, read as an expanded application is: at what it
      * takes for all that is known, or at what it is given where that does not take it. Null where
-     * the use is held to that, or {@code read} is no such function. Refused where that is another
-     * number of arguments than the function is written with.
+     * that is what it was read taking and so what it stands as, or {@code read} is no such
+     * function. Refused where that is another number of arguments than the function is written
+     * with.
      */
     Type givenTo(Hir.Expr read, Supplier<List<Type>> gives) {
-        if (!(read instanceof Hir.Var.Denoting v)
-                || !(v.denotes() instanceof ValueName.Local local)) {
-            return null;
-        }
-        Standing function = standing.get(named.getOrDefault(local.id(), local.id()));
+        Standing function = namedBy(read);
         if (function == null) {
             return null;
         }
+        Hir.Var.Denoting v = (Hir.Var.Denoting) read;
         asks(function.li().binder().id());
-        if (!goingOn && function.known()) {
-            return null;
-        }
         List<Type> given = gives.get();
         Hir.Binder binder = function.li().binder();
         boolean fits = given.size() == function.takes().size();
@@ -358,7 +366,9 @@ final class OneTypeForABinding {
                             String.valueOf(given.size())))
                     .build());
         }
-        return function.answers(given(binder.id(), given));
+        List<Type> takes = given(binder.id(), given);
+        return !goingOn && function.known() && takes.equals(function.takes()) ? null
+                : function.answers(takes);
     }
 
     /**

@@ -148,6 +148,86 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         assertEquals(Map.of("list", "A", "set", "A", "isA", true), out);
     }
 
+    /** A lambda orders what it is given by one sum however it is handed over: written there, under a
+     *  name, under a name of that name, or as a choice of either. */
+    @Test
+    void aLambdaReadsAtOneSumHoweverItIsHandedOver() throws Exception {
+        String step = "(acc, x) -> Option.withDefault(first(acc), List.get(0, List.sort([acc, A])))";
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
+                data Out = { written: S, named: S, again: S, chosen: S, either: S }
+
+                behavior run : (r: In) -> Out constructs Out
+
+                let first (a: S): S = a
+                let t (r: In): T = B
+                let run (r) = {
+                    let g = %1$s
+                    let h = %1$s
+                    let k = h
+                    let one = %1$s
+                    let c = Set.isEmpty(r.st)
+                    let written: S = Set.fold(%1$s, t(r), r.st)
+                    let named: S = Set.fold(g, t(r), r.st)
+                    let again: S = Set.fold(k, t(r), r.st)
+                    let chosen: S = Set.fold(if c then one else one, t(r), r.st)
+                    let either: S = Set.fold(if c then (%1$s) else (%1$s), t(r), r.st)
+                    Out { written = written, named = named, again = again, chosen = chosen,
+                        either = either }
+                }
+                """.formatted(step)), getClass().getClassLoader());
+
+        Map<?, ?> out = run(loader, Map.of("o", "B", "xs", List.of(), "st", List.of("B"),
+                "ts", List.of(), "sa", List.of(), "m", Map.of()));
+
+        assertEquals(Map.of("written", "A", "named", "A", "again", "A", "chosen", "A",
+                "either", "A"), out);
+    }
+
+    /** A sum tried for the accumulator is no sum the program names: beside one a step answers, it
+     *  leaves the accumulator that one. */
+    @Test
+    void aSumOnlyTriedNamesNothing() {
+        String fold = """
+                let use (s: S, u: %s) = List.sort([List.fold((x, n) ->
+                    if List.length(List.sort([x])) > n then s else u, A, [1])])
+                """;
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + fold.formatted("S")));
+        assertEquals("E1816", refused(fold.formatted("T")).diagnostic().code());
+    }
+
+    /** A function written to take one sum is given values of another of the same cases, which it
+     *  counts in its own order. What holds of them in theirs says nothing of what it is handed. */
+    @Test
+    void aFunctionTakingOneSumIsGivenValuesOfAnother() throws Exception {
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
+                data AfterA = { s: S } invariant s > A
+                data Out = { isA: Bool, mapped: List<AfterA>, held: List<AfterA> }
+
+                behavior run : (r: In) -> Out constructs Out, AfterA
+
+                let t (r: In): T = A
+                let run (r) = {
+                    let same: (S, S) -> S = (acc, x) -> acc
+                    let after: (S) -> AfterA =
+                        x -> if x > A then AfterA { s = x } else AfterA { s = B }
+                    let folded: T = Set.fold(same, t(r), r.st)
+                    let late: List<T> = List.filter(y -> y > B, [t(r)])
+                    let all: List<T> = [t(r)]
+                    Out {
+                        isA = folded > B,
+                        mapped = List.map(after, late),
+                        held = if List.all(y -> y > B, all) then List.map(after, all) else []
+                    }
+                }
+                """), getClass().getClassLoader());
+
+        Map<?, ?> out = run(loader, Map.of("o", "B", "xs", List.of(), "st", List.of("B"),
+                "ts", List.of(), "sa", List.of(), "m", Map.of()));
+
+        List<?> afterA = List.of(Map.of("s", "B"));
+        assertEquals(Map.of("isA", true, "mapped", afterA, "held", afterA), out);
+    }
+
     /** Two sums of the same cases count them in two orders, so a value made as one and standing as
      *  the other is no one number, and a body deciding by it is read as any other. */
     @Test

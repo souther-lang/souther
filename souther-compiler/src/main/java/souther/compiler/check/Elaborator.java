@@ -859,7 +859,8 @@ public final class Elaborator {
             elaborated = elaborateFunctionValue(value, declared, env, ctx);
             checkLetAnnotation(li, declared, elaborated.type(), ctx.kinds(), ctx.sums());
             type = declared;
-        } else if (isFunctionSelection(value) && !(annotation instanceof Type.OptionOf)) {
+        } else if (!(value instanceof Hir.Var) && !(annotation instanceof Type.OptionOf)
+                && arityOfOneTakingWhatItIsGiven(value, ctx).isPresent()) {
             // a function bound to a local that could not be inlined (e.g. chosen by an `if`):
             // it is a first-class function value. A name is the function it names, and its
             // declaration says what it takes. A lambda's parameter types are unannotated,
@@ -899,7 +900,7 @@ public final class Elaborator {
     private static Core takingWhatItsUsesGive(Hir.LetIn li, Scope env, CheckContext ctx) {
         OneTypeForABinding functions = ctx.functions();
         List<Type> takes = functions.takes(li.binder().id(),
-                functionArity(li.value()).orElseThrow());
+                arityOfOneTakingWhatItIsGiven(li.value(), ctx).orElseThrow());
         // Read on past what the body is refused for, a function refused as a whole answers nothing.
         functions.standsTaking(li, takes, at -> elaborateFunctionValueOfUnknownAnswer(li.value(),
                 at, env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
@@ -928,6 +929,26 @@ public final class Elaborator {
         return ctx.functions() != null && given != null && given.stream().allMatch(each ->
                 states(each) && !BottomInfer.answersNoValue(each))
                 ? ctx.functions().givenTo(read, () -> given) : null;
+    }
+
+    /** The value of the function {@code read} names, where its uses say what it takes
+     *  ({@link OneTypeForABinding#valueNamed}), and null where it names none. */
+    static Hir.Expr valueNamed(Hir.Expr read, CheckContext ctx) {
+        return ctx.functions() == null ? null : ctx.functions().valueNamed(read);
+    }
+
+    /** How many arguments the function {@code e} is takes, where it is a lambda, a name of one, or
+     *  a choice of either, so that nothing it is written with says what they are. */
+    private static OptionalInt arityOfOneTakingWhatItIsGiven(Hir.Expr e, CheckContext ctx) {
+        Hir.Expr named = valueNamed(e, ctx);
+        if (named != null) {
+            return arityOfOneTakingWhatItIsGiven(named, ctx);
+        }
+        if (e instanceof Hir.Block block) {
+            return OptionalInt.of(block.params().size());
+        }
+        return answeredBy(e).stream().map(each -> arityOfOneTakingWhatItIsGiven(each, ctx))
+                .filter(OptionalInt::isPresent).findFirst().orElse(OptionalInt.empty());
     }
 
     /**
@@ -1446,7 +1467,8 @@ public final class Elaborator {
             // before what it is declared as, which for a value is the value's own declared type and
             // would be refused as a mismatch of types rather than as what it is.
             Type read = null;
-            if (g.value() instanceof Hir.Var.Denoting v && inSight(v, env, ctx)) {
+            if (g.value() instanceof Hir.Var.Denoting v && inSight(v, env, ctx)
+                    && valueNamed(v, ctx) == null) {
                 read = elaborate(v, env, ctx, decided.zonk(declared)).type();
                 if (!(read instanceof Type.FnOf)) {
                     throw aValueWhereAFunctionIsTaken(g.handover(), v);
@@ -1599,7 +1621,7 @@ public final class Elaborator {
             this.decided = decided;
             this.env = env;
             this.ctx = ctx;
-            if (producesFunction(function)) {
+            if (arityOfOneTakingWhatItIsGiven(function, ctx).isPresent()) {
                 this.own = null;
             } else {
                 readBound(decided.zonk(declared));
@@ -1770,7 +1792,8 @@ public final class Elaborator {
      * does not itself say what it takes is told that, and never what it answers.
      */
     static Type saidByUses(Hir.Expr value, Type taken, Scope env, CheckContext ctx) {
-        return taken instanceof Type.FnOf fn && producesFunction(value)
+        return taken instanceof Type.FnOf fn
+                && arityOfOneTakingWhatItIsGiven(value, ctx).isPresent()
                 && declaredTakes(value, env, ctx) == null
                 ? stated(Type.fn(fn.params(), ANSWERS_ANYTHING)) : null;
     }
@@ -1845,6 +1868,10 @@ public final class Elaborator {
         List<Type> declares = declaredTakes(function, env, ctx);
         if (declares != null) {
             return declares.size() == params ? List.of(declares) : List.of();
+        }
+        Hir.Expr named = valueNamed(function, ctx);
+        if (named != null) {
+            return saysItTakes(named, contested, params, answers, env, ctx);
         }
         if (!(function instanceof Hir.Block lambda)) {
             return answeredBy(function).stream()
@@ -1972,14 +1999,6 @@ public final class Elaborator {
                 .build());
     }
 
-    /** A value that is a function, whatever it was written as. One applied where it is bound is
-     * expanded there and never reaches this; what does is one that escaped, and it becomes a
-     * first-class {@code Fn} at the parameter types the context or its applications give. */
-    public static boolean isFunctionSelection(Hir.Expr e) {
-        return producesFunction(e);
-    }
-
-
     /**
      * Types a function value against inferred parameter types: a lambda binds its parameters and
      * yields {@code FnOf(params, resultOfBody)}; an {@code if} requires both branches to be the same
@@ -2027,13 +2046,9 @@ public final class Elaborator {
                 for (int i = 0; i < paramTypes.size(); i++) {
                     inner = inner.with(b.params().get(i), paramTypes.get(i));
                 }
+                // It answers what its body does. Standing as one answering what it was expected to
+                // is the place's it is put at, and a reader deciding by it reads its own answer.
                 Core body = elaborate(b.body(), inner, ctx, answers);
-                // A case is answered as the sum the function is written to answer, as it is where a
-                // binding is written at one.
-                if (answers != null
-                        && TypeOps.assignable(body.type(), answers, ctx.kinds(), ctx.sums())) {
-                    body = Core.standingAs(body, answers);
-                }
                 yield new Core.Block(CoreBinders.all(b.params()), paramTypes, body, b.pos());
             }
             // Chosen between, answered by a helper or standing under bindings: read as that is
@@ -2058,6 +2073,7 @@ public final class Elaborator {
                     ? null : closed(takenBy(block.named(), env, ctx));
             case Hir.Expansion ex -> declaredFunction(ex) instanceof Type.FnOf declared
                     ? declared.params() : declaredTakes(ex.body(), env, ctx);
+            case Hir.Var.Denoting name when valueNamed(name, ctx) != null -> null;
             case Hir.Var.Denoting name when name.denotes() instanceof ValueName.Local local
                     && env.typeOf(local.id()) instanceof Type.FnOf is -> closed(is.params());
             default -> {

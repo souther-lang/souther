@@ -282,27 +282,37 @@ final class FunctionsGiven {
         return moved;
     }
 
-    /** Which of {@code sums} {@code variable} is, or null where nothing says: the narrowest that
-     *  every function taking it reads at and those accumulating it answer a value of, and where they
-     *  answer more than each, the narrowest they read at. Where there is one, there is nothing to
-     *  tell apart. */
+    /**
+     * Which of {@code sums} {@code variable} is, or null where nothing says: the narrowest that
+     * every function taking it reads at and those accumulating it answer a value of, and where they
+     * answer more than each, the narrowest they read at. Where there is one, there is nothing to
+     * tell apart.
+     *
+     * <p>A sum is tried because it is declared, which says nothing of the variable. What the
+     * functions answer at it does, and where that and what the variable is so far come to the sum
+     * itself, the program names it. Of several with the same cases, one the program names is taken
+     * over one that was only tried.
+     */
     private Type sumOf(Type variable, List<Type> sums) {
         if (sums.size() < 2) {
             return sums.isEmpty() ? null : sums.getFirst();
         }
+        Type soFar = decisions.at(variable);
         List<Type> reads = new ArrayList<>();
         List<Type> answers = new ArrayList<>();
+        Set<Type> named = new HashSet<>();
         for (Type sum : sums) {
             Runnable untried = decisions.markTheBody();
             boolean read = true;
             boolean answered = true;
+            List<Type> said = new ArrayList<>(List.of(soFar));
             for (int i = 0; read && i < given.size(); i++) {
                 Type.FnOf declared = given.get(i).declared();
                 if (declared.params().stream().noneMatch(p ->
                         Type.mentions(p, each -> decisions.isOne(each, variable)))) {
                     continue;
                 }
-                Type.FnOf takes = (Type.FnOf) decisions.at(written(declared, variable, sum));
+                Type.FnOf takes = trying(declared, variable, sum);
                 Type own = given.get(i).own();
                 if (own == null) {
                     own = given.get(i).triedAt(takes);
@@ -311,19 +321,34 @@ final class FunctionsGiven {
                     own = null;
                 }
                 read = own instanceof Type.FnOf;
-                answered &= own instanceof Type.FnOf is
-                        && (!decisions.isOne(declared.result(), variable)
-                        || decisions.enclosing().takes(sum, is.result()));
+                if (own instanceof Type.FnOf is && decisions.isOne(declared.result(), variable)) {
+                    answered &= decisions.enclosing().takes(sum, is.result());
+                    said.add(is.result());
+                }
             }
             untried.run();
             if (read) {
                 reads.add(sum);
                 if (answered) {
                     answers.add(sum);
+                    if (sum.equals(decisions.enclosing().together(said))) {
+                        named.add(sum);
+                    }
                 }
             }
         }
-        return decisions.enclosing().narrowest(answers.isEmpty() ? reads : answers);
+        return decisions.enclosing().narrowest(answers.isEmpty() ? reads : answers, named);
+    }
+
+    /** What one {@code declared} so is read as to try {@code variable} being {@code sum}: taking that.
+     *  Where it answers the variable, what it answers is left open: told the sum, it would answer
+     *  what was tried and not what its body does. */
+    private Type.FnOf trying(Type.FnOf declared, Type variable, Type sum) {
+        List<Type> takes = declared.params().stream()
+                .map(each -> decisions.at(written(each, variable, sum))).toList();
+        return new Type.FnOf(takes, Type.mentions(declared.result(),
+                each -> decisions.isOne(each, variable)) ? declared.result()
+                : decisions.at(declared.result()));
     }
 
     /** {@code type} with {@code as} written for {@code variable} and for each that is one with it. */

@@ -2,9 +2,9 @@ package souther.compiler.check;
 
 import souther.compiler.types.Type;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -39,15 +39,25 @@ record EnclosingSums(DeclarationKinds kinds, SumCases sums,
         return TypeOps.assignable(answer, sum, kinds, sums);
     }
 
-    /** The one of {@code among} every other takes, or null where there is none. Several of the same
-     *  cases are those cases under no name ({@link OneTypeForAVariable}). */
+    /** The one of {@code among} every other takes, or null where there is none. */
     Type narrowest(List<Type> among) {
-        List<OneTypeForAVariable.Reading> least = new ArrayList<>();
-        for (Type sum : among) {
-            if (among.stream().allMatch(other -> takes(other, sum))) {
-                least.add(new OneTypeForAVariable.Reading(sum, false, least.size()));
-            }
-        }
-        return least.isEmpty() ? null : OneTypeForAVariable.of(least, kinds, sums).type();
+        return narrowest(among, Set.of());
+    }
+
+    /** The same, where the program names the ones in {@code named}. Several of the same cases are
+     *  those of them it names, or all where it names none, and more than one of those is their
+     *  cases under no name ({@link OneTypeForAVariable}). */
+    Type narrowest(List<Type> among, Set<Type> named) {
+        List<Type> least = among.stream()
+                .filter(sum -> among.stream().allMatch(other -> takes(other, sum))).toList();
+        List<Type> said = least.stream().filter(named::contains).toList();
+        return least.isEmpty() ? null : together(said.isEmpty() ? least : said);
+    }
+
+    /** What values of all of {@code types} come to, or null where they come to nothing. */
+    Type together(List<Type> types) {
+        OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(types.stream()
+                .map(each -> new OneTypeForAVariable.Reading(each, false, 0)).toList(), kinds, sums);
+        return answer.disagrees() == null ? answer.type() : null;
     }
 }

@@ -770,6 +770,29 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         assertEquals(S, grownFromA(enclosing, beside, step, both));
     }
 
+    /** Of two sums of the same cases, one a function answers is named and one only tried is not. */
+    @Test
+    void aSumThatWasOnlyTriedIsNotOneThatWasNamed() {
+        Set<Type> both = Set.of(S, T);
+        for (List<Type> declared : List.of(List.of(S, T), List.of(T, S))) {
+            EnclosingSums enclosing = new EnclosingSums(KINDS, SUMS,
+                    type -> type.equals(A) ? declared : List.of());
+            assertEquals(S, grownFromA(enclosing, new ReadingOnlyAt(both, S)));
+            assertEquals(EITHER, grownFromA(enclosing, new ReadingOnlyAt(both, B)));
+            assertEquals(EITHER, grownFromA(enclosing, new ReadingOnlyAt(both, S),
+                    new ReadingOnlyAt(both, T)));
+        }
+    }
+
+    /** What a function says it takes stays what the variable is where it takes every answer, though
+     *  the answers alone come to nothing. */
+    @Test
+    void whatAFunctionTakesHoldsAnswersThatPart() {
+        Fn takesS = new Fn(fn(VAR, VAR), null, A, S);
+        assertEquals(S, decidedFrom(null, takesS, step(B)));
+        assertEquals(S, decidedFrom(null, step(B), takesS));
+    }
+
     private static Type grownFromA(EnclosingSums enclosing, FunctionsGiven.Given... functions) {
         Substitution decided = new Substitution();
         decided.decide(VAR, A, enclosing.kinds(), enclosing.sums());

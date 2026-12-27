@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -129,8 +130,9 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
      * and the variable is what they come to together: a fold's accumulator is its seed and what its
      * step answers.
      *
-     * <p>Where they come to no type any of them names, it is the one {@code which} answers of the
-     * {@code enclosing} sums of what the variable is so far that take them all, null being none.
+     * <p>Where they come to no type any of them names, it is what the variable is so far if that
+     * takes them all, as what a function says it takes may, and otherwise the one {@code which}
+     * answers of the {@code enclosing} sums of that which take them all, null being none.
      * Where the position the application stands in names it and takes what they come to, the variable
      * is what that position says.
      */
@@ -144,11 +146,10 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
                 OneTypeForAVariable.of(all, enclosing.kinds(), enclosing.sums());
         Type come = together.type();
         if (together.disagrees() != null) {
-            come = which.apply(enclosing.of(type).stream()
-                    .filter(sum -> answered.stream().allMatch(each -> each.taken()
-                            ? enclosing.takes(each.type(), sum)
-                            : enclosing.takes(sum, each.type())))
-                    .toList());
+            Predicate<Type> takesThemAll = sum -> answered.stream().allMatch(each -> each.taken()
+                    ? enclosing.takes(each.type(), sum) : enclosing.takes(sum, each.type()));
+            come = type != null && takesThemAll.test(type) ? type
+                    : which.apply(enclosing.of(type).stream().filter(takesThemAll).toList());
             if (come == null) {
                 fits[all.get(together.goTogether()).argument()] = together.disagrees();
                 return this;

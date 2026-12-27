@@ -1442,11 +1442,11 @@ public final class HelperInliner {
      * call expanded it, reads it under what the callee declared.
      *
      * <p>An expanded application reads it, and so does a place it still stands in, which binds it.
-     * Where there is neither, nothing binds a local name of it either, and it is read as the block
-     * applying it. So is a name of what a declaration names, which says what it takes as that
-     * declaration does whichever name it is given by, and whether or not anything binds the one it
-     * is given by here. The name stays the name everywhere else, so that two calls given it are
-     * given one function.
+     *
+     * <p>A name of a lambda is held to that as the block applying it, so that this call reads the
+     * lambda at what it hands it, as it does one written here. Read as the name it would say only
+     * what the uses of the name have come to so far, which is no more settled than this one is. The
+     * name stays the name everywhere else, so that two calls given it are given one function.
      */
     private Hir.Given heldTo(Handed handed, Hir.Expr body) {
         Hir.Given given = handed.given();
@@ -1457,11 +1457,8 @@ public final class HelperInliner {
         // The expansion first: it is there nearly always, and finding it ends the walk.
         boolean read = (!handed.twice() && expandedIn(body, lambda))
                 || references(body, lambda);
-        boolean declared = writing.lambda(lambda) instanceof ScopedLambda held
-                && held.named() != null;
         Hir.Expr value = given.value();
-        if ((declared || !read) && given.arrivesAs() == null
-                && value instanceof Hir.Var.Denoting v) {
+        if (given.arrivesAs() == null && value instanceof Hir.Var.Denoting v) {
             value = applying(v);
         }
         return new Hir.Given(given.handover(), given.declaredType(), value, read,

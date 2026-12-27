@@ -65,6 +65,7 @@ import java.util.Set;
 import java.util.function.BinaryOperator;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * What a value is to the invariant-discharge check: where it is, what it is called, and whether
@@ -1614,12 +1615,21 @@ final class Terms {
      * number of this value.
      */
     private boolean carriesANumber(Core e, Denotations at) {
-        if (!carriesANumber(e.type())) {
-            return false;
-        }
-        Carrier here = carrierOf(e.type());
+        return carriesANumber(e.type())
+                && countedAlike(e.type(), () -> given(e, at).value().type());
+    }
+
+    /** Whether a value of {@code came} standing as one of {@code type} is the one number at both.
+     *  An enumeration's case is counted by where its declaration writes it, so as another
+     *  enumeration it is another number. */
+    boolean countedAlike(Type type, Type came) {
+        return countedAlike(type, () -> came);
+    }
+
+    private boolean countedAlike(Type type, Supplier<Type> came) {
+        Carrier here = Carrier.ofValue(type, declarations());
         return !(here instanceof Carrier.Ordinal)
-                || here.equals(Carrier.ofValue(given(e, at).value().type(), declarations()));
+                || here.equals(Carrier.ofValue(came.get(), declarations()));
     }
 
     /** The same, of a type a caller already holds. */
@@ -1811,8 +1821,17 @@ final class Terms {
      * this composes nothing out of is named all the same, so a step that branches is a form over the
      * choice it is and is bounded by what its arms answer ({@link Derivation.Chosen}). What stays
      * outside is a seed that is what some behavior answered.
+     *
+     * <p>Nor is a walk recorded whose step takes the accumulator counted another way than the walk
+     * answers it, as a step written to take one enumeration is where the walk builds another of the
+     * same cases. What it answers is handed to it again as another number, so the numbers it is
+     * handed are not the ones it answered.
      */
     private void recordingWalk(FactSubject atom, Reductions.Reducing walk, Core e, Denotations at) {
+        int accumulated = walk.step().params().indexOf(walk.accumulator());
+        if (!countedAlike(e.type(), walk.step().paramTypes().get(accumulated))) {
+            return;
+        }
         LinearForm<FactSubject> seed = affineOf(walk.seed(), at);
         if (seed == null) {
             return;

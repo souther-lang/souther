@@ -70,7 +70,8 @@ record StepInputFacts(Map<FactSubject, Bounds> at, Map<FactSubject, NumberSpace>
      * parameter is which is what the reduction already says, and reading the element's bounds off
      * its type here as well would be the second answer this class exists not to have: what the
      * container's elements are is a question about the container, and the type of what it holds is
-     * one of the things {@link UniversalElementFacts} reads to answer it.
+     * one of the things {@link UniversalElementFacts} reads to answer it. An element the step takes
+     * counted another way than the container holds it is one of those others.
      */
     static StepInputFacts of(Reductions.Reducing r, Denotations inside, Terms terms,
                              Set<FactSubject> namedByTheStep) {
@@ -83,11 +84,13 @@ record StepInputFacts(Map<FactSubject, Bounds> at, Map<FactSubject, NumberSpace>
             if (param == r.accumulator()) {
                 continue;
             }
-            if (param == r.element()) {
+            Type taken = r.step().paramTypes().get(i);
+            if (param == r.element()
+                    && terms.countedAlike(taken, Terms.elementType(r.container().type()))) {
                 elements.at(inside.subject(param.binding()), terms).forEach(gathering::holds);
                 continue;
             }
-            guaranteed(param, handedAt(r, i), inside, terms, gathering);
+            guaranteed(param, taken, inside, terms, gathering);
         }
         return gathering.gathered();
     }
@@ -107,22 +110,6 @@ record StepInputFacts(Map<FactSubject, Bounds> at, Map<FactSubject, NumberSpace>
         Gathering gathering = new Gathering(terms, namedByTheStep);
         elements.at(element, terms).forEach(gathering::holds);
         return gathering.gathered();
-    }
-
-    /**
-     * What the step's parameter at {@code i} is handed, as a type.
-     *
-     * <p>The same two answers {@link InvariantChecker#walkCall} enters a closure's parameters at:
-     * the element arrives at whatever the container holds, and every other parameter at what the
-     * closure was typed with. Read the same way here so that a reduction proves against the types
-     * the walk into that closure already reads it against.
-     */
-    private static Type handedAt(Reductions.Reducing r, int i) {
-        if (r.step().params().get(i) == r.element()) {
-            return Terms.elementType(r.container().type());
-        }
-        return r.step().type() instanceof Type.FnOf fn && i < fn.params().size()
-                ? fn.params().get(i) : null;
     }
 
     /**
