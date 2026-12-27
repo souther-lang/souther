@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +61,8 @@ final class FunctionsGiven {
     /** What the ones read taking nothing where that is open were declared to take then. */
     private final Map<Integer, List<Type>> takingNothing = new HashMap<>();
     private final Set<Position> asked = new HashSet<>();
+    /** The ones that have answered. */
+    private final Set<Integer> answered = new HashSet<>();
 
     private FunctionsGiven(List<? extends Given> given, Decisions decisions) {
         this.given = given;
@@ -75,13 +76,13 @@ final class FunctionsGiven {
         /** {@code declared} with what is decided written into it. */
         Type at(Type declared);
 
-        /** Decides by every one of {@code actual} together, answering how each goes with the rest. */
-        List<Fit> decide(List<Type> declared, List<Type> actual);
-
-        /** Decides {@code variable} by what the functions given it answer it by
-         *  ({@link WhatIsSaidOfAVariable#grow}), {@code which} choosing among the sums that take
-         *  them all, answering how each goes with the rest. */
-        List<Fit> grow(Type variable, List<Type> answers, Function<List<Type>, Type> which);
+        /** Decides by every one of {@code actual} together, answering how each goes with the rest.
+         *  A variable in {@code grown} is one that functions given it answer
+         *  ({@link WhatIsSaidOfAVariable#grow}), with what chooses among the sums that take all
+         *  that is said of it. {@code again} is whether every one is said by a function that
+         *  answered before. */
+        List<Fit> decide(List<Type> declared, List<Type> actual,
+                         Map<Type, Function<List<Type>, Type>> grown, boolean again);
 
         /** Has the position the application stands in name {@code variable}, and answers whether that
          *  moved it ({@link WhatIsSaidOfAVariable#named}). */
@@ -265,7 +266,8 @@ final class FunctionsGiven {
             Type at = decisions.at(variable);
             Type sum = sumOf(variable, decisions.enclosing().of(at));
             if (sum != null) {
-                decisions.grow(variable, List.of(sum), _ -> null);
+                decisions.decide(List.of(variable), List.of(sum), Map.of(variable, _ -> null),
+                        true);
                 moved |= !at.equals(decisions.at(variable));
             }
         }
@@ -345,18 +347,12 @@ final class FunctionsGiven {
      * not read taking that last. What a variable is moves as functions are read, and what one read
      * before that answered is of what the variable was.
      *
-     * <p>A variable moves up a type of one shape finitely often. What has no end is a function
-     * answering what it is given inside something more, each reading leaving open what the next fills
-     * in, so one told something deeper that is still open is not read at that.
+     * <p>There is an end to that, since a variable moves only so often
+     * ({@link WhatIsSaidOfAVariable}).
      */
     private void read(Round round, int i, Type.FnOf takes) {
-        if (given.get(i).own() != null) {
-            return;
-        }
-        Type.FnOf before = readTaking.get(i);
-        if (before != null && (takes.params().equals(before.params())
-                || (depth(takes) > depth(before)
-                        && !takes.params().stream().allMatch(Substitution::settled)))) {
+        if (given.get(i).own() != null || (readTaking.get(i) instanceof Type.FnOf before
+                && takes.params().equals(before.params()))) {
             return;
         }
         readTaking.put(i, takes);
@@ -377,17 +373,6 @@ final class FunctionsGiven {
         } else if (Type.ofOneShape(declared, read)) {
             round.answers(i, read);
         }
-    }
-
-    /** How many types deep what {@code function} takes is. */
-    private static int depth(Type.FnOf function) {
-        return function.params().stream().mapToInt(FunctionsGiven::depthOf).max().orElse(0);
-    }
-
-    private static int depthOf(Type type) {
-        int[] deepest = {0};
-        Type.forEachChild(type, child -> deepest[0] = Math.max(deepest[0], depthOf(child)));
-        return deepest[0] + 1;
     }
 
     /** What the {@code i}th is declared as, where all it takes is settled, and null otherwise. */
@@ -488,10 +473,12 @@ final class FunctionsGiven {
         private final List<Integer> of = new ArrayList<>();
         private final List<Type> declared = new ArrayList<>();
         private final List<Type> actual = new ArrayList<>();
-        private final Map<Type, Map<Integer, Type>> accumulated = new LinkedHashMap<>();
+        private final Map<Type, Function<List<Type>, Type>> grown = new HashMap<>();
+        /** Whether all of it is said by functions that answered in a round before. */
+        private boolean again = true;
 
         private boolean isEmpty() {
-            return of.isEmpty() && accumulated.isEmpty();
+            return of.isEmpty();
         }
 
         private void says(int function, Type declares, Type is) {
@@ -504,40 +491,30 @@ final class FunctionsGiven {
          *  apart, and only this is its own. */
         private void answers(int function, Type is) {
             Type.FnOf declares = given.get(function).declared();
-            Type result = ((Type.FnOf) is).result();
             if (accumulates(declares)) {
-                accumulated.computeIfAbsent(declares.result(), _ -> new LinkedHashMap<>())
-                        .put(function, result);
-            } else {
-                says(function, declares.result(), result);
+                grown.put(declares.result(), sums -> sumOf(declares.result(), sums));
             }
+            again &= !answered.add(function);
+            says(function, declares.result(), ((Type.FnOf) is).result());
         }
 
         /** Says what a function takes at one parameter, written as functions, which is what puts it
-         *  on the taking side. */
+         *  on the taking side. Each says it once. */
         private void takes(int function, int parameter, Type type) {
+            again = false;
             says(function, Type.fn(List.of(given.get(function).declared().params().get(parameter)),
                     Type.BOOL), Type.fn(List.of(type), Type.BOOL));
         }
 
         /** Decides, writing each function's fit, and answers whether all of it goes together. */
         private boolean decide() {
-            boolean together = write(of, decisions.decide(declared, actual));
-            for (Map.Entry<Type, Map<Integer, Type>> each : accumulated.entrySet()) {
-                together &= write(List.copyOf(each.getValue().keySet()),
-                        decisions.grow(each.getKey(), List.copyOf(each.getValue().values()),
-                                sums -> sumOf(each.getKey(), sums)));
-            }
-            return together;
-        }
-
-        private boolean write(List<Integer> functions, List<Fit> said) {
             boolean together = true;
+            List<Fit> said = decisions.decide(declared, actual, grown, again);
             for (int i = 0; i < said.size(); i++) {
                 if (said.get(i) instanceof Fit.Disagrees) {
                     together = false;
-                    if (fits[functions.get(i)] instanceof Fit.Fits) {
-                        fits[functions.get(i)] = said.get(i);
+                    if (fits[of.get(i)] instanceof Fit.Fits) {
+                        fits[of.get(i)] = said.get(i);
                     }
                 }
             }

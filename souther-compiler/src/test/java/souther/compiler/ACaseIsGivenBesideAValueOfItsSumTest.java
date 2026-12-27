@@ -93,22 +93,30 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void aFoldBegunWithACaseGrowsToItsSumHoweverItIsCompiled() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
-                data Out = { list: S, set: S, held: Set<S> }
+                data Out = { list: S, set: S, held: Set<S>, handedOn: Int }
 
                 behavior run : (r: In) -> Out constructs Out
 
                 let run (r) = Out {
                     list = List.fold((acc, x) -> match acc with | A -> B | B -> A, A, r.xs),
                     set = Set.fold((acc, x) -> match acc with | A -> B | B -> A, A, r.st),
-                    held = Set.fold((acc, x) -> Set.insert(x, acc), r.sa, r.st)
+                    held = Set.fold((acc, x) -> Set.insert(x, acc), r.sa, r.st),
+                    handedOn = {
+                        let (first, second) = Set.fold((acc, x) -> {
+                            let (one, other) = acc
+                            (other, [[]])
+                        }, ([], []), r.ts)
+                        List.length(first)
+                    }
                 }
                 """), getClass().getClassLoader());
 
         Map<?, ?> out = run(loader, Map.of("o", "B", "xs", List.of("B"), "st", List.of("B"),
-                "ts", List.of(), "sa", List.of("A"), "m", Map.of()));
+                "ts", List.of("A", "B"), "sa", List.of("A"), "m", Map.of()));
 
         assertEquals("B", out.get("list"));
         assertEquals("B", out.get("set"));
+        assertEquals(1, ((Number) out.get("handedOn")).intValue());
         assertEquals(Set.of("A", "B"), new HashSet<>((Collection<?>) out.get("held")));
     }
 
@@ -271,6 +279,44 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         }
     }
 
+    /** And under whatever name it is given, that being the function it names. */
+    @Test
+    void aDeclaredFunctionSaysWhatItTakesUnderAnyName() {
+        for (String given : List.of("g", "h")) {
+            assertEquals("E1812", refused("""
+                    let ints (x: List<Int>): Bool = true
+                    let f (n: Int): List<List<String>> = {
+                        let g = ints
+                        let h = g
+                        List.filter(%s, [[]])
+                    }
+                    """.formatted(given)).diagnostic().code(), given);
+        }
+    }
+
+    /** A function bound to a name is given what leaves open what it holds, as one written there
+     *  is. */
+    @Test
+    void aFunctionUnderANameIsGivenWhatHoldsNothing() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let f (c: Bool, s: S): List<(S, List<Int>)> = {
+                    let g = x -> true
+                    List.filter(if c then g else g, [(s, [])])
+                }
+                """));
+    }
+
+    /** Its uses decide what it takes all together, where no two of them go together. */
+    @Test
+    void theUsesOfAFunctionUnderANameAreWeighedTogether() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let f (s: S) = {
+                    let g = x -> x
+                    (g((A, A)), g((B, s)), g((s, B)))
+                }
+                """));
+    }
+
     @Test
     void aFunctionOfAnotherNumberOfParametersIsRefused() {
         for (String given : List.of("List.filter(p, [1])", "List.filter((if c then p else p), [1])",
@@ -309,6 +355,15 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
             assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = " + fold.formatted(
                     "if List.length(List.sort([acc])) == 1 then t else t") + "\n")
                     .diagnostic().code(), fold);
+        }
+        for (String fold : List.of("List.fold((acc, n) -> %s, (s, []), [1])",
+                "Set.fold((acc, x) -> %s, (s, []), st)",
+                "Map.updateIfPresent(\"k\", acc -> %s, Map.insert(\"k\", (s, []), Map.empty))")) {
+            assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = " + fold.formatted("""
+                    {
+                        let (one, other) = acc
+                        (if List.length(List.sort([one])) == 1 then t else t, [])
+                    }""") + "\n").diagnostic().code(), fold);
         }
         for (String uses : List.of("(sorted(s), sorted(t))", "(sorted(t), sorted(s))")) {
             assertEquals("E1816", refused("""

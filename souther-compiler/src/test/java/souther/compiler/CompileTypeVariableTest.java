@@ -336,6 +336,69 @@ class CompileTypeVariableTest {
         }
     }
 
+    /** What a value begins grows by all that the functions of a round answer together, though a
+     *  position of it is open. */
+    @Test
+    void whatAValueBeginsGrowsBesideAPositionLeftOpen() {
+        for (String callee : List.of("""
+                data T = B | A
+                let call (x: 'a, f: ('a) -> 'a, g: ('b) -> 'a): List<'a> = []
+                """, """
+                data T = B | A
+                partial let call (x: 'a, f: ('a) -> 'a, g: ('b) -> 'a): List<'a> = call(x, f, g)
+                """)) {
+            assertDoesNotThrow(() -> compileCore(SEVERAL + callee
+                    + "partial let use (s: S) = call((A, []), p -> (s, []), x -> (B, []))\n"));
+            assertEquals("E1816", refused(callee + """
+                    partial let use (s: S, t: T) =
+                        List.map(p -> { let (x, y) = p
+                            List.sort([x]) }, call((s, []), p -> (t, []), x -> (s, [x])))
+                    """).diagnostic().code(), "neither name is taken");
+        }
+    }
+
+    /** What one function answers holds something open that another, read once more is known, fills. */
+    @Test
+    void functionsReadOneAfterAnotherFillWhatIsOpenInTurn() {
+        for (String callee : List.of("", "partial ")) {
+            assertDoesNotThrow(() -> compileCore("""
+                    module souther.gen
+                    %slet call (x: 'a, f: ('a) -> 'a, h: ('a) -> 'b, g: ('a, 'b) -> 'a): List<'a> = []
+                    partial let use (n: Int) = call([], p -> [[]], p -> [1],
+                        (p, q) -> if List.length(q) == 1 then [[[]]] else [[[]]])
+                    """.formatted(callee)));
+        }
+    }
+
+    /** Each position of what functions answer is decided by all of them, though another position is
+     *  open, whichever is written first and expanded or left standing alike. */
+    @Test
+    void aPositionLeftOpenHoldsNoneOfThoseBesideIt() {
+        String declared = """
+                data T = B | A
+                %slet call (p: ('b) -> 'a, q: ('b) -> 'a, n: Int): List<'a> = %s
+                """;
+        String standing = "if n == 0 then [] else call(p, q, n - 1)";
+        for (String callee : List.of(declared.formatted("", "[]"),
+                declared.formatted("partial ", standing))) {
+            for (String given : List.of("x -> (x, A), x -> (s, x)", "x -> (s, x), x -> (x, A)")) {
+                assertDoesNotThrow(() -> compileCore(SEVERAL + callee
+                        + "partial let use (s: S): List<(S, S)> = call(" + given + ", 0)\n"), given);
+            }
+            for (String given : List.of("x -> (x, s), x -> (x, t)", "x -> (x, t), x -> (x, s)")) {
+                assertEquals("E1816", refused(callee + """
+                        partial let use (s: S, t: T) =
+                            List.map(p -> { let (x, y) = p
+                                List.sort([y]) }, call(%s, 0))
+                        """.formatted(given)).diagnostic().code(), "neither name is taken: " + given);
+            }
+            for (String given : List.of("x -> x, x -> [[], x]", "x -> [[], x], x -> x")) {
+                assertEquals("E1317", refused(callee + "partial let use (n: Int) = call(" + given
+                        + ", 0)\n").diagnostic().code(), "it has no end, and is not passed over");
+            }
+        }
+    }
+
     /** A call left standing in the body of its own declaration has the variables of that call, and
      *  what it is given there is of the declaration's: one that hands the two over in turn settles
      *  each as the other. */

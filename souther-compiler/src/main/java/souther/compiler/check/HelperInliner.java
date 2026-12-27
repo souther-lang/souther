@@ -1443,8 +1443,10 @@ public final class HelperInliner {
      *
      * <p>An expanded application reads it, and so does a place it still stands in, which binds it.
      * Where there is neither, nothing binds a local name of it either, and it is read as the block
-     * applying it. The name stays the name everywhere else, so that two calls given it are given
-     * one function.
+     * applying it. So is a name of what a declaration names, which says what it takes as that
+     * declaration does whichever name it is given by, and whether or not anything binds the one it
+     * is given by here. The name stays the name everywhere else, so that two calls given it are
+     * given one function.
      */
     private Hir.Given heldTo(Handed handed, Hir.Expr body) {
         Hir.Given given = handed.given();
@@ -1455,9 +1457,11 @@ public final class HelperInliner {
         // The expansion first: it is there nearly always, and finding it ends the walk.
         boolean read = (!handed.twice() && expandedIn(body, lambda))
                 || references(body, lambda);
-        boolean unread = !read && given.arrivesAs() == null;
+        boolean declared = writing.lambda(lambda) instanceof ScopedLambda held
+                && held.named() != null;
         Hir.Expr value = given.value();
-        if (unread && value instanceof Hir.Var.Denoting v) {
+        if ((declared || !read) && given.arrivesAs() == null
+                && value instanceof Hir.Var.Denoting v) {
             value = applying(v);
         }
         return new Hir.Given(given.handover(), given.declaredType(), value, read,
@@ -2673,11 +2677,16 @@ public final class HelperInliner {
      * name may reach, as {@link #declarationArity} reads how many it takes. What the block holds
      * is asked of the declaration and not of what the body comes to: the call inside is expanded,
      * left standing or bound according to what the function is, and none of the three is what the
-     * function takes.
+     * function takes. A local name of a function a declaration names is that function.
      */
     private Hir.NamedFunction namedFunction(Hir.Var function) {
         if (!(function instanceof Hir.Var.Denoting named)) {
             return null;
+        }
+        if (named.denotes() instanceof ValueName.Local local
+                && writing.lambda(local.id()) instanceof ScopedLambda held
+                && held.named() != null) {
+            return held.named();
         }
         return new Hir.NamedFunction(named.denotes(), declaredTakes(named));
     }

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -218,6 +219,194 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         assertEquals(Type.list(S), inside.zonk(VAR));
     }
 
+    /** A variable read at one position of a type is settled there, and what is said at the others is
+     *  weighed as it is where nothing is open, whichever is said first and at once or one by one. */
+    @Test
+    void whatIsOpenAtOnePositionLeavesTheOthersToBeWeighed() {
+        Type.MetaVar open = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
+        Type empty = Type.list(Type.NOTHING);
+        record Case(Type one, Type other, Type come, Type opened) {}
+        for (Case each : List.of(
+                new Case(pair(open, S), pair(open, T), pair(open, EITHER), open),
+                new Case(pair(open, A), pair(S, open), pair(S, S), S),
+                new Case(pair(open, S), pair(A, T), pair(A, EITHER), A),
+                new Case(pair(empty, S), pair(empty, T), pair(empty, EITHER), open),
+                new Case(pair(open, S), pair(Type.list(open), S), pair(Type.list(open), S), open))) {
+            for (List<Type> said : List.of(List.of(each.one, each.other),
+                    List.of(each.other, each.one))) {
+                Substitution together = new Substitution();
+                together.decideTogether(List.of(VAR, VAR), said, KINDS, SUMS);
+                Substitution apart = new Substitution();
+                said.forEach(type -> apart.decide(VAR, type, KINDS, SUMS));
+                for (Substitution decided : List.of(together, apart)) {
+                    assertEquals(each.come, decided.zonk(VAR), said::toString);
+                    assertEquals(each.opened, decided.zonk(open), said::toString);
+                }
+            }
+        }
+    }
+
+    /** What is said of one of two variables that are one is said of both, whichever of the arguments
+     *  tells it and wherever it is written. */
+    @Test
+    void thatTwoVariablesAreOneIsToldBeforeEitherIsSettled() {
+        Type.MetaVar open = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
+        for (List<Type> declared : List.of(List.<Type>of(VAR, VAR, open),
+                List.<Type>of(open, VAR, VAR))) {
+            Substitution decided = new Substitution();
+            decided.decideTogether(declared, declared.getFirst().equals(open)
+                    ? List.of(S, open, T) : List.of(open, T, S), KINDS, SUMS);
+            assertEquals(EITHER, decided.zonk(VAR), declared::toString);
+            assertEquals(EITHER, decided.zonk(open), declared::toString);
+        }
+    }
+
+    /** Where what was said before does not go with two positions being one variable's, the argument
+     *  that says they are is the one refused. */
+    @Test
+    void anArgumentMakingOneOfWhatPartsIsRefused() {
+        Type.MetaVar open = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
+        Substitution decided = new Substitution();
+        decided.decide(VAR, pair(A, Type.INT), KINDS, SUMS);
+        assertInstanceOf(Fit.Disagrees.class,
+                decided.decide(VAR, pair(open, open), KINDS, SUMS));
+    }
+
+    /** One that comes to stand for another hands it what is bound at it, what the application's
+     *  position takes it as and that this names it, and so does one another is a part of. */
+    @Test
+    void whatWasSaidOfAVariableIsSaidOfTheOneItComesToStandFor() {
+        Type.MetaVar open = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
+
+        Substitution bound = new Substitution();
+        bound.decide(VAR, A, KINDS, SUMS);
+        bound.stand();
+        bound.decide(VAR, open, KINDS, SUMS);
+        bound.decide(open, S, KINDS, SUMS);
+        assertEquals(A, bound.zonk(VAR));
+
+        Substitution taken = new Substitution();
+        taken.standsWhereTaken(VAR, S, KINDS, SUMS);
+        taken.decide(VAR, open, KINDS, SUMS);
+        taken.decide(open, A, KINDS, SUMS);
+        assertTrue(taken.name(VAR, KINDS, SUMS));
+        assertEquals(S, taken.zonk(VAR));
+
+        Substitution named = new Substitution();
+        named.standsWhereTaken(VAR, S, KINDS, SUMS);
+        named.decide(VAR, A, KINDS, SUMS);
+        named.name(VAR, KINDS, SUMS);
+        named.decide(VAR, open, KINDS, SUMS);
+        named.grow(VAR, List.of(T), EnclosingSums.none(KINDS, SUMS));
+        assertEquals(S, named.zonk(VAR));
+
+        Substitution part = new Substitution();
+        part.standsWhereTaken(VAR, pair(S, S), KINDS, SUMS);
+        part.decide(VAR, pair(open, A), KINDS, SUMS);
+        part.decide(open, A, KINDS, SUMS);
+        assertEquals(pair(A, A), part.allSaidOf((Type.MetaVar) VAR).type());
+        assertTrue(part.name(VAR, KINDS, SUMS));
+        assertEquals(pair(S, S), part.zonk(VAR));
+    }
+
+    /** What the application's position leaves open takes nothing from what it says beside it. */
+    @Test
+    void thePositionNamesWhatItSaysBesideWhatItLeavesOpen() {
+        Type.MetaVar around = new Type.MetaVar(new BindingOwner.OfValue("m", "g"), "c");
+        Substitution decided = new Substitution();
+        decided.standsWhereTaken(VAR, pair(S, around), KINDS, SUMS);
+        decided.decide(VAR, pair(A, Type.INT), KINDS, SUMS);
+        assertTrue(decided.name(VAR, KINDS, SUMS));
+        assertEquals(pair(S, Type.INT), decided.zonk(VAR));
+    }
+
+    private static Type pair(Type first, Type second) {
+        return Type.tuple(List.of(first, second));
+    }
+
+    /** A case at a position of a variable is taken as no sum around it, whether or not that position
+     *  is another variable's. */
+    @Test
+    void aCaseInsideAVariableIsNotTakenAsItsSum() {
+        Type.MetaVar open = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "b");
+        EnclosingSums enclosing = new EnclosingSums(KINDS, SUMS,
+                type -> type.equals(A) ? List.of(S) : List.of());
+        for (Type first : List.of(A, open)) {
+            Substitution decided = new Substitution();
+            decided.decide(VAR, pair(A, Type.INT), KINDS, SUMS);
+            decided.decide(VAR, pair(first, Type.INT), KINDS, SUMS);
+            assertInstanceOf(Fit.Disagrees.class, decided.grow(VAR,
+                    List.of(pair(B, Type.INT)), enclosing).getFirst(), first::toString);
+        }
+    }
+
+    /** What a position the variable has left open is filled with may be open again as often as
+     *  there are positions to fill it from, those the function itself left open among them. One
+     *  filled from itself has no end, however many beside it stay as they were. */
+    @Test
+    void whatIsFilledFromAnotherPositionHasAnEndAndWhatIsFilledFromItselfNone() {
+        Type empty = Type.list(Type.NOTHING);
+        Type seed = Type.tuple(List.of(empty, empty, empty));
+        Type come = Type.tuple(List.of(Type.list(empty), Type.list(empty), Type.list(empty)));
+        assertEquals(come, decidedFrom(seed, new Handed(is -> Type.tuple(
+                List.of(elements(is).get(1), elements(is).get(2), Type.list(empty))))));
+        assertEquals(Type.list(come), decidedFrom(empty, new Handed(is -> {
+            List<Type> held = ((Type.ListOf) is).element() instanceof Type.TupleOf each
+                    ? each.elements() : List.of(empty, empty, empty);
+            return Type.list(Type.tuple(List.of(held.get(1), held.get(2), Type.list(empty))));
+        })));
+        for (Function<Type, Type> endless : List.<Function<Type, Type>>of(
+                is -> Type.tuple(List.of(Type.list(elements(is).get(0)), elements(is).get(1),
+                        elements(is).get(2))),
+                is -> Type.tuple(elements(is).stream().<Type>map(Type::list).toList()))) {
+            Handed itself = new Handed(endless);
+            decidedFrom(seed, itself);
+            assertTrue(itself.read <= 3, "at the seed, at what it answered and at what that filled");
+        }
+    }
+
+    private static List<Type> elements(Type tuple) {
+        return ((Type.TupleOf) tuple).elements();
+    }
+
+    /** A step answering {@code answers} of what it is handed. */
+    private static final class Handed implements FunctionsGiven.Given {
+
+        private final Function<Type, Type> answers;
+        private int read;
+
+        private Handed(Function<Type, Type> answers) {
+            this.answers = answers;
+        }
+
+        @Override
+        public Type.FnOf declared() {
+            return fn(VAR, VAR);
+        }
+
+        @Override
+        public Type own() {
+            return null;
+        }
+
+        @Override
+        public Type readAt(Type.FnOf takes) {
+            read++;
+            return triedAt(takes);
+        }
+
+        @Override
+        public Type triedAt(Type.FnOf takes) {
+            return Type.fn(takes.params(),
+                    answers.apply(takes.params().getFirst()));
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes(boolean contested) {
+            return List.of();
+        }
+    }
+
     /** A parameter is bound at what the values came to, so what a function says afterwards cannot
      *  move it. */
     @Test
@@ -340,18 +529,19 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         }
     }
 
-    private static Type decidedBy(Fn... functions) {
+    private static Type decidedBy(FunctionsGiven.Given... functions) {
         return decidedFrom(null, functions);
     }
 
     /** What the variable comes to where values said {@code from} of it, {@code S} being the sum
      *  declared with {@code A}. */
-    private static Type decidedFrom(Type from, Fn... functions) {
+    private static Type decidedFrom(Type from, FunctionsGiven.Given... functions) {
         return decidedFrom(null, from == null ? List.of() : List.of(from), functions);
     }
 
     /** And where the position the application stands in takes it as {@code expected}. */
-    private static Type decidedFrom(Type expected, List<Type> from, Fn... functions) {
+    private static Type decidedFrom(Type expected, List<Type> from,
+                                    FunctionsGiven.Given... functions) {
         SignatureApplication applied = SignatureApplication.ofHeld(null, new Type.FnOf(
                 Stream.concat(from.stream().map(_ -> VAR), Stream.of(fn(VAR, VAR))).toList(), VAR),
                 Scope.NONE, new EnclosingSums(KINDS, SUMS,
@@ -541,7 +731,9 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         FunctionsGiven.decideBy(List.of(wrapping),
                 decided.with(EnclosingSums.none(KINDS, SUMS), null));
 
-        assertEquals(List.of(Type.list(Type.NOTHING)), told);
+        Type empty = Type.list(Type.NOTHING);
+        assertEquals(List.of(empty, Type.list(empty), Type.list(Type.list(empty))), told,
+                "at what the value left open, at what it answered, and once at what that filled");
     }
 
     /** No position of such a function lines up with one of the declaration's. */

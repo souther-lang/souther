@@ -922,9 +922,11 @@ public final class Elaborator {
     }
 
     /** Says the function {@code read} reads is handed over where one taking {@code given} is taken,
-     *  where those are types ({@link OneTypeForABinding#givenTo}). */
+     *  where those are types ({@link OneTypeForABinding#givenTo}). One that leaves open what it
+     *  holds says what it is, as it does where the function is applied to a value of it. */
     static Type givenTo(Hir.Expr read, List<Type> given, CheckContext ctx) {
-        return ctx.functions() != null && closed(given) != null
+        return ctx.functions() != null && given != null && given.stream().allMatch(each ->
+                states(each) && !BottomInfer.answersNoValue(each))
                 ? ctx.functions().givenTo(read, () -> given) : null;
     }
 
@@ -1047,8 +1049,8 @@ public final class Elaborator {
      * <p>A function that accumulates is applied inside the body, so what it answers may have the
      * variable be more than the body was read at. The body is then read at that, which is what holds
      * the function to taking all that it accumulates. What the reading at less left behind is of a
-     * type the variable is not, and is put back. Each reading begins at more than the one before it
-     * and at a type that is whole, and there is an end to those.
+     * type the variable is not, and is put back. Each reading begins at more than the one before it,
+     * and a variable comes to more only so often ({@link WhatIsSaidOfAVariable}).
      */
     private static Core expansion(Hir.Expansion ex, Scope env, CheckContext ctx, Type expected,
                                   Map<Type.MetaVar, WhatIsSaidOfAVariable> grown) {
@@ -1124,7 +1126,8 @@ public final class Elaborator {
 
     /** All that is said of each variable that a function given to {@code ex} accumulates, where the
      *  body applied that function at less than the variable came to and has not been read beginning
-     *  at that, as {@code grown} says. */
+     *  at that, as {@code grown} says; and with them what {@code grown} says of the others. Nothing
+     *  where there is no such variable. */
     private static Map<Type.MetaVar, WhatIsSaidOfAVariable> readAtLess(
             Hir.Expansion ex, Substitution decided,
             Map<Type.MetaVar, WhatIsSaidOfAVariable> grown) {
@@ -1138,8 +1141,7 @@ public final class Elaborator {
                     if (type instanceof Type.FnOf declared && FunctionsGiven.accumulates(declared)
                             && declared.result() instanceof Type.MetaVar variable
                             && variable.application().equals(ex.application())
-                            && decided.handedAtLess(variable)
-                            && Substitution.settled(decided.zonk(variable))) {
+                            && decided.handedAtLess(variable)) {
                         WhatIsSaidOfAVariable now = decided.allSaidOf(variable);
                         if (!(grown.get(variable) instanceof WhatIsSaidOfAVariable before)
                                 || !before.type().equals(now.type())) {
@@ -1147,6 +1149,9 @@ public final class Elaborator {
                         }
                     }
                 });
+        if (!more.isEmpty()) {
+            grown.forEach(more::putIfAbsent);
+        }
         return Collections.unmodifiableMap(more);
     }
 
@@ -1417,7 +1422,8 @@ public final class Elaborator {
                     throw aValueWhereAFunctionIsTaken(g.handover(), v);
                 }
             }
-            Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs()) : read;
+            Type is = g.arrivesAs() != null ? TypeOps.resolveParamType(g.arrivesAs())
+                    : (read != null && GivenFunction.hasItsType(read)) ? read : null;
             Type arrives = is == null ? null : instantiated(is, ex);
             if (arrives != null) {
                 // Both sides are one statement each, so both are read as one. Each was instantiated
@@ -1550,8 +1556,8 @@ public final class Elaborator {
             this.ctx = ctx;
         }
 
-        /** One bound to a name, the {@code at}th of them. What is no function written in place has
-         *  its type whatever it is given to, and is read at once. */
+        /** One bound to a name, the {@code at}th of them. What is no function written in place is
+         *  read at once, and that is its type where it {@linkplain #hasItsType has one}. */
         private GivenFunction(Type.FnOf declared, String what, Hir.Bound bound, int at,
                               Substitution decided, Scope env, CheckContext ctx) {
             this.declared = declared;
@@ -1567,8 +1573,16 @@ public final class Elaborator {
                 this.own = null;
             } else {
                 readBound(decided.zonk(declared));
-                this.own = is;
+                this.own = hasItsType(is) ? is : null;
             }
+        }
+
+        /** Whether what was read as {@code type} is that whatever it is given to. A name of a
+         *  lambda takes what its uses give it, and where they leave part of that open, a use saying
+         *  more has it take more. */
+        private static boolean hasItsType(Type type) {
+            return !(type instanceof Type.FnOf fn) || fn.params().stream().noneMatch(taken ->
+                    Type.mentions(taken, at -> at instanceof Type.Nothing));
         }
 
         @Override
@@ -1643,21 +1657,24 @@ public final class Elaborator {
             }
         }
 
-        /** Reads it at what the application came to, where that is not what it was read taking. */
+        /** Reads it at what the application came to, where that is not what it was read taking. One
+         *  bound to a name is read again after the body where some of that is open, and any other is
+         *  read taking nothing there, as what nothing settled leaves the application. */
         private void settle() {
-            Type.FnOf takes = (Type.FnOf) decided.zonk(declared);
-            boolean reads = bound != null
-                    || takes.params().stream().allMatch(Substitution::settled);
-            if (own != null || (is != null && (takes.params().equals(readTaking) || !reads))) {
+            if (own != null) {
                 return;
             }
-            // One nothing says the parameters of was read taking nothing, last of all.
-            if (failed != null && (!reads || takes.params().equals(readTaking))) {
-                throw failed;
+            Type.FnOf takes = (Type.FnOf) (bound != null ? decided.zonk(declared)
+                    : decided.settle(declared));
+            if (takes.params().equals(readTaking)) {
+                if (failed != null && is == null) {
+                    throw failed;
+                }
+                return;
             }
             if (bound != null) {
                 readBound(takes);
-            } else if (reads) {
+            } else {
                 readGiven(takes);
             }
         }

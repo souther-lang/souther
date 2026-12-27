@@ -45,6 +45,9 @@ final class OneTypeForABinding {
     /** What the uses that settled a parameter gave it. What it is settled as does not say which
      *  names were among them. */
     private final Map<Parameter, Set<Type>> gave = new HashMap<>();
+    /** What uses in this reading gave a parameter that does not go with those. Beside a use met
+     *  after it, it may. */
+    private final Map<Parameter, Set<Type>> parted = new HashMap<>();
     /** What this reading gave each function, in the order the uses were met. An application is held
      *  under itself, so that one read more than once is what it came to. */
     private final Map<Object, Use> uses = new LinkedHashMap<>();
@@ -111,6 +114,7 @@ final class OneTypeForABinding {
         uses.clear();
         named.clear();
         standing.clear();
+        parted.clear();
         anyLambda = false;
         learned = goingOn && learned;
         this.goingOn = goingOn;
@@ -148,18 +152,24 @@ final class OneTypeForABinding {
         }
     }
 
-    /** All an answer about one function is read off: what its uses so far say it {@code takes} and
-     *  {@code gave} it at each parameter, and what it stands as a value {@code taking}, or null
-     *  where it does not. */
-    record Known(List<Type> takes, List<Set<Type>> gave, List<Type> standing) {}
+    /** All an answer about one function is read off: what its uses so far say it {@code takes},
+     *  what they {@code gave} it at each parameter and what of that {@code parted} from the rest,
+     *  and what it stands as a value {@code taking}, or null where it does not. */
+    record Known(List<Type> takes, List<Set<Type>> gave, List<Set<Type>> parted,
+                 List<Type> standing) {}
 
     /** What is known of the function {@code binding} binds. */
     Known known(BindingId binding) {
         List<Type> takes = settled.getOrDefault(binding, List.of());
         Standing value = standing.get(binding);
-        return new Known(takes, IntStream.range(0, takes.size())
-                .mapToObj(i -> gave.getOrDefault(new Parameter(binding, i), Set.of())).toList(),
-                value == null ? null : value.takes());
+        return new Known(takes, atEach(binding, takes.size(), gave),
+                atEach(binding, takes.size(), parted), value == null ? null : value.takes());
+    }
+
+    private static List<Set<Type>> atEach(BindingId binding, int parameters,
+                                          Map<Parameter, Set<Type>> of) {
+        return IntStream.range(0, parameters)
+                .mapToObj(i -> of.getOrDefault(new Parameter(binding, i), Set.of())).toList();
     }
 
     /** Says one more thing here, {@code again} being what says it once more. */
@@ -194,9 +204,10 @@ final class OneTypeForABinding {
     /**
      * What the function {@code binding} holds takes at {@code position}, now that a use gives it
      * {@code given} there: what that comes to with all that uses gave it before
-     * ({@link OneTypeForAVariable}). Where neither what it took nor {@code given} takes the other,
-     * {@code given}, and nothing is settled by it; nor by what is itself still to be known
-     * ({@link #known}), nor by a type holding the one it is given as ({@link #endless}).
+     * ({@link OneTypeForAVariable}). Where it does not go with those, {@code given}, and nothing is
+     * settled by it until what is given after it has them go together; nor by what is itself still
+     * to be known ({@link #known}), nor by a type holding the one it is given as
+     * ({@link #endless}).
      */
     Type given(BindingId binding, int position, Type given) {
         asks(binding);
@@ -207,20 +218,33 @@ final class OneTypeForABinding {
         if (position >= takes.size()) {
             settle(binding, position, Type.NEVER);
         }
-        boolean taken = known(took) && TypeOps.assignable(given, took, kinds, sums);
-        if (took.equals(given) || !known(given)
-                || !(taken || (TypeOps.assignable(took, given, kinds, sums)
-                        && !endless(took, given)))) {
-            return taken ? took : given;
+        if (took.equals(given) || !known(given)) {
+            return (known(took) && TypeOps.assignable(given, took, kinds, sums)) ? took : given;
         }
         Parameter parameter = new Parameter(binding, position);
-        Set<Type> every = new LinkedHashSet<>(gave.getOrDefault(parameter, Set.of()));
-        if (every.add(given)) {
-            writtenOver.write(gave, parameter, every);
+        Set<Type> with = new LinkedHashSet<>(gave.getOrDefault(parameter, Set.of()));
+        with.add(given);
+        Set<Type> apart = parted.getOrDefault(parameter, Set.of());
+        Set<Type> every = new LinkedHashSet<>(with);
+        every.addAll(apart);
+        Type now = comeTo(every);
+        if (now == null && !apart.isEmpty()) {
+            every = with;
+            now = comeTo(with);
+        } else if (now != null && !apart.isEmpty()) {
+            writtenOver.write(parted, parameter, null);
         }
-        Type now = every.size() == 1 ? given : OneTypeForAVariable.of(every.stream()
-                .map(each -> new OneTypeForAVariable.Reading(each, false, position)).toList(),
-                kinds, sums).type();
+        if (now == null) {
+            Set<Type> parts = new LinkedHashSet<>(apart);
+            if (parts.add(given)) {
+                writtenOver.write(parted, parameter, parts);
+            }
+            return given;
+        }
+        if (endless(took, now)) {
+            return given;
+        }
+        writtenOver.write(gave, parameter, every);
         if (!now.equals(took)) {
             settle(binding, position, now);
             if (!learned) {
@@ -229,6 +253,16 @@ final class OneTypeForABinding {
             }
         }
         return now;
+    }
+
+    /** The one type values of all of {@code given} come to, or null where there is none. */
+    private Type comeTo(Set<Type> given) {
+        if (given.size() == 1) {
+            return given.iterator().next();
+        }
+        OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(given.stream()
+                .map(each -> new OneTypeForAVariable.Reading(each, false, 0)).toList(), kinds, sums);
+        return answer.disagrees() == null ? answer.type() : null;
     }
 
     /** Has the function {@code binding} holds take {@code now} at {@code position}. */
