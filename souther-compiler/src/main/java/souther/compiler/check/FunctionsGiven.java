@@ -250,6 +250,9 @@ final class FunctionsGiven {
             if (round.isEmpty() && growWhatIsStuck()) {
                 continue;
             }
+            if (round.isEmpty()) {
+                answerWhatWaits(round);
+            }
             if (round.isEmpty() || !round.decide()) {
                 return List.of(fits);
             }

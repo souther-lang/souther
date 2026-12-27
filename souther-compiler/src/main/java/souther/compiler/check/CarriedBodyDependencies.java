@@ -3,6 +3,9 @@ package souther.compiler.check;
 import souther.compiler.ast.Hir;
 import souther.compiler.core.Core;
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.msg.HelperMessage;
+import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
@@ -35,12 +38,15 @@ public final class CarriedBodyDependencies {
      * The classes emitting {@code closed} inline names, whichever module they are of.
      *
      * <p>A parameter that takes its type from the body is settled as the check settles it, so a
-     * helper with one is typed like any other. A helper that checked on its own and cannot be typed
-     * as its reader types it is this compiler disagreeing with itself, and is said so.
+     * helper with one is typed like any other. What a function names that only its reader says the
+     * type of is not known here, so a definition holding one is refused. Any other that checked on
+     * its own and cannot be typed as its reader types it is this compiler disagreeing with itself,
+     * and is said so.
      *
      * @param closed        a definition as it is handed to a reader
      * @param newtypes      which declarations are newtypes, which is all a sort over one asks
      * @param standingCalls what the calls it leaves standing are typed against
+     * @throws CompileException where {@code closed} holds a function nothing in it says the type of
      */
     public static Set<TypeSymbol.AtModule> of(Hir.FnDef closed, DerivedSymbols symbols,
                                               DeclarationAccess declarations,
@@ -52,15 +58,17 @@ public final class CarriedBodyDependencies {
         try {
             Scope env = HelperTyping.parameterScope(closed, closed.writtenBody(), symbols,
                     declarations, ReachedValueLocations.NOT_HELD, standingCalls);
-            // A function bound in it that nothing in it says the type of takes what the reader gives
-            // it, which is of no declaration this body names.
-            typed = Elaborator.elaborateOver(
-                    new OneTypeForABinding(declarations.kinds(), declarations.sums()),
+            typed = Elaborator.elaborateWhole(
                     closed.writtenBody(), env.reaching(standingCalls),
                     new CheckContext(symbols, declarations, ReachedValueLocations.NOT_HELD, null,
                             Map.of()),
                     declared);
         } catch (CompileException e) {
+            if (e.diagnostic().said() instanceof NameMessage.NothingSaysWhatThisFunctionTakes
+                    || e.diagnostic().said() instanceof HelperMessage.TheFunctionsTypeCannotBeRead) {
+                throw CompileException.of(Diagnostic.at(closed.pos())
+                        .say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build());
+            }
             throw new IllegalStateException("`" + closed.name() + "` was typed on its own and could"
                     + " not be typed as its reader types it: " + e.getMessage(), e);
         }

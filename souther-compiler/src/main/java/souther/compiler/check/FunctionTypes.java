@@ -54,6 +54,7 @@ public final class FunctionTypes {
     private final Map<ValueName.Behavior, ReqSig> reqSigs;
     private final Map<ValueName.Behavior, ReqSig> calleeSigs;
     private final HelperTable table;
+    private final HelperGraph graph;
     private final HelperInliner standing;
     private final Preserved.Settling values = new Preserved.Settling();
     private final Map<String, StandingSignature> signatures = new HashMap<>();
@@ -120,8 +121,8 @@ public final class FunctionTypes {
         this.reqSigs = reqSigs;
         this.calleeSigs = calleeSigs;
         this.table = table;
-        this.standing = HelperInliner.over(table, HelperGraph.of(table),
-                        ValueAtAReference.SHARED_PER_REGION)
+        this.graph = HelperGraph.of(table);
+        this.standing = HelperInliner.over(table, graph, ValueAtAReference.SHARED_PER_REGION)
                 .namingBehaviors(InjectionSigs.arities(calleeSigs))
                 .leavingStanding(reaches -> signatures.containsKey(reaches.rendered()));
     }
@@ -305,7 +306,7 @@ public final class FunctionTypes {
         OneTypeForABinding functions = functions();
         Hir.Expr read = null;
         try {
-            read = standing(fn);
+            read = standing(fn, injected);
             if (read == null) {
                 return fn;
             }
@@ -422,8 +423,8 @@ public final class FunctionTypes {
                 if (restsOnWhatIsRefused(clause)) {
                     return Map.of();
                 }
-                Elaborator.elaborateOver(functions, Lower.desugarExpr(
-                                reading().inline(clause, owner, root)),
+                Elaborator.elaborateOver(functions, FunctionsAnswered.bound(Lower.desugarExpr(
+                                reading().inline(clause, owner, root)), owner),
                         scope.reaching(signatures), context(Map.of()), null);
             } catch (Unanswerable _) {
                 return Map.of();
@@ -500,11 +501,22 @@ public final class FunctionTypes {
 
     /** The body of {@code fn} as it is written, each call of what is signed standing, or null where
      *  it names what is of no type. */
-    private Hir.Expr standing(Hir.FnDef fn) {
+    private Hir.Expr standing(Hir.FnDef fn, Map<BindingId, ValueName.Behavior> injected) {
         // The module is refused for what is of no type. Reading this over a copy of that body would
         // refuse it again, once for each path to it.
-        return restsOnWhatIsRefused(fn.writtenBody()) ? null : Lower.desugarExpr(
-                reading().inline(fn.writtenBody(), standing.bodyOf(fn.name())));
+        if (restsOnWhatIsRefused(fn.writtenBody())) {
+            return null;
+        }
+        // One handed over is the function it stands for, which how many it takes is needed to write.
+        Map<BindingId, Integer> takes = new HashMap<>();
+        injected.forEach((parameter, behavior) -> {
+            if (reqSigs.get(behavior) instanceof ReqSig sig) {
+                takes.put(parameter, sig.params().size());
+            }
+        });
+        BindingOwner body = standing.bodyOf(fn.name());
+        return FunctionsAnswered.bound(
+                Lower.desugarExpr(reading().inline(fn.writtenBody(), takes, body)), body);
     }
 
     /** Whether {@code e} names what is of no type, everything it names being signed. */
@@ -563,6 +575,13 @@ public final class FunctionTypes {
         if (fn == null || fn.body() == null || !asked.add(declared)) {
             return;
         }
+        if (graph.recurses(declared) && (fn.declaredReturn() == null
+                || fn.params().stream().anyMatch(p -> p.type() == null))) {
+            // A call of it stands on what it declares or on nothing, there being no copy of its
+            // body to read instead, and it is refused for what it does not declare.
+            ofNoType.add(declared);
+            return;
+        }
         Scope env = Scope.OF_WHAT_IS_EXPANDED;
         List<Type> takes = new ArrayList<>();
         List<String> names = new ArrayList<>();
@@ -605,7 +624,7 @@ public final class FunctionTypes {
                 typedWhereRead.add(declared);
                 return null;
             }
-            read = standing(fn);
+            read = standing(fn, Map.of());
             if (read != null) {
                 answers = Elaborator.elaborateOver(functions, read, env.reaching(signatures),
                         context(Map.of()), null).type();
@@ -628,6 +647,6 @@ public final class FunctionTypes {
         }
         // A value holding a function is of the type its own body says, whatever applies it. What a
         // helper answers with one is typed where it is called.
-        return answers instanceof Type.FnOf && !fn.params().isEmpty() ? null : answers;
+        return (answers instanceof Type.FnOf && !fn.params().isEmpty()) ? null : answers;
     }
 }

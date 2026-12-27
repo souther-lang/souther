@@ -309,5 +309,8 @@ public sealed interface BindingOwner extends SettledAnswer {
     /** The passes that introduce a binding of their own, and the typing of an application whose
      * callee is not expanded, which introduces the variables of its signature. Named here rather than
      * by each pass, so that what may mint one is a closed list. */
-    enum Pass { DERIVER, NEWTYPE_DESUGAR, HELPER_PARAMS, INLINER, LOWER, GENERATOR, APPLICATION }
+    enum Pass {
+        DERIVER, NEWTYPE_DESUGAR, HELPER_PARAMS, FUNCTION_TYPES, INLINER, LOWER, GENERATOR,
+        APPLICATION
+    }
 }

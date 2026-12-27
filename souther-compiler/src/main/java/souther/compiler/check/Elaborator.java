@@ -308,7 +308,7 @@ public final class Elaborator {
                 // A binding with no type here is not a naming question: an inference probe types a
                 // body before the binding it asks about has one, and reads the report to find out.
                 case ValueName.Local _ when expected instanceof Type.FnOf wanted
-                        && givenTo(v, wanted.params(), ctx) instanceof Type answers ->
+                        && givenTo(v, wanted, ctx) instanceof Type answers ->
                         new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
                                 v.pos());
                 case ValueName.Local local when env.typeOf(local.id()) != null ->
@@ -340,8 +340,16 @@ public final class Elaborator {
                 default -> throw notAValue(v, env, ctx);
             };
             case Hir.FieldAccess fa -> elaborateFieldAccess(fa, env, ctx);
-            case Hir.Apply call -> ApplicationsRead.of(call, env, ctx, expected,
-                    () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
+            case Hir.Apply call -> {
+                Core answered = ApplicationsRead.of(call, env, ctx, expected,
+                        () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
+                // What it answers is a function this reads by now, and is handed over here.
+                yield expected instanceof Type.FnOf wanted
+                        && givenTo(call, wanted, ctx) instanceof Type answers
+                        ? new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
+                                call.pos())
+                        : answered;
+            }
             case Hir.Binary bin -> BinaryElaborator.elaborateBinary(bin, env, ctx, expected);
             case Hir.NewData nd -> {
                 if (!(nd.typeName() instanceof Hir.Name.Denoting built)) {
@@ -885,11 +893,12 @@ public final class Elaborator {
             elaborated = elaborate(value, env, ctx, annotation);
             checkLetAnnotation(li, annotation, elaborated.type(), ctx.kinds(), ctx.sums());
             type = annotation;
-        } else if (!(value instanceof Hir.Var)
+        } else if (!(value instanceof Hir.Var) && !(value instanceof Hir.Apply)
                 && arityOfOneTakingWhatItIsGiven(value, ctx).isPresent()) {
             // a function bound to a local that could not be inlined (e.g. chosen by an `if`):
-            // it is a first-class function value. A name is the function it names, and its
-            // declaration says what it takes. A lambda's parameter types are unannotated,
+            // it is a first-class function value. A name is the function it names, and what an
+            // application answers is the function that answers; the declaration of either
+            // says what it takes. A lambda's parameter types are unannotated,
             // so infer them from how the body applies it (spec §blocks).
             List<Type> paramTypes = declaredTakes(value, env, ctx);
             if (paramTypes == null) {
@@ -940,13 +949,17 @@ public final class Elaborator {
         return ctx.functions() != null && ctx.functions().goingOn();
     }
 
-    /** Says the function {@code read} reads is handed over where one taking {@code given} is taken,
-     *  where those are types ({@link OneTypeForABinding#givenTo}). One that leaves open what it
-     *  holds says what it is, as it does where the function is applied to a value of it. */
-    static Type givenTo(Hir.Expr read, List<Type> given, CheckContext ctx) {
-        return ctx.functions() != null && given != null && given.stream().allMatch(each ->
-                states(each) && !BottomInfer.answersNoValue(each))
-                ? ctx.functions().givenTo(read, () -> given) : null;
+    /** Says the function {@code read} reads is handed over where one of type {@code wanted} is taken
+     *  ({@link OneTypeForABinding#handedOver}). */
+    static Type givenTo(Hir.Expr read, Type.FnOf wanted, CheckContext ctx) {
+        return ctx.functions() == null ? null : ctx.functions().handedOver(read, wanted);
+    }
+
+    /** Whether {@code given} says what a function is given at each parameter. The element of an empty
+     *  collection is said: whatever a function takes, it takes that. */
+    static boolean saysWhatIsGiven(List<Type> given) {
+        return given.stream().allMatch(each -> states(each)
+                && (each instanceof Type.Nothing || !BottomInfer.answersNoValue(each)));
     }
 
     /** The value of the function {@code read} names, where its uses say what it takes
@@ -974,8 +987,17 @@ public final class Elaborator {
         return Collections.unmodifiableMap(with);
     }
 
-    /** Says that {@code binder} names what {@code value} does, where that is a name. */
+    /** Says that {@code binder} names what {@code value} does, where that is a name or an
+     *  application of one. */
     private static void naming(Hir.Binder binder, Hir.Expr value, CheckContext ctx) {
+        // Where what is applied is no name, it is bound for the application.
+        Hir.Expr answered = value;
+        while (answered instanceof Hir.LetIn within) {
+            answered = within.body();
+        }
+        if (ctx.functions() != null && answered instanceof Hir.Apply call) {
+            ctx.functions().names(binder.id(), call);
+        }
         if (ctx.functions() != null && value instanceof Hir.Var.Denoting v
                 && v.denotes() instanceof ValueName.Local local) {
             ctx.functions().names(binder.id(), local.id());
@@ -2119,7 +2141,7 @@ public final class Elaborator {
 
     /** What {@code e} answers one of, where it is a choice or stands under bindings: what it is
      *  answered as is what each of these is, and none of them is a value of its own. */
-    private static List<Hir.Expr> answeredBy(Hir.Expr e) {
+    static List<Hir.Expr> answeredBy(Hir.Expr e) {
         return switch (e) {
             case Hir.If iff -> List.of(iff.then(), iff.els());
             case Hir.IfConstructed ic -> Stream.concat(Stream.of(ic.then()),

@@ -2469,10 +2469,16 @@ public final class Bodies {
                 EmittedDefinition emitted = carried.name().startsWith(prefix)
                         ? checked.value().emittedDefinitions()
                         .get(carried.name().substring(prefix.length())) : null;
-                Set<TypeSymbol.AtModule> named = emitted != null
-                        ? CarriedBodyDependencies.of(emitted, symbols.value(), newtypes)
-                        : CarriedBodyDependencies.of(carried, symbols.value(), declarations,
-                        newtypes, standingCalls);
+                Set<TypeSymbol.AtModule> named;
+                try {
+                    named = emitted != null
+                            ? CarriedBodyDependencies.of(emitted, symbols.value(), newtypes)
+                            : CarriedBodyDependencies.of(carried, symbols.value(), declarations,
+                            newtypes, standingCalls);
+                } catch (CompileException e) {
+                    reports.add(Report.raised(e.diagnostic()));
+                    continue;
+                }
                 for (TypeSymbol.AtModule built : named) {
                     if (built.module().equals(name) && kept.contains(built.name())) {
                         String helper = carried.written().canonical();

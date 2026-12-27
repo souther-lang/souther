@@ -592,6 +592,9 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put(List.of("import lib ( S, T, made )\nlet u (s: S, t: T) = made(1)(s, t)\n",
                 "module lib exposing ( A, B, C, S, T, U, made )\n" + SUMS + made),
                 List.of("E1319"));
+        String answered = "{\n    let k = n -> x -> x > A\n    k(1)(s) == k(2)(t)\n}\n";
+        rows.put(List.of("let u (s: S, t: T) = " + answered), List.of("E1319"));
+        rows.put(List.of("let u (s: S, t: S) = " + answered), List.of());
 
         Map<List<String>, List<String>> said = new LinkedHashMap<>();
         rows.keySet().forEach(row -> {
@@ -620,6 +623,31 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
                     let k = x -> x > A
                     let j: (Bool) -> Bool = later(k, B)
                     j(true)
+                }
+                """, "m"));
+    }
+
+    /** A function bound in a body is read there with all that the body may name, and one that a
+     *  function answers is given what that answer is. */
+    @Test
+    void aFunctionIsReadWithAllThatItsBodyMayName() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module m
+                behavior twice : (n: Int) -> Int
+                let twice (n) = n * 2
+                behavior sent : (n: Int) -> Int
+                let applied (f: (Int) -> Int, n: Int): Int = f(n)
+                let curried (f: (Int) -> (Int) -> Int): Int = f(1)(2)
+                behavior run : (n: Int) -> Int
+                    depends on sent
+                let run (n, sent) = {
+                    let k = x -> x + n
+                    let of = twice
+                    let c = x -> y -> z -> x + y + z
+                    let d = x -> y -> k(x) + y
+                    let none = List.map(x -> x, List.map(k, []))
+                    let all = List.fold((acc, x) -> k(acc), 0, [])
+                    applied(sent, k(1)) + of(all) + c(1)(2)(3) + d(1)(2) + curried(d)
                 }
                 """, "m"));
     }

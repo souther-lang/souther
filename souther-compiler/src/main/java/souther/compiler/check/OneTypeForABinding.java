@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -361,10 +362,45 @@ final class OneTypeForABinding {
         writtenOver.write(named, name, named.getOrDefault(of, of));
     }
 
-    /** The function {@code read} names whose uses say what it takes, or null where it names none. */
+    /** Says {@code name} names what {@code call} answers, where that is a function whose uses say
+     *  what it takes. */
+    void names(BindingId name, Hir.Apply call) {
+        Standing answered = namedBy(call);
+        if (answered != null) {
+            names(name, answered.li().binder().id());
+        }
+    }
+
+    /** The function {@code read} names whose uses say what it takes, or null where it names none. An
+     *  application of one names the function that answers. */
     private Standing namedBy(Hir.Expr read) {
-        return read instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local
-                ? standing.get(named.getOrDefault(local.id(), local.id())) : null;
+        return switch (read) {
+            case Hir.Var.Denoting v when v.denotes() instanceof ValueName.Local local ->
+                    standing.get(named.getOrDefault(local.id(), local.id()));
+            case Hir.Apply call -> namedBy(call.function()) instanceof Standing function
+                    ? answeredBy(function.li().value()) : null;
+            default -> null;
+        };
+    }
+
+    /** The function that the function {@code value} is answers, where its body ends in the name of
+     *  one ({@link FunctionsAnswered}) and this reading read that body, or null. */
+    private Standing answeredBy(Hir.Expr value) {
+        if (value instanceof Hir.Block block) {
+            return endsIn(block.body());
+        }
+        Standing named = namedBy(value);
+        return named != null ? answeredBy(named.li().value())
+                : first(Elaborator.answeredBy(value), this::answeredBy);
+    }
+
+    private Standing endsIn(Hir.Expr body) {
+        Standing named = namedBy(body);
+        return named != null ? named : first(Elaborator.answeredBy(body), this::endsIn);
+    }
+
+    private static Standing first(List<Hir.Expr> of, Function<Hir.Expr, Standing> each) {
+        return of.stream().map(each).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     /** The value of the function {@code read} names, where its uses say what it takes, and null
@@ -387,18 +423,38 @@ final class OneTypeForABinding {
      */
     Type givenTo(Hir.Expr read, Supplier<List<Type>> gives) {
         Standing function = namedBy(read);
+        return function == null ? null : givenTo(function, read.pos(), gives);
+    }
+
+    /** The same, where {@code read} is handed over to where a function of type {@code wanted} is
+     *  taken. Where that answers a function, what it takes is what the one {@code read} answers is
+     *  given. */
+    Type handedOver(Hir.Expr read, Type.FnOf wanted) {
+        return handedOver(namedBy(read), read.pos(), wanted);
+    }
+
+    private Type handedOver(Standing function, SourcePos at, Type.FnOf wanted) {
         if (function == null) {
             return null;
         }
-        Hir.Var.Denoting v = (Hir.Var.Denoting) read;
+        Type answers = Elaborator.saysWhatIsGiven(wanted.params())
+                ? givenTo(function, at, wanted::params) : null;
+        if (!(wanted.result() instanceof Type.FnOf inner)) {
+            return answers;
+        }
+        Type answered = handedOver(answeredBy(function.li().value()), at, inner);
+        return answered == null ? answers : Type.fn(inner.params(), answered);
+    }
+
+    private Type givenTo(Standing function, SourcePos at, Supplier<List<Type>> gives) {
         asks(function.li().binder().id());
         List<Type> given = gives.get();
         Hir.Binder binder = function.li().binder();
         boolean fits = given.size() == function.takes().size();
         use(new Object(), new Use(binder.id(), binder.name(),
-                fits ? given : function.takes(), false, v.pos()));
+                fits ? given : function.takes(), false, at));
         if (!fits) {
-            throw CompileException.of(Diagnostic.at(v.pos())
+            throw CompileException.of(Diagnostic.at(at)
                     .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
                             String.valueOf(function.takes().size()),
                             String.valueOf(given.size())))
