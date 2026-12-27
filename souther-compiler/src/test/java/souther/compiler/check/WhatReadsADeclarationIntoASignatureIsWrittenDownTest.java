@@ -109,7 +109,10 @@ class WhatReadsADeclarationIntoASignatureIsWrittenDownTest {
                     "what a module recorded a value as, read back as the answer its own check gave"),
             new Licence("souther.compiler.check.HelperTyping.checkHelpers",
                     "a value of this module, written with no parameters and just checked for what"
-                            + " it answers"));
+                            + " it answers"),
+            new Licence("souther.compiler.check.FunctionTypes.sign",
+                    "a value a body binding a function names, read as it is written for what it"
+                            + " answers"));
 
     @Test
     void everyWayToComeByACompleteSignatureIsWrittenDown() {

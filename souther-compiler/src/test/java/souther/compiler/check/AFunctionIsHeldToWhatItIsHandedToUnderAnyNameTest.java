@@ -117,7 +117,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put("{ let g = ofCall; let h = g; ignores(h, n) }", List.of());
         rows.put("String.length(appliesText(ofCall, n))", List.of("E1805"));
         rows.put("handsOn(ofCall, n)", List.of("E1317"));
-        rows.put("{ let g = ofCall; List.length([ appliesText(g, n) ]) }", List.of("E1317"));
+        rows.put("{ let g = ofCall; List.length([ appliesText(g, n) ]) }", List.of("E1805"));
         rows.put("ignoresTwo(ofCall, n)", List.of("E1802"));
         rows.put("{ let g = ofCall; appliesBoth(g, g, n) }", List.of("E1317"));
         rows.put("{ let g = ofCall; let h = g; ignoresText(h, n) }", List.of("E1317"));

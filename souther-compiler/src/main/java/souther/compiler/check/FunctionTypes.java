@@ -44,6 +44,9 @@ public final class FunctionTypes {
     private final Preserved.Settling values = new Preserved.Settling();
     private final Map<String, StandingSignature> signatures = new HashMap<>();
     private final Set<ReachName.Declaration> asked = new HashSet<>();
+    /** The values whose own body is of no type, and the helpers whose is of none wherever they are
+     *  called. */
+    private final Set<ReachName.Declaration> ofNoType = new HashSet<>();
     private final Map<String, AtTwoTypes> refused = new LinkedHashMap<>();
 
     /**
@@ -72,7 +75,8 @@ public final class FunctionTypes {
         this.declarations = declarations;
         this.reqSigs = reqSigs;
         this.table = table;
-        this.standing = HelperInliner.over(table, HelperGraph.of(table), ValueAtAReference.COPIED)
+        this.standing = HelperInliner.over(table, HelperGraph.of(table),
+                        ValueAtAReference.SHARED_PER_REGION)
                 .leavingStanding(reaches -> signatures.containsKey(reaches.rendered()));
     }
 
@@ -189,7 +193,13 @@ public final class FunctionTypes {
     private Core typed(Hir.FnDef fn, Scope env, Type answers,
                        Map<BindingId, ValueName.Behavior> injected,
                        OneTypeForABinding functions) {
-        reached(fn.writtenBody()).forEach(this::sign);
+        List<ReachName.Declaration> names = reached(fn.writtenBody());
+        names.forEach(this::sign);
+        if (names.stream().anyMatch(ofNoType::contains)) {
+            // The module is refused for what that declares. Reading this over a copy of its body would
+            // refuse it again, once for each path to it.
+            return null;
+        }
         CheckContext ctx = new CheckContext(symbols, declarations, ReachedValueLocations.NOT_HELD,
                 null, reqSigs).withDependencies(injected)
                 .preserving(Preserved.byTheLanguagesOwnOperations()
@@ -203,6 +213,22 @@ public final class FunctionTypes {
         } catch (CompileException | Unanswerable _) {
             return null;
         }
+    }
+
+    /** Whether a function is written in {@code e}, or a helper it names is one whose body is copied
+     *  into it: what that takes may be known only where {@code e} is called. */
+    private boolean writesAFunction(Hir.Expr e) {
+        if (e instanceof Hir.Block || (e instanceof Hir.Var.Denoting v
+                && v.denotes() instanceof ValueName.Helper
+                && v.reachesADeclaration() instanceof ReachName.Declaration declared
+                && table.reached(declared) instanceof Hir.FnDef named && !named.params().isEmpty()
+                && !ofNoType.contains(declared)
+                && !signatures.containsKey(declared.rendered()))) {
+            return true;
+        }
+        boolean[] found = {false};
+        Hir.forEachChild(e, child -> found[0] = found[0] || writesAFunction(child));
+        return found[0];
     }
 
     /** The declarations of this module {@code e} names. */
@@ -243,7 +269,12 @@ public final class FunctionTypes {
                 : TypeOps.successType(fn.declaredReturn());
         if (answers == null) {
             Core body = typed(fn, env, null, Map.of(), functions());
-            if (body == null || body.type() instanceof Type.FnOf) {
+            // A value holding a function is of the type its own body says, whatever applies it. What
+            // a helper answers with one is typed where it is called.
+            if (body == null && (fn.params().isEmpty() || !writesAFunction(fn.writtenBody()))) {
+                ofNoType.add(declared);
+            }
+            if (body == null || (body.type() instanceof Type.FnOf && !fn.params().isEmpty())) {
                 return;
             }
             answers = body.type();
