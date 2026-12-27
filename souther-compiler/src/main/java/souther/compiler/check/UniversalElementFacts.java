@@ -13,6 +13,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.types.Type;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -301,7 +302,7 @@ record UniversalElementFacts(Map<RuleKey, Bounds> byPath) {
                     assuming(kept.at(root, terms), terms), terms, form.coefs().keySet());
             holds(answered, RuleKey.THE_VALUE, read.isBottom() ? null : read.boundsOf(form));
         }
-        return answered;
+        return Collections.unmodifiableMap(answered);
     }
 
     /**
