@@ -101,8 +101,8 @@ final class Substitution {
      * decision from the moment it is made, and a reading that turned out to disagree does not
      * un-decide the positions before it. So a caller that goes on after {@code Disagrees} is
      * carrying an application whose readings did not all agree, which is not something to build a
-     * type from. Every caller today either refuses at once or drops the whole {@code Substitution},
-     * and a caller that wants to do neither is asking for something this does not offer.
+     * type from. A caller refuses at once, or drops the whole {@code Substitution}, or goes on only
+     * to where the same function is read again, which is held to what was decided and refused there.
      */
     Fit decide(Type declared, Type actual, DeclarationKinds kinds,
                SumCases sums) {

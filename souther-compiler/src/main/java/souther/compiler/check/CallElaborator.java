@@ -791,53 +791,105 @@ public final class CallElaborator {
 
     /**
      * Where several functions this call is given say something of a variable no value settled,
-     * settles it by all of them ({@link FunctionsGiven}). Answers which arguments it read, each of
+     * settles it by all of those ({@link FunctionsGiven}). Answers which arguments it read, each of
      * which is held to the settlement with the rest ({@link #materialized}).
+     *
+     * <p>A step that does not stand at the accumulator the others settle is not among them: that may
+     * be a case the step grows into its sum, which is {@link Elaborator#resolveStepBinding}'s.
      */
     private static Set<Integer> answersTogether(Hir.Apply call, Type.FnOf signature,
                                                 StandingSignature declared, CallArgs ca,
                                                 Map<String, Type> bind, Scope env,
                                                 CheckContext ctx) {
-        Set<Integer> read = new HashSet<>();
-        List<FunctionsGiven.Given> functions = new ArrayList<>();
+        List<StepGiven> steps = new ArrayList<>();
         for (int i = 0; i < signature.params().size(); i++) {
             if (signature.params().get(i) instanceof Type.FnOf step) {
-                int argument = i;
-                Hir.Expr function = call.args().get(i);
-                functions.add(new FunctionsGiven.Given() {
-                    @Override
-                    public Type.FnOf declared() {
-                        return step;
-                    }
-
-                    @Override
-                    public Type own() {
-                        return null;
-                    }
-
-                    @Override
-                    public Type.FnOf readAt(Type.FnOf takes) {
-                        Core at = Elaborator.elaborateBlockArg(call.written(),
-                                handedTo(call, declared, argument), function, takes, env, ctx);
-                        ca.put(argument, at);
-                        read.add(argument);
-                        return (Type.FnOf) at.type();
-                    }
-
-                    @Override
-                    public List<List<Type>> saysItTakes() {
-                        return Elaborator.saysItTakes(function, step.params().size(),
-                                TypeOps.substitute(step.result(), bind), env, ctx);
-                    }
-                });
+                steps.add(new StepGiven(call, i, step, handedTo(call, declared, i), bind, env, ctx));
             }
         }
-        if (FunctionsGiven.contested(functions.stream().map(FunctionsGiven.Given::declared)
-                .toList(), variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)))) {
-            FunctionsGiven.decideBy(functions,
-                    new SignatureApplication.After(bind, ctx.kinds(), ctx.sums()));
+        List<StepGiven> contesting = new ArrayList<>();
+        for (int i : FunctionsGiven.contesting(steps.stream().map(StepGiven::declared).toList(),
+                variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)))) {
+            contesting.add(steps.get(i));
+        }
+        List<Fit> fits = FunctionsGiven.decideBy(contesting,
+                new SignatureApplication.After(bind, ctx.kinds(), ctx.sums()));
+        Set<Integer> read = new HashSet<>();
+        for (int i = 0; i < contesting.size(); i++) {
+            StepGiven step = contesting.get(i);
+            if (step.read != null
+                    && !(step.accumulates() && fits.get(i) instanceof Fit.Disagrees)) {
+                ca.put(step.argument, step.read);
+                read.add(step.argument);
+            }
         }
         return Collections.unmodifiableSet(read);
+    }
+
+    /** A function a standing call is given, as far as it has been read. */
+    private static final class StepGiven implements FunctionsGiven.Given {
+
+        private final Hir.Apply call;
+        private final int argument;
+        private final Type.FnOf declared;
+        private final Hir.FunctionHandover handover;
+        private final Map<String, Type> bind;
+        private final Scope env;
+        private final CheckContext ctx;
+        private Core read;
+
+        private StepGiven(Hir.Apply call, int argument, Type.FnOf declared,
+                          Hir.FunctionHandover handover, Map<String, Type> bind, Scope env,
+                          CheckContext ctx) {
+            this.call = call;
+            this.argument = argument;
+            this.declared = declared;
+            this.handover = handover;
+            this.bind = bind;
+            this.env = env;
+            this.ctx = ctx;
+        }
+
+        /** Whether it answers the next of what it takes, and so may grow it. */
+        private boolean accumulates() {
+            return declared.result() instanceof Type.Var accumulator
+                    && declared.params().stream()
+                            .anyMatch(param -> Type.mentions(param, accumulator::equals));
+        }
+
+        @Override
+        public Type.FnOf declared() {
+            return declared;
+        }
+
+        /** What a name in scope is bound at, where that is a function. */
+        @Override
+        public Type own() {
+            return (call.args().get(argument) instanceof Hir.Var.Denoting name
+                    && name.denotes() instanceof ValueName.Local local
+                    && env.typeOf(local.id()) instanceof Type.FnOf is) ? is : null;
+        }
+
+        @Override
+        public Type.FnOf readAt(Type.FnOf takes) {
+            try {
+                read = Elaborator.elaborateBlockArg(call.written(), handover,
+                        call.args().get(argument), takes, env, ctx);
+            } catch (CompileException e) {
+                if (accumulates()
+                        || !takes.params().stream().allMatch(Elaborator::settled)) {
+                    return null;   // read again, and reported, once the others have settled it
+                }
+                throw e;
+            }
+            return (Type.FnOf) read.type();
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes() {
+            return Elaborator.saysItTakes(call.args().get(argument), declared.params().size(),
+                    TypeOps.substitute(declared.result(), bind), env, ctx);
+        }
     }
 
     /** Each value argument held to the parameter it was given to, at its own position — the

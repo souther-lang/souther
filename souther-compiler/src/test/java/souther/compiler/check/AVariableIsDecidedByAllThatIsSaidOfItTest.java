@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -236,20 +235,17 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         return (Type.FnOf) Type.fn(List.of(takes), answers);
     }
 
-    /** A function given, answering {@code answers} whatever it is told it takes, or taking
-     *  {@code takes} by its own account where nothing tells it. */
-    private record Fn(Type.FnOf declared, Type answers, Type takes) implements FunctionsGiven.Given {
+    /** A function given: one with a type of its {@code own}, or one answering {@code answers}
+     *  whatever it is told it takes, and taking {@code takes} by its own account where nothing
+     *  tells it. */
+    private record Fn(Type.FnOf declared, Type own, Type answers, Type takes)
+            implements FunctionsGiven.Given {
         static Fn answering(Type answers) {
-            return new Fn(fn(Type.INT, VAR), answers, null);
+            return new Fn(fn(Type.INT, VAR), null, answers, null);
         }
 
         static Fn taking(Type takes) {
-            return new Fn(fn(VAR, Type.BOOL), Type.BOOL, takes);
-        }
-
-        @Override
-        public Type own() {
-            return null;
+            return new Fn(fn(VAR, Type.BOOL), null, Type.BOOL, takes);
         }
 
         @Override
@@ -289,8 +285,37 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         Type.FnOf answers = Fn.answering(A).declared();
         Type.FnOf takes = Fn.taking(A).declared();
 
-        assertTrue(FunctionsGiven.contested(List.of(answers, takes), _ -> true));
-        assertFalse(FunctionsGiven.contested(List.of(answers, takes), _ -> false));
-        assertFalse(FunctionsGiven.contested(List.of(fn(VAR, VAR)), _ -> true));
+        assertEquals(Set.of(0, 2), FunctionsGiven.contesting(
+                List.of(answers, fn(Type.INT, Type.var("b")), takes), _ -> true));
+        assertEquals(Set.of(), FunctionsGiven.contesting(List.of(answers, takes), _ -> false));
+        assertEquals(Set.of(), FunctionsGiven.contesting(List.of(fn(VAR, VAR)), _ -> true));
+    }
+
+    /** One with a type of its own says what it takes when the others do, and no sooner. */
+    @Test
+    void aFunctionWithATypeOfItsOwnDoesNotSayWhatItTakesAheadOfTheRest() {
+        Fn own = new Fn(fn(VAR, Type.BOOL), fn(S, Type.BOOL), null, null);
+
+        assertEquals(A, decidedBy(own, Fn.taking(A)));
+        assertEquals(A, decidedBy(Fn.taking(A), own));
+    }
+
+    /** Where nothing says what several of them take, what they answer whatever it is decides. */
+    @Test
+    void functionsNothingSaysTheParametersOfAnswerTogether() {
+        Fn a = new Fn(fn(VAR, VAR), null, A, null);
+        Fn s = new Fn(fn(VAR, VAR), null, S, null);
+
+        assertEquals(S, decidedBy(a, s));
+        assertEquals(S, decidedBy(s, a));
+    }
+
+    /** What a function takes decides a variable only where none of the others would answer it. */
+    @Test
+    void aFunctionIsNotAskedWhatItTakesWhereAnotherWillAnswerIt() {
+        Fn through = new Fn(fn(Type.var("b"), VAR), null, S, Type.INT);
+
+        assertEquals(S, decidedBy(through, Fn.taking(A)));
+        assertEquals(S, decidedBy(Fn.taking(A), through));
     }
 }

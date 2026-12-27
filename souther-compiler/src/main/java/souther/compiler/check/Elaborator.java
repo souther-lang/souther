@@ -1394,10 +1394,15 @@ public final class Elaborator {
         if (!applied.isEmpty()) {
             List<GivenFunction> every = new ArrayList<>(all);
             every.addAll(applied);
-            if (FunctionsGiven.contested(every.stream().map(GivenFunction::declared).toList(),
-                    variable -> !settled(decided.zonk(variable)))) {
-                applied.forEach(each -> each.ahead = true);
-                read = every;
+            Set<Integer> contesting = FunctionsGiven.contesting(
+                    every.stream().map(GivenFunction::declared).toList(),
+                    variable -> !settled(decided.zonk(variable)));
+            read = new ArrayList<>(all);
+            for (int i = all.size(); i < every.size(); i++) {
+                if (contesting.contains(i)) {
+                    every.get(i).ahead = true;
+                    read.add(every.get(i));
+                }
             }
         }
         List<Fit> fits = FunctionsGiven.decideBy(read, new FunctionsGiven.Decisions() {
@@ -1483,6 +1488,9 @@ public final class Elaborator {
 
         @Override
         public Type.FnOf readAt(Type.FnOf takes) {
+            if (!takes.params().stream().allMatch(Elaborator::settled)) {
+                return null;   // one bound is read at what stays open once all have decided
+            }
             if (bound != null) {
                 readBound(takes);
                 return read.type() instanceof Type.FnOf is ? is : null;
@@ -1672,18 +1680,18 @@ public final class Elaborator {
         if (declares != null) {
             return declares.size() == params ? List.of(declares) : List.of();
         }
-        if (function instanceof Hir.If iff) {
-            return Stream.concat(saysItTakes(iff.then(), params, answers, env, ctx).stream(),
-                    saysItTakes(iff.els(), params, answers, env, ctx).stream()).toList();
+        if (!(function instanceof Hir.Block lambda)) {
+            return answeredBy(function).stream()
+                    .flatMap(each -> saysItTakes(each, params, answers, env, ctx).stream()).toList();
         }
-        if (!(function instanceof Hir.Block lambda) || lambda.params().size() != params) {
+        if (lambda.params().size() != params) {
             return List.of();
         }
         List<Type> says = new ArrayList<>();
         for (Hir.Binder param : lambda.params()) {
             Type read = HelperParams.readFromBody(param, lambda.body(), env, ctx,
                     settled(answers) ? answers : null);
-            says.add(read == null || !settled(read) ? null : read);
+            says.add((read == null || !settled(read)) ? null : read);
         }
         return Collections.singletonList(says);
     }

@@ -220,6 +220,19 @@ class CompileTypeVariableTest {
                 partial let after (x: 'a, y: 'a, z: 'a, n: Int): 'a =
                     if n == 0 then z else after(x, y, z, n - 1)
 
+                let chain (f: (Int) -> 'a, g: ('a) -> 'a): List<'a> = []
+                partial let walk (xs: List<'a>, f: ('a) -> Bool, g: ('a) -> Bool, n: Int): Bool =
+                    if n == 0 then true else walk(xs, f, g, n - 1)
+
+                partial let steps (f: ('a) -> Bool, g: ('a) -> 'a, n: Int): List<'a> =
+                    if n == 0 then [] else steps(f, g, n - 1)
+
+                partial let named (p: (S) -> Bool) = steps(p, x -> A, 1)
+                let widened (s: S): List<S> = chain(n -> A, x -> s)
+                let chosenByCase (s: S): List<A> = taking(
+                    (match s with | A -> (x -> takesA(x)) | B -> (x -> takesA(x))), takesS)
+                partial let narrowed (y) = walk(y, v -> takesA(v), v -> takesS(v), 1)
+                partial let narrowedAtTheCase (n: Int): Bool = narrowed([A])
                 let values (s: S): S = last(A, B, s)
                 let applied (s: S, c: Bool): S = either(n -> A, n -> B, n -> s, c)
                 let emptied (s: S): List<S> = unused(n -> A, n -> s, [])
@@ -243,7 +256,7 @@ class CompileTypeVariableTest {
         refused("let use (s: S) = both(A, takesA, s)\n");
     }
 
-    /** And whatever the function beside it answers, which is read only in the callee's body here. */
+    /** And whatever the function beside it answers. */
     @Test
     void aFunctionTakingLessThanAnotherAnswersIsRefused() {
         refused("let use (s: S) = firstOf(takesA, n -> s)\n");
@@ -275,6 +288,25 @@ class CompileTypeVariableTest {
                             if c then f(1) else g(1)
                         let use (s: S, c: Bool) = either(n -> 1, n -> s, c)
                         """).diagnostic().said());
+    }
+
+    /** A step is read against the accumulator the rest settle, whatever functions stand beside it. */
+    @Test
+    void aStepIsReportedAgainstItsAccumulatorBesideOtherFunctions() {
+        String besideOthers = """
+                partial let drive (step: ('s, Int) -> 's, seed: 's, f: (Int) -> 'b, g: (Int) -> 'b,
+                        n: Int): 's = if n == 0 then seed else drive(step, seed, f, g, n - 1)
+                partial let use (n: Int) = drive((acc, k) -> B, A, k -> 1, k -> 2, 3)
+                """;
+        String afterAnother = """
+                partial let drive (step: ('s, Int) -> 's, first: (Int) -> 's, n: Int): 's =
+                    if n == 0 then first(1) else drive(step, first, n - 1)
+                partial let use (n: Int) = drive((acc, k) -> B, k -> A, 3)
+                """;
+        for (String model : List.of(besideOthers, afterAnother)) {
+            assertEquals(new HelperMessage.TheStepAnswersAnotherTypeThanTheAccumulator("drive",
+                    "B", "A"), refused(model).diagnostic().said());
+        }
     }
 
     private static CompileException refused(String use) {
