@@ -54,7 +54,6 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
     private static final SourcePos POS = new SourcePos(1, 1);
     private static final BindingOwner OWNER = new BindingOwner.OfValue("demo", "f");
     private static final ValueName.Behavior FIND = new ValueName.Behavior("demo", "findIt");
-    private static final TypeSymbol.AtModule FOUND = TypeSymbols.declared(new TypeKey("demo", "Found"));
     private static final TypeSymbol.AtModule MISSING = TypeSymbols.declared(new TypeKey("demo", "Missing"));
 
     private static final TypeSymbol AN_INT = TypeSymbol.primitive("Int");
@@ -167,14 +166,7 @@ class AnArmSaysWhichCaseAValueIsAndDoesNotMakeASecondOneTest {
                 binding.type(), POS), POS);
     }
 
-    private static Core answer() {
-        return new Core.Call(new Core.Reached.OfDeclaration(
-                new ReachName.Own(FIND)), List.of(),
-                ConstructOccurrence.unwritten(), Core.CallSettlement.None.INSTANCE,
-                Type.ref(FOUND), POS);
-    }
-
-    /** The same call, answering an optional — what an arm naming a present carrier is written over. */
+    /** A call answering an optional — what an arm naming a present carrier is written over. */
     private static Core optionalAnswer() {
         return new Core.Call(new Core.Reached.OfDeclaration(
                 new ReachName.Own(FIND)), List.of(),

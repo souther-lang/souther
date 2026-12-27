@@ -281,7 +281,7 @@ class AnInjectedBehaviorsAnswerIsCanonicalizedAtTheCrossingTest {
 
         org.junit.jupiter.api.function.Executable call = () -> Codecs.apply(run, true);
         org.junit.jupiter.api.Assertions.assertThrows(
-                souther.runtime.ConstraintViolation.class, call);
+                ConstraintViolation.class, call);
     }
 
     private static final String RAW_CONSTRUCTION_MODULE = """

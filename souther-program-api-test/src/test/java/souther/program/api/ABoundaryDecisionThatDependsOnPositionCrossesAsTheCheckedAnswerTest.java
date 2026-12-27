@@ -7,7 +7,6 @@ import souther.compiler.program.CheckedData;
 import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
 import souther.compiler.program.CheckedSignature;
-import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import org.junit.jupiter.api.Test;
