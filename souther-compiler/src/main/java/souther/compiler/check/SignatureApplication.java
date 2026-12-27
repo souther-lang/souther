@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.types.Type;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -87,30 +88,62 @@ final class SignatureApplication {
      * hand. Where they do not go together, the variable is what those before the disagreement came
      * to, and the argument that disagrees does not fit it.
      */
-    static void settle(List<Type> params, List<Type> stated, Map<String, Type> bind,
-                       DeclarationKinds kinds, SumCases sums) {
-        Map<String, List<OneTypeForAVariable.Reading>> said = new LinkedHashMap<>();
-        for (int i = 0; i < params.size(); i++) {
-            if (stated.get(i) == null) {
-                continue;
-            }
-            int argument = i;
-            OneTypeForAVariable.eachPosition(params.get(i), stated.get(i),
-                    (declared, actual, taken) -> {
-                        if (!(declared instanceof Type.Var variable)) {
-                            return false;
-                        }
-                        said.computeIfAbsent(variable.name(), _ -> new ArrayList<>())
-                                .add(new OneTypeForAVariable.Reading(actual, taken, argument));
-                        return true;
-                    });
+    static List<Fit> settle(List<Type> params, List<Type> stated, Map<String, Type> bind,
+                            DeclarationKinds kinds, SumCases sums) {
+        return new After(bind, kinds, sums).decide(params, stated);
+    }
+
+    /**
+     * What is said of a signature's variables after {@code bind}, which stands as it is wherever it
+     * says something. What each step comes to is written there.
+     */
+    static final class After implements FunctionsGiven.Decisions {
+
+        private final Map<String, Type> bind;
+        private final DeclarationKinds kinds;
+        private final SumCases sums;
+        private final Map<String, WhatIsSaidOfAVariable> variables = new HashMap<>();
+
+        After(Map<String, Type> bind, DeclarationKinds kinds, SumCases sums) {
+            this.bind = bind;
+            this.kinds = kinds;
+            this.sums = sums;
         }
-        said.forEach((variable, readings) -> {
-            Type type = OneTypeForAVariable.of(readings, kinds, sums).type();
-            Type held = bind.get(variable);
-            if (held == null || BottomInfer.refines(held, type, kinds, sums)) {
-                bind.put(variable, type);
+
+        @Override
+        public Type at(Type declared) {
+            return TypeOps.substitute(declared, bind);
+        }
+
+        @Override
+        public List<Fit> decide(List<Type> params, List<Type> stated) {
+            Map<String, List<OneTypeForAVariable.Reading>> now = new LinkedHashMap<>();
+            for (int i = 0; i < params.size(); i++) {
+                if (stated.get(i) == null) {
+                    continue;
+                }
+                int argument = i;
+                OneTypeForAVariable.eachPosition(params.get(i), stated.get(i),
+                        (declared, actual, taken) -> {
+                            if (!(declared instanceof Type.Var variable)) {
+                                return false;
+                            }
+                            if (!variable.equals(actual)) {
+                                now.computeIfAbsent(variable.name(), _ -> new ArrayList<>()).add(
+                                        new OneTypeForAVariable.Reading(actual, taken, argument));
+                            }
+                            return true;
+                        });
             }
-        });
+            Fit[] fits = new Fit[params.size()];
+            Arrays.fill(fits, Fit.FITS);
+            now.forEach((name, readings) -> {
+                WhatIsSaidOfAVariable variable = variables.computeIfAbsent(name,
+                        _ -> new WhatIsSaidOfAVariable(bind.get(name)));
+                variable.weigh(readings, kinds, sums, fits);
+                bind.put(name, variable.type());
+            });
+            return List.of(fits);
+        }
     }
 }

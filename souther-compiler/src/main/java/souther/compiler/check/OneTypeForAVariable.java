@@ -50,10 +50,11 @@ final class OneTypeForAVariable {
      *
      * @param type      the type the variable stands for, or where the readings do not go together,
      *                  what those before the one that does not go with them came to
-     * @param disagrees the two that do not go together, or null where all of them do
-     * @param argument  which argument said what does not go with the rest, where one does not
+     * @param disagrees  the two that do not go together, or null where all of them do
+     * @param goTogether how many of the readings, from the first, go together: all of them, or
+     *                   those before the one that disagrees
      */
-    record Answer(Type type, Fit.Disagrees disagrees, int argument) {}
+    record Answer(Type type, Fit.Disagrees disagrees, int goTogether) {}
 
     /** What is met at a position of a declared type and of what was given there: whether the
      *  position is read whole, or is gone inside. */
@@ -95,46 +96,56 @@ final class OneTypeForAVariable {
      * is held to afterwards. What is said here is that there is no type to hold them to.
      */
     static Answer of(List<Reading> readings, DeclarationKinds kinds, SumCases sums) {
-        List<Reading> given = saying(readings, false);
-        List<Reading> deciding = !given.isEmpty() ? given : saying(readings, true);
-        if (deciding.isEmpty()) {
-            return new Answer(ofNoValue(types(readings)), null, -1);
+        Type type = together(readings, kinds, sums);
+        if (type != null) {
+            return new Answer(type, null, readings.size());
         }
-        BiPredicate<Type, Type> goes = goes(deciding == given, kinds, sums);
-        Type type = common(types(deciding), goes, kinds, sums);
-        if (type == null) {
-            return partingAt(deciding, goes, kinds, sums);
+        // Two that part may still go together beside a third that takes both, so the one that
+        // disagrees is the one no reading before it makes up for.
+        int before = readings.size() - 1;
+        Type came = together(readings.subList(0, before), kinds, sums);
+        while (came == null) {
+            before--;
+            came = together(readings.subList(0, before), kinds, sums);
         }
-        if (deciding == given) {
-            for (Reading function : saying(readings, true)) {
-                if (!TypeOps.assignable(type, function.type(), kinds, sums)
-                        && !TypeOps.assignable(function.type(), type, kinds, sums)) {
-                    Reading value = given.getFirst();
-                    return readings.indexOf(function) < readings.indexOf(value)
-                            ? new Answer(type, new Fit.Disagrees(function.type(), value.type()),
-                                    value.argument())
-                            : new Answer(type, new Fit.Disagrees(type, function.type()),
-                                    function.argument());
-                }
-            }
-        }
-        return new Answer(type, null, -1);
+        return new Answer(came, new Fit.Disagrees(came, readings.get(before).type()), before);
     }
 
-    /** The first of {@code readings} that does not go with those before it. */
-    private static Answer partingAt(List<Reading> readings, BiPredicate<Type, Type> goes,
-                                    DeclarationKinds kinds, SumCases sums) {
-        Type before = readings.getFirst().type();
-        for (int i = 1; i < readings.size(); i++) {
-            Type with = common(types(readings.subList(0, i + 1)), goes, kinds, sums);
-            if (with == null) {
-                Reading parts = readings.get(i);
-                return new Answer(before, new Fit.Disagrees(before, parts.type()),
-                        parts.argument());
-            }
-            before = with;
+    /** The one type all of {@code readings} go together at, or null where they do not. One reading
+     *  alone goes together. */
+    private static Type together(List<Reading> readings, DeclarationKinds kinds, SumCases sums) {
+        List<Reading> given = saying(readings, false);
+        List<Reading> taken = saying(readings, true);
+        if (given.isEmpty() && taken.isEmpty()) {
+            return ofNoValue(types(readings));
         }
-        throw new IllegalStateException("readings that come to no type come to " + before);
+        boolean byValues = !given.isEmpty();
+        Type type = common(types(byValues ? given : taken), goes(byValues, kinds, sums), kinds,
+                sums);
+        return type == null || !byValues || taken.stream().allMatch(function ->
+                TypeOps.assignable(type, function.type(), kinds, sums)
+                        || TypeOps.assignable(function.type(), type, kinds, sums)) ? type : null;
+    }
+
+    /**
+     * What a variable is that something is bound at {@code stands} for, once everything said of it
+     * comes to {@code said}: {@code stands} at each position it says something, and {@code said}
+     * where it does not. Null for {@code stands} is nothing bound.
+     */
+    static Type completed(Type stands, Type said) {
+        if (stands == null || BottomInfer.answersNoValue(stands)) {
+            return said;
+        }
+        if (!(stands instanceof Type.Compound) || !Type.ofOneShape(stands, said)) {
+            return stands;
+        }
+        List<Type> come = new ArrayList<>();
+        Type.everyPaired(stands, said, (one, other) -> {
+            come.add(completed(one, other));
+            return true;
+        });
+        var next = come.iterator();
+        return Type.mapChildren(stands, _ -> next.next());
     }
 
     /** The readings on one side that say what a value is. */

@@ -27,13 +27,7 @@ import java.util.Set;
 final class Substitution {
 
     private final Map<Type.MetaVar, Type> decided = new LinkedHashMap<>();
-    /** What was said of each variable not yet {@link #standing}, which is weighed again with
-     *  whatever is said of it next. */
-    private final Map<Type.MetaVar, List<OneTypeForAVariable.Reading>> said = new LinkedHashMap<>();
-    /** The variables something was typed at, which no later reading makes more of. */
-    private final Set<Type.MetaVar> standing = new HashSet<>();
-    /** The argument of a reading weighed before, whose place is no longer in hand. */
-    private static final int EARLIER = -1;
+    private final Map<Type.MetaVar, WhatIsSaidOfAVariable> said = new LinkedHashMap<>();
     private final BindingOwner mine;
     private final Substitution enclosing;
 
@@ -163,9 +157,8 @@ final class Substitution {
         now.forEach((variable, readings) -> settle(variable, readings, fits, kinds, sums));
         for (Type.MetaVar variable : unread) {
             Substitution owner = owning(variable);
-            if (!owner.standing.contains(variable)) {
-                owner.decided.remove(variable);
-            }
+            owner.decided.remove(variable);
+            owner.said.remove(variable);
         }
         return List.of(fits);
     }
@@ -184,49 +177,42 @@ final class Substitution {
         Substitution owner = owning(m);
         Type held = owner.at(m);
         List<OneTypeForAVariable.Reading> weighed = new ArrayList<>();
-        List<OneTypeForAVariable.Reading> after = new ArrayList<>();
-        boolean stands = owner.standing.contains(m) || (held != null && open(held));
+        List<Type> open = new ArrayList<>();
         for (OneTypeForAVariable.Reading reading : readings) {
             // What the reading stands for, not how it was written: a variable another application
             // decided is that decision here.
             Type at = zonk(reading.type());
-            ((stands || open(at)) ? after : weighed).add(
-                    new OneTypeForAVariable.Reading(at, reading.taken(), reading.argument()));
-        }
-        List<OneTypeForAVariable.Reading> all = owner.said.computeIfAbsent(m,
-                _ -> new ArrayList<>());
-        // A body applying one function many times says the same of a variable each time, and what
-        // was weighed once is not weighed again.
-        weighed.removeIf(r -> all.contains(
-                new OneTypeForAVariable.Reading(r.type(), r.taken(), EARLIER)));
-        if (!weighed.isEmpty()) {
-            all.addAll(weighed);
-            OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(all, kinds, sums);
-            owner.decided.put(m, answer.type());
-            if (answer.disagrees() != null) {
-                // Where it is an earlier reading that does not go with the rest, it is these that
-                // brought the disagreement.
-                fits[answer.argument() == EARLIER ? weighed.getFirst().argument()
-                        : answer.argument()] = answer.disagrees();
+            if (open(at)) {
+                open.add(at);
+            } else {
+                weighed.add(new OneTypeForAVariable.Reading(at, reading.taken(),
+                        reading.argument()));
             }
-            all.replaceAll(r -> new OneTypeForAVariable.Reading(r.type(), r.taken(), EARLIER));
         }
-        for (OneTypeForAVariable.Reading reading : after) {
-            if (follow(owner, m, reading.type(), kinds, sums) instanceof Fit.Disagrees d
-                    && fits[reading.argument()] instanceof Fit.Fits) {
-                fits[reading.argument()] = d;
+        if (!weighed.isEmpty() && (held == null || !open(held))) {
+            WhatIsSaidOfAVariable variable = owner.said.computeIfAbsent(m,
+                    _ -> new WhatIsSaidOfAVariable(held == null ? null : zonk(held)));
+            variable.weigh(weighed, kinds, sums, fits);
+            owner.decided.put(m, variable.type());
+        }
+        for (Type at : open) {
+            Type now = owner.at(m);
+            // A variable cannot stand for something it stands inside: a list of itself is a value
+            // that would have to hold itself. It stays open, and the reading that said so settles
+            // nothing rather than being taken as a disagreement — the same answer {@link Readings}
+            // gives the same question.
+            if ((now == null || BottomInfer.answersNoValue(now)) && !Type.mentions(at, m::equals)) {
+                owner.decided.put(m, at);
             }
         }
     }
 
     /**
-     * Says that what was decided so far is what values are bound at. What is read of those
-     * variables from here on is held to them, and says only what they left open. A variable no value
-     * said anything of is still what all the functions given say of it.
+     * Says that values are bound at what was decided so far. What is read from here on moves
+     * nothing they said, and says what they left open ({@link WhatIsSaidOfAVariable#stand}).
      */
     void stand() {
-        standing.addAll(decided.keySet());
-        said.clear();
+        said.values().forEach(WhatIsSaidOfAVariable::stand);
     }
 
     /** {@code t} with every variable this has decided written into it. One still open is left
@@ -259,42 +245,6 @@ final class Substitution {
     /** Whether {@code t} still holds a variable this application has not decided. */
     boolean open(Type t) {
         return Type.mentions(zonk(t), x -> x instanceof Type.MetaVar);
-    }
-
-    /** One reading, {@code at}, of a variable that already stands at a type or that the reading does
-     *  not say the whole of. */
-    private Fit follow(Substitution owner, Type.MetaVar m, Type at, DeclarationKinds kinds,
-                       SumCases sums) {
-        if (Type.mentions(at, m::equals)) {
-            // A variable cannot stand for something it stands inside: a list of itself is a value
-            // that would have to hold itself. It stays open, and the reading that said so settles
-            // nothing rather than being taken as a disagreement — the same answer {@link Readings}
-            // gives the same question.
-            return Fit.FITS;
-        }
-        Type held = owner.at(m);
-        if (held == null || held instanceof Type.Nothing) {
-            if (!(at instanceof Type.MetaVar other) || at(other) == null) {
-                owner.decided.put(m, at);
-            }
-            return Fit.FITS;
-        }
-        if (at instanceof Type.Nothing || open(at) || open(held)) {
-            return Fit.FITS;   // the bottom settles nothing, and neither does a reading still open
-        }
-        // A reading that carried the bottom said what the value was made of and not what it holds —
-        // `Option.withDefault([], xs)` reads the variable as a list of nothing first — so a later
-        // reading that says what it holds is what stands.
-        if (BottomInfer.refines(held, at, kinds, sums)) {
-            owner.decided.put(m, at);
-            return Fit.FITS;
-        }
-        Type stands = zonk(held);
-        if (TypeOps.assignable(at, stands, kinds, sums)
-                || TypeOps.assignable(stands, at, kinds, sums)) {
-            return Fit.FITS;
-        }
-        return new Fit.Disagrees(held, at);
     }
 
     /** Every variable still open read as the bottom, at every depth. */

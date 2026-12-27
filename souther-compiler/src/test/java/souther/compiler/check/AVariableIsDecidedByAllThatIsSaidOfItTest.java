@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -137,7 +138,31 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
 
         assertNotNull(answer.disagrees());
         assertEquals(new Fit.Disagrees(S, Type.INT), answer.disagrees());
-        assertEquals(2, answer.argument());
+        assertEquals(2, answer.goTogether());
+        assertEquals(S, answer.type());
+    }
+
+    /** What is kept of readings that part is what those before the parting one came to, whichever
+     *  side each of them is on. */
+    @Test
+    void whatIsKeptIsWhatWasSaidBeforeTheReadingThatParts() {
+        Answer answer = OneTypeForAVariable.of(List.of(new Reading(Type.INT, true, 0),
+                new Reading(S, false, 1)), KINDS, SUMS);
+
+        assertEquals(Type.INT, answer.type());
+        assertEquals(new Fit.Disagrees(Type.INT, S), answer.disagrees());
+    }
+
+    /** A value holding nothing yet says what it is made of, and leaves what it holds to be said. */
+    @Test
+    void whatStandsStandsAtThePositionsItSaysSomethingOf() {
+        assertEquals(S, OneTypeForAVariable.completed(Type.NOTHING, S));
+        assertEquals(Type.list(S),
+                OneTypeForAVariable.completed(Type.list(Type.NOTHING), Type.list(S)));
+        assertEquals(A, OneTypeForAVariable.completed(A, S));
+        assertEquals(Type.tuple(List.of(A, Type.list(S))), OneTypeForAVariable.completed(
+                Type.tuple(List.of(A, Type.list(Type.NOTHING))),
+                Type.tuple(List.of(S, Type.list(S)))));
     }
 
     /** Both ways an application settles its variables, given the same arguments. */
@@ -189,5 +214,83 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
 
         assertTrue(decided.open(variable), "an `Int` may stand beside a union it is a member of");
         assertEquals(Type.INT, decided.zonk(beside));
+    }
+
+    /** What a value holding nothing left open is what the functions say of it, all of them. */
+    @Test
+    void whatAnEmptyValueLeftOpenTheFunctionsSayTogether() {
+        Type.MetaVar variable = new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "a");
+        Substitution decided = new Substitution();
+        decided.decide(Type.list(variable), Type.list(Type.NOTHING), KINDS, SUMS);
+        decided.stand();
+
+        decided.decide(variable, A, KINDS, SUMS);
+        decided.decide(variable, S, KINDS, SUMS);
+
+        assertEquals(S, decided.zonk(variable));
+    }
+
+    private static final Type VAR = Type.var("a");
+
+    private static Type.FnOf fn(Type takes, Type answers) {
+        return (Type.FnOf) Type.fn(List.of(takes), answers);
+    }
+
+    /** A function given, answering {@code answers} whatever it is told it takes, or taking
+     *  {@code takes} by its own account where nothing tells it. */
+    private record Fn(Type.FnOf declared, Type answers, Type takes) implements FunctionsGiven.Given {
+        static Fn answering(Type answers) {
+            return new Fn(fn(Type.INT, VAR), answers, null);
+        }
+
+        static Fn taking(Type takes) {
+            return new Fn(fn(VAR, Type.BOOL), Type.BOOL, takes);
+        }
+
+        @Override
+        public Type own() {
+            return null;
+        }
+
+        @Override
+        public Type.FnOf readAt(Type.FnOf told) {
+            return fn(told.params().getFirst(), answers);
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes() {
+            return takes == null ? List.of() : List.of(List.of(takes));
+        }
+    }
+
+    private static Type decidedBy(Fn... functions) {
+        Map<String, Type> bind = new HashMap<>();
+        FunctionsGiven.decideBy(List.of(functions),
+                new SignatureApplication.After(bind, KINDS, SUMS));
+        return bind.get("a");
+    }
+
+    @Test
+    void theFunctionsOfARoundDecideTogether() {
+        assertEquals(S, decidedBy(Fn.answering(A), Fn.answering(B), Fn.answering(S)));
+        assertEquals(A, decidedBy(Fn.taking(S), Fn.taking(A)));
+    }
+
+    /** What one answers is what another is told it takes, so what that one takes by its own account
+     *  is not asked, wherever the two are written. */
+    @Test
+    void aFunctionIsToldWhatAnotherDecides() {
+        assertEquals(S, decidedBy(Fn.taking(A), Fn.answering(S)));
+        assertEquals(S, decidedBy(Fn.answering(S), Fn.taking(A)));
+    }
+
+    @Test
+    void aVariableIsContestedWhereTwoFunctionsSaySomethingOfIt() {
+        Type.FnOf answers = Fn.answering(A).declared();
+        Type.FnOf takes = Fn.taking(A).declared();
+
+        assertTrue(FunctionsGiven.contested(List.of(answers, takes), _ -> true));
+        assertFalse(FunctionsGiven.contested(List.of(answers, takes), _ -> false));
+        assertFalse(FunctionsGiven.contested(List.of(fn(VAR, VAR)), _ -> true));
     }
 }

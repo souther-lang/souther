@@ -790,41 +790,54 @@ public final class CallElaborator {
     }
 
     /**
-     * Where a call is given several functions, settles together what those say of a variable no value
-     * decided: the functions whose own parameters are already settled, by what each answers. Answers
-     * which arguments it read, each of which stands as it was read and is held to the settlement with
-     * the rest ({@link #materialized}).
+     * Where several functions this call is given say something of a variable no value settled,
+     * settles it by all of them ({@link FunctionsGiven}). Answers which arguments it read, each of
+     * which is held to the settlement with the rest ({@link #materialized}).
      */
     private static Set<Integer> answersTogether(Hir.Apply call, Type.FnOf signature,
                                                 StandingSignature declared, CallArgs ca,
                                                 Map<String, Type> bind, Scope env,
                                                 CheckContext ctx) {
-        List<Type> params = signature.params();
-        if (params.stream().filter(Type.FnOf.class::isInstance).count() < 2) {
-            return Set.of();
-        }
         Set<Integer> read = new HashSet<>();
-        List<Type> results = new ArrayList<>();
-        List<Type> answers = new ArrayList<>();
-        for (int i = 0; i < params.size(); i++) {
-            if (params.get(i) instanceof Type.FnOf step
-                    && TypeOps.substitute(step, bind) instanceof Type.FnOf takes
-                    && takes.params().stream().noneMatch(CallElaborator::open)
-                    && open(takes.result())) {
-                Core function = Elaborator.elaborateBlockArg(call.written(),
-                        handedTo(call, declared, i), call.args().get(i), takes, env, ctx);
-                ca.put(i, function);
-                read.add(i);
-                results.add(step.result());
-                answers.add(((Type.FnOf) function.type()).result());
+        List<FunctionsGiven.Given> functions = new ArrayList<>();
+        for (int i = 0; i < signature.params().size(); i++) {
+            if (signature.params().get(i) instanceof Type.FnOf step) {
+                int argument = i;
+                Hir.Expr function = call.args().get(i);
+                functions.add(new FunctionsGiven.Given() {
+                    @Override
+                    public Type.FnOf declared() {
+                        return step;
+                    }
+
+                    @Override
+                    public Type own() {
+                        return null;
+                    }
+
+                    @Override
+                    public Type.FnOf readAt(Type.FnOf takes) {
+                        Core at = Elaborator.elaborateBlockArg(call.written(),
+                                handedTo(call, declared, argument), function, takes, env, ctx);
+                        ca.put(argument, at);
+                        read.add(argument);
+                        return (Type.FnOf) at.type();
+                    }
+
+                    @Override
+                    public List<List<Type>> saysItTakes() {
+                        return Elaborator.saysItTakes(function, step.params().size(),
+                                TypeOps.substitute(step.result(), bind), env, ctx);
+                    }
+                });
             }
         }
-        SignatureApplication.settle(results, answers, bind, ctx.kinds(), ctx.sums());
+        if (FunctionsGiven.contested(functions.stream().map(FunctionsGiven.Given::declared)
+                .toList(), variable -> !Elaborator.settled(TypeOps.substitute(variable, bind)))) {
+            FunctionsGiven.decideBy(functions,
+                    new SignatureApplication.After(bind, ctx.kinds(), ctx.sums()));
+        }
         return Collections.unmodifiableSet(read);
-    }
-
-    private static boolean open(Type t) {
-        return Type.mentions(t, each -> each instanceof Type.Open);
     }
 
     /** Each value argument held to the parameter it was given to, at its own position — the

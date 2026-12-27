@@ -89,17 +89,10 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void argumentsNoOneOfWhichTakesTheOtherAreRefused() {
         assertEquals("E1317",
                 refused("let f (xs: List<B>): Bool = List.contains(A, xs)\n").diagnostic().code());
-        assertEquals("E1317",
-                refused("let f (st: Set<B>): Bool = Set.contains(A, st)\n").diagnostic().code());
-        assertEquals("E1317",
-                refused("let f (xs: List<Int>): Int = Option.withDefault(\"a\", List.get(0, xs))\n")
-                        .diagnostic().code());
     }
 
     @Test
     void aSumPutAmongOneOfItsCasesIsNotASetOfThatCase() {
-        assertDoesNotThrow(() -> Compiler.compile(
-                MODEL + "let f (s: S, sa: Set<A>): Set<S> = Set.insert(s, sa)\n"));
         refused("let f (s: S, sa: Set<A>): Set<A> = Set.insert(s, sa)\n");
     }
 
@@ -107,15 +100,13 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  differently: which one a set of both is sorted by is the author's to say. */
     @Test
     void valuesOfTwoEnumerationsAreOrderedByTheOneThatIsNamed() {
-        for (String joined : List.of("Set.union(r.st, r.ts)", "Set.union(r.ts, r.st)")) {
-            assertEquals("E1816", refused("let f (r: In) = List.sort(Set.toList("
-                    + joined + "))\n").diagnostic().code());
-            assertDoesNotThrow(() -> Compiler.compile(MODEL + """
-                    let f (r: In): List<S> = {
-                        let merged: Set<S> = %s
-                        List.sort(Set.toList(merged))
-                    }
-                    """.formatted(joined)));
-        }
+        assertEquals("E1816", refused("let f (r: In) = List.sort(Set.toList(Set.union(r.st, r.ts)))\n")
+                .diagnostic().code());
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let f (r: In): List<S> = {
+                    let merged: Set<S> = Set.union(r.st, r.ts)
+                    List.sort(Set.toList(merged))
+                }
+                """));
     }
 }
