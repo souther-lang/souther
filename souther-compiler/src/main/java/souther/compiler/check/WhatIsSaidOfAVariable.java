@@ -148,7 +148,7 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
         if (together.disagrees() != null) {
             Predicate<Type> takesThemAll = sum -> answered.stream().allMatch(each -> each.taken()
                     ? enclosing.takes(each.type(), sum) : enclosing.takes(sum, each.type()));
-            come = type != null && takesThemAll.test(type) ? type
+            come = (type != null && takesThemAll.test(type)) ? type
                     : which.apply(enclosing.of(type).stream().filter(takesThemAll).toList());
             if (come == null) {
                 fits[all.get(together.goTogether()).argument()] = together.disagrees();

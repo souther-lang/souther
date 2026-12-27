@@ -676,12 +676,26 @@ public final class TypeOps {
      * wherever no union was asked for, and that error is worth keeping — so a branch answering the
      * value and a branch answering the reason there is none are settled by the output that was
      * written. Two functions that are not of one type are likewise settled by the function type the
-     * position takes, and so is what holds them.
+     * position takes, and so is what holds them. Where that says only what they are handed, one read
+     * taking just that and one read taking more, as other uses of its name have it, are both a
+     * function taking that and answering what the second does, where it answers all the first may.
      */
     static Type joinAt(Type expected, Type a, Type b, DeclarationKinds kinds, SumCases sums) {
         Type joined = join(a, b);
         if (joined != null || expected == null) {
             return joined;
+        }
+        if (expected instanceof Type.FnOf handed && a instanceof Type.FnOf one
+                && b instanceof Type.FnOf other) {
+            for (List<Type.FnOf> each : List.of(List.of(one, other), List.of(other, one))) {
+                Type.FnOf narrow = each.getFirst();
+                Type wide = Type.fn(narrow.params(), each.getLast().result());
+                if (narrow.params().equals(handed.params()) && assignable(each.getLast(), wide, kinds, sums)
+                        && assignable(narrow, wide, kinds, sums)
+                        && !narrow.params().equals(each.getLast().params())) {
+                    return wide;
+                }
+            }
         }
         if (expected instanceof Type.Union) {
             if (!subtypeOf(a, expected) || !subtypeOf(b, expected)) {

@@ -1619,11 +1619,12 @@ final class Terms {
                 && countedAlike(e.type(), () -> given(e, at).value().type());
     }
 
-    /** Whether a value of {@code came} standing as one of {@code type} is the one number at both.
-     *  An enumeration's case is counted by where its declaration writes it, so as another
-     *  enumeration it is another number. */
+    /** Whether a value of {@code came} standing as one of {@code type} is the one number at both,
+     *  and so is each value it holds. An enumeration's case is counted by where its declaration
+     *  writes it, so as another enumeration it is another number. */
     boolean countedAlike(Type type, Type came) {
-        return countedAlike(type, () -> came);
+        return countedAlike(type, () -> came)
+                && (!Type.ofOneShape(type, came) || Type.everyPaired(type, came, this::countedAlike));
     }
 
     private boolean countedAlike(Type type, Supplier<Type> came) {
@@ -1641,8 +1642,16 @@ final class Terms {
     /** {@code identity} as the atom of a value of {@code type} computed at {@code e}: held to how
      * that type's values are spaced, and recorded against the arithmetic it was built by. The type
      * is a parameter because it is not always {@code e}'s own — an operation answering a union
-     * computes a number one of its cases carries. */
+     * computes a number one of its cases carries.
+     *
+     * <p>None where the value is already named as counted by another enumeration. What a value is
+     * called does not say which enumeration it is read as: an element of one list is one value
+     * whether the list stands as a list of one or of the other. It is a number of each, and the name
+     * is of the first. */
     private FactSubject atomOfIdentity(FactSubject identity, Type type, Core e, Denotations at) {
+        if (countedByAnother(identity, carrierOf(type))) {
+            return null;
+        }
         FactSubject atom = named(identity, carrierOf(type));
         if (atom != null) {
             // Of the type itself, which is what the carrier is asked of. An atom named with nothing
@@ -3745,7 +3754,7 @@ final class Terms {
      */
     FactSubject atomAt(FactSubject place, Type type) {
         Carrier carrier = place == null ? null : Carrier.ofValue(type, declarations());
-        if (carrier == null || !carrier.counts()) {
+        if (carrier == null || !carrier.counts() || countedByAnother(place, carrier)) {
             return null;
         }
         FactSubject atom = named(place, carrier);
@@ -3859,6 +3868,13 @@ final class Terms {
         OneTermTwoKinds(String message) {
             super(message);
         }
+    }
+
+    /** Whether {@code subject} is named as counted by an enumeration, and {@code carrier} is another
+     *  enumeration's count. */
+    private boolean countedByAnother(FactSubject subject, Carrier carrier) {
+        return carrier instanceof Carrier.Ordinal
+                && atomCarriers.get(subject) instanceof Carrier.Ordinal had && !had.equals(carrier);
     }
 
     /** {@code key}, with the order its values are counted on recorded against it. A key is what a

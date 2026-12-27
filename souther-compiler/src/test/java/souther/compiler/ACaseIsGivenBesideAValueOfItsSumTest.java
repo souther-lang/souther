@@ -183,6 +183,52 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 "either", "A"), out);
     }
 
+    /** And where no position names a sum, it is refused however it is handed over: what a function
+     *  bound to a choice of it answers, or one standing in a block, is said of the accumulator too. */
+    @Test
+    void aLambdaOrderingByNoOneSumIsRefusedHoweverItIsHandedOver() {
+        String step = "(acc, x) -> List.fold((n, y) -> y, acc, List.sort([acc, s]))";
+        for (String[] given : List.of(new String[] {"", "(" + step + ")"},
+                new String[] {"let g = " + step, "g"},
+                new String[] {"let g = " + step + "\n    let k = if c then g else g", "k"},
+                new String[] {"let k = {\n        let g = " + step + "\n        g\n    }", "k"},
+                new String[] {"", "{\n        let g = " + step + "\n        g\n    }"})) {
+            assertEquals("E1816", refused("""
+                    let f (c: Bool, s: S, t: T) = {
+                        %s
+                        Set.fold(%s, t, Set.singleton(1))
+                    }
+                    """.formatted(given[0], given[1])).diagnostic().code(), given[0] + given[1]);
+        }
+    }
+
+    /** One used at two sums takes the cases under neither name, and so does a function it hands
+     *  what it takes on to. */
+    @Test
+    void aFunctionHandedWhatAnotherTakesIsReadAtThat() {
+        for (String k : List.of("g", "if c then g else g", "x -> g(x)")) {
+            assertEquals("E1816", refused("""
+                    let f (c: Bool, s: S, t: T) = {
+                        let g = x -> List.sort([x])
+                        let k = %s
+                        (k(t), k(s))
+                    }
+                    """.formatted(k)).diagnostic().code(), k);
+        }
+    }
+
+    /** A choice of a named lambda and one written there is one function, though other uses of the
+     *  name have it take more. */
+    @Test
+    void aNameTakingMoreIsChosenBesideALambda() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let f (c: Bool, s: S) = {
+                    let g = x -> x
+                    (List.map(if c then g else (x -> x), [s]), List.map(if c then g else (x -> x), [A]))
+                }
+                """));
+    }
+
     /** A sum tried for the accumulator is no sum the program names: beside one a step answers, it
      *  leaves the accumulator that one. */
     @Test
@@ -201,7 +247,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void aFunctionTakingOneSumIsGivenValuesOfAnother() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
                 data AfterA = { s: S } invariant s > A
-                data Out = { isA: Bool, mapped: List<AfterA>, held: List<AfterA> }
+                data Out = { isA: Bool, mapped: List<AfterA>, held: List<AfterA>,
+                    inATuple: List<AfterA>, taken: List<AfterA>, last: List<AfterA> }
 
                 behavior run : (r: In) -> Out constructs Out, AfterA
 
@@ -213,7 +260,31 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     let folded: T = Set.fold(same, t(r), r.st)
                     let late: List<T> = List.filter(y -> y > B, [t(r)])
                     let all: List<T> = [t(r)]
+                    let pair: (T, Int) = (t(r), 1)
+                    let samePair: (S, Int) = pair
+                    let (one, n) = pair
+                    let (other, m) = samePair
+                    let sameAll: List<S> = all
+                    let ofT: (T, T) -> T = (acc, x) -> x
+                    let ofS: (S, S) -> S = (acc, x) -> x
+                    let lastT: T = List.fold(ofT, B, all)
+                    let lastS: S = List.fold(ofS, B, all)
+                    let whenAfter: ((S, Int)) -> List<AfterA> = p -> {
+                        let (s, k) = p
+                        if s > A then [AfterA { s = s }] else []
+                    }
                     Out {
+                        inATuple = if one > B then (if other > A then [AfterA { s = other }] else [])
+                            else List.flatMap(whenAfter, List.filter(p -> {
+                                let (s, k) = p
+                                s > B
+                            }, [pair])),
+                        taken = if Option.withDefault(B, List.get(0, all)) > B
+                            then (if Option.withDefault(B, List.get(0, sameAll)) > A
+                                then [AfterA { s = B }] else [])
+                            else [],
+                        last = if lastT > B then (if lastS > A then [AfterA { s = lastS }] else [])
+                            else [],
                         isA = folded > B,
                         mapped = List.map(after, late),
                         held = if List.all(y -> y > B, all) then List.map(after, all) else []
@@ -225,7 +296,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 "ts", List.of(), "sa", List.of(), "m", Map.of()));
 
         List<?> afterA = List.of(Map.of("s", "B"));
-        assertEquals(Map.of("isA", true, "mapped", afterA, "held", afterA), out);
+        assertEquals(Map.of("isA", true, "mapped", afterA, "held", afterA, "inATuple", List.of(),
+                "taken", List.of(), "last", List.of()), out);
     }
 
     /** Two sums of the same cases count them in two orders, so a value made as one and standing as

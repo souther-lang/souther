@@ -886,10 +886,7 @@ public final class Elaborator {
                     : stated(TypeOps.resolveParamType(li.declaredType())));
             type = carriedType(li, elaborated.type(), ctx.kinds(), ctx.sums());
         }
-        if (ctx.functions() != null && value instanceof Hir.Var.Denoting v
-                && v.denotes() instanceof ValueName.Local local) {
-            ctx.functions().names(li.binder().id(), local.id());
-        }
+        naming(li.binder(), value, ctx);
         if (li.opens() != null) {
             checkOpens(li, type, ctx.symbols());
         }
@@ -937,17 +934,53 @@ public final class Elaborator {
         return ctx.functions() == null ? null : ctx.functions().valueNamed(read);
     }
 
+    /** The same, where {@code read} may stand under the bindings {@code inside} the expression it is
+     *  answered by, which are read with that. */
+    private static Hir.Expr valueNamed(Hir.Expr read, Map<BindingId, Hir.Expr> inside,
+                                       CheckContext ctx) {
+        return (read instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local
+                && inside.get(local.id()) instanceof Hir.Expr value)
+                        ? value : valueNamed(read, ctx);
+    }
+
+    /** {@code inside}, and what {@code e} binds over what it answers. */
+    private static Map<BindingId, Hir.Expr> and(Map<BindingId, Hir.Expr> inside, Hir.Expr e) {
+        if (!(e instanceof Hir.LetIn li)) {
+            return inside;
+        }
+        Map<BindingId, Hir.Expr> with = new HashMap<>(inside);
+        with.put(li.binder().id(), li.value());
+        return Collections.unmodifiableMap(with);
+    }
+
+    /** Says that {@code binder} names what {@code value} does, where that is a name. */
+    private static void naming(Hir.Binder binder, Hir.Expr value, CheckContext ctx) {
+        if (ctx.functions() != null && value instanceof Hir.Var.Denoting v
+                && v.denotes() instanceof ValueName.Local local) {
+            ctx.functions().names(binder.id(), local.id());
+        }
+    }
+
     /** How many arguments the function {@code e} is takes, where it is a lambda, a name of one, or
-     *  a choice of either, so that nothing it is written with says what they are. */
+     *  a choice of either, under whatever bindings, so that nothing it is written with says what
+     *  they are. */
     private static OptionalInt arityOfOneTakingWhatItIsGiven(Hir.Expr e, CheckContext ctx) {
-        Hir.Expr named = valueNamed(e, ctx);
+        return arityOfOneTakingWhatItIsGiven(e, Map.of(), ctx);
+    }
+
+    private static OptionalInt arityOfOneTakingWhatItIsGiven(Hir.Expr e,
+                                                             Map<BindingId, Hir.Expr> inside,
+                                                             CheckContext ctx) {
+        Hir.Expr named = valueNamed(e, inside, ctx);
         if (named != null) {
-            return arityOfOneTakingWhatItIsGiven(named, ctx);
+            return arityOfOneTakingWhatItIsGiven(named, inside, ctx);
         }
         if (e instanceof Hir.Block block) {
             return OptionalInt.of(block.params().size());
         }
-        return answeredBy(e).stream().map(each -> arityOfOneTakingWhatItIsGiven(each, ctx))
+        Map<BindingId, Hir.Expr> under = and(inside, e);
+        return answeredBy(e).stream()
+                .map(each -> arityOfOneTakingWhatItIsGiven(each, under, ctx))
                 .filter(OptionalInt::isPresent).findFirst().orElse(OptionalInt.empty());
     }
 
@@ -1364,6 +1397,7 @@ public final class Elaborator {
             // the callee's body binds under that spelling.
             Hir.Bound b = ex.bound().get(i);
             inner = inner.binding(b.binder(), read[i].bindType(), b.value(), env.values());
+            naming(b.binder(), b.value(), ctx);
         }
         if (function != null) {
             Map<Integer, Hir.RetType> handed = new HashMap<>();
@@ -1499,7 +1533,8 @@ public final class Elaborator {
         // another. It is read ahead of that where what the callee applies it to does not say what it
         // takes: where another function says something of a variable it does, where it may have a
         // case be more than that, where the position the call stands in names what it takes, and
-        // where nothing but its own declaration says that.
+        // where nothing but its own declaration says that. One that is no lambda is expanded at no
+        // application, so none says here what it answers, and it is read as one bound here is.
         List<GivenFunction> read = all;
         FunctionsGiven.Decisions decisions = decided.with(enclosing(ctx), ctx.functions());
         if (!applied.isEmpty()) {
@@ -1513,7 +1548,8 @@ public final class Elaborator {
             read = new ArrayList<>(all);
             for (int i = all.size(); i < every.size(); i++) {
                 GivenFunction each = every.get(i);
-                if (contesting.contains(i) || growsACase(each.declared, decided, ctx)
+                if (!(each.function instanceof Hir.Block) || contesting.contains(i)
+                        || growsACase(each.declared, decided, ctx)
                         || takesWhatIsNamed(each.declared, decisions)
                         || (!settledParameters(each.declared, decided)
                                 && declaredTakes(each.function, env, ctx) != null)) {
@@ -1865,17 +1901,24 @@ public final class Elaborator {
      */
     static List<List<Type>> saysItTakes(Hir.Expr function, boolean contested, int params,
                                         Type answers, Scope env, CheckContext ctx) {
+        return saysItTakes(function, Map.of(), contested, params, answers, env, ctx);
+    }
+
+    private static List<List<Type>> saysItTakes(Hir.Expr function, Map<BindingId, Hir.Expr> inside,
+                                                boolean contested, int params, Type answers,
+                                                Scope env, CheckContext ctx) {
         List<Type> declares = declaredTakes(function, env, ctx);
         if (declares != null) {
             return declares.size() == params ? List.of(declares) : List.of();
         }
-        Hir.Expr named = valueNamed(function, ctx);
+        Hir.Expr named = valueNamed(function, inside, ctx);
         if (named != null) {
-            return saysItTakes(named, contested, params, answers, env, ctx);
+            return saysItTakes(named, inside, contested, params, answers, env, ctx);
         }
         if (!(function instanceof Hir.Block lambda)) {
+            Map<BindingId, Hir.Expr> under = and(inside, function);
             return answeredBy(function).stream()
-                    .flatMap(each -> saysItTakes(each, contested, params, answers, env, ctx)
+                    .flatMap(each -> saysItTakes(each, under, contested, params, answers, env, ctx)
                             .stream()).toList();
         }
         if (!contested || lambda.params().size() != params) {

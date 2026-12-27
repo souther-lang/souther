@@ -12,6 +12,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,11 +41,18 @@ final class OneTypeForABinding {
     private final DeclarationKinds kinds;
     private final SumCases sums;
     /** What the uses met so far, in this reading and those before it, say each function takes. It
-     *  only widens. */
+     *  holds no fewer cases as they are met. */
     private final Map<BindingId, List<Type>> settled = new LinkedHashMap<>();
-    /** What the uses that settled a parameter gave it. What it is settled as does not say which
-     *  names were among them. */
+    /** What each function took by the end of the reading before this one, which it takes at least. */
+    private Map<BindingId, List<Type>> before = Map.of();
+    /** What the uses in this reading gave a parameter, those that {@link #parted} apart. What it is
+     *  settled as does not say which names were among them, and a use in a function read since at
+     *  more is none that a reading before this one can speak for. */
     private final Map<Parameter, Set<Type>> gave = new HashMap<>();
+    /** The parameters {@linkplain #settledByAnotherName settled again} by a reading of the whole
+     *  body, and those by one going on past what it is refused for. */
+    private final Set<Parameter> settledAgainByAll = new HashSet<>();
+    private final Set<Parameter> settledAgainGoingOn = new HashSet<>();
     /** What uses in this reading gave a parameter that does not go with those. Beside a use met
      *  after it, it may. */
     private final Map<Parameter, Set<Type>> parted = new HashMap<>();
@@ -117,7 +125,9 @@ final class OneTypeForABinding {
         uses.clear();
         named.clear();
         standing.clear();
+        gave.clear();
         parted.clear();
+        before = Map.copyOf(settled);
         anyLambda = false;
         learned = goingOn && learned;
         this.goingOn = goingOn;
@@ -220,12 +230,23 @@ final class OneTypeForABinding {
         if (position >= takes.size()) {
             settle(binding, position, Type.NEVER);
         }
-        if (took.equals(given) || !known(given)) {
+        if (!known(given)) {
             return (known(took) && TypeOps.assignable(given, took, kinds, sums)) ? took : given;
         }
         Parameter parameter = new Parameter(binding, position);
         Set<Type> with = new LinkedHashSet<>(gave.getOrDefault(parameter, Set.of()));
-        with.add(given);
+        boolean more = with.add(given);
+        Type least = tookBefore(parameter);
+        if (took.equals(given)
+                || (known(least) && TypeOps.assignable(given, least, kinds, sums))) {
+            if (more) {
+                writtenOver.write(gave, parameter, with);
+            }
+            return took;
+        }
+        if (known(least)) {
+            with.add(least);
+        }
         Set<Type> apart = parted.getOrDefault(parameter, Set.of());
         Set<Type> every = new LinkedHashSet<>(with);
         every.addAll(apart);
@@ -252,6 +273,38 @@ final class OneTypeForABinding {
             }
         }
         return now;
+    }
+
+    /** What {@code parameter} took by the end of the reading before this one, or {@link Type#NEVER}
+     *  where nothing was said of it. */
+    private Type tookBefore(Parameter parameter) {
+        List<Type> takes = before.getOrDefault(parameter.function(), List.of());
+        return parameter.position() < takes.size() ? takes.get(parameter.position()) : Type.NEVER;
+    }
+
+    /**
+     * Settles again each parameter that what this reading gave it comes to another name of, and
+     * answers whether there was one. What a function was given while another was read at less than
+     * it takes may have named a sum that no use of it does. Each is settled so once by readings of
+     * the whole body, and once by those going on past what it is refused for, which may have met
+     * fewer of the uses; so there is an end to it.
+     */
+    private boolean settledByAnotherName() {
+        Set<Parameter> settledAgain = goingOn ? settledAgainGoingOn : settledAgainByAll;
+        boolean again = false;
+        for (Map.Entry<Parameter, Set<Type>> each : gave.entrySet()) {
+            Parameter parameter = each.getKey();
+            Type took = settled.get(parameter.function()).get(parameter.position());
+            Type now = comeTo(each.getValue());
+            if (now != null && !now.equals(took)
+                    && TypeOps.assignable(now, took, kinds, sums)
+                    && TypeOps.assignable(took, now, kinds, sums)
+                    && settledAgain.add(parameter)) {
+                settle(parameter.function(), parameter.position(), now);
+                again = true;
+            }
+        }
+        return again;
     }
 
     /** The one type values of all of {@code given} come to, or null where there is none. */
@@ -367,7 +420,7 @@ final class OneTypeForABinding {
                     .build());
         }
         List<Type> takes = given(binder.id(), given);
-        return !goingOn && function.known() && takes.equals(function.takes()) ? null
+        return (!goingOn && function.known() && takes.equals(function.takes())) ? null
                 : function.answers(takes);
     }
 
@@ -380,7 +433,8 @@ final class OneTypeForABinding {
      * answered.
      */
     boolean toReadAgain(Hir.Expr body) {
-        if (goingOn ? learned : uses.values().stream().anyMatch(this::readAtLess)) {
+        if ((goingOn ? learned : uses.values().stream().anyMatch(this::readAtLess))
+                || settledByAnotherName()) {
             return comesToAnEnd(body);
         }
         for (Use use : uses.values()) {
