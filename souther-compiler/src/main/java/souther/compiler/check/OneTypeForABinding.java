@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.ast.Hir;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.DiagnosticCode;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.types.BindingId;
@@ -22,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -121,8 +123,17 @@ final class OneTypeForABinding {
     private record Again(Parameter parameter, boolean goingOn) {}
 
     /** The part {@code at} of a body {@code refused}, and how many names were {@link #unsaid} by
-     *  then. Those bound in it are so for its being refused, and are not why. */
-    private record Refusal(Hir.Expr at, CompileException refused, int unsaid) {}
+     *  then. Those bound in it are so for its being refused, and are not why. {@code read} is
+     *  what each part of {@code at} read by then came to, held by identity. */
+    private record Refusal(Hir.Expr at, CompileException refused, int unsaid,
+                           Map<Hir.Expr, Type> read) {
+        /** Whether that is for the number of arguments an application gives. How many a function
+         *  takes is said where it is written, whatever they are, so that no type yet to be said has
+         *  it be another. */
+        boolean isOfHowManyAreGiven() {
+            return DiagnosticCode.E1802.name().equals(refused.diagnostic().code());
+        }
+    }
 
     /** A use of what {@code function} binds at {@code at}, giving it {@code given}. Where it is
      *  {@code read}, that is what the function was read as taking there. */
@@ -891,9 +902,9 @@ final class OneTypeForABinding {
         }
         Map<Integer, LeftToReaders> leftWhereRefused = new HashMap<>(Map.of(unsaid.size(), left));
         // One comes of what was refused before it, so the first of them is what is wrong.
-        return refusals.stream().filter(each -> leftWhereRefused
+        return refusals.stream().filter(each -> each.isOfHowManyAreGiven() || leftWhereRefused
                         .computeIfAbsent(each.unsaid(), names -> leftToReaders(definition, names))
-                        .settled(each.at()))
+                        .settled(each.at(), each.read()))
                 .map(Refusal::refused).findFirst().orElseGet(() -> saidByNoReader(definition));
     }
 
@@ -921,7 +932,8 @@ final class OneTypeForABinding {
     }
 
     /** Whether the type of {@code function} is known, or is once a reader has {@code said} what it
-     *  does: by what is given to it, or to all that it is chosen from. A name of one that this
+     *  does: by what is given to it, or to all that it is chosen from, or by what a lambda using it
+     *  gives it, which is read once the type of that is known. A name of one that this
      *  reading did not come to is of one that may. Each is asked once, {@code found} holding what
      *  was found. */
     private boolean mayComeToBeKnown(Standing function, LeftToReaders said,
@@ -931,18 +943,73 @@ final class OneTypeForABinding {
         if (before != null) {
             return before;
         }
+        found.put(binding, false);   // where it rests on itself, that says nothing
         boolean may = function.known() || said.mayBeGiven(binding)
                 || chosenIn(function.li().value()).stream()
                         .allMatch(each -> !(each instanceof Hir.Block)
                                 && (!(namedBy(each) instanceof Standing one)
-                                        || mayComeToBeKnown(one, said, found)));
+                                        || mayComeToBeKnown(one, said, found)))
+                || standing.values().stream().anyMatch(other -> !other.known()
+                        && isUsedInALambdaOf(other.li().value(), function,
+                                !said.isGivenOnlyWhatItTakes(other.li().binder().id()))
+                        && mayComeToBeKnown(other, said, found));
         found.put(binding, may);
         return may;
     }
 
-    /** Says the part {@code at} of the body is {@code refused}, the reading going on past it. */
-    void refuses(Hir.Expr at, CompileException refused) {
-        refuses(new Refusal(at, refused, unsaid.size()));
+    /** Whether a lambda in {@code value} uses {@code function} once it is applied. What a function
+     *  it answers does is no use, unless that is {@code appliedInTurn}. */
+    private boolean isUsedInALambdaOf(Hir.Expr value, Standing function, boolean appliedInTurn) {
+        return value instanceof Hir.Block lambda
+                ? uses(lambda.body(), function, new HashSet<>(), !appliedInTurn)
+                : isIn(value, each -> isUsedInALambdaOf(each, function, appliedInTurn));
+    }
+
+    /** Whether {@code e} applies {@code function} or hands it over, under a name of it or one of
+     *  {@code renamed}, which those {@code e} binds to it are added to: a lambda that is not read
+     *  has said none of them. Another name for it, or a list holding it, gives it nothing, and
+     *  neither does a lambda that is {@code onlyAnswered}. */
+    private boolean uses(Hir.Expr e, Standing function, Set<BindingId> renamed,
+                         boolean onlyAnswered) {
+        if (e instanceof Hir.Block && onlyAnswered) {
+            return false;
+        }
+        Predicate<Hir.Expr> isIt = each -> namedBy(each) == function
+                || (each instanceof Hir.Var.Denoting name
+                        && name.denotes() instanceof ValueName.Local local
+                        && renamed.contains(local.id()));
+        if (e instanceof Hir.Apply && isIn(e, isIt)) {
+            return true;
+        }
+        if (e instanceof Hir.LetIn li && isIt.test(li.value())) {
+            renamed.add(li.binder().id());
+        }
+        List<Hir.Expr> answered = Elaborator.answeredBy(e);
+        return isIn(e, each -> uses(each, function, renamed,
+                onlyAnswered && answered.stream().anyMatch(one -> one == each)));
+    }
+
+    private static boolean isIn(Hir.Expr e, Predicate<Hir.Expr> one) {
+        boolean[] found = {false};
+        Hir.forEachChild(e, each -> found[0] = found[0] || one.test(each));
+        return found[0];
+    }
+
+    /** Says the part {@code at} of the body, which this reading came to at {@code since}
+     *  ({@link #begins}), is {@code refused}, the reading going on past it. */
+    void refuses(Hir.Expr at, int since, CompileException refused) {
+        Map<Hir.Expr, Type> read = new IdentityHashMap<>();
+        Hir.forEachChild(at, part -> {
+            if (readSince(since, part)) {
+                read.put(part, cameTo(part));
+            }
+        });
+        refuses(new Refusal(at, refused, unsaid.size(), Collections.unmodifiableMap(read)));
+    }
+
+    /** The same of a function {@code value} whose body, read apart, is {@code refused} as a whole. */
+    void refusesTheFunction(Hir.Expr value, CompileException refused) {
+        refuses(new Refusal(value, refused, unsaid.size(), Map.of()));
     }
 
     private void refuses(Refusal refusal) {
@@ -1006,8 +1073,11 @@ final class OneTypeForABinding {
 
     private LeftToReaders leftToReaders(LeftToReaders.Definition definition,
                                         Set<BindingId> unknown) {
-        return LeftToReaders.in(definition, unknown, each -> namedBy(each) instanceof Standing function
-                ? function.li().binder().id() : null);
+        // Asked of a body that is read, so what one names is the same each time.
+        Map<BindingId, Optional<Standing>> found = new HashMap<>();
+        return LeftToReaders.in(definition, unknown,
+                each -> namedBy(each, found) instanceof Standing function
+                        ? function.li().binder().id() : null, this::cameTo);
     }
 
     /**

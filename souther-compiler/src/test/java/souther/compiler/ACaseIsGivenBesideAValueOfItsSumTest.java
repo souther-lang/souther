@@ -410,6 +410,47 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 """), "what a list holds is a reader's to say where the parameter leaves it open");
     }
 
+    /** So it is where what is wrong is the answer itself: a reader gives and expects what it does of
+     *  that, and none of it is the number of arguments a function takes, what is compared, what is
+     *  chosen by, or the form of what an argument is. Answered by another definition, the function
+     *  is what one written there would be. */
+    @Test
+    void anAnswerNoReaderCanTakeIsRefusedWhereItIsWritten() {
+        Map.of("let a = w(y, 0)\n    take(w)", "E1802",
+                "take(n) == true", "E1803",
+                "if n then 1 else 2", "E1317",
+                "List.map(q -> q, n)", "E1317",
+                "y ++ n", "E1319").forEach((answer, code) -> assertEquals(code, refused("""
+                        let take (p: (Int) -> Bool): Bool = true
+                        let made (n: Int) = y -> {
+                            let w = (x, z) -> x == z
+                            %s
+                        }
+                        """.formatted(answer)).diagnostic().code(), answer));
+        Map.of("adder(\"a\")", "E1317", "{\n    let v = x -> x\n    adder(n)\n}", "E1808")
+                .forEach((body, code) -> assertEquals(code, refused("""
+                        let adder (n: Int): (Int) -> Int = x -> x + n
+                        let made (n: Int) =\s""" + body + "\n").diagnostic().code(), body));
+    }
+
+    /** A reader expects what it does of a function inside what is answered too, and what that one
+     *  is given says what those it applies take. */
+    @Test
+    void whatAReaderExpectsOfAPartOfTheAnswerIsLeftToIt() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let made (n: Int) = y -> {
+                    let w = x -> x == B
+                    let a = w(A)
+                    [w]
+                }
+                let applying (n: Int) = y -> {
+                    let v = x -> n
+                    let w = x -> v(true)
+                    [w]
+                }
+                """));
+    }
+
     /** What a function is given says its type wherever that is written and whatever else names it:
      *  an application copied out beside a name of it, one of two chosen between, one handed to a
      *  function, and one answered by a function that is given what a reader says. */

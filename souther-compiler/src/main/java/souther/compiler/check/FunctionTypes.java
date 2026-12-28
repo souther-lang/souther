@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -156,7 +157,7 @@ public final class FunctionTypes {
                             Map<ValueName.Behavior, ReqSig> reqSigs,
                             Map<ValueName.Behavior, ReqSig> calleeSigs,
                             Supplier<ClosedImports> imports) {
-        Set<String> binding = binding(module.fns());
+        Set<String> binding = binding(module, module.fns());
         if (binding.isEmpty() && module.fns().stream().noneMatch(fn -> fn.body() != null
                 && namesAnImport(fn.writtenBody()))) {
             return new Settling(new Written(module, Map.of()), Map.of());
@@ -169,9 +170,11 @@ public final class FunctionTypes {
         }
         FunctionTypes types = of(module, symbols, declarations, reqSigs, calleeSigs, imports);
         Hir.Module written = types.written(module, binding, behaviors);
-        // One binding none is read as well where one is copied into it that is open yet.
+        // One binding none is read as well where one is copied into it that is open yet, or where it
+        // answers one of another module.
         module.fns().stream().filter(fn -> fn.body() != null && !binding.contains(fn.name())
-                        && types.copiesOneLeftOpen(fn.writtenBody()))
+                        && (types.copiesOneLeftOpen(fn.writtenBody())
+                                || leavesAFunctionUntyped(fn, types.table::reached)))
                 .forEach(fn -> types.written(fn, behaviors.get(fn.name())));
         types.givenMoreThanOne.forEach((name, functions) -> types.leftOpen(functions)
                 .ifPresent(why -> types.refuse(name, Refused.OF_ANYTHING_ELSE, why)));
@@ -188,7 +191,7 @@ public final class FunctionTypes {
     static Hir.Module writtenForClauses(Hir.Module module, Symbols symbols,
                                         DeclarationAccess declarations,
                                         Supplier<ClosedImports> imports) {
-        Set<String> binding = binding(reachedByClauses(module));
+        Set<String> binding = binding(module, reachedByClauses(module));
         if (binding.isEmpty() && clauses(module).noneMatch(clause ->
                 bindsAFunction(clause) || namesAnImport(clause))) {
             return module;
@@ -210,12 +213,56 @@ public final class FunctionTypes {
 
     /** Those of {@code among} that bind a function or answer one, declaring no type for it. What is
      *  wrong with one answering a function is said here or, where its readers have a say in it, by
-     *  each of them: checked by itself, it has no type to be read at. */
-    private static Set<String> binding(Collection<Hir.FnDef> among) {
+     *  each of them: checked by itself, it has no type to be read at. One answering what another
+     *  module declares is not among them. */
+    private static Set<String> binding(Hir.Module module, Collection<Hir.FnDef> among) {
+        Map<String, Hir.FnDef> helpers = HelperInliner.helpersOf(module);
         return among.stream().filter(fn -> fn.body() != null && (bindsAFunction(fn.writtenBody())
-                        || (fn.declaredReturn() == null
-                                && Elaborator.producesFunction(fn.writtenBody()))))
+                        || leavesAFunctionUntyped(fn, each -> each instanceof ReachName.Own own
+                                ? helpers.get(own.denotes().name()) : null)))
                 .map(Hir.FnDef::name).collect(Collectors.toSet());
+    }
+
+    /** Whether {@code fn} answers a function and declares no type for it, {@code declaring} giving
+     *  the definition a name reaches or null. */
+    private static boolean leavesAFunctionUntyped(Hir.FnDef fn,
+            Function<ReachName.Declaration, Hir.FnDef> declaring) {
+        return fn.declaredReturn() == null && answersAFunction(fn.writtenBody(), declaring);
+    }
+
+    /** Whether {@code e} answers a function: one written there, or what a definition declares or
+     *  answers in turn. */
+    private static boolean answersAFunction(Hir.Expr e,
+            Function<ReachName.Declaration, Hir.FnDef> declaring) {
+        return answersAFunction(e, declaring, new HashSet<>());
+    }
+
+    private static boolean answersAFunction(Hir.Expr e,
+            Function<ReachName.Declaration, Hir.FnDef> declaring, Set<Hir.FnDef> asked) {
+        Hir.Expr applied = e;
+        while (applied instanceof Hir.Apply call) {
+            applied = call.function();
+        }
+        if (applied instanceof Hir.Block) {
+            return true;
+        }
+        if (!(applied instanceof Hir.Var.Denoting name)) {
+            return Elaborator.answeredBy(e).stream()
+                    .anyMatch(each -> answersAFunction(each, declaring, asked));
+        }
+        if (!(name.denotes() instanceof ValueName.Helper)
+                || !(name.reachesADeclaration() instanceof ReachName.Declaration declared)
+                || !(declaring.apply(declared) instanceof Hir.FnDef fn)) {
+            return false;
+        }
+        if (applied == e && !fn.params().isEmpty()) {
+            return true;
+        }
+        if (fn.declaredReturn() != null) {
+            return fn.declaredReturn().asFn() != null;
+        }
+        return fn.body() != null && asked.add(fn)
+                && answersAFunction(fn.writtenBody(), declaring, asked);
     }
 
     /** The definitions of {@code module} its clauses name, and those the bodies of these do. */
@@ -327,6 +374,9 @@ public final class FunctionTypes {
             }
             Elaborator.elaborateOver(functions, read, env.reaching(signatures), context(injected),
                     answers);
+            if (answers == null && functions.ofNoKnownType(false) instanceof Hir.LetIn unsaid) {
+                throw Elaborator.ofNoKnownType(unsaid);
+            }
         } catch (Unanswerable _) {
             return fn;
         } catch (CompileException e) {
@@ -370,6 +420,9 @@ public final class FunctionTypes {
             case ValueName.Stdlib.Operation operation when symbols.library()
                     .intrinsicOf(operation) instanceof Stdlib.Intrinsic kernel ->
                     Type.fn(kernel.signature().parameters(), kernel.signature().result());
+            case ValueName.Stdlib.Operation operation when Preserved.byTheLanguagesOwnOperations()
+                    .signatureOf(operation) instanceof CompleteSignature kept
+                    && !kept.params().isEmpty() -> Type.fn(kept.params(), kept.result());
             default -> around.of(name.denotes(), name.reaches());
         };
     }
@@ -377,8 +430,8 @@ public final class FunctionTypes {
     /** Whether {@code read}, a body declaring no answer, was refused with something yet to be said
      *  that a copy of it may have said: it answers a function, or binds one that nothing in it says
      *  the type of. */
-    private static boolean mayBeSaidWhereRead(Hir.Expr read, OneTypeForABinding functions) {
-        return read == null || Elaborator.producesFunction(read)
+    private boolean mayBeSaidWhereRead(Hir.Expr read, OneTypeForABinding functions) {
+        return read == null || answersAFunction(read, table::reached)
                 || functions.ofNoKnownType(false) != null;
     }
 

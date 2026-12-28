@@ -798,6 +798,11 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
             new Held("souther.compiler.check.Elaborator.answersATruth",
                     "asks whether an operator compares or joins two conditions, which is when what"
                             + " it answers is a Bool with neither operand's type known"),
+            new Held("souther.compiler.check.LeftToReaders.isOfAStatedType",
+                    "asks whether an operator joins two conditions, whose operands are each a Bool"
+                            + " whatever stands beside them"),
+            new Held("souther.compiler.check.LeftToReaders.isOfItsOperands",
+                    "names the one that hands on to its operands what is expected of it"),
             new Held("souther.compiler.codegen.BodyGen.arithmetic",
                     "names the operator whose quotient is exact, which is what decides between a"
                             + " carrier's kernel and the exact arithmetic's"),

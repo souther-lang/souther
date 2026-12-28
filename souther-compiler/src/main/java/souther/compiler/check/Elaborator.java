@@ -226,7 +226,7 @@ public final class Elaborator {
             if (!goingOn(ctx)) {
                 throw refused;
             }
-            ctx.functions().refuses(e, refused);
+            ctx.functions().refuses(e, before, refused);
             readUnread(e, before, env, ctx);
             read = new Core.Unreachable("", ofThoughRefused(e, expected, ctx), ctx.lineage(),
                     e.pos());
@@ -1143,7 +1143,7 @@ public final class Elaborator {
             try {
                 answers = functions.answersWhereItStands(li.binder().id());
             } catch (CompileException refused) {
-                functions.refuses(li.value(), refused);
+                functions.refusesTheFunction(li.value(), refused);
             }
         }
         return new Core.Unreachable("", Type.fn(takes, answers), ctx.lineage(), li.pos());

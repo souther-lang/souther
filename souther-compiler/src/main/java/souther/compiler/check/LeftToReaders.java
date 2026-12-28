@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.types.BinOp;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
@@ -17,7 +18,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /**
  * What in a definition is of a type that what reads the definition may have a say in.
@@ -58,13 +61,16 @@ final class LeftToReaders {
     /** What was {@linkplain #given(Hir.Expr, Given) said} of each part. */
     private final Map<Hir.Expr, Given> saidOf = new IdentityHashMap<>();
     private final Function<Hir.Expr, BindingId> functionNamedBy;
+    private final Function<Hir.Expr, Type> cameTo;
 
     private LeftToReaders(Definition definition, Set<BindingId> names,
-                          Function<Hir.Expr, BindingId> functionNamedBy) {
+                          Function<Hir.Expr, BindingId> functionNamedBy,
+                          Function<Hir.Expr, Type> cameTo) {
         this.definition = definition;
         this.body = definition.body();
         this.names = names;
         this.functionNamedBy = functionNamedBy;
+        this.cameTo = cameTo;
     }
 
     /** A definition as its readers find it: its {@code body}, those of its parameters whose types it
@@ -83,15 +89,19 @@ final class LeftToReaders {
      *
      * @param functionNamedBy the binding of the function an expression names or applies one to
      *                        come to, or null where it does neither
+     * @param cameTo the type each part of the definition was found to be of, {@link Type#NEVER}
+     *               where nothing is known of it
      */
     static LeftToReaders in(Definition definition, Set<BindingId> unknown,
-                            Function<Hir.Expr, BindingId> functionNamedBy) {
+                            Function<Hir.Expr, BindingId> functionNamedBy,
+                            Function<Hir.Expr, Type> cameTo) {
         Hir.Expr body = definition.body();
-        LeftToReaders reaching =
-                new LeftToReaders(definition, new HashSet<>(unknown), functionNamedBy);
+        LeftToReaders reaching = new LeftToReaders(definition, new HashSet<>(unknown),
+                functionNamedBy, cameTo);
         reaching.holdings(body);
         reaching.names.addAll(definition.open());
         reaching.given(body, Given.AND_WHAT_IT_ANSWERS_TOO);
+        reaching.expects(body);
         int before;
         do {
             before = reaching.found();
@@ -174,42 +184,192 @@ final class LeftToReaders {
         return given(function) != Given.NOTHING;
     }
 
+    /** Whether what a reader says is given to {@code function} and to nothing that it answers. */
+    boolean isGivenOnlyWhatItTakes(BindingId function) {
+        return given(function) == Given.WHAT_IT_TAKES;
+    }
+
     /** The names bound in the body that are left to its readers. */
     Set<BindingId> names() {
         return Collections.unmodifiableSet(names);
     }
 
     /**
-     * Whether the type of {@code at}, a part of the body, is settled in it: neither it nor what it
-     * stands in is reached. What that stands in ends where a value is bound, at which nothing but
-     * the binding says a type. What the definition answers itself is a reader's to say. A binding
-     * is what it binds: what is said of the body it is in force over is said of that body.
+     * Whether {@code at}, a part of the body, reads as it does whatever a reader says. A reader has
+     * a say in that by the parts of it that are reached, and by what is expected where it stands,
+     * which comes from what the definition answers down to the first part that is given none of what
+     * is expected around it ({@link #handsOn}) or reads the same whatever that is
+     * ({@link #readsAsItIs}). A binding is what it binds: what is said of the body it is in force
+     * over is said of that body.
+     *
+     * @param read what each part of {@code at} read before it was refused came to. One that came to
+     *             no type did for something refused ahead of it: where that is settled it is what
+     *             is wrong, and where it is not, neither is {@code at}
      */
-    boolean settled(Hir.Expr at) {
+    boolean settled(Hir.Expr at, Map<Hir.Expr, Type> read) {
+        if (isRefusedForItsParts(at, read)) {
+            return true;
+        }
+        if (read.entrySet().stream().anyMatch(each -> isOfNoType(each.getValue())
+                && mayRefuse(at, each.getKey()))) {
+            return false;
+        }
         Deque<Hir.Expr> around = new ArrayDeque<>();
         if (!pathTo(at instanceof Hir.LetIn li ? li.value() : at, body, around)) {
             return false;
         }
         Hir.Expr inside = null;
         for (Hir.Expr each : around) {   // the innermost first
-            if (each instanceof Hir.LetIn li && inside == li.value()) {
+            if (inside != null && (readsAsItIs(inside) || !handsOn(each, inside))) {
                 return true;
             }
             boolean onlyBindsOver = each instanceof Hir.LetIn && inside != null;
-            if (!onlyBindsOver && (of.contains(each) || holdsOneReached(each))) {
+            if (!onlyBindsOver && (of.contains(each) || mayBeRefusedForOneReached(each))) {
                 return false;
             }
             inside = each;
         }
-        return false;
+        return inside != null && readsAsItIs(inside);
     }
 
-    /** Whether a part of {@code e} is of a type a reader has a say in. An application may be refused
-     *  for one that what it answers is not of. */
-    private boolean holdsOneReached(Hir.Expr e) {
+    /** Whether what the parts of {@code at} come to is enough to refuse it, wherever it stands. A
+     *  choice is, where the branches of it that were {@code read} agree: what is expected of one is
+     *  asked only of what they come to together. So is what is given an argument, or joined to a
+     *  value, of a form it never takes. */
+    private boolean isRefusedForItsParts(Hir.Expr at, Map<Hir.Expr, Type> read) {
+        return switch (at) {
+            case Hir.If _, Hir.IfConstructed _, Hir.Match _, Hir.ListComp _ -> !read.isEmpty()
+                    && read.entrySet().stream().noneMatch(each -> of.contains(each.getKey())
+                            || isOfNoType(each.getValue()))
+                    && read.entrySet().stream().filter(each -> handsOn(at, each.getKey()))
+                            .map(Map.Entry::getValue).distinct().count() <= 1;
+            case Hir.Apply call -> call.args().stream()
+                    .anyMatch(each -> neverTakes(takenAt(call, each), comesTo(each)));
+            case Hir.Expansion ex -> ex.bound().stream()
+                    .anyMatch(each -> each.declaredType() != null
+                            && neverTakes(TypeOps.resolveParamType(each.declaredType()),
+                                    comesTo(each.value())));
+            case Hir.Binary two when isOfItsOperands(two) -> {
+                Type left = comesTo(two.left());
+                Type right = comesTo(two.right());
+                yield neverTakes(left, right) || Stream.of(left, right)
+                        .anyMatch(each -> each instanceof Type.Prim && each != Type.STRING);
+            }
+            default -> false;
+        };
+    }
+
+    /** What {@code e} was found to be of, {@link Type#NEVER} where a reader has a say in that. A
+     *  lambda is of what its body is, and not of what it takes. */
+    private Type comesTo(Hir.Expr e) {
+        if (of.contains(e)) {
+            return Type.NEVER;
+        }
+        return e instanceof Hir.Block lambda
+                ? Type.fn(Collections.nCopies(lambda.params().size(), Type.NEVER),
+                        comesTo(lambda.body()))
+                : cameTo.apply(e);
+    }
+
+    /** Whether one written as {@code takes}, or null where nothing says, takes nothing of the form
+     *  {@code is} has, whatever its variables stand for. What a declared name takes is not asked. */
+    private static boolean neverTakes(Type takes, Type is) {
+        return switch (takes) {
+            case Type.Prim prim when is instanceof Type.Prim -> !prim.equals(is);
+            case Type.FnOf function when is instanceof Type.FnOf given ->
+                    neverTakes(function.result(), given.result());
+            case Type.ListOf list when is instanceof Type.ListOf given ->
+                    neverTakes(list.element(), given.element());
+            case Type.Prim _ -> is instanceof Type.Compound;
+            case Type.Compound _ -> is instanceof Type.Prim
+                    || (is instanceof Type.Compound && takes.getClass() != is.getClass());
+            case null, default -> false;
+        };
+    }
+
+    private static boolean isOfNoType(Type type) {
+        return Type.mentions(type, t -> t instanceof Type.Never);
+    }
+
+    /** Whether a part of {@code e} is of a type a reader has a say in, which {@code e} may be refused
+     *  for though what it answers is not of that. One that nothing is known of yet fits where a type
+     *  is stated, and is not why {@code e} is refused there. */
+    private boolean mayBeRefusedForOneReached(Hir.Expr e) {
         boolean[] one = {false};
-        Hir.forEachChild(e, child -> one[0] |= of.contains(child));
+        Hir.forEachChild(e, child -> one[0] |= of.contains(child) && mayRefuse(e, child));
         return one[0];
+    }
+
+    /** Whether {@code e} may be refused for what {@code part} of it is, not known here. */
+    private boolean mayRefuse(Hir.Expr e, Hir.Expr part) {
+        return !(cameTo.apply(part) instanceof Type.Never && isOfAStatedType(e, part));
+    }
+
+    /** Whether {@code e} states the type of {@code part} where that stands in it. */
+    private boolean isOfAStatedType(Hir.Expr e, Hir.Expr part) {
+        return switch (e) {
+            case Hir.Binary two -> two.op().joinsTwoConditions();
+            case Hir.NewData _ -> true;
+            case Hir.Apply call -> takenAt(call, part) instanceof Type takes
+                    && variablesIn(takes).isEmpty();
+            default -> false;
+        };
+    }
+
+    /** What the parameter that {@code part} is given to is written as, or null where {@code part} is
+     *  no argument of {@code call} or nothing written says. */
+    private Type takenAt(Hir.Apply call, Hir.Expr part) {
+        if (!(written(call.function()) instanceof Type.FnOf function)) {
+            return null;
+        }
+        int at = 0;
+        while (at < call.args().size() && call.args().get(at) != part) {
+            at++;
+        }
+        return at < Math.min(call.args().size(), function.params().size())
+                ? function.params().get(at) : null;
+    }
+
+    /** Whether {@code e} is read the same whatever is expected of it. What is expected of an
+     *  application is asked only where a function it is handed may leave its answer open. What
+     *  applying a name comes to is what the name is written as or, where it holds no function its
+     *  uses say the type of, what it holds. */
+    private boolean readsAsItIs(Hir.Expr e) {
+        return switch (e) {
+            case Hir.Binary two -> !isOfItsOperands(two);
+            case Hir.Apply call -> written(call.function()) instanceof Type.FnOf function
+                    ? variablesIn(function.result()).isEmpty()
+                            || function.params().stream().noneMatch(Type.FnOf.class::isInstance)
+                    : call.function() instanceof Hir.Var.Denoting name
+                            && name.denotes() instanceof ValueName.Local
+                            && functionNamedBy.apply(name) == null;
+            case Hir.Expansion ex -> answersAStatedType(ex) || Stream.concat(
+                            ex.bound().stream().map(Hir.Bound::declaredType),
+                            ex.given().stream().map(Hir.Given::declaredType))
+                    .noneMatch(each -> each == null || each.asFn() != null);
+            case Hir.Neg _, Hir.FieldAccess _, Hir.TupleGet _, Hir.NewData _ -> true;
+            default -> false;
+        };
+    }
+
+    /** Whether what is expected of {@code two} is expected of each of its operands. */
+    private static boolean isOfItsOperands(Hir.Binary two) {
+        return two.op() == BinOp.CONCAT;
+    }
+
+    /** Whether {@code part} of {@code e} is read as what is expected of {@code e} says. */
+    private boolean handsOn(Hir.Expr e, Hir.Expr part) {
+        return switch (e) {
+            case Hir.If _, Hir.IfConstructed _, Hir.Match _, Hir.LetIn _ ->
+                    Elaborator.answeredBy(e).stream().anyMatch(each -> each == part);
+            case Hir.ListComp comp -> comp.element() == part;
+            case Hir.Expansion ex -> ex.body() == part ? !answersAStatedType(ex)
+                    : ex.bound().stream()
+                            .noneMatch(each -> each.value() == part && isWritten(each));
+            case Hir.Apply call -> !(takenAt(call, part) instanceof Type takes)
+                    || !variablesIn(takes).isEmpty();
+            default -> !readsAsItIs(e);
+        };
     }
 
     /** Puts {@code at} and all that it stands in, up to {@code in}, on {@code around}, the innermost
@@ -294,9 +454,7 @@ final class LeftToReaders {
     private static List<Hir.Expr> typedBy(Hir.Expr e) {
         return switch (e) {
             case Hir.If _, Hir.IfConstructed _, Hir.Match _, Hir.LetIn _ -> Elaborator.answeredBy(e);
-            case Hir.Expansion ex -> (ex.declaredReturn() != null
-                    && variablesIn(TypeOps.resolveParamType(ex.declaredReturn())).isEmpty())
-                    ? List.of() : List.of(ex.body());
+            case Hir.Expansion ex -> answersAStatedType(ex) ? List.of() : List.of(ex.body());
             case Hir.ListComp comp -> List.of(comp.element());
             case Hir.NewData _ -> List.of();
             case Hir.Binary _ when Elaborator.answersATruth(e) ->
@@ -307,6 +465,12 @@ final class LeftToReaders {
                 yield Collections.unmodifiableList(parts);
             }
         };
+    }
+
+    /** Whether what {@code ex} is a copy of is declared to answer a type with no variable in it. */
+    private static boolean answersAStatedType(Hir.Expansion ex) {
+        return ex.declaredReturn() != null
+                && variablesIn(TypeOps.resolveParamType(ex.declaredReturn())).isEmpty();
     }
 
     /** The same of {@code call}, by what is written of what it applies, or else by its body where
@@ -426,7 +590,93 @@ final class LeftToReaders {
                 given(block.body(), what);
             }
         }
-        Elaborator.answeredBy(e).forEach(each -> given(each, what));
+        switch (e) {
+            case Hir.Block _ -> { }
+            case Hir.Apply _ when what == Given.NOTHING -> { }
+            case Hir.Apply call when written(call.function()) instanceof Type.FnOf is ->
+                    ofTheAnswer(call, is, (arg, takes) -> {
+                        if (takes instanceof Type.FnOf) {
+                            lambdasOf(arg).forEach(each -> given(each.body(), what));
+                        } else {
+                            given(arg, what);
+                        }
+                    });
+            case Hir.Apply call when isAnOptional(call) ->
+                    call.args().forEach(each -> given(each, what));
+            case Hir.Apply _ -> { }
+            case Hir.Expansion ex -> given(ex.body(), what);
+            default -> Hir.forEachChild(e, each -> {
+                if (handsOn(e, each)) {
+                    given(each, what);
+                }
+            });
+        }
+    }
+
+    /**
+     * Says that a reader may expect what it will of what {@code e} answers. What the variables of an
+     * application come to by that is what the functions handed to it are given, so what those bind
+     * is reached. A value bound to a name is expected nothing of, whatever is of the name.
+     */
+    private void expects(Hir.Expr e) {
+        if (readsAsItIs(e)) {
+            return;
+        }
+        switch (e) {
+            case Hir.Block block -> expects(block.body());
+            case Hir.Apply call when written(call.function()) instanceof Type.FnOf is ->
+                    ofTheAnswer(call, is, (arg, takes) -> {
+                        if (takes instanceof Type.FnOf handed) {
+                            expects(arg, handed, variablesIn(is.result()));
+                        }
+                    });
+            case Hir.Apply call when isAnOptional(call) -> call.args().forEach(this::expects);
+            case Hir.Apply _ -> { }
+            case Hir.Expansion ex -> expects(ex.body());
+            default -> Hir.forEachChild(e, each -> {
+                if (handsOn(e, each)) {
+                    expects(each);
+                }
+            });
+        }
+    }
+
+    /** The same of {@code function}, handed over as {@code handed} where what is expected is said of
+     *  the variables {@code expected}. */
+    private void expects(Hir.Expr function, Type.FnOf handed, Set<Type> expected) {
+        if (!(function instanceof Hir.Block) && isGiven(handed, expected)) {
+            given(function, Given.AND_WHAT_IT_ANSWERS_TOO);
+        }
+        for (Hir.Block lambda : lambdasOf(function)) {
+            for (int i = 0; i < Math.min(lambda.params().size(), handed.params().size()); i++) {
+                if (!Collections.disjoint(variablesIn(handed.params().get(i)), expected)) {
+                    bound(lambda.params().get(i));
+                }
+            }
+            if (!Collections.disjoint(variablesIn(handed.result()), expected)) {
+                expects(lambda.body());
+            }
+        }
+    }
+
+    /** Hands {@code each} the arguments of {@code call}, of what is written as {@code function},
+     *  whose types are written with a variable that its answer is, and what they are taken as. */
+    private static void ofTheAnswer(Hir.Apply call, Type.FnOf function,
+                                    BiConsumer<Hir.Expr, Type> each) {
+        Set<Type> answered = variablesIn(function.result());
+        for (int i = 0; i < Math.min(function.params().size(), call.args().size()); i++) {
+            Type takes = function.params().get(i);
+            if (!Collections.disjoint(variablesIn(takes), answered)) {
+                each.accept(call.args().get(i), takes);
+            }
+        }
+    }
+
+    /** Whether {@code call} is the optional holding what it is given, which is expected of that as
+     *  it is of the optional. */
+    private static boolean isAnOptional(Hir.Apply call) {
+        return call.function() instanceof Hir.Var.Denoting name
+                && ValueName.Builtin.SOME.equals(name.denotes());
     }
 
     private void raise(BindingId name, Given what) {
