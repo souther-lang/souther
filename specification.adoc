@@ -6882,7 +6882,12 @@ Reported at the argument (<<an-argument-has-the-type-its-parameter-takes>>). Whe
 The function `f` is applied with different argument types: Int vs String.
 ----
 
-Reported in the body the binding is in force over (<<a-function-binding-has-one-type>>). Applying it at argument types none of which takes the others, or giving it from two branches that produce different function types, leaves the binding with no single type; Souther has no generics to give it one (<<type-variables>>).
+[,text]
+----
+A function that is answered here, or held in what is answered, is used with different argument types: Int vs String.
+----
+
+Reported in the body the binding is in force over (<<a-function-binding-has-one-type>>). Applying it at argument types none of which takes the others, or giving it from two branches that produce different function types, leaves the binding with no single type; Souther has no generics to give it one (<<type-variables>>). A function that another answers has no name of its own to be reported by. It is reported at the use, and the function itself is pointed at.
 
 [#e1808]
 === A function binding's type cannot be read

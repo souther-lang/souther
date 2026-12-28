@@ -909,6 +909,13 @@ final class OneTypeForABinding {
 
     private CompileException atTwoTypes(Use use, String takes, String given) {
         refusedFor = use.function();
+        if (FunctionsAnswered.binds(use.function())) {
+            return CompileException.of(Diagnostic.at(use.at())
+                    .say(new HelperMessage.AFunctionAnsweredIsUsedAtTwoTypes(takes, given))
+                    .secondary(standing.get(use.function()).li().value().reportedAt(),
+                            new HelperMessage.ThisIsTheFunctionAnswered())
+                    .build());
+        }
         return CompileException.of(Diagnostic.at(use.at())
                 .say(new HelperMessage.TheFunctionIsAppliedAtTwoTypes(
                         HelperInliner.asWritten(use.name()), takes, given))

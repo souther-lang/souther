@@ -135,6 +135,15 @@ public sealed interface HelperMessage extends Message {
     record TheFunctionIsAppliedAtTwoTypes(String name, String one, String other)
             implements HelperMessage, Reported {}
 
+    /** The same of a function that has no name: one that applying another answers, or that what it
+     *  answers holds. */
+    @Code(DiagnosticCode.E1807)
+    record AFunctionAnsweredIsUsedAtTwoTypes(String one, String other)
+            implements HelperMessage, Reported {}
+
+    /** Which one it is. */
+    record ThisIsTheFunctionAnswered() implements HelperMessage, Supporting {}
+
     /** Two branches answer function values of different types. */
     @Code(DiagnosticCode.E1807)
     record TheBranchesAnswerDifferentFunctionTypes(String one, String other)

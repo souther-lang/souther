@@ -1,6 +1,9 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.LabeledRegion;
+import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
@@ -866,13 +869,38 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                         .map(each -> ((Number) out.get(each)).longValue()).toList());
     }
 
+    /** The type written on a function is written of what it answers, in a clause as in a body and
+     *  where a copied body binds that. */
+    @Test
+    void whatAFunctionOfAWrittenTypeAnswersIsLeftOpenNowhere() {
+        String two = "{\n let g = y -> %s\n g(true)(A) && g(true)(s)\n}";
+        String named = "let mk (q: Int, y: Bool) = {\n let w = x -> y\n w\n}\n";
+        for (String clause : List.of(two.formatted("x -> y"),
+                two.formatted("(q -> mk(q, y))(1)"))) {
+            assertDoesNotThrow(() -> Compiler.compile(MODEL + named
+                    + "data Held = { s: S } invariant " + clause + "\n"), clause);
+        }
+    }
+
+    /** A function with no name is not refused under the name of the one that answers it. */
+    @Test
+    void aFunctionAnsweredAtTwoTypesIsPointedAt() {
+        Diagnostic said = refused("let f (n: Int) = {\n let g = y -> x -> y\n"
+                + " g(true)(A) && g(true)(1)\n}\n").diagnostic();
+
+        assertEquals(new HelperMessage.AFunctionAnsweredIsUsedAtTwoTypes("A", "Int"), said.said());
+        assertEquals(List.of(new HelperMessage.ThisIsTheFunctionAnswered()),
+                said.secondary().stream().map(LabeledRegion::said).toList());
+    }
+
     /** What a function held in an answer takes is said by every type written for that, each of its
      *  parameters by itself: neither a name for it nor which type is written first has a say. */
     @Test
     void aFunctionHeldInAnAnswerIsOfOneTypeNamedOrNotInEitherOrder() {
         String f = "let f (n: Int) = {\n let g = y -> %s\n let a: List<%s -> Bool> = g(true)\n"
                 + " let b: List<%s -> Bool> = %s\n true\n}\n";
-        for (String held : List.of("[%s]", "{\n let w = %s\n [w]\n}", "List.map(q -> %s, [1])")) {
+        for (String held : List.of("[%s]", "{\n let w = %s\n [w]\n}", "List.map(q -> %s, [1])",
+                "(q -> [%s])(n)")) {
             for (String b : List.of("g(true)", "{\n let r: (Bool) -> List<%s -> Bool> = g\n r(true)\n}")) {
                 String two = held.formatted("(x, z) -> y");
                 assertDoesNotThrow(() -> Compiler.compile(MODEL + f.formatted(two, "(S, A)",

@@ -31,8 +31,9 @@ import java.util.function.UnaryOperator;
  * run or read of it. A function whose definition does not say its type has it said in a copy, by the
  * second alone. No tree that is kept holds these bindings.
  *
- * <p>The binding it makes goes by the name and the place of the one the author wrote, so what is
- * said of it is said of that.
+ * <p>The binding it makes goes by the name and the place of the one it is made for, whose type is
+ * what an author writes to say the type of it. What is wrong with the function itself is not said
+ * under that name, which is another function's ({@link #binds}).
  */
 final class FunctionsAnswered {
 
@@ -44,6 +45,13 @@ final class FunctionsAnswered {
     /** {@code body} with each of those functions bound. */
     static Hir.Expr boundIn(Hir.Expr body) {
         return bindsAFunction(body) ? new FunctionsAnswered().bound(body) : body;
+    }
+
+    /** Whether {@code function} is a binding made here, of a function that another answers or holds
+     *  in what it answers. */
+    static boolean binds(BindingId function) {
+        return function.owner() instanceof BindingOwner.Synthesized made
+                && made.pass() == BindingOwner.Pass.FUNCTION_TYPES;
     }
 
     /** Whether a lambda stands in what a binding in {@code e} of no written type holds. */

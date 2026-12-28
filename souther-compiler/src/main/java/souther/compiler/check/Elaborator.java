@@ -179,11 +179,16 @@ public final class Elaborator {
 
     /** The refusal of the function {@code li} binds, nothing saying its type. */
     static CompileException ofNoKnownType(Hir.LetIn li) {
+        return ofNoKnownType(li, li.body().pos());
+    }
+
+    /** The same, said {@code at} there where the function has a name an author wrote. */
+    static CompileException ofNoKnownType(Hir.LetIn li, SourcePos at) {
         Hir.Binder binder = li.binder();
         return CompileException.of(HelperInliner.isComposed(binder.name())
                 ? Diagnostic.at(binder.pos())
                         .say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build()
-                : Diagnostic.at(li.body().pos())
+                : Diagnostic.at(at)
                         .say(new HelperMessage.TheFunctionsTypeCannotBeRead(binder.name()))
                         .build());
     }
