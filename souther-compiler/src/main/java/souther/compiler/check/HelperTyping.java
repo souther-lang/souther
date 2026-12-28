@@ -68,7 +68,8 @@ public final class HelperTyping {
         Map<String, StandingSignature> standingCalls = Map.copyOf(recursiveHelperFns);
         for (Hir.FnDef h : valuesBeforeTheValuesThatNameThem(inliner, symbols.library(), toCheck)) {
             if (asWritten.refused(h.name()) == FunctionTypes.Refused.OF_TWO_TYPES) {
-                throw asWritten.why(h.name());
+                // Reported by whoever asks for this check, wherever the check stops.
+                throw new Unanswerable(h.pos());
             }
             boolean recursive = recursiveHelperFns.containsKey(h.name());
             // What it runs as, settled once where this module was lowered and read here rather than

@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.ast.WrittenName;
 import souther.compiler.core.CompleteSignature;
 import souther.compiler.diag.CompileException;
 import souther.compiler.stdlib.Stdlib;
@@ -71,6 +72,8 @@ public final class FunctionTypes {
     private final Set<ReachName.Declaration> typedWhereRead = new HashSet<>();
     private final Map<String, Refused> refused = new LinkedHashMap<>();
     private final Map<String, CompileException> why = new LinkedHashMap<>();
+    /** What each clause that is refused is refused for. */
+    private final List<CompileException> clausesRefused = new ArrayList<>();
     /** The definitions of this module refused before this reads any, whose functions no reader is
      *  refused for as well. */
     private final Set<ValueName> refusedAlready;
@@ -200,24 +203,31 @@ public final class FunctionTypes {
      * The same of what a clause is read from: the clauses, and the definitions one may name. A
      * clause calls no behavior, and neither does what it calls. What one of those definitions is
      * refused for is said where the module's are checked.
-     *
-     * @throws CompileException where a clause binding a function is refused
      */
-    static Hir.Module writtenForClauses(Hir.Module module, Symbols symbols,
+    static ForClauses writtenForClauses(Hir.Module module, Symbols symbols,
                                         DeclarationAccess declarations,
                                         Supplier<ClosedImports> imports) {
         Set<String> binding = binding(module, reachedByClauses(module));
         if (binding.isEmpty() && clauses(module).noneMatch(clause ->
                 bindsAFunction(clause) || namesAnImport(clause))) {
-            return module;
+            return new ForClauses(module, List.of());
         }
         ClosedImports imported = imports.get();
         FunctionTypes types = of(module, symbols, declarations, Map.of(), Map.of(), imported);
         Hir.Module written = types.written(module, binding, Map.of());
         FunctionTypes after = types.over(written, imported);
-        return written.withDefs(module.defs().stream().map(after::written).toList())
+        Hir.Module clauses = written.withDefs(module.defs().stream().map(after::written).toList())
                 .withBehaviors(module.behaviors().stream()
                         .map(each -> after.written(module.name(), each)).toList());
+        return new ForClauses(clauses, after.clausesRefused);
+    }
+
+    /** A module as its clauses are read from it, and what each clause that is refused is refused
+     *  for. One that is has no meaning there ({@link #ofNoMeaning}), and the rest are read. */
+    record ForClauses(Hir.Module module, List<CompileException> refused) {
+        ForClauses {
+            refused = List.copyOf(refused);
+        }
     }
 
     /** Those of {@code among} that bind a function or answer one, declaring no type for it. What is
@@ -344,13 +354,15 @@ public final class FunctionTypes {
                 ? written(fn, behaviors.get(fn.name())) : fn).toList());
     }
 
-    /** {@code fn} with the types its own body settles written in it, or as it is where a function in
-     *  it is of two. What was found of that one is not its type, and what reads the definition would
-     *  take it for what the author wrote. */
+    /** {@code fn} with the types its own body settles written in it, or {@link #ofNoMeaning} where a
+     *  function in it is of two. */
     private Hir.FnDef written(Hir.FnDef fn, Hir.SpecBehavior spec) {
         Read read = read(fn, spec);
-        if (read == null || refused.get(fn.name()) == Refused.OF_TWO_TYPES) {
+        if (read == null) {
             return fn;
+        }
+        if (refused.get(fn.name()) == Refused.OF_TWO_TYPES) {
+            return fn.withBody(new Hir.FnBody.Written(ofNoMeaning(fn.writtenBody())));
         }
         Hir.Expr body = fn.writtenBody();
         Map<BindingId, Hir.FnType> found = new LinkedHashMap<>(writtenIn(body, read.functions()));
@@ -362,6 +374,21 @@ public final class FunctionTypes {
         }
         return found.isEmpty() ? fn
                 : fn.withBody(new Hir.FnBody.Written(writtenOn(body, found)));
+    }
+
+    /**
+     * {@code body}, the whole of a definition or a clause that is refused, for what reads it: behind
+     * a name that denotes nothing, which is what one resting on something reported already is
+     * ({@link Unanswerable}).
+     *
+     * <p>A copy of a definition's body would be refused at a line of the definition, for one of the
+     * uses its author is told do not agree. Whatever reads it, in whichever module, would then say
+     * of it what is not said where it is checked. What the body names is still there to be walked.
+     */
+    private static Hir.Expr ofNoMeaning(Hir.Expr body) {
+        Hir.Expr nothing = new Hir.Var.Unanswered(WrittenName.synthetic("refused", body.pos()),
+                null, null);
+        return new Hir.Tuple(List.of(nothing, body), body.pos(), body.region());
     }
 
     /** Refuses {@code fn}, read with every type written that is, where it still gives a function more
@@ -511,8 +538,8 @@ public final class FunctionTypes {
                 new WrittenOwner.Declaration(data.declares().key());
         return new Hir.Data(data.written(), data.declares(), data.newtype(), data.includes(),
                 data.fields(), Hir.mapClauses(data.invariants(), (ordinal, clause) ->
-                        writtenOn(clause, inAClause(clause, List.of(fields), owner,
-                                new MaterialisationSite.Invariant(writer, ordinal)))),
+                        writtenClause(clause, List.of(fields), owner,
+                                new MaterialisationSite.Invariant(writer, ordinal))),
                 data.pos());
     }
 
@@ -543,14 +570,25 @@ public final class FunctionTypes {
                 List<Scope> scopes = contract.rules().stream()
                         .filter(one -> one.id().arm() == rule)
                         .map(one -> BehaviorChecker.scopeOf(contract, one)).toList();
-                arms.add(arm.with(writtenOn(arm.expr(), inAClause(arm.expr(), scopes, owner,
-                        new MaterialisationSite.Ensures(stated, at, each)))));
+                arms.add(arm.with(writtenClause(arm.expr(), scopes, owner,
+                        new MaterialisationSite.Ensures(stated, at, each))));
             }
             clauses.add(new Hir.EnsuresClause(clause.name(), List.copyOf(arms), clause.pos(),
                     clause.region()));
         }
         return new Hir.SpecBehavior(spec.written(), spec.params(), spec.ret(), spec.constructs(),
                 spec.dependsOn(), List.copyOf(clauses), spec.pos());
+    }
+
+    /** {@code clause} with those types written in it, or refused where reading it for them is. */
+    private Hir.Expr writtenClause(Hir.Expr clause, List<Scope> scopes, BindingOwner owner,
+                                   MaterialisationSite root) {
+        try {
+            return writtenOn(clause, inAClause(clause, scopes, owner, root));
+        } catch (CompileException refused) {
+            clausesRefused.add(refused);
+            return ofNoMeaning(clause);
+        }
     }
 
     /** The type of each function {@code clause} binds, read in each of {@code scopes}. */

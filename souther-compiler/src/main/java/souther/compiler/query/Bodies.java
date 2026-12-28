@@ -3527,7 +3527,7 @@ public final class Bodies {
             FunctionTypes.Refused refused =
                     asWritten.present() ? asWritten.value().orElse(null) : null;
             if (refused == FunctionTypes.Refused.OF_TWO_TYPES) {
-                return Answer.absent(WhyRefusedAsWritten.of(db, module, behavior));
+                return Answer.absent();   // ModuleCheck reports it
             }
             ReadingPolicy policy = db.ask(new Front.Reading()).value();
             // The invariant-discharge analysis reads its own representation of the body and of the
@@ -3907,6 +3907,18 @@ public final class Bodies {
             Answer<UninhabitableTypes.WithNoValue> withNoValue =
                     db.ask(new Shapes.TypesWithNoValue(name));
             Answer<FunctionTypes.Written> asWritten = db.ask(new WrittenTypes(name));
+            // Before anything this may stop at. What reads a definition giving a function two types
+            // has nothing to say of it, and leaves saying it to here.
+            boolean eachFunctionIsOfOneType = true;
+            if (asWritten.present()) {
+                for (Map.Entry<String, FunctionTypes.Refused> each
+                        : asWritten.value().refused().entrySet()) {
+                    if (each.getValue() == FunctionTypes.Refused.OF_TWO_TYPES) {
+                        eachFunctionIsOfOneType = false;
+                        db.ask(new WhyRefusedAsWritten(name, each.getKey()));
+                    }
+                }
+            }
             if (!lowering.present() || !scope.present() || !asWritten.present()
                     || !bodies.present() || !unwritten.present()
                     || !reqSigs.present() || !sigs.present() || !withNoValue.present()
@@ -3986,6 +3998,8 @@ public final class Bodies {
             // are not repeated, and what is read off them here is whether there was a refusal.
             Answer<Map<String, CheckedEnsures>> contracts = db.ask(new Contracts(name));
             boolean sound = reported.errors().isEmpty() && reported.abandoned().isEmpty()
+                    && eachFunctionIsOfOneType
+                    && db.ask(new Shapes.NoClauseIsRefused(name)).value()
                     && namesKept && contracts.present() && !contracts.hasError()
                     && shapes.present() && !shapes.hasError();
             Map<String, EmittedDefinition> definitions = new LinkedHashMap<>();

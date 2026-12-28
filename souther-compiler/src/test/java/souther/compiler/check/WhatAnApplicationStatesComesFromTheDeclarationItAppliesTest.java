@@ -530,7 +530,7 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
     /** The same, for a value one module of a compile of several declares. */
     private static Type declaredTypeAcross(List<String> sources, String module, String name) {
         List<String> refusedWith = sources.equals(ACROSS_ONE_THAT_DOES_NOT_CHECK)
-                ? List.of("E1317", "E1611", "E1317") : List.of();
+                ? List.of("E1317", "E1611") : List.of();
         Compilation read = ACompiledModel.refusedWith(refusedWith,
                 Compilation.ofSources(sources, ModulePath.EMPTY));
         return declaredTypeOf(read, module, name);

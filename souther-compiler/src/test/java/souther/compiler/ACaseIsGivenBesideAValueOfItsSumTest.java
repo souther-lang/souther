@@ -906,25 +906,59 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         });
     }
 
-    /** What is found of a definition that is refused is not taken for written by a module reading
-     *  it, which would refuse it for that. */
+    /** A definition giving a function two types is refused once and for that, whatever reads it: a
+     *  copy of its body would be refused for one of the two. */
     @Test
-    void whatIsRefusedIsRefusedForTheSameWhereItIsImported() {
-        CompileException refused = assertThrows(CompileException.class,
-                () -> Compiler.compileModules(List.of("""
-                        module lib exposing (f)
-                        let f (n: Int) = {
-                          let g = x -> true
-                          g(true) && g(n)
-                        }
-                        """, """
-                        module demo
-                        import lib (f)
-                        let use (n: Int) = f(n)
-                        """)));
+    void whatReadsADefinitionThatIsRefusedSaysNothingOfIt() {
+        String f = "let f (n: Int): Bool = {\n let g = x -> x > 0\n g(n) && g(true)\n}\n";
+        String value = "let f: Bool = {\n let g = x -> x > 0\n g(1) && g(true)\n}\n";
+        List<List<String>> read = List.of(
+                List.of("module lib exposing (f)\n" + f),
+                List.of("module lib exposing (f)\nlet use (n: Int) = f(n)\n" + f),
+                List.of("module lib exposing (f)\n" + f
+                        + "behavior b : (n: Int) -> Int ensures (f(n))\nlet b (n) = n\n"),
+                List.of("module lib exposing (f)\n" + f + "data D = { n: Int } invariant f(n)\n"),
+                List.of("module lib exposing (f)\n" + f,
+                        "module demo\nimport lib (f)\nlet use (n: Int) = f(n)\n"),
+                List.of("module lib exposing (f)\n" + value,
+                        "module demo\nimport lib (f)\nlet use (n: Int) = f\n"));
 
-        assertEquals(Set.of(new HelperMessage.TheFunctionIsAppliedAtTwoTypes("g", "Bool", "Int")),
-                refused.diagnostics().stream().map(Diagnostic::said).collect(Collectors.toSet()));
+        for (List<String> modules : read) {
+            CompileException refused = assertThrows(CompileException.class,
+                    () -> Compiler.compileModules(modules));
+            assertEquals(List.of(
+                            new HelperMessage.TheFunctionIsAppliedAtTwoTypes("g", "Int", "Bool")),
+                    refused.diagnostics().stream().map(Diagnostic::said).toList(),
+                    () -> String.join("", modules));
+        }
+    }
+
+    /** A clause giving a function two types is refused by itself, and the rest of the module is
+     *  checked. */
+    @Test
+    void whatElseIsWrongIsSaidBesideAClauseThatIsRefused() {
+        CompileException refused = assertThrows(CompileException.class, () -> Compiler.compile("""
+                module demo
+                data D = { n: Int } invariant {
+                  let g = x -> true
+                  g(n) && g(true)
+                }
+                let f (n: Int): Bool = n && true
+                """));
+
+        assertEquals(List.of("E1807", "E1317"),
+                refused.diagnostics().stream().map(Diagnostic::code).toList());
+    }
+
+    /** What is wrong at one line is one problem, in however many modules the line is read. */
+    @Test
+    void whatIsWrongInADefinitionIsSaidOnceOverTheModulesReadingIt() {
+        CompileException refused = assertThrows(CompileException.class,
+                () -> Compiler.compileModules(List.of(
+                        "module lib exposing (f)\nlet f (n: Int): Bool = n && true\n",
+                        "module demo\nimport lib (f)\nlet use (n: Int) = f(n)\n")));
+
+        assertEquals(1, refused.diagnostics().size());
     }
 
     /** What a function held in an answer takes is said by every type written for that, each of its

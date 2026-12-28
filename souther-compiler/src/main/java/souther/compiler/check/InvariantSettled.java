@@ -60,6 +60,7 @@ public final class InvariantSettled {
     private final SequencedSet<ReachName.Declaration> standingInEnsures;
     private final SequencedSet<CopyTarget> copied;
     private final Map<TypeKey, SequencedSet<CopyTarget>> copiedBy;
+    private final List<CompileException> refused;
 
     private InvariantSettled(ClauseHelpers.SettledClauses settled) {
         this.module = settled.module();
@@ -67,6 +68,13 @@ public final class InvariantSettled {
         this.standingInEnsures = Collections.unmodifiableSequencedSet(settled.standingInEnsures());
         this.copied = settled.copied();
         this.copiedBy = Map.copyOf(settled.copiedBy());
+        this.refused = List.copyOf(settled.refused());
+    }
+
+    /** What each clause refused while it was settled is refused for. The clause is here with no
+     *  meaning, for what reads it to say nothing further of, and the others are as they are. */
+    public List<CompileException> refused() {
+        return refused;
     }
 
     /**

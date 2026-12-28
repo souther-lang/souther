@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.semantics.ConditionJoin;
 import souther.compiler.ast.Hir;
 import souther.compiler.copied.CopyTarget;
+import souther.compiler.diag.CompileException;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.MaterialisationSite;
@@ -72,8 +73,9 @@ public final class ClauseHelpers {
         // here is which form each one is — settled when the module was indexed — and which cases a
         // sum lists, settled where its names resolved. Asking what one says is refused rather than
         // answered with nothing.
-        Hir.Module settled = settled(m, symbols, PublishedDeclarations.THE_ONE_THAT_MAKES_THEM,
+        ReadForClauses read = settled(m, symbols, PublishedDeclarations.THE_ONE_THAT_MAKES_THEM,
                 kinds, keptStanding);
+        Hir.Module settled = read.module();
         HelperInliner inliner = HelperInliner.forModule(settled, published, symbols.library(),
                 ValueAtAReference.SHARED_PER_REGION);
         Map<TypeKey, SequencedSet<CopyTarget>> copiedBy = new LinkedHashMap<>();
@@ -85,8 +87,8 @@ public final class ClauseHelpers {
         // time. A clause is the one place a module writes an expression that is not a definition,
         // so a recursion reached from one is reached from nowhere a reader of the module's
         // declarations would look.
-        return new SettledClauses(inlined, standingBy, standingInEnsures,
-                inliner.copiedFromElsewhere(), copiedBy);
+        return new SettledClauses(inlined.withFns(read.definitions()), standingBy,
+                standingInEnsures, inliner.copiedFromElsewhere(), copiedBy, read.refused());
     }
 
     /**
@@ -101,12 +103,15 @@ public final class ClauseHelpers {
      * @param copiedBy          by each declaration whose clauses copied anything, what they copied —
      *                          which a type including that declaration checks, and so copies, along
      *                          with them
+     * @param refused           what each clause refused while it was settled is refused for. Such a
+     *                          clause is read as resting on what is reported already
      */
     record SettledClauses(Hir.Module module,
                           Map<TypeKey, List<CallsLeftStanding>> standingBy,
                           SequencedSet<ReachName.Declaration> standingInEnsures,
                           SequencedSet<CopyTarget> copied,
-                          Map<TypeKey, SequencedSet<CopyTarget>> copiedBy) {}
+                          Map<TypeKey, SequencedSet<CopyTarget>> copiedBy,
+                          List<CompileException> refused) {}
 
     /**
      * Every declaration {@code m} makes, with its clauses expanded to what a reading of them takes:
@@ -135,7 +140,8 @@ public final class ClauseHelpers {
             DeclarationKinds kinds, DeclarationNewtypes newtypes,
             ClosedImports published) {
         Hir.Module m = expandable.module();
-        Hir.Module settled = settled(m, symbols, declarations, kinds, () -> published);
+        Hir.Module settled =
+                everyClauseSettled(m, symbols, declarations, kinds, () -> published);
         HelperInliner inliner = HelperInliner.forHelpers(m.name(), HelperInliner.helpersOf(settled),
                 published, InliningPolicy.DISCHARGE, symbols.library(),
                 ValueAtAReference.SHARED_PER_REGION);
@@ -196,15 +202,42 @@ public final class ClauseHelpers {
     /** {@code m} with its helper parameter types settled and the names in its invariants written
      * qualified — what both representations are expanded from, so neither reads a table the other
      * would key differently. */
-    static Hir.Module settled(Hir.Module m, Symbols symbols, PublishedDeclarations published,
-                              DeclarationKinds kinds, Supplier<ClosedImports> imports) {
+    private static ReadForClauses settled(Hir.Module m, Symbols symbols,
+                                          PublishedDeclarations published, DeclarationKinds kinds,
+                                          Supplier<ClosedImports> imports) {
         // Read off the scope and what it was handed, never off the compilation's answers: this is
         // what a declaration's clauses are settled from on the way to what the declaration says,
         // and those answers are read off what the declarations say.
         DeclarationAccess declarations = DeclarationAccess.asWritten(symbols, published, kinds);
-        return HelperNames.withQualifiedInvariants(FunctionTypes.writtenForClauses(
-                HelperParams.settle(m, symbols, declarations, Map.of()), symbols, declarations,
-                imports));
+        Hir.Module parameters = HelperParams.settle(m, symbols, declarations, Map.of());
+        FunctionTypes.ForClauses clauses =
+                FunctionTypes.writtenForClauses(parameters, symbols, declarations, imports);
+        return new ReadForClauses(HelperNames.withQualifiedInvariants(clauses.module()),
+                parameters.fns(), clauses.refused());
+    }
+
+    /**
+     * What {@link #settled} comes to.
+     *
+     * @param module      the module as its clauses are expanded from it
+     * @param definitions its definitions as what reads them for themselves is handed them: what
+     *                    reading the clauses made of one is for the clauses, and what is wrong in
+     *                    one is wrong in what its author wrote
+     * @param refused     what each clause that is refused is refused for
+     */
+    private record ReadForClauses(Hir.Module module, List<Hir.FnDef> definitions,
+                                  List<CompileException> refused) {}
+
+    /** The same module for a reader of what every clause states, which there is none of where one
+     *  is refused. */
+    static Hir.Module everyClauseSettled(Hir.Module m, Symbols symbols,
+                                         PublishedDeclarations published, DeclarationKinds kinds,
+                                         Supplier<ClosedImports> imports) {
+        ReadForClauses read = settled(m, symbols, published, kinds, imports);
+        if (!read.refused().isEmpty()) {
+            throw read.refused().getFirst();
+        }
+        return read.module();
     }
 
     /**

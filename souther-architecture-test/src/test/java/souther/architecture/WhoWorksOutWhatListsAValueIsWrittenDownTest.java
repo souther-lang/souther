@@ -86,7 +86,8 @@ class WhoWorksOutWhatListsAValueIsWrittenDownTest {
                     THE_WALK_IN_AN_ACCESS),
             row(CHECK + "ClauseHelpers", "settled",
                     "(L" + HIR_MODULE + ";" + SYMBOLS + PUBLISHED + KINDS
-                            + "Ljava/util/function/Supplier;)L" + HIR_MODULE + ";",
+                            + "Ljava/util/function/Supplier;)L" + CHECK
+                            + "ClauseHelpers$ReadForClauses;",
                     THE_WALK_IN_AN_ACCESS),
             row(CHECK + "DeclarationAccess", "asWritten",
                     "(" + SYMBOLS + PUBLISHED + KINDS + ")" + ACCESS, THE_WALK),
