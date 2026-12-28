@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -819,6 +820,62 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     List.filter(if c then g else g, [(s, [])])
                 }
                 """));
+    }
+
+    /** What a reader gives is given to the lambda it comes to, however many answer one another
+     *  before it and by whatever name the definition answers it. */
+    @Test
+    void whatAReaderGivesReachesTheLambdaItIsGivenTo() throws Exception {
+        BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
+                data Out = { last: Int, middle: Int, first: Int, answered: Int, named: Int }
+
+                let last (n: Int) = y -> {
+                    let g = a -> b -> c -> a * 100 + b * 10 + c
+                    g(n)(n)(y)
+                }
+                let middle (n: Int) = y -> {
+                    let g = a -> b -> c -> a * 100 + b * 10 + c
+                    g(n)(y)(n)
+                }
+                let first (n: Int) = y -> {
+                    let g = a -> b -> c -> a * 100 + b * 10 + c
+                    g(y)(n)(n)
+                }
+                let answered (n: Int) = {
+                    let g = a -> b -> a * 10 + b
+                    g(n)
+                }
+                let named (n: Int) = {
+                    let g = b -> n * 10 + b
+                    g
+                }
+
+                behavior run : (r: In) -> Out constructs Out
+
+                let run (r) = Out {
+                    last = last(2)(7), middle = middle(2)(7), first = first(2)(7),
+                    answered = answered(2)(7), named = named(2)(7)
+                }
+                """), getClass().getClassLoader());
+
+        Map<?, ?> out = run(loader, Map.of("o", "B", "xs", List.of(), "st", List.of(),
+                "ts", List.of(), "sa", List.of(), "m", Map.of()));
+
+        assertEquals(List.of(227L, 272L, 722L, 27L, 27L),
+                Stream.of("last", "middle", "first", "answered", "named")
+                        .map(each -> ((Number) out.get(each)).longValue()).toList());
+    }
+
+    @Test
+    void whatNoReaderPutsRightIsRefusedByWhateverNameItIsAnswered() {
+        for (String answered : List.of("y -> %s", "{\n let r = y -> %s\n r\n}",
+                "{\n let r = k -> y -> %s\n r(n)\n}")) {
+            assertEquals("E1319", refused("let f (n: Int) = " + answered.formatted("1 == \"s\"")
+                    + "\n").diagnostic().code(), answered);
+            assertEquals("E1808", refused("let f (n: Int) = "
+                    + answered.formatted("{\n let w = q -> q\n y\n}") + "\n").diagnostic().code(),
+                    answered);
+        }
     }
 
     /** Its uses decide what it takes all together, where no two of them go together. */

@@ -519,8 +519,8 @@ public final class FunctionTypes {
                 if (restsOnWhatIsRefused(clause)) {
                     return Map.of();
                 }
-                Elaborator.elaborateOver(functions, FunctionsAnswered.bound(Lower.desugarExpr(
-                                reading().inline(clause, owner, root)), owner),
+                Elaborator.elaborateOver(functions, FunctionsAnswered.boundIn(Lower.desugarExpr(
+                                reading().inline(clause, owner, root))),
                         scope.reaching(signatures), context(Map.of()), null);
             } catch (Unanswerable _) {
                 return Map.of();
@@ -611,9 +611,8 @@ public final class FunctionTypes {
                 takes.put(parameter, sig.params().size());
             }
         });
-        BindingOwner body = standing.bodyOf(fn.name());
-        return FunctionsAnswered.bound(
-                Lower.desugarExpr(reading().inline(fn.writtenBody(), takes, body)), body);
+        return FunctionsAnswered.boundIn(Lower.desugarExpr(
+                reading().inline(fn.writtenBody(), takes, standing.bodyOf(fn.name()))));
     }
 
     /** Whether {@code e} names what is of no type, everything it names being signed. */

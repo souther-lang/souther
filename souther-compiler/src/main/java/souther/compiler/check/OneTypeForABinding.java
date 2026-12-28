@@ -22,7 +22,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -87,6 +86,7 @@ final class OneTypeForABinding {
     private BindingId refusedFor;
     private boolean anyLambda;
     private boolean goingOn;
+    private boolean leftToReaders;
     /** What a part of the body is read beside. */
     private enum Beside {
         /** The rest of the body: the functions it uses take what was settled, and are given here
@@ -347,6 +347,17 @@ final class OneTypeForABinding {
 
     boolean goingOn() {
         return goingOn;
+    }
+
+    /** Says that what nothing in the body says is for what reads the definition to say. */
+    void leavesTheRestToReaders() {
+        leftToReaders = true;
+    }
+
+    /** Whether the body of a function that nothing says the type of is read for what it is refused
+     *  for whatever that is. */
+    boolean readsWhatIsLeftToReaders() {
+        return leftToReaders && goingOn;
     }
 
     /** Whether this reading met a function whose uses say what it takes. */
@@ -925,8 +936,7 @@ final class OneTypeForABinding {
     }
 
     /** Whether the type of {@code function} is known, or is once a reader has {@code said} what it
-     *  does: by what is given to it, or to all that it is chosen from, or by what a lambda using it
-     *  gives it, which is read once the type of that is known. A name of one that this
+     *  does: by what is given to it, or to all that it is chosen from. A name of one that this
      *  reading did not come to is of one that may. Each is asked once, {@code found} holding what
      *  was found. */
     private boolean mayComeToBeKnown(Standing function, LeftToReaders said,
@@ -941,51 +951,9 @@ final class OneTypeForABinding {
                 || chosenIn(function.li().value()).stream()
                         .allMatch(each -> !(each instanceof Hir.Block)
                                 && (!(namedBy(each) instanceof Standing one)
-                                        || mayComeToBeKnown(one, said, found)))
-                || standing.values().stream().anyMatch(other -> !other.known()
-                        && isUsedInALambdaOf(other.li().value(), function,
-                                !said.isGivenOnlyWhatItTakes(other.li().binder().id()))
-                        && mayComeToBeKnown(other, said, found));
+                                        || mayComeToBeKnown(one, said, found)));
         found.put(binding, may);
         return may;
-    }
-
-    /** Whether a lambda in {@code value} uses {@code function} once it is applied. What a function
-     *  it answers does is no use, unless that is {@code appliedInTurn}. */
-    private boolean isUsedInALambdaOf(Hir.Expr value, Standing function, boolean appliedInTurn) {
-        return value instanceof Hir.Block lambda
-                ? uses(lambda.body(), function, new HashSet<>(), !appliedInTurn)
-                : isIn(value, each -> isUsedInALambdaOf(each, function, appliedInTurn));
-    }
-
-    /** Whether {@code e} applies {@code function} or hands it over, under a name of it or one of
-     *  {@code renamed}, which those {@code e} binds to it are added to: a lambda that is not read
-     *  has said none of them. Another name for it, or a list holding it, gives it nothing, and
-     *  neither does a lambda that is {@code onlyAnswered}. */
-    private boolean uses(Hir.Expr e, Standing function, Set<BindingId> renamed,
-                         boolean onlyAnswered) {
-        if (e instanceof Hir.Block && onlyAnswered) {
-            return false;
-        }
-        Predicate<Hir.Expr> isIt = each -> namedBy(each) == function
-                || (each instanceof Hir.Var.Denoting name
-                        && name.denotes() instanceof ValueName.Local local
-                        && renamed.contains(local.id()));
-        if (e instanceof Hir.Apply && isIn(e, isIt)) {
-            return true;
-        }
-        if (e instanceof Hir.LetIn li && isIt.test(li.value())) {
-            renamed.add(li.binder().id());
-        }
-        List<Hir.Expr> answered = Elaborator.answeredBy(e);
-        return isIn(e, each -> uses(each, function, renamed,
-                onlyAnswered && answered.stream().anyMatch(one -> one == each)));
-    }
-
-    private static boolean isIn(Hir.Expr e, Predicate<Hir.Expr> one) {
-        boolean[] found = {false};
-        Hir.forEachChild(e, each -> found[0] = found[0] || one.test(each));
-        return found[0];
     }
 
     /** Says the part {@code at} of the body, which this reading came to at {@code since}

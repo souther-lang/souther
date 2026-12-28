@@ -90,7 +90,7 @@ public final class Elaborator {
         OneTypeForABinding functions = new OneTypeForABinding(ctx.kinds(), ctx.sums());
         Core typed;
         try {
-            typed = elaborateOver(functions, body, env, ctx, expected);
+            typed = elaborateOver(functions, FunctionsAnswered.boundIn(body), env, ctx, expected);
         } catch (CompileException refused) {
             throw functions.refusedOne() ? refused : ofNoKnownType(functions, refused);
         }
@@ -111,9 +111,9 @@ public final class Elaborator {
 
     /**
      * Reads {@code body}, some of which is said where its definition is read, for what it settles
-     * itself. Where it answers a function, what that takes is read as nothing known. Read to its
-     * end whatever is refused in it, {@code functions} then holding each part that is
-     * ({@link OneTypeForABinding#refusedWhateverIsSaid}).
+     * itself. What a function it answers takes, or one it binds that nothing in it says the type of,
+     * is read as nothing known. Read to its end whatever is refused in it, {@code functions} then
+     * holding each part that is ({@link OneTypeForABinding#refusedWhateverIsSaid}).
      */
     static void elaborateForItsReaders(OneTypeForABinding functions, Hir.Expr body, Scope env,
                                        CheckContext ctx) {
@@ -122,9 +122,12 @@ public final class Elaborator {
         Supplier<Core> reading = arity.isEmpty() ? () -> elaborate(body, env, settling, null)
                 : () -> elaborateFunctionValueOfUnknownAnswer(body,
                         Collections.nCopies(arity.getAsInt(), Type.NEVER), env, settling);
+        functions.leavesTheRestToReaders();
         try {
             elaborateOver(functions, reading);
-            return;
+            if (functions.ofNoKnownType(false) == null) {
+                return;
+            }
         } catch (CompileException | Unanswerable _) {
             // what it is refused for is asked of the reading that goes on past it
         }
@@ -1052,7 +1055,7 @@ public final class Elaborator {
             elaborated = elaborate(value, env, ctx, annotation);
             checkLetAnnotation(li, annotation, elaborated.type(), ctx.kinds(), ctx.sums());
             type = annotation;
-        } else if (!(value instanceof Hir.Var) && !(value instanceof Hir.Apply)
+        } else if (!(value instanceof Hir.Var) && applicationIn(value) == null
                 && arityOfOneTakingWhatItIsGiven(value, ctx).isPresent()) {
             // a function bound to a local that could not be inlined (e.g. chosen by an `if`):
             // it is a first-class function value. A name is the function it names, and what an
@@ -1135,13 +1138,16 @@ public final class Elaborator {
         // Read on past what the body is refused for, a function refused as a whole answers nothing.
         functions.standsTaking(li, takes, at -> elaborateFunctionValueOfUnknownAnswer(li.value(),
                 at, env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
+        boolean said = !takes.contains(Type.NEVER);
+        if (said && !goingOn(ctx)) {
+            return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
+        }
         Type answers = Type.NEVER;
-        if (!takes.contains(Type.NEVER)) {
-            if (!goingOn(ctx)) {
-                return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
-            }
+        if (said || functions.readsWhatIsLeftToReaders()) {
             try {
-                answers = functions.answersWhereItStands(li.binder().id());
+                Type read = functions.answersWhereItStands(li.binder().id());
+                // One that nothing says the type of is read for what it is refused for alone.
+                answers = said ? read : Type.NEVER;
             } catch (CompileException refused) {
                 functions.refusesTheFunction(li.value(), refused);
             }
@@ -1193,44 +1199,39 @@ public final class Elaborator {
         return Collections.unmodifiableMap(with);
     }
 
-    /** Says that {@code binder} names what {@code value} does, where that is a name or an
-     *  application of one. */
+    /** Says that {@code binder} names what {@code value} does, where that is a name or comes to an
+     *  application. What comes to a name bound in {@code value}, or to one of several, is a function
+     *  of its own, whose uses each it may be is given. */
     private static void naming(Hir.Binder binder, Hir.Expr value, CheckContext ctx) {
-        // Where what is applied is no name, it is bound for the application.
-        Hir.Expr answered = value;
-        while (answered instanceof Hir.LetIn within) {
-            answered = within.body();
+        if (ctx.functions() == null) {
+            return;
         }
-        if (ctx.functions() != null && answered instanceof Hir.Apply call) {
+        if (value instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local) {
+            ctx.functions().names(binder.id(), local.id());
+        } else if (applicationIn(value) instanceof Hir.Apply call) {
             ctx.functions().names(binder.id(), call);
         }
-        if (ctx.functions() != null && value instanceof Hir.Var.Denoting v
-                && v.denotes() instanceof ValueName.Local local) {
-            ctx.functions().names(binder.id(), local.id());
-        }
     }
 
-    /** How many arguments the function {@code e} is takes, where it is a lambda, a name of one, or
-     *  a choice of either, under whatever bindings, so that nothing it is written with says what
-     *  they are. */
+    /** The application that {@code e} comes to under whatever bindings and in whatever is copied
+     *  there, or null where it comes to none. A copy of what is declared to answer a function is
+     *  one of the type declared. */
+    private static Hir.Apply applicationIn(Hir.Expr e) {
+        Hir.Expr answered = e;
+        while (answered instanceof Hir.LetIn
+                || (answered instanceof Hir.Expansion ex && declaredFunction(ex) == null)) {
+            answered = answeredBy(answered).getFirst();
+        }
+        return answered instanceof Hir.Apply call ? call : null;
+    }
+
+    /** How many arguments the function {@code e} is takes, where it is a lambda, a name of one, what
+     *  applying one answers, or a choice of these, under whatever bindings, so that nothing it is
+     *  written with says what they are. */
     private static OptionalInt arityOfOneTakingWhatItIsGiven(Hir.Expr e, CheckContext ctx) {
-        return arityOfOneTakingWhatItIsGiven(e, Map.of(), ctx);
-    }
-
-    private static OptionalInt arityOfOneTakingWhatItIsGiven(Hir.Expr e,
-                                                             Map<BindingId, Hir.Expr> inside,
-                                                             CheckContext ctx) {
-        Hir.Expr named = valueNamed(e, inside, ctx);
-        if (named != null) {
-            return arityOfOneTakingWhatItIsGiven(named, inside, ctx);
-        }
-        if (e instanceof Hir.Block block) {
-            return OptionalInt.of(block.params().size());
-        }
-        Map<BindingId, Hir.Expr> under = and(inside, e);
-        return answeredBy(e).stream()
-                .map(each -> arityOfOneTakingWhatItIsGiven(each, under, ctx))
-                .filter(OptionalInt::isPresent).findFirst().orElse(OptionalInt.empty());
+        return FunctionsAnswered.lambdaIn(e,each -> valueNamed(each, ctx))
+                instanceof Hir.Block lambda
+                        ? OptionalInt.of(lambda.params().size()) : OptionalInt.empty();
     }
 
     /**
@@ -2394,7 +2395,7 @@ public final class Elaborator {
 
     /** The function type {@code ex} is declared to answer, or null where it declares none or
      *  leaves one of its positions open. */
-    private static Type.FnOf declaredFunction(Hir.Expansion ex) {
+    static Type.FnOf declaredFunction(Hir.Expansion ex) {
         return settledFunction(declaredResult(ex));
     }
 

@@ -232,7 +232,8 @@ public final class HelperTyping {
                      LoweringRole.ValueDeclaredElsewhere _ -> false;
             };
             if (typedWhereItIsRead && declaredReturn == null
-                    && Elaborator.producesFunction(body)) {
+                    && (Elaborator.producesFunction(body)
+                            || FunctionsAnswered.answersAnUntypedLambda(body))) {
                 if (valuesWithAnEntry.contains(h.name())) {
                     throw CompileException.of(Diagnostic.at(h.pos())
                             .say(new HelperMessage.TheValuesFunctionTypeIsNotWritten(h.name()))

@@ -181,11 +181,6 @@ final class LeftToReaders {
         return given(function).isWhatItTakes();
     }
 
-    /** Whether what a reader says is given to {@code function} and to nothing that it answers. */
-    boolean isGivenOnlyWhatItTakes(BindingId function) {
-        return given(function).equals(GivenByReaders.WHAT_IT_TAKES);
-    }
-
     /** The names bound in the body that are left to its readers. */
     Set<BindingId> names() {
         return Collections.unmodifiableSet(names);
