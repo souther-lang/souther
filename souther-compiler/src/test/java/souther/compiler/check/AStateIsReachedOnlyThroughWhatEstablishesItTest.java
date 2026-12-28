@@ -24,6 +24,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,6 +64,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the projection where it wanted a part.
  */
 class AStateIsReachedOnlyThroughWhatEstablishesItTest {
+
+    private static final Consumer<CompileException> NONE_IS_REFUSED = refused -> {
+        throw refused;
+    };
 
     private static final RepositoryLayout REPOSITORY = RepositoryLayout.ofWorkingDirectory();
 
@@ -200,7 +205,7 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
     @Test
     void everyWayIntoAStateIsTheOperationThatEstablishesIt() {
         assertEquals(Set.of("check(Module, ClosedImports, Stdlib)"), waysInto(Expandable.class));
-        assertEquals(Set.of("settle(Expandable, Symbols, DeclarationKinds, ClosedImports, Supplier)"),
+        assertEquals(Set.of("settle(Expandable, Symbols, DeclarationKinds, ClosedImports, Supplier, Consumer)"),
                 waysInto(InvariantSettled.class));
         assertEquals(Set.of(), waysInto(InvariantSettled.Def.class),
                 "a settled declaration is projected from the module it is one of");
@@ -653,7 +658,7 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
         InvariantSettled settled =
                 InvariantSettled.settle(Expandable.check(resolved, ClosedImports.none(InliningPolicy.FULL), DefaultStdlib.get()),
                         scope, ScopedDeclarations.kindsOf(scope), ClosedImports.none(InliningPolicy.FULL),
-                        () -> ClosedImports.none(InliningPolicy.DISCHARGE));
+                        () -> ClosedImports.none(InliningPolicy.DISCHARGE), NONE_IS_REFUSED);
         InvariantSettled.Def amount = settled.defs().stream()
                 .filter(d -> d.name().equals("Amount")).findFirst().orElseThrow();
 
@@ -895,12 +900,12 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
         InvariantSettled a = InvariantSettled.settle(
                 Expandable.check(resolvedA(), ClosedImports.none(InliningPolicy.FULL), DefaultStdlib.get()), scopeA,
                 ScopedDeclarations.kindsOf(scopeA), ClosedImports.none(InliningPolicy.FULL),
-                () -> ClosedImports.none(InliningPolicy.DISCHARGE));
+                () -> ClosedImports.none(InliningPolicy.DISCHARGE), NONE_IS_REFUSED);
         ResolvedSymbols scopeB = TypeChecker.symbols(resolvedB(), DefaultStdlib.get());
         InvariantSettled b = InvariantSettled.settle(
                 Expandable.check(resolvedB(), ClosedImports.none(InliningPolicy.FULL), DefaultStdlib.get()), scopeB,
                 ScopedDeclarations.kindsOf(scopeB), ClosedImports.none(InliningPolicy.FULL),
-                () -> ClosedImports.none(InliningPolicy.DISCHARGE));
+                () -> ClosedImports.none(InliningPolicy.DISCHARGE), NONE_IS_REFUSED);
 
         Derived.Def ofA = Derived.Def.derive(Normalized.Def.of(defNamed(a, "Amount"),
                         DeclarationNewtypes.asWritten(scopeA)),
@@ -925,11 +930,11 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
         Derived.Module a = Derived.Module.assemble(
                 InvariantSettled.settle(Expandable.check(resolvedA(), ClosedImports.none(InliningPolicy.FULL), DefaultStdlib.get()),
                         scopeA, ScopedDeclarations.kindsOf(scopeA), ClosedImports.none(InliningPolicy.FULL),
-                        () -> ClosedImports.none(InliningPolicy.DISCHARGE)),
+                        () -> ClosedImports.none(InliningPolicy.DISCHARGE), NONE_IS_REFUSED),
                 Map.of("Amount", Derived.Def.derive(Normalized.Def.of(defNamed(InvariantSettled.settle(
                         Expandable.check(resolvedA(), ClosedImports.none(InliningPolicy.FULL), DefaultStdlib.get()), scopeA,
                         ScopedDeclarations.kindsOf(scopeA), ClosedImports.none(InliningPolicy.FULL),
-                        () -> ClosedImports.none(InliningPolicy.DISCHARGE)), "Amount"),
+                        () -> ClosedImports.none(InliningPolicy.DISCHARGE), NONE_IS_REFUSED), "Amount"),
                         DeclarationNewtypes.asWritten(scopeA)),
                         scopeA, ScopedDeclarations.kindsOf(scopeA),
                         ScopedDeclarations.sumsOf(scopeA))));
@@ -1050,7 +1055,7 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
         ResolvedSymbols scope = TypeChecker.symbols(expandable.module(), DefaultStdlib.get());
         InvariantSettled settled = InvariantSettled.settle(expandable, scope,
                 ScopedDeclarations.kindsOf(scope), ClosedImports.none(InliningPolicy.FULL),
-                () -> ClosedImports.none(InliningPolicy.DISCHARGE));
+                () -> ClosedImports.none(InliningPolicy.DISCHARGE), NONE_IS_REFUSED);
 
         assertFalse(clauseOf(settled.defs().stream().map(InvariantSettled.Def::def).toList(),
                         "Amount") instanceof Hir.Apply,

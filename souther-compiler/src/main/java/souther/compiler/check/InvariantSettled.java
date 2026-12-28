@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.SequencedSet;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -60,7 +61,6 @@ public final class InvariantSettled {
     private final SequencedSet<ReachName.Declaration> standingInEnsures;
     private final SequencedSet<CopyTarget> copied;
     private final Map<TypeKey, SequencedSet<CopyTarget>> copiedBy;
-    private final List<CompileException> refused;
 
     private InvariantSettled(ClauseHelpers.SettledClauses settled) {
         this.module = settled.module();
@@ -68,13 +68,6 @@ public final class InvariantSettled {
         this.standingInEnsures = Collections.unmodifiableSequencedSet(settled.standingInEnsures());
         this.copied = settled.copied();
         this.copiedBy = Map.copyOf(settled.copiedBy());
-        this.refused = List.copyOf(settled.refused());
-    }
-
-    /** What each clause refused while it was settled is refused for. The clause is here with no
-     *  meaning, for what reads it to say nothing further of, and the others are as they are. */
-    public List<CompileException> refused() {
-        return refused;
     }
 
     /**
@@ -85,13 +78,20 @@ public final class InvariantSettled {
      * {@code keptStanding} is the same, closed with the language's own operations left standing, and
      * is asked for only where a helper of the module binds a function.
      *
+     * <p>{@code refused} is told what each clause refused while it is settled is refused for. Such a
+     * clause is here with no meaning, for what reads it to say nothing further of, and the others
+     * are as they are.
+     *
      * @throws CompileException where a clause the module spreads cannot be read
      */
     public static InvariantSettled settle(Expandable expandable, Symbols scope,
                                           DeclarationKinds kinds, ClosedImports published,
-                                          Supplier<ClosedImports> keptStanding) {
-        return new InvariantSettled(ClauseHelpers.withSettledInvariants(expandable.module(), scope,
-                kinds, published, keptStanding));
+                                          Supplier<ClosedImports> keptStanding,
+                                          Consumer<CompileException> refused) {
+        ClauseHelpers.SettledClauses settled = ClauseHelpers.withSettledInvariants(
+                expandable.module(), scope, kinds, published, keptStanding);
+        settled.refused().forEach(refused);
+        return new InvariantSettled(settled);
     }
 
     /**

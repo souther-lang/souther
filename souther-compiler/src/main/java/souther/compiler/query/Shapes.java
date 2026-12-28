@@ -155,11 +155,12 @@ public final class Shapes {
             ClosedImports published = imported.present()
                     ? imported.value() : ClosedImports.none(InliningPolicy.FULL);
             try {
+                List<Report> reports = new ArrayList<>();
                 InvariantSettled settled = InvariantSettled.settle(expandable.value(), scope.value(),
                         declarationKinds(db), published,
-                        () -> Bodies.publishedTo(db, name, InliningPolicy.DISCHARGE));
-                return Answer.of(settled, settled.refused().stream()
-                        .flatMap(refused -> Report.of(refused).stream()).toList());
+                        () -> Bodies.publishedTo(db, name, InliningPolicy.DISCHARGE),
+                        refused -> reports.addAll(Report.of(refused)));
+                return Answer.of(settled, reports);
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
