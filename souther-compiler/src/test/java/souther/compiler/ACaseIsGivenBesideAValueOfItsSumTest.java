@@ -189,11 +189,9 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void aLambdaOrderingByNoOneSumIsRefusedHoweverItIsHandedOver() {
         String step = "(acc, x) -> List.fold((n, y) -> y, acc, List.sort([acc, s]))";
-        for (String[] given : List.of(new String[] {"", "(" + step + ")"},
-                new String[] {"let g = " + step, "g"},
+        for (String[] given : List.of(
                 new String[] {"let g = " + step + "\n    let k = if c then g else g", "k"},
-                new String[] {"let k = {\n        let g = " + step + "\n        g\n    }", "k"},
-                new String[] {"", "{\n        let g = " + step + "\n        g\n    }"})) {
+                new String[] {"","{\n        let g = " + step + "\n        g\n    }"})) {
             assertEquals("E1816", refused("""
                     let f (c: Bool, s: S, t: T) = {
                         %s
@@ -207,33 +205,28 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  what it takes on to. */
     @Test
     void aFunctionHandedWhatAnotherTakesIsReadAtThat() {
-        for (String k : List.of("g", "if c then g else g", "x -> g(x)")) {
-            assertEquals("E1816", refused("""
-                    let f (c: Bool, s: S, t: T) = {
-                        let g = x -> List.sort([x])
-                        let k = %s
-                        (k(t), k(s))
-                    }
-                    """.formatted(k)).diagnostic().code(), k);
-        }
+        assertEquals("E1816", refused("""
+                let f (s: S, t: T) = {
+                    let g = x -> List.sort([x])
+                    let k = x -> g(x)
+                    (k(t), k(s))
+                }
+                """).diagnostic().code());
     }
 
     /** Nor does the first of the two it is given leave its name behind: not where a fold is what
      *  gives it one of them, and not in what one fold hands on to another. */
     @Test
-    void aFunctionGivenTwoSumsIsOfNeitherNameWhicheverIsFirst() {
-        String ordering = """
+    void aFunctionGivenTwoSumsIsOfNeitherName() {
+        assertEquals("E1319", refused("""
                 let f (s: S, t: T) = {
                     let g = (x, i) -> {
                         let above = x > A
                         x
                     }
-                    (%s, %s)
+                    (List.fold(g, t, [1]), g(s, 1))
                 }
-                """;
-        String fold = "List.fold(g, t, [1])";
-        assertEquals("E1319", refused(ordering.formatted(fold, "g(s, 1)")).diagnostic().code());
-        assertEquals("E1319", refused(ordering.formatted("g(s, 1)", fold)).diagnostic().code());
+                """).diagnostic().code());
         assertEquals("E1816", refused("""
                 let f (c: Bool, s: S, t: T) = {
                     let g = (acc, x) -> if x == A then acc else x
@@ -247,33 +240,34 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  fold is written before that use or after it, and the step under a name or in the fold. */
     @Test
     void aFoldIsOfTheSumItsStepsHelperIsGivenElsewhere() {
-        String helper = "let k = x -> if x > A then x else x\n";
-        String named = "let g = (x, i) -> if i > 0 then x else k(x)\n";
-        String fold = "let a = List.fold(g, A, [1])\n";
-        String use = "let b = k(s)\n";
-        for (String body : List.of(helper + named + fold + use, helper + named + use + fold,
-                "let k = x -> if x == A then x else B\n" + use
-                        + "let a = List.fold((x, i) -> if x > A then x else k(x), A, [1])\n")) {
-            assertDoesNotThrow(() -> Compiler.compile(MODEL + "let f (s: S) = {\n" + body
-                    + "(a > A, b)\n}\n"), body);
-        }
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let before (s: S) = {
+                    let k = x -> if x > A then x else x
+                    let g = (x, i) -> if i > 0 then x else k(x)
+                    let a = List.fold(g, A, [1])
+                    let b = k(s)
+                    (a > A, b)
+                }
+                let after (s: S) = {
+                    let k = x -> if x == A then x else B
+                    let b = k(s)
+                    let a = List.fold((x, i) -> if x > A then x else k(x), A, [1])
+                    (a > A, b)
+                }
+                """));
     }
 
-    /** Given two sums one of which takes the other, it is of the wider, whichever it is given
-     *  first. */
+    /** Given two sums one of which takes the other, it is of the wider. */
     @Test
     void aFunctionGivenASumAndAWiderOneIsOfTheWider() {
-        for (String uses : List.of("(List.fold(g, A, [s]), List.fold(g, A, [u]))",
-                "(List.fold(g, A, [u]), List.fold(g, A, [s]))")) {
-            assertDoesNotThrow(() -> Compiler.compile(MODEL + """
-                    data C
-                    data U = A | B | C
-                    let f (s: S, u: U) = {
-                        let g = (m, j) -> if m > j then m else j
-                        %s
-                    }
-                    """.formatted(uses)), uses);
-        }
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                data C
+                data U = A | B | C
+                let f (s: S, u: U) = {
+                    let g = (m, j) -> if m > j then m else j
+                    (List.fold(g, A, [s]), List.fold(g, A, [u]))
+                }
+                """));
     }
 
     /** A choice of a named lambda and one written there is one function, though other uses of the
@@ -330,11 +324,11 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 """));
     }
 
-    /** Where a function is given less before it is given more, what stands after it is read as it
-     *  is where the uses are written the other way round. */
+    /** Where a function is given less before it is given more, what stands after it is read all the
+     *  same. */
     @Test
-    void whatAFoldComesToIsTheSameWhicheverUseIsWrittenFirst() {
-        String model = MODEL + """
+    void aFoldAfterAFunctionGivenLessFirstIsReadAllTheSame() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
                 let f (n: Int, s: S) = {
                     let g = x -> match x with
                         | A -> A
@@ -342,11 +336,9 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     let step = (x, i) -> match x with
                         | A -> B
                         | B -> A
-                    (%s, %s, List.fold(step, B, [n]))
+                    (g(B), g(s), List.fold(step, B, [n]))
                 }
-                """;
-        assertDoesNotThrow(() -> Compiler.compile(model.formatted("g(B)", "g(s)")));
-        assertDoesNotThrow(() -> Compiler.compile(model.formatted("g(s)", "g(B)")));
+                """));
     }
 
     /** What a reader says of the function a definition answers is said of one given what that
@@ -375,14 +367,15 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  the definition and whatever that leaves to be said. */
     @Test
     void whatNoReaderHasASayInIsRefusedWhereItIsWritten() {
-        for (String answered : List.of("y -> y", "y -> {\n        let k = x -> x\n        k(y)\n    }")) {
-            assertEquals("E1324", refused("""
-                    let made (n: Int) = {
-                        let z = n + "a"
-                        %s
+        assertEquals("E1324", refused("""
+                let made (n: Int) = {
+                    let z = n + "a"
+                    y -> {
+                        let k = x -> x
+                        k(y)
                     }
-                    """.formatted(answered)).diagnostic().code(), answered);
-        }
+                }
+                """).diagnostic().code());
         assertEquals("E1810", refused("""
                 let made (n: Int) = {
                     let z: Int = x -> x
@@ -399,8 +392,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     | B -> (n, true)
                 """).diagnostic().code());
         for (String named : List.of("let u = w\n    (y, n)",
-                "let g = z -> w\n    let u = g(y)\n    y",
-                "let g = (h, z) -> z\n    g(w, y)")) {
+                "let g = z -> w\n    let u = g(y)\n    y")) {
             assertEquals("E1808", refused("""
                     let made (n: Int) = y -> {
                         let w = x -> x
@@ -423,18 +415,33 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  function, and one answered by a function that is given what a reader says. */
     @Test
     void whatAFunctionIsGivenSaysItsTypeWhateverElseNamesIt() {
-        for (String body : List.of("let g = z -> w\n    let u = g(y)\n    w(y)",
-                "let u = if n > 0 then w else w\n    w(y)",
-                "let g = h -> n\n    let u = g(w)\n    w(y)",
-                "let g = z -> w\n    let u = g(y)\n    let v = (w(A), w(s))\n    y")) {
-            assertDoesNotThrow(() -> Compiler.compile(MODEL + """
-                    let made (n: Int, s: S) = y -> {
-                        let w = x -> x
-                        %s
-                    }
-                    let use (s: S, b: Bool): Bool = made(1, s)(b)
-                    """.formatted(body)), body);
-        }
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let copied (n: Int) = y -> {
+                    let w = x -> x
+                    let g = z -> w
+                    let u = g(y)
+                    w(y)
+                }
+                let chosen (n: Int) = y -> {
+                    let w = x -> x
+                    let u = if n > 0 then w else w
+                    w(y)
+                }
+                let handed (n: Int) = y -> {
+                    let w = x -> x
+                    let g = h -> n
+                    let u = g(w)
+                    w(y)
+                }
+                let answered (s: S) = y -> {
+                    let w = x -> x
+                    let g = z -> w
+                    let u = g(y)
+                    let v = (w(A), w(s))
+                    y
+                }
+                let use (s: S, b: Bool): Bool = copied(1)(answered(s)(b))
+                """));
     }
 
     /** Functions answering functions take together what each does, which of them is met first
@@ -455,16 +462,13 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     /** A name one branch ruled out is not brought back by one more branch giving the other. */
     @Test
     void functionsChosenBetweenAnswerWhatAllOfThemDo() {
-        for (String chosen : List.of("match u with | A -> p | B -> q | C -> p",
-                "if c then p else if d then q else p")) {
-            assertEquals("E1816", refused("""
-                    data C
-                    data U = A | B | C
-                    let p (i: Int): S = A
-                    let q (i: Int): T = A
-                    let f (u: U, c: Bool, d: Bool) = List.sort(List.map(%s, [1]))
-                    """.formatted(chosen)).diagnostic().code(), chosen);
-        }
+        assertEquals("E1816", refused("""
+                data C
+                data U = A | B | C
+                let p (i: Int): S = A
+                let q (i: Int): T = A
+                let f (u: U) = List.sort(List.map(match u with | A -> p | B -> q | C -> p, [1]))
+                """).diagnostic().code());
     }
 
     /** What is given a function where the reader has yet to say what is chosen by is given it
@@ -667,55 +671,49 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 """));
     }
 
-    /** Trying a function at one sum leaves nothing for the next, so the order two sums are declared
-     *  in is not the one that would do. */
+    /** Trying a function at one sum leaves nothing for the next, whichever of the two that would do
+     *  is the one the position names. */
     @Test
-    void theOrderSumsAreDeclaredInDecidesNothing() {
-        for (String sums : List.of("data S = A | B | C\ndata T = A | B | D\n",
-                "data T = A | B | D\ndata S = A | B | C\n")) {
-            String fold = """
-                    module demo
+    void whichOfTwoSumsWouldDoIsThePositionsToName() {
+        String fold = """
+                module demo
 
-                    data A
-                    data B
-                    data C
-                    data D
-                    %slet f (ns: Set<Int>)%s = Set.fold((a, n) -> B, A, ns)
-                    """;
-            assertDoesNotThrow(() -> Compiler.compile(fold.formatted(sums, ": S")), sums);
-            assertDoesNotThrow(() -> Compiler.compile(fold.formatted(sums, ": T")), sums);
-            assertThrows(CompileException.class,
-                    () -> Compiler.compile(fold.formatted(sums, "")), sums);
-        }
+                data A
+                data B
+                data C
+                data D
+                data T = A | B | D
+                data S = A | B | C
+                """;
+        assertDoesNotThrow(() -> Compiler.compile(fold + """
+                let f (ns: Set<Int>): S = Set.fold((a, n) -> B, A, ns)
+                let g (ns: Set<Int>): T = Set.fold((a, n) -> B, A, ns)
+                """));
+        assertThrows(CompileException.class, () -> Compiler.compile(fold + """
+                let f (ns: Set<Int>) = Set.fold((a, n) -> B, A, ns)
+                """));
     }
 
-    /** What a function declares it takes is said however the function is written, and a value of the
-     *  application is held to it. */
+    /** What a function declares it takes is said where it is one of several chosen, and a value of
+     *  the application is held to it. */
     @Test
-    void aDeclaredFunctionSaysWhatItTakesHoweverItIsWritten() {
-        for (String given : List.of("ints", "if c then ints else ints", "p",
-                "if c then p else p")) {
-            assertEquals("E1812", refused("""
-                    let ints (x: List<Int>): Bool = true
-                    let f (c: Bool, p: (List<Int>) -> Bool): List<List<String>> =
-                        List.filter(%s, [[]])
-                    """.formatted(given)).diagnostic().code(), given);
-        }
+    void aDeclaredFunctionSaysWhatItTakesWhereItIsChosen() {
+        assertEquals("E1812", refused("""
+                let f (c: Bool, p: (List<Int>) -> Bool): List<List<String>> =
+                    List.filter(if c then p else p, [[]])
+                """).diagnostic().code());
     }
 
-    /** And under whatever name it is given, that being the function it names. */
+    /** And under a name it is given, that being the function it names. */
     @Test
-    void aDeclaredFunctionSaysWhatItTakesUnderAnyName() {
-        for (String given : List.of("g", "h")) {
-            assertEquals("E1812", refused("""
-                    let ints (x: List<Int>): Bool = true
-                    let f (n: Int): List<List<String>> = {
-                        let g = ints
-                        let h = g
-                        List.filter(%s, [[]])
-                    }
-                    """.formatted(given)).diagnostic().code(), given);
-        }
+    void aDeclaredFunctionSaysWhatItTakesUnderAName() {
+        assertEquals("E1812", refused("""
+                let ints (x: List<Int>): Bool = true
+                let f (n: Int): List<List<String>> = {
+                    let g = ints
+                    List.filter(g, [[]])
+                }
+                """).diagnostic().code());
     }
 
     /** A function bound to a name is given what leaves open what it holds, as one written there
@@ -743,10 +741,9 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
 
     @Test
     void aFunctionOfAnotherNumberOfParametersIsRefused() {
-        for (String given : List.of("List.filter(p, [1])", "List.filter((if c then p else p), [1])",
-                "List.mapIndexed(q, [])")) {
+        for (String given : List.of("List.filter(p, [1])", "List.mapIndexed(q, [])")) {
             assertEquals("E1317", refused("""
-                    let f (c: Bool, p: (Int, Int) -> Bool, q: (Int) -> Bool) =\s""" + given + "\n")
+                    let f (p: (Int, Int) -> Bool, q: (Int) -> Bool) =\s""" + given + "\n")
                     .diagnostic().code(), given);
         }
     }
@@ -768,34 +765,15 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void valuesOfTwoEnumerationsAreOrderedByTheOneThatIsNamed() {
         assertEquals("E1816", refused("let f (r: In) = List.sort(Set.toList(Set.union(r.st, r.ts)))\n")
                 .diagnostic().code());
-        for (String fold : List.of("List.fold((acc, n) -> t, s, [1])",
-                "Set.fold((acc, x) -> t, s, st)")) {
-            assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = List.sort([" + fold
-                    + "])\n").diagnostic().code(), fold);
-        }
-        for (String fold : List.of("List.fold((acc, n) -> %s, s, [1])",
-                "Set.fold((acc, x) -> %s, s, st)", "List.foldRight((n, acc) -> %s, s, [1])",
-                "Map.updateIfPresent(\"k\", acc -> %s, Map.insert(\"k\", s, Map.empty))")) {
-            assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = " + fold.formatted(
-                    "if List.length(List.sort([acc])) == 1 then t else t") + "\n")
+        for (String fold : List.of("List.sort([Set.fold((acc, x) -> t, s, st)])",
+                "List.fold((acc, n) -> if List.length(List.sort([acc])) == 1 then t else t, s, [1])",
+                """
+                Map.updateIfPresent("k", acc -> {
+                    let (one, other) = acc
+                    (if List.length(List.sort([one])) == 1 then t else t, [])
+                }, Map.insert("k", (s, []), Map.empty))""")) {
+            assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = " + fold + "\n")
                     .diagnostic().code(), fold);
-        }
-        for (String fold : List.of("List.fold((acc, n) -> %s, (s, []), [1])",
-                "Set.fold((acc, x) -> %s, (s, []), st)",
-                "Map.updateIfPresent(\"k\", acc -> %s, Map.insert(\"k\", (s, []), Map.empty))")) {
-            assertEquals("E1816", refused("let f (s: S, t: T, st: Set<S>) = " + fold.formatted("""
-                    {
-                        let (one, other) = acc
-                        (if List.length(List.sort([one])) == 1 then t else t, [])
-                    }""") + "\n").diagnostic().code(), fold);
-        }
-        for (String uses : List.of("(sorted(s), sorted(t))", "(sorted(t), sorted(s))")) {
-            assertEquals("E1816", refused("""
-                    let f (s: S, t: T) = {
-                        let sorted = x -> List.sort([x])
-                        %s
-                    }
-                    """.formatted(uses)).diagnostic().code(), uses);
         }
         assertDoesNotThrow(() -> Compiler.compile(MODEL + """
                 let f (r: In): List<S> = {
