@@ -1143,8 +1143,7 @@ public final class Elaborator {
                 env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
         boolean said = !takes.contains(Type.NEVER);
         if (said && !goingOn(ctx)) {
-            return functionValue(li.value(), takes, functions.answerStated(li.binder().id()), env,
-                    ctx);
+            return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
         }
         Type answers = Type.NEVER;
         if (said || functions.readsWhatIsLeftToReaders()) {

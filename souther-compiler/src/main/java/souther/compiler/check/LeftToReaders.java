@@ -345,7 +345,7 @@ final class LeftToReaders {
     }
 
     /** Whether what is expected of {@code two} is expected of each of its operands. */
-    private static boolean isOfItsOperands(Hir.Binary two) {
+    static boolean isOfItsOperands(Hir.Binary two) {
         return two.op() == BinOp.CONCAT;
     }
 

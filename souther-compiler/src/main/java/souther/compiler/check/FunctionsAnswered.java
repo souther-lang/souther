@@ -13,14 +13,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /**
- * Binds the function that a function a binding holds answers.
+ * Binds the function that a function a binding holds answers, and each one held in what it answers.
  *
  * <p>What a lambda answered by another takes is said by the uses of what applying that one answers,
  * as what a bound one takes is by the uses of its name. With a binding of its own it is read as any
  * other bound function is ({@link OneTypeForABinding}): {@code let g = x -> y -> x + y} is read as
- * {@code let g = x -> { let g' = y -> x + y  g' }}, and {@code g(1)} names {@code g'}.
+ * {@code let g = x -> { let g' = y -> x + y  g' }}, and {@code g(1)} names {@code g'}. So is
+ * {@code let g = x -> [y -> x + y]} as {@code let g = x -> [{ let g' = y -> x + y  g' }]}: a type
+ * written for the list has {@code g'} handed over there. A lambda is of the type it would be of
+ * under a name its author gave it, there being one way that is found.
  *
  * <p>Every reading that has the uses of a body say what its functions take is of the body so
  * written: the one that finds the types to write on a definition, and the one that types what is
@@ -145,19 +149,62 @@ final class FunctionsAnswered {
      *  it is answers bound. */
     private Hir.Expr answering(Hir.Expr value, Hir.LetIn holds, Hir.Binders binders) {
         if (!(value instanceof Hir.Block block)) {
-            List<Hir.Expr> answered = Elaborator.answeredBy(value);
-            return answered.isEmpty() ? value : Hir.mapChildren(value,
-                    child -> answered.stream().anyMatch(each -> each == child)
-                            ? answering(child, holds, binders) : child, name -> name);
+            return inThose(value, Elaborator.answeredBy(value),
+                    each -> answering(each, holds, binders));
         }
-        if (!answersAFunction(block.body()) || comesToAName(block.body())) {
-            return value;
+        Hir.Expr body = held(block.body(), holds, binders);
+        return body == block.body() ? block : new Hir.Block(block.params(), body, block.rule(),
+                block.expandedFrom(), block.named(), block.pos(), block.region());
+    }
+
+    /** {@code e}, what the function {@code holds} binds answers or a part that is held in that, with
+     *  each function it is or holds bound. One held in it is a function of the binding as the one
+     *  answered is: what is said of either is weighed with all else that is. */
+    private Hir.Expr held(Hir.Expr e, Hir.LetIn holds, Hir.Binders binders) {
+        if (!answersAFunction(e)) {
+            return inThose(inThose(e, holdsAsItsOwn(e), each -> held(each, holds, binders)),
+                    givenIn(e), each -> answersAFunction(each) ? answering(each, holds, binders)
+                            : held(each, holds, binders));
+        }
+        if (comesToAName(e)) {
+            return e;
         }
         Hir.Binder answers = binders.binder(holds.name(), holds.pos());
-        return new Hir.Block(block.params(), new Hir.LetIn(answers,
-                answering(block.body(), holds, binders), null,
-                Hir.Var.local(answers, block.body().pos()), holds.pos(), block.body().region()), block.rule(), block.expandedFrom(),
-                block.named(), block.pos(), block.region());
+        return new Hir.LetIn(answers, answering(e, holds, binders), null,
+                Hir.Var.local(answers, e.pos()), holds.pos(), e.region());
+    }
+
+    /** The parts of {@code e} that a function standing there is held in what {@code e} comes to. */
+    private static List<Hir.Expr> holdsAsItsOwn(Hir.Expr e) {
+        return switch (e) {
+            case Hir.ListLit list -> list.elements();
+            case Hir.Tuple tuple -> tuple.elements();
+            case Hir.ListComp comp -> List.of(comp.element());
+            case Hir.Binary two when LeftToReaders.isOfItsOperands(two) ->
+                    List.of(two.left(), two.right());
+            case Hir.Apply call when call.function() instanceof Hir.Var.Denoting name
+                    && ValueName.Builtin.SOME.equals(name.denotes()) -> call.args();
+            default -> Elaborator.answeredBy(e);
+        };
+    }
+
+    /** What {@code e}, where it is an application, gives what it applies. What is held in any of it,
+     *  or answered by a function that is, may be held in what that answers. A function given is one
+     *  of the type it is taken at, and has no uses of its own to say another. */
+    private static List<Hir.Expr> givenIn(Hir.Expr e) {
+        return switch (e) {
+            case Hir.Apply call when holdsAsItsOwn(call).isEmpty() -> call.args();
+            case Hir.Expansion ex -> ex.bound().stream().map(Hir.Bound::value).toList();
+            default -> List.of();
+        };
+    }
+
+    /** {@code e} with {@code written} in place of each of {@code parts}, which are children of it. */
+    private static Hir.Expr inThose(Hir.Expr e, List<Hir.Expr> parts,
+                                    UnaryOperator<Hir.Expr> written) {
+        return parts.isEmpty() ? e : Hir.mapChildren(e,
+                child -> parts.stream().anyMatch(each -> each == child) ? written.apply(child)
+                        : child, name -> name);
     }
 
     /** Whether {@code e} comes to a name under its bindings, which is bound as it is. */

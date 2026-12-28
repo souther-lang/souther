@@ -866,16 +866,23 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                         .map(each -> ((Number) out.get(each)).longValue()).toList());
     }
 
-    /** A type written for what a function answers is said of a function held in that, by the one
-     *  that every other type written of it may be used as. */
+    /** What a function held in an answer takes is said by every type written for that, each of its
+     *  parameters by itself: neither a name for it nor which type is written first has a say. */
     @Test
-    void aTypeWrittenForWhatIsAnsweredSaysWhatAFunctionInItTakes() {
-        for (String body : List.of("[x -> y]", "{\n let w = x -> y\n [w]\n}")) {
-            String f = "let f (n: Int) = {\n let g = y -> " + body
-                    + "\n let r: List<(A) -> Bool> = g(true)\n let q: %s = g\n true\n}\n";
-            assertDoesNotThrow(() -> Compiler.compile(MODEL
-                    + f.formatted("(Bool) -> List<(S) -> Bool>")), body);
-            refused(f.formatted("(Bool) -> List<(Int) -> Bool>"));
+    void aFunctionHeldInAnAnswerIsOfOneTypeNamedOrNotInEitherOrder() {
+        String f = "let f (n: Int) = {\n let g = y -> %s\n let a: List<%s -> Bool> = g(true)\n"
+                + " let b: List<%s -> Bool> = %s\n true\n}\n";
+        for (String held : List.of("[%s]", "{\n let w = %s\n [w]\n}", "List.map(q -> %s, [1])")) {
+            for (String b : List.of("g(true)", "{\n let r: (Bool) -> List<%s -> Bool> = g\n r(true)\n}")) {
+                String two = held.formatted("(x, z) -> y");
+                assertDoesNotThrow(() -> Compiler.compile(MODEL + f.formatted(two, "(S, A)",
+                        "(A, S)", b.formatted("(A, S)"))), two);
+                String ordered = held.formatted("x -> x > A");
+                assertEquals("E1319", refused(f.formatted(ordered, "(S)", "(T)",
+                        b.formatted("(T)"))).diagnostic().code(), ordered);
+                assertEquals("E1319", refused(f.formatted(ordered, "(T)", "(S)",
+                        b.formatted("(S)"))).diagnostic().code(), ordered);
+            }
         }
     }
 
