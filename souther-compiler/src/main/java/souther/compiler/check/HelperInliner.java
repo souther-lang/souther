@@ -2291,10 +2291,7 @@ public final class HelperInliner {
                             String.valueOf(helper.params().size())))
                     .build());
         }
-        return new AnotherNumberOfArguments(Diagnostic.at(call.appliedAt())
-                .say(new HelperMessage.CalledWithAnotherNumberOfArguments(call.written(),
-                        String.valueOf(helper.params().size()), String.valueOf(given)))
-                .build());
+        return AnotherNumberOfArguments.ofACall(call, helper.params().size(), given);
     }
 
     /** The first name in {@code e} that denotes nothing, or null where every one of them denotes

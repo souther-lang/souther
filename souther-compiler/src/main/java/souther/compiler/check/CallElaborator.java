@@ -1018,7 +1018,7 @@ public final class CallElaborator {
         // operation it stands for.
         if (env.of(callee.denotes(), callee.reaches()) instanceof Type.FnOf fn) {
             if (callee.denotes() instanceof ValueName.Local && ctx.functions() != null
-                    && ctx.functions().givenTo(callee, () -> IntStream.range(0, args.size())
+                    && ctx.functions().givenTo(call, () -> IntStream.range(0, args.size())
                             .mapToObj(i -> ca.type(i, i >= fn.params().size() ? null
                                     : Elaborator.saidByUses(args.get(i), fn.params().get(i), env,
                                             ctx)))

@@ -2335,11 +2335,8 @@ public final class Elaborator {
         return switch (value) {
             case Hir.Block b -> {
                 if (b.params().size() != paramTypes.size()) {
-                    throw new AnotherNumberOfArguments(Diagnostic.at(b.pos())
-                            .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
-                                    String.valueOf(b.params().size()),
-                                    String.valueOf(paramTypes.size())))
-                            .build());
+                    throw AnotherNumberOfArguments.ofALambda(b.pos(), b.params().size(),
+                            paramTypes.size());
                 }
                 Scope inner = env;
                 for (int i = 0; i < paramTypes.size(); i++) {

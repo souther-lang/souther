@@ -6,6 +6,7 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.types.BindingId;
+import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
@@ -729,18 +730,23 @@ final class OneTypeForABinding {
     }
 
     /**
-     * Says a function standing as a value is given what {@code gives} answers where {@code read}
-     * reads it.
+     * Says a function standing as a value is given what {@code gives} answers where {@code call}
+     * applies it.
      *
      * <p>Answers what the function answers there: read at what it takes for all that is known, or
      * at what it is given where that does not take it. Null where
-     * that is what it was read taking and so what it stands as, or {@code read} is no such
+     * that is what it was read taking and so what it stands as, or what is applied is no such
      * function. Refused where that is another number of arguments than the function is written
-     * with.
+     * with, as a copy of it standing there is.
      */
-    Type givenTo(Hir.Expr read, Supplier<List<Type>> gives) {
-        Standing function = namedBy(read);
-        return function == null ? null : givenTo(function, read.pos(), read.pos(), gives);
+    Type givenTo(Hir.Apply call, Supplier<List<Type>> gives) {
+        Standing function = namedBy(call.function());
+        SourcePos at = call.function().pos();
+        return function == null ? null : givenTo(function, at, gives,
+                (takes, given) -> FunctionsAnswered.binds(function.li().binder().id())
+                        || HelperInliner.isComposed(call.written())
+                        ? AnotherNumberOfArguments.ofALambda(at, takes, given)
+                        : AnotherNumberOfArguments.ofACall(call, takes, given));
     }
 
     /** The same, where {@code read} is handed over to where a function of type {@code wanted} is
@@ -756,7 +762,9 @@ final class OneTypeForABinding {
         }
         boolean says = Elaborator.saysWhatIsGiven(wanted.params());
         Type answers = says
-                ? givenTo(function, at, whereWritten(wanted, at), wanted::params) : null;
+                ? givenTo(function, whereWritten(wanted, at), wanted::params,
+                        (takes, given) -> AnotherNumberOfArguments.ofALambda(at, takes, given))
+                : null;
         if (!(wanted.result() instanceof Type.FnOf inner)) {
             states(function, wanted.params(), wanted.result(), at);
             return answers;
@@ -817,10 +825,11 @@ final class OneTypeForABinding {
         given(binder.id(), gives);
     }
 
-    /** The same of {@code function}, read {@code at} there and given what is {@code written} at
-     *  that place. */
-    private Type givenTo(Standing function, SourcePos at, SourcePos written,
-                         Supplier<List<Type>> gives) {
+    /** The same of {@code function}, given what is {@code written} at that place.
+     *  {@code anotherNumber} is what it is refused for, of how many it takes and how many it is
+     *  given. */
+    private Type givenTo(Standing function, SourcePos written, Supplier<List<Type>> gives,
+                         BiFunction<Integer, Integer, CompileException> anotherNumber) {
         asks(function.li().binder().id());
         List<Type> given = gives.get().stream().map(this::byWhatTakesItAll).toList();
         Hir.Binder binder = function.li().binder();
@@ -828,11 +837,7 @@ final class OneTypeForABinding {
         use(new Object(), new Use(binder.id(), binder.name(),
                 fits ? given : function.takes(), false, written));
         if (!fits) {
-            throw new AnotherNumberOfArguments(Diagnostic.at(at)
-                    .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
-                            String.valueOf(function.takes().size()),
-                            String.valueOf(given.size())))
-                    .build());
+            throw anotherNumber.apply(function.takes().size(), given.size());
         }
         List<Type> takes = given(binder.id(), given);
         if (beside != Beside.THE_REST) {
@@ -952,6 +957,12 @@ final class OneTypeForABinding {
     /** Whether the body is refused for a function it binds having no one type over its uses. */
     boolean refusedOne() {
         return refusedFor != null;
+    }
+
+    /** What the binding of that function belongs to, or null where the body is not refused for
+     *  one. */
+    BindingOwner refusedIn() {
+        return refusedFor == null ? null : refusedFor.owner();
     }
 
     /**

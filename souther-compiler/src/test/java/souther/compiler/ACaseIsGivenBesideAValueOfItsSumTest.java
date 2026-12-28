@@ -933,6 +933,26 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         }
     }
 
+    /** A reader copying a body that gives a function two types gives that copy two as well, and what
+     *  is refused is the body the function is bound in. */
+    @Test
+    void aFunctionOfTwoTypesIsRefusedInTheDefinitionBindingIt() {
+        CompileException refused = assertThrows(CompileException.class, () -> Compiler.compile("""
+                module demo
+                let last (s: Bool) = use(s)
+                let use (s: Bool) = made(1)(s)
+                let made (n: Int) = y -> {
+                  let w = x -> x
+                  let u = x -> w(true)
+                  w(n) == u(y)
+                }
+                """));
+
+        assertEquals(List.of(
+                        new HelperMessage.TheFunctionIsAppliedAtTwoTypes("w", "Bool", "Int")),
+                refused.diagnostics().stream().map(Diagnostic::said).toList());
+    }
+
     /** A clause giving a function two types is refused by itself, and the rest of the module is
      *  checked. */
     @Test

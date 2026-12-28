@@ -1749,12 +1749,45 @@ public final class Bodies {
 
         @Override
         public Answer<FunctionTypes.Written> compute(Db db) {
+            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(name));
+            return settled.present() ? Answer.of(settled.value().written()) : Answer.absent();
+        }
+    }
+
+    /** What settling the functions of a module came to, and what each definition it refuses is
+     *  refused for, as it is reported. */
+    record SettledFunctions(FunctionTypes.Written written, Map<String, List<Report>> why) {
+        SettledFunctions {
+            why = Collections.unmodifiableMap(new LinkedHashMap<>(why));
+        }
+    }
+
+    /**
+     * The one settling of the functions of a module, whoever asks for a part of it.
+     *
+     * <p>Read through {@link WrittenTypes} and {@link WhyRefusedAsWritten} and by nothing else.
+     * What an author is told changes where the definitions are still read as the same, and a body
+     * asking this would be checked again for it.
+     */
+    record FunctionsSettled(String name) implements Key<SettledFunctions> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<SettledFunctions> compute(Db db) {
             // The assembly and not the state built on it. What this settles is helper parameter
             // types across a tree, which says nothing about whether every declaration came out —
             // and a module where one did not is still read for what its other definitions say.
             try {
                 FunctionTypes.Settling settling = settling(db, name);
-                return settling == null ? Answer.absent() : Answer.of(settling.written());
+                if (settling == null) {
+                    return Answer.absent();
+                }
+                Map<String, List<Report>> why = new LinkedHashMap<>();
+                settling.why().forEach((fn, refused) -> why.put(fn, Report.of(refused)));
+                return Answer.of(new SettledFunctions(settling.written(), why));
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
@@ -1797,16 +1830,14 @@ public final class Bodies {
      * What the body of {@code fn} is refused for as it is written: an answer to nothing but what it
      * reports.
      *
-     * <p>Asked only of one that is refused, and only once that is what is to be said of it. So the
-     * module is settled again for it: what {@link WrittenTypes} answers with is read by every body,
-     * and holds what they are read as and not what an author is told.
+     * <p>Asked only of one that is refused, and only once that is what is to be said of it.
      */
     record WhyRefusedAsWritten(String module, String fn) implements Key<Boolean> {
 
         @Override
         public Answer<Boolean> compute(Db db) {
-            FunctionTypes.Settling settling = settling(db, module);
-            CompileException why = settling == null ? null : settling.why().get(fn);
+            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(module));
+            List<Report> why = settled.present() ? settled.value().why().get(fn) : null;
             return why == null ? Answer.of(Boolean.TRUE) : Answer.absent(why);
         }
 

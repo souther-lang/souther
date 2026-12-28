@@ -151,8 +151,13 @@ public final class FunctionTypes {
     private FunctionTypes over(Hir.Module written, ClosedImports imports) {
         return new FunctionTypes(HelperTable.of(written, imports, InliningPolicy.DISCHARGE,
                 symbols.library()), symbols, declarations, reqSigs, calleeSigs,
-                refused.keySet().stream().map(name -> new ValueName.Helper(written.name(), name))
-                        .collect(Collectors.toUnmodifiableSet()));
+                refusedOf(written));
+    }
+
+    /** The definitions of {@code module} this refused. */
+    private Set<ValueName> refusedOf(Hir.Module module) {
+        return refused.keySet().stream().map(name -> new ValueName.Helper(module.name(), name))
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private void refuse(String definition, Refused as, CompileException why) {
@@ -350,17 +355,32 @@ public final class FunctionTypes {
 
     private Hir.Module written(Hir.Module module, Set<String> binding,
                                Map<String, Hir.SpecBehavior> behaviors) {
-        return module.withFns(module.fns().stream().map(fn -> binding.contains(fn.name())
-                ? written(fn, behaviors.get(fn.name())) : fn).toList());
+        Map<String, Read> reads = new HashMap<>();
+        for (Hir.FnDef fn : module.fns()) {
+            if (binding.contains(fn.name())
+                    && read(fn, behaviors.get(fn.name())) instanceof Read read) {
+                reads.put(fn.name(), read);
+            }
+        }
+        // Each was read over the others as they are written, so a function of two types was met in
+        // the definition binding it and again in every copy of that.
+        // One refused for a copy is as it was written: that copy has no meaning in it either.
+        Set<ValueName> refusedHere = refusedOf(module);
+        for (String name : List.copyOf(refused.keySet())) {
+            if (refused.get(name) == Refused.OF_TWO_TYPES
+                    && isInACopyOf(refusedHere, reads.get(name).functions().refusedIn())) {
+                refused.remove(name);
+                why.remove(name);
+                reads.remove(name);
+            }
+        }
+        return module.withFns(module.fns().stream().map(fn -> reads.get(fn.name())
+                instanceof Read read ? written(fn, read) : fn).toList());
     }
 
     /** {@code fn} with the types its own body settles written in it, or {@link #ofNoMeaning} where a
      *  function in it is of two. */
-    private Hir.FnDef written(Hir.FnDef fn, Hir.SpecBehavior spec) {
-        Read read = read(fn, spec);
-        if (read == null) {
-            return fn;
-        }
+    private Hir.FnDef written(Hir.FnDef fn, Read read) {
         if (refused.get(fn.name()) == Refused.OF_TWO_TYPES) {
             return fn.withBody(new Hir.FnBody.Written(ofNoMeaning(fn.writtenBody())));
         }
@@ -501,7 +521,7 @@ public final class FunctionTypes {
      *  One bound in a definition that is refused is said there. */
     private Optional<CompileException> leftOpen(OneTypeForABinding functions) {
         return functions.givenMoreThanOne(Set.of()).stream()
-                .filter(li -> !isOfOneRefused(li.binder().id().owner()))
+                .filter(li -> !isInACopyOf(refusedAlready, li.binder().id().owner()))
                 .findFirst().map(FunctionTypes::leftOpen);
     }
 
@@ -509,12 +529,15 @@ public final class FunctionTypes {
         return Elaborator.ofNoKnownType(li, li.binder().pos());
     }
 
-    /** Whether what {@code owner} owns was bound in a copy of a definition that is refused. */
-    private boolean isOfOneRefused(BindingOwner owner) {
+    /** Whether what {@code owner} owns was bound in a copy of one of {@code definitions}, or in one
+     *  standing inside such a copy. */
+    private static boolean isInACopyOf(Set<ValueName> definitions, BindingOwner owner) {
         return switch (owner) {
-            case BindingOwner.Expansion copy -> refusedAlready.contains(copy.expanded());
-            case BindingOwner.Build built -> refusedAlready.contains(built.value());
-            case BindingOwner.Synthesized made -> isOfOneRefused(made.within());
+            case BindingOwner.Expansion copy -> definitions.contains(copy.expanded())
+                    || isInACopyOf(definitions, copy.within());
+            case BindingOwner.Build built -> definitions.contains(built.value())
+                    || isInACopyOf(definitions, built.within());
+            case BindingOwner.Synthesized made -> isInACopyOf(definitions, made.within());
             case BindingOwner.OfValue _, BindingOwner.OfSignature _, BindingOwner.OfFields _,
                  BindingOwner.OfData _ -> false;
         };
