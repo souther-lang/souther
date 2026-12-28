@@ -656,13 +656,18 @@ final class Substitution {
             }
 
             @Override
-            public int readOnlyAtMore() {
-                return functions == null ? 0 : functions.onlyAtMore();
+            public boolean readsWithTheRest() {
+                return functions != null && functions.readsWithTheRest();
             }
 
             @Override
-            public int wentPast() {
-                return functions == null ? 0 : functions.wentPast();
+            public Type alone(Supplier<Type> reading) {
+                Runnable unread = mark();
+                try {
+                    return functions == null ? reading.get() : functions.alone(reading);
+                } finally {
+                    unread.run();
+                }
             }
 
             @Override

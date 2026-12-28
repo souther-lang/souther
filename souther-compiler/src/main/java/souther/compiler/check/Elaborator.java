@@ -41,7 +41,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -103,13 +105,39 @@ public final class Elaborator {
     static Core elaborateOver(OneTypeForABinding functions, Hir.Expr body, Scope env,
                               CheckContext ctx, Type expected) {
         CheckContext settling = ctx.settling(functions);
+        return elaborateOver(functions, () -> elaborate(body, env, settling, expected));
+    }
+
+    /**
+     * Reads {@code body}, some of which is said where its definition is read, for what it settles
+     * itself. Where it answers a function, what that takes is read as nothing known. Read to its
+     * end whatever is refused in it, {@code functions} then holding each part that is
+     * ({@link OneTypeForABinding#refusedWhateverIsSaid}).
+     */
+    static void elaborateForItsReaders(OneTypeForABinding functions, Hir.Expr body, Scope env,
+                                       CheckContext ctx) {
+        CheckContext settling = ctx.settling(functions);
+        OptionalInt arity = functionArity(body);
+        Supplier<Core> reading = arity.isEmpty() ? () -> elaborate(body, env, settling, null)
+                : () -> elaborateFunctionValueOfUnknownAnswer(body,
+                        Collections.nCopies(arity.getAsInt(), Type.NEVER), env, settling);
+        try {
+            elaborateOver(functions, reading);
+        } catch (CompileException | Unanswerable _) {
+            if (!functions.goingOn()) {
+                readGoingOn(functions, reading);
+            }
+        }
+    }
+
+    private static Core elaborateOver(OneTypeForABinding functions, Supplier<Core> reading) {
         while (true) {
             functions.read(false);
             Core typed;
             try {
-                typed = elaborate(body, env, settling, expected);
+                typed = reading.get();
             } catch (CompileException refused) {
-                if (!functions.anyLambda() || !learnsGoingOn(body, env, settling, expected)) {
+                if (!functions.anyLambda() || !learnsGoingOn(functions, reading)) {
                     throw refused;
                 }
                 continue;
@@ -142,16 +170,20 @@ public final class Elaborator {
                         .build());
     }
 
-    /** Whether the reading {@code body} was refused in, or reading it on past that, learned more of
-     *  what a function takes. */
-    private static boolean learnsGoingOn(Hir.Expr body, Scope env, CheckContext ctx, Type expected) {
-        ctx.functions().read(true);
+    /** Whether the reading a body was refused in, or reading it on past that, learned more of what a
+     *  function takes. */
+    private static boolean learnsGoingOn(OneTypeForABinding functions, Supplier<Core> reading) {
+        readGoingOn(functions, reading);
+        return functions.toReadAgain();
+    }
+
+    private static void readGoingOn(OneTypeForABinding functions, Supplier<Core> reading) {
+        functions.read(true);
         try {
-            elaborate(body, env, ctx, expected);
+            reading.get();
         } catch (CompileException | Unanswerable _) {
             // what was found before that stands
         }
-        return ctx.functions().toReadAgain();
     }
 
     /**
@@ -170,15 +202,77 @@ public final class Elaborator {
         if (ctx.functions() == null) {
             return elaborateWhole(e, env, ctx, expected);
         }
+        int before = ctx.functions().begins(e);
         try {
             return equatableCollections(elaborating(e, env, ctx, expected), ctx);
         } catch (CompileException refused) {
             if (!goingOn(ctx)) {
                 throw refused;
             }
-            ctx.functions().goesPast();
+            ctx.functions().refuses(e, refused);
+            readUnread(e, before, env, ctx);
             return new Core.Unreachable("", Type.NEVER, ctx.lineage(), e.pos());
         }
+    }
+
+    /**
+     * Reads each part of {@code e} that was not read since {@code before}, {@code e} having been
+     * refused ahead of it: what it gives the functions it uses is given whatever {@code e} is
+     * refused for. A name {@code e} binds over it that nothing written says the type of is of none
+     * that is known.
+     */
+    private static void readUnread(Hir.Expr e, int before, Scope env, CheckContext ctx) {
+        BiConsumer<Hir.Expr, Scope> reading = (part, scope) -> {
+            if (!ctx.functions().readSince(before, part)) {
+                elaborate(part, scope, ctx, null);
+            }
+        };
+        switch (e) {
+            // What one stands for is no part of the body.
+            case Hir.Materialised _ -> { }
+            // Named as what is applied, a function is handed to nothing.
+            case Hir.Apply call -> {
+                if (!(call.function() instanceof Hir.Var)) {
+                    reading.accept(call.function(), env);
+                }
+                call.args().forEach(each -> reading.accept(each, env));
+            }
+            case Hir.LetIn li -> {
+                reading.accept(li.value(), env);
+                Type written = annotatedType(li, ctx.symbols());
+                reading.accept(li.body(), written == null ? ofNoType(List.of(li.binder()), env, ctx)
+                        : env.binding(li.binder(), written, li.value()));
+            }
+            case Hir.Block block -> reading.accept(block.body(),
+                    ofNoType(block.params(), env, ctx));
+            case Hir.Match match -> {
+                reading.accept(match.scrutinee(), env);
+                match.cases().forEach(each -> reading.accept(each.body(), each.binding() == null
+                        ? env : ofNoType(List.of(each.binding()), env, ctx)));
+            }
+            case Hir.IfConstructed choice -> {
+                reading.accept(choice.construct(), env);
+                reading.accept(choice.then(), choice.binder() == null
+                        ? env : ofNoType(List.of(choice.binder()), env, ctx));
+                choice.els().forEach(each -> reading.accept(each.body(), env));
+            }
+            case Hir.Expansion ex -> {
+                ex.bound().forEach(each -> reading.accept(each.value(), env));
+                reading.accept(ex.body(),
+                        ofNoType(ex.bound().stream().map(Hir.Bound::binder).toList(), env, ctx));
+            }
+            default -> Hir.forEachChild(e, each -> reading.accept(each, env));
+        }
+    }
+
+    /** {@code env} with {@code binders} bound, whose types nothing that was read says. */
+    private static Scope ofNoType(List<Hir.Binder> binders, Scope env, CheckContext ctx) {
+        Scope inner = env;
+        for (Hir.Binder each : binders) {
+            ctx.functions().leavesUnsaid(each.id());
+            inner = inner.with(each, Type.NEVER);
+        }
+        return inner;
     }
 
     /**
@@ -986,7 +1080,7 @@ public final class Elaborator {
                 if (!goingOn(ctx)) {
                     throw refused;
                 }
-                functions.goesPast();
+                functions.refuses(li.value(), refused);
             }
         }
         return new Core.Unreachable("", Type.fn(takes, Type.NEVER), ctx.lineage(), li.pos());

@@ -58,16 +58,15 @@ final class FunctionsGiven {
     /** What says again what each said, where it was last read, of the functions bound in the body.
      *  A reading another takes the place of said it of a type the function does not take. */
     private final Map<Integer, Runnable> said = new TreeMap<>();
-    /** The accumulating ones that did not read at what they were last told. */
+    /** The accumulating ones that by themselves did not read at what they were last told. */
     private final Set<Integer> stuck = new LinkedHashSet<>();
     /** What each accumulating one that anything is written of so is {@linkplain Given#notReadTaking
      *  written as not reading taking}. */
     private final Map<Integer, Set<List<Type>>> notReadTaking = new HashMap<>();
-    /** Those of them that answered though they do not read there: for a function bound in the body
-     *  taking more than that elsewhere, whether that was read just now or is written of it, or for
-     *  the body being read on past what it is refused for. Which sum the variable is does not
-     *  follow from where else the function is used, or from how often the body was read, so it is
-     *  chosen as if they had not answered. */
+    /** Those of them that answered though by themselves they do not read there, a function bound in
+     *  the body taking more than that elsewhere, or the body being read on past what it is refused
+     *  for. Which sum the variable is does not follow from either, so it is chosen as if they had
+     *  not answered. */
     private final Set<Integer> waiting = new LinkedHashSet<>();
     /** What the ones read taking nothing where that is open were declared to take then. */
     private final Map<Integer, List<Type>> takingNothing = new HashMap<>();
@@ -132,13 +131,12 @@ final class FunctionsGiven {
          *  said of the functions bound in the body, and answers what says it again. */
         Supplier<Runnable> readApart();
 
-        /** How often a function bound in the body was given what it reads at only for taking more
-         *  elsewhere ({@link OneTypeForABinding#onlyAtMore}). */
-        int readOnlyAtMore();
+        /** Whether what a function reads as now may differ from what it does {@link #alone}. */
+        boolean readsWithTheRest();
 
-        /** How many refused parts of the body its reading went on past
-         *  ({@link OneTypeForABinding#wentPast}). */
-        int wentPast();
+        /** What {@code reading} answers whatever the rest of the body has the functions bound in it
+         *  take ({@link OneTypeForABinding#alone}). It decides nothing. */
+        Type alone(Supplier<Type> reading);
 
         /** The sums a case may be taken as where it does not stand as what it is. */
         EnclosingSums enclosing();
@@ -356,13 +354,10 @@ final class FunctionsGiven {
                 Type.FnOf takes = trying(declared, variable, sum);
                 Type own = given.get(i).own();
                 if (own == null) {
-                    int before = decisions.wentPast();
-                    own = given.get(i).triedAt(takes);
-                    if (decisions.wentPast() > before) {
-                        own = null;
-                    }
-                } else if (!(own instanceof Type.FnOf has) || !decisions.holds(
-                        Type.fn(takes.params(), has.result()), has)) {
+                    Given each = given.get(i);
+                    own = decisions.alone(() -> each.triedAt(takes));
+                } else if (!(own instanceof Type.FnOf has) || writtenAsNotReading(i, takes)
+                        || !decisions.holds(Type.fn(takes.params(), has.result()), has)) {
                     own = null;
                 }
                 read = own instanceof Type.FnOf;
@@ -439,31 +434,36 @@ final class FunctionsGiven {
         stuck.remove(i);
         waiting.remove(i);
         Type.FnOf declared = given.get(i).declared();
+        Type own = given.get(i).own();
+        // Read with the rest of the body, it may read there, or not, for what that has it take.
+        boolean withTheRest = own == null && accumulates(declared) && decisions.readsWithTheRest();
+        boolean readsAlone = withTheRest
+                ? decisions.alone(() -> given.get(i).triedAt(takes)) != null
+                : !writtenAsNotReading(i, takes);
         Runnable unread = decisions.mark();
         Supplier<Runnable> apart = decisions.readApart();
-        int before = decisions.readOnlyAtMore();
-        int past = decisions.wentPast();
-        Type own = given.get(i).own();
         Type read = own != null ? own : given.get(i).readAt(takes);
-        // Going on past what is wrong with it, it answers something and does not read there.
-        boolean onlyAtMore = decisions.readOnlyAtMore() > before || decisions.wentPast() > past
-                || notReadTaking.getOrDefault(i, Set.of()).contains(takes.params());
+        boolean grows = accumulates(declared)
+                && (!readsAlone || (read == null && !withTheRest));
         said.put(i, apart.get());
         readAs.put(i, read);
+        if (grows) {
+            stuck.add(i);
+        }
         if (read == null) {
             said.remove(i);
             unread.run();
-            if (accumulates(declared)) {
-                stuck.add(i);
-            }
         } else if (Type.ofOneShape(declared, read)) {
-            if (onlyAtMore && accumulates(declared)) {
-                stuck.add(i);
+            if (grows) {
                 waiting.add(i);
             } else {
                 round.answers(i, read);
             }
         }
+    }
+
+    private boolean writtenAsNotReading(int i, Type.FnOf takes) {
+        return notReadTaking.getOrDefault(i, Set.of()).contains(takes.params());
     }
 
     /** Has each accumulating function that reads at what it was last told only for taking more

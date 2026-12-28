@@ -207,8 +207,13 @@ public final class FunctionTypes {
                         .map(each -> types.written(module.name(), each)).toList());
     }
 
+    /** Those of {@code among} that bind a function or answer one, declaring no type for it. What is
+     *  wrong with one answering a function is said here or, where its readers have a say in it, by
+     *  each of them: checked by itself, it has no type to be read at. */
     private static Set<String> binding(Collection<Hir.FnDef> among) {
-        return among.stream().filter(fn -> fn.body() != null && bindsAFunction(fn.writtenBody()))
+        return among.stream().filter(fn -> fn.body() != null && (bindsAFunction(fn.writtenBody())
+                        || (fn.declaredReturn() == null
+                                && Elaborator.producesFunction(fn.writtenBody()))))
                 .map(Hir.FnDef::name).collect(Collectors.toSet());
     }
 
@@ -323,7 +328,12 @@ public final class FunctionTypes {
             if (toItsReaders && read == null) {
                 return fn;
             }
-            CompileException settled = toItsReaders ? functions.refusedWhateverIsSaid(read, e) : e;
+            CompileException settled = e;
+            if (toItsReaders) {
+                Elaborator.elaborateForItsReaders(functions, read, env.reaching(signatures),
+                        context(injected));
+                settled = functions.refusedWhateverIsSaid(read);
+            }
             if (settled == null) {
                 settledHere = functions.settledIn(read);
             } else {

@@ -218,14 +218,60 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         }
     }
 
+    /** Nor does the first of the two it is given leave its name behind: not where a fold is what
+     *  gives it one of them, and not in what one fold hands on to another. */
+    @Test
+    void aFunctionGivenTwoSumsIsOfNeitherNameWhicheverIsFirst() {
+        String ordering = """
+                let f (s: S, t: T) = {
+                    let g = (x, i) -> {
+                        let above = x > A
+                        x
+                    }
+                    (%s, %s)
+                }
+                """;
+        String fold = "List.fold(g, t, [1])";
+        assertEquals("E1319", refused(ordering.formatted(fold, "g(s, 1)")).diagnostic().code());
+        assertEquals("E1319", refused(ordering.formatted("g(s, 1)", fold)).diagnostic().code());
+        assertEquals("E1816", refused("""
+                let f (c: Bool, s: S, t: T) = {
+                    let g = (acc, x) -> if x == A then acc else x
+                    let k = if c then g else g
+                    List.sort([List.fold(k, List.fold(k, A, [t]), [s])])
+                }
+                """).diagnostic().code());
+    }
+
+    /** Given two sums one of which takes the other, it is of the wider, whichever it is given
+     *  first. */
+    @Test
+    void aFunctionGivenASumAndAWiderOneIsOfTheWider() {
+        for (String uses : List.of("(List.fold(g, A, [s]), List.fold(g, A, [u]))",
+                "(List.fold(g, A, [u]), List.fold(g, A, [s]))")) {
+            assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                    data C
+                    data U = A | B | C
+                    let f (s: S, u: U) = {
+                        let g = (m, j) -> if m > j then m else j
+                        %s
+                    }
+                    """.formatted(uses)), uses);
+        }
+    }
+
     /** A choice of a named lambda and one written there is one function, though other uses of the
-     *  name have it take more. */
+     *  name have it take more, or take it under no name. */
     @Test
     void aNameTakingMoreIsChosenBesideALambda() {
         assertDoesNotThrow(() -> Compiler.compile(MODEL + """
-                let f (c: Bool, s: S) = {
+                let f (c: Bool, s: S, t: T) = {
                     let g = x -> x
                     (List.map(if c then g else (x -> x), [s]), List.map(if c then g else (x -> x), [A]))
+                }
+                let h (c: Bool, s: S, t: T) = {
+                    let g = x -> x
+                    (List.map(g, [s]), List.map(if c then g else (x -> x), [t]))
                 }
                 """));
     }
@@ -307,6 +353,42 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     y -> k(y)
                 }
                 """).diagnostic().code());
+    }
+
+    /** What no reader has a say in is refused where it is written, whether or not anything reads
+     *  the definition and whatever that leaves to be said. */
+    @Test
+    void whatNoReaderHasASayInIsRefusedWhereItIsWritten() {
+        for (String answered : List.of("y -> y", "y -> {\n        let k = x -> x\n        k(y)\n    }")) {
+            assertEquals("E1324", refused("""
+                    let made (n: Int) = {
+                        let z = n + "a"
+                        %s
+                    }
+                    """.formatted(answered)).diagnostic().code(), answered);
+        }
+        assertEquals("E1810", refused("""
+                let made (n: Int) = {
+                    let z: Int = x -> x
+                    y -> y
+                }
+                """).diagnostic().code());
+    }
+
+    /** What is given a function where the reader has yet to say what is chosen by is given it
+     *  there, and is weighed with its other uses. */
+    @Test
+    void aUseBehindWhatAReaderSaysIsWeighedWithTheOthers() {
+        String made = """
+                let made (s: S) = {
+                    let g = x -> x
+                    let z = g(A)
+                    y -> match y with | A -> g(%s) | B -> g(A)
+                }
+                """;
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + made.formatted("s")
+                + "let use (s: S): S = made(s)(s)\n"));
+        assertEquals("E1807", refused(made.formatted("1")).diagnostic().code());
     }
 
     /** What one enumeration's order says of a value is nothing another's rests on: neither that no

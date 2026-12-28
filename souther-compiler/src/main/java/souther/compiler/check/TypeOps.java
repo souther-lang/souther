@@ -679,6 +679,8 @@ public final class TypeOps {
      * position takes, and so is what holds them. Where that says only what they are handed, one read
      * taking just that and one read taking more, as other uses of its name have it, are both a
      * function taking that and answering what the second does, where it answers all the first may.
+     * Two taking the same and answering the same cases under other names are one answering what
+     * values of both come to ({@link OneTypeForAVariable}).
      */
     static Type joinAt(Type expected, Type a, Type b, DeclarationKinds kinds, SumCases sums) {
         Type joined = join(a, b);
@@ -687,6 +689,14 @@ public final class TypeOps {
         }
         if (expected instanceof Type.FnOf handed && a instanceof Type.FnOf one
                 && b instanceof Type.FnOf other) {
+            if (one.params().equals(other.params())
+                    && assignable(one.result(), other.result(), kinds, sums)
+                    && assignable(other.result(), one.result(), kinds, sums)) {
+                return Type.fn(one.params(), OneTypeForAVariable.of(List.of(
+                        new OneTypeForAVariable.Reading(one.result(), false, 0),
+                        new OneTypeForAVariable.Reading(other.result(), false, 0)),
+                        kinds, sums).type());
+            }
             for (List<Type.FnOf> each : List.of(List.of(one, other), List.of(other, one))) {
                 Type.FnOf narrow = each.getFirst();
                 Type wide = Type.fn(narrow.params(), each.getLast().result());

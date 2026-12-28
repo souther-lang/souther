@@ -4,50 +4,105 @@ import souther.compiler.ast.Hir;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.ValueName;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
 /**
- * Which names bound in a definition are of a type that what reads the definition may have a say in.
+ * What in a definition is of a type that what reads the definition may have a say in.
  *
  * <p>A reader says what the functions the definition answers are given. That is carried on by what
  * they answer: to a name bound to it, to a function handed it or handed over beside it, and to what
- * that function answers in turn. A name none of this reaches is of the type the definition gives
- * it, whoever reads that.
+ * that function answers in turn. What none of this reaches is of the type the definition gives it,
+ * whoever reads that, and so is what is wrong with it.
  *
  * <p>What may be reached is taken to be: which position of a call says which other is the
  * signature's, and is not asked here.
  */
 final class LeftToReaders {
 
-    private final Set<BindingId> left;
+    private final Hir.Expr body;
+    private final Set<BindingId> names;
     private final Function<Hir.Expr, BindingId> functionNamedBy;
 
-    private LeftToReaders(Set<BindingId> left, Function<Hir.Expr, BindingId> functionNamedBy) {
-        this.left = left;
+    private LeftToReaders(Hir.Expr body, Set<BindingId> names,
+                          Function<Hir.Expr, BindingId> functionNamedBy) {
+        this.body = body;
+        this.names = names;
         this.functionNamedBy = functionNamedBy;
     }
 
     /**
-     * The names bound in {@code body} that what is said of those in {@code from} reaches, with
-     * those.
+     * What is left to readers of {@code body}, the names in {@code unknown} being so for nothing
+     * here saying their type.
      *
      * @param functionNamedBy the binding of the function an expression names or applies one to
      *                        come to, or null where it does neither
      */
-    static Set<BindingId> in(Hir.Expr body, Set<BindingId> from,
-                             Function<Hir.Expr, BindingId> functionNamedBy) {
-        LeftToReaders reaching = new LeftToReaders(new HashSet<>(from), functionNamedBy);
+    static LeftToReaders in(Hir.Expr body, Set<BindingId> unknown,
+                            Function<Hir.Expr, BindingId> functionNamedBy) {
+        LeftToReaders reaching =
+                new LeftToReaders(body, new HashSet<>(unknown), functionNamedBy);
+        reaching.given(body);
         int before;
         do {
-            before = reaching.left.size();
+            before = reaching.names.size();
             reaching.reaches(body);
-        } while (reaching.left.size() > before);
-        return Collections.unmodifiableSet(reaching.left);
+        } while (reaching.names.size() > before);
+        return reaching;
+    }
+
+    /** The names bound in the body that are left to its readers. */
+    Set<BindingId> names() {
+        return Collections.unmodifiableSet(names);
+    }
+
+    /**
+     * Whether the type of {@code at}, a part of the body, is settled in it: neither it nor what it
+     * stands in is reached. What that stands in ends where a value is bound, at which nothing but
+     * the binding says a type. What the definition answers itself is a reader's to say. A binding
+     * is what it binds: what is said of the body it is in force over is said of that body.
+     */
+    boolean settled(Hir.Expr at) {
+        Deque<Hir.Expr> around = new ArrayDeque<>();
+        if (!pathTo(at instanceof Hir.LetIn li ? li.value() : at, body, around)) {
+            return false;
+        }
+        Hir.Expr inside = null;
+        for (Hir.Expr each : around) {   // the innermost first
+            if (each instanceof Hir.LetIn li && inside == li.value()) {
+                return true;
+            }
+            boolean onlyBindsOver = each instanceof Hir.LetIn && inside != null;
+            if (!onlyBindsOver && reaches(each)) {
+                return false;
+            }
+            inside = each;
+        }
+        return false;
+    }
+
+    /** Puts {@code at} and all that it stands in, up to {@code in}, on {@code around}, the innermost
+     *  first, and answers whether it stands there. */
+    private static boolean pathTo(Hir.Expr at, Hir.Expr in, Deque<Hir.Expr> around) {
+        if (at == in) {
+            around.addLast(in);
+            return true;
+        }
+        List<Hir.Expr> children = new ArrayList<>();
+        Hir.forEachChild(in, children::add);
+        for (Hir.Expr child : children) {
+            if (pathTo(at, child, around)) {
+                around.addLast(in);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether {@code e} holds a name reached so far, noting each name bound in it that is reached
@@ -60,9 +115,9 @@ final class LeftToReaders {
             case Hir.LetIn li -> {
                 // What an author wrote on it is its type, whatever it is given.
                 if (li.annotation() == null && reached.contains(li.value())) {
-                    left.add(li.binder().id());
+                    names.add(li.binder().id());
                 }
-                if (left.contains(li.binder().id())) {
+                if (names.contains(li.binder().id())) {
                     given(li.value());
                 }
             }
@@ -81,23 +136,25 @@ final class LeftToReaders {
             }
         }
         return !reached.isEmpty() || (e instanceof Hir.Var.Denoting v
-                && v.denotes() instanceof ValueName.Local local && left.contains(local.id()))
-                || (functionNamedBy.apply(e) instanceof BindingId named && left.contains(named));
+                && v.denotes() instanceof ValueName.Local local && names.contains(local.id()))
+                || (functionNamedBy.apply(e) instanceof BindingId named && names.contains(named));
     }
 
     private void bound(Hir.Binder binder) {
         if (binder != null) {
-            left.add(binder.id());
+            names.add(binder.id());
         }
     }
 
-    /** Says that what the function {@code e} is, where it is one, is given is reached. */
+    /** Says that what the function {@code e} is, where it is one, is given is reached, and what one
+     *  it answers is. */
     private void given(Hir.Expr e) {
         if (functionNamedBy.apply(e) instanceof BindingId function) {
-            left.add(function);
+            names.add(function);
         }
         if (e instanceof Hir.Block block) {
             block.params().forEach(this::bound);
+            given(block.body());
         }
         Elaborator.answeredBy(e).forEach(this::given);
     }
