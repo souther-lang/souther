@@ -517,9 +517,10 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
         Runnable read = functions.mark();
         assertEquals(S, functions.given(function, 0, S));
         read.run();
+        functions.given(function, 0, T);
 
-        assertEquals(List.of(A), functions.takes(function, 1));
-        assertEquals(T, functions.given(function, 0, T), "and not the cases of both");
+        assertTrue(functions.toReadAgain());
+        assertEquals(List.of(T), functions.takes(function, 1), "and not the cases of both");
     }
 
     /** What a value holding nothing left open is what the functions say of it, all of them. */

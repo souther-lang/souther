@@ -662,9 +662,19 @@ final class Substitution {
 
             @Override
             public Type alone(Supplier<Type> reading) {
+                return tried(() -> functions == null ? reading.get() : functions.alone(reading));
+            }
+
+            @Override
+            public Type besideWhatWasSettled(Supplier<Type> reading) {
+                return tried(() -> functions == null ? reading.get()
+                        : functions.besideWhatWasSettled(reading));
+            }
+
+            private Type tried(Supplier<Type> reading) {
                 Runnable unread = mark();
                 try {
-                    return functions == null ? reading.get() : functions.alone(reading);
+                    return reading.get();
                 } finally {
                     unread.run();
                 }

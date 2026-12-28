@@ -16,6 +16,7 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
@@ -137,6 +138,10 @@ final class FunctionsGiven {
         /** What {@code reading} answers whatever the rest of the body has the functions bound in it
          *  take ({@link OneTypeForABinding#alone}). It decides nothing. */
         Type alone(Supplier<Type> reading);
+
+        /** What {@code reading} answers where those functions take what the body was found to give
+         *  them ({@link OneTypeForABinding#besideWhatWasSettled}). It decides nothing. */
+        Type besideWhatWasSettled(Supplier<Type> reading);
 
         /** The sums a case may be taken as where it does not stand as what it is. */
         EnclosingSums enclosing();
@@ -331,53 +336,86 @@ final class FunctionsGiven {
      * functions answer at it does, and where that and what the variable is so far come to the sum
      * itself, the program names it. Of several with the same cases, one the program names is taken
      * over one that was only tried.
+     *
+     * <p>Which sums there are to choose from is what the functions say by themselves, whatever else
+     * the functions their bodies use are given. Told so, one answering what it takes names every
+     * sum it is tried at. Where that leaves several of the same cases, what those other functions
+     * were settled as is what the program says more of it, and the functions are asked beside that.
      */
     private Type sumOf(Type variable, List<Type> sums) {
         if (sums.size() < 2) {
             return sums.isEmpty() ? null : sums.getFirst();
         }
-        Type soFar = decisions.at(variable);
         List<Type> reads = new ArrayList<>();
         List<Type> answers = new ArrayList<>();
         Set<Type> named = new HashSet<>();
         for (Type sum : sums) {
-            Runnable untried = decisions.markTheBody();
-            boolean read = true;
-            boolean answered = true;
-            List<Type> said = new ArrayList<>(List.of(soFar));
-            for (int i = 0; read && i < given.size(); i++) {
+            Tried tried = tryingAt(variable, sum, decisions::alone);
+            if (tried.reads()) {
+                reads.add(sum);
+            }
+            if (tried.answers()) {
+                answers.add(sum);
+            }
+            if (tried.names()) {
+                named.add(sum);
+            }
+        }
+        List<Type> among = answers.isEmpty() ? reads : answers;
+        Type alone = decisions.enclosing().narrowest(among, named);
+        if (alone == null || among.contains(alone)) {
+            return alone;
+        }
+        // Several of the same cases, which are neither by themselves.
+        Set<Type> settled = among.stream()
+                .filter(sum -> decisions.enclosing().takes(alone, sum)
+                        && tryingAt(variable, sum, decisions::besideWhatWasSettled).names())
+                .collect(Collectors.toSet());
+        return settled.isEmpty() ? alone : decisions.enclosing().narrowest(among, settled);
+    }
+
+    /** What trying a variable as a sum came to: whether every function taking it {@code reads}
+     *  there, whether each accumulating it {@code answers} a value of it, and whether what they
+     *  answer {@code names} it. */
+    private record Tried(boolean reads, boolean answers, boolean names) {}
+
+    /** Tries {@code variable} as {@code sum}, each function of no type of its own being read
+     *  {@code by}. */
+    private Tried tryingAt(Type variable, Type sum, Function<Supplier<Type>, Type> by) {
+        Runnable untried = decisions.markTheBody();
+        try {
+            boolean answers = true;
+            List<Type> said = new ArrayList<>(List.of(decisions.at(variable)));
+            for (int i = 0; i < given.size(); i++) {
                 Type.FnOf declared = given.get(i).declared();
                 if (declared.params().stream().noneMatch(p ->
                         Type.mentions(p, each -> decisions.isOne(each, variable)))) {
                     continue;
                 }
-                Type.FnOf takes = trying(declared, variable, sum);
-                Type own = given.get(i).own();
-                if (own == null) {
-                    Given each = given.get(i);
-                    own = decisions.alone(() -> each.triedAt(takes));
-                } else if (!(own instanceof Type.FnOf has) || writtenAsNotReading(i, takes)
-                        || !decisions.holds(Type.fn(takes.params(), has.result()), has)) {
-                    own = null;
+                if (!(at(i, trying(declared, variable, sum), by) instanceof Type.FnOf is)) {
+                    return new Tried(false, false, false);
                 }
-                read = own instanceof Type.FnOf;
-                if (own instanceof Type.FnOf is && decisions.isOne(declared.result(), variable)) {
-                    answered &= decisions.enclosing().takes(sum, is.result());
+                if (decisions.isOne(declared.result(), variable)) {
+                    answers &= decisions.enclosing().takes(sum, is.result());
                     said.add(is.result());
                 }
             }
+            return new Tried(true, answers,
+                    answers && sum.equals(decisions.enclosing().together(said)));
+        } finally {
             untried.run();
-            if (read) {
-                reads.add(sum);
-                if (answered) {
-                    answers.add(sum);
-                    if (sum.equals(decisions.enclosing().together(said))) {
-                        named.add(sum);
-                    }
-                }
-            }
         }
-        return decisions.enclosing().narrowest(answers.isEmpty() ? reads : answers, named);
+    }
+
+    /** The type the {@code i}th is taking {@code takes}, or null where it does not read there. */
+    private Type at(int i, Type.FnOf takes, Function<Supplier<Type>, Type> by) {
+        Given each = given.get(i);
+        Type own = each.own();
+        if (own == null) {
+            return by.apply(() -> each.triedAt(takes));
+        }
+        return (own instanceof Type.FnOf has && !writtenAsNotReading(i, takes)
+                && decisions.holds(Type.fn(takes.params(), has.result()), has)) ? own : null;
     }
 
     /** What one {@code declared} so is read as to try {@code variable} being {@code sum}: taking that.

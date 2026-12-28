@@ -243,6 +243,22 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 """).diagnostic().code());
     }
 
+    /** What a function a step applies is given elsewhere names the sum the step answers, whether the
+     *  fold is written before that use or after it, and the step under a name or in the fold. */
+    @Test
+    void aFoldIsOfTheSumItsStepsHelperIsGivenElsewhere() {
+        String helper = "let k = x -> if x > A then x else x\n";
+        String named = "let g = (x, i) -> if i > 0 then x else k(x)\n";
+        String fold = "let a = List.fold(g, A, [1])\n";
+        String use = "let b = k(s)\n";
+        for (String body : List.of(helper + named + fold + use, helper + named + use + fold,
+                "let k = x -> if x == A then x else B\n" + use
+                        + "let a = List.fold((x, i) -> if x > A then x else k(x), A, [1])\n")) {
+            assertDoesNotThrow(() -> Compiler.compile(MODEL + "let f (s: S) = {\n" + body
+                    + "(a > A, b)\n}\n"), body);
+        }
+    }
+
     /** Given two sums one of which takes the other, it is of the wider, whichever it is given
      *  first. */
     @Test

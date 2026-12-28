@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -252,17 +253,34 @@ final class OneTypeForAVariable {
                 .filter(as -> saying.stream().allMatch(is -> goes.test(is, as))).toList();
         if (takingAll.size() < 2) {
             // Two functions neither of which stands as the other are two functions.
-            return takingAll.isEmpty() ? null : takingAll.getFirst();
+            if (takingAll.isEmpty()) {
+                return null;
+            }
+            List<Type> named = sumsNamedAmong(takingAll, kinds, sums);
+            return named.size() == 1 ? named.getFirst() : takingAll.getFirst();
         }
         return takingAll.stream().allMatch(TypeOps::isDataLike)
                 ? ofOneCaseSet(takingAll, kinds, sums)
                 : atEachPosition(takingAll, goes, kinds, sums);
     }
 
+    /** The sums that {@code types}, each of which may stand as any other, name. Where none of them is
+     *  one, one named beside its own cases, as by a branch answering a value of it where another
+     *  answers a case, is. */
+    private static List<Type> sumsNamedAmong(List<Type> types, DeclarationKinds kinds,
+                                             SumCases sums) {
+        Predicate<Type> isSum = t -> t instanceof Type.Ref(TypeSymbol.AtModule at)
+                && kinds.isSum(at.key());
+        List<Type> named = types.stream().filter(isSum).toList();
+        return !named.isEmpty() ? named : types.stream().filter(Type.Union.class::isInstance)
+                .flatMap(t -> ((Type.Union) t).members().stream()).<Type>map(Type::ref).distinct()
+                .filter(isSum)
+                .filter(t -> TypeOps.assignable(types.getFirst(), t, kinds, sums)).toList();
+    }
+
     /** What {@code types}, each of which may stand as any other, are one type as. */
     private static Type ofOneCaseSet(List<Type> types, DeclarationKinds kinds, SumCases sums) {
-        List<Type> named = types.stream().filter(t -> t instanceof Type.Ref(TypeSymbol.AtModule at)
-                && kinds.isSum(at.key())).toList();
+        List<Type> named = sumsNamedAmong(types, kinds, sums);
         return named.size() == 1 ? named.getFirst()
                 : TypeOps.caseSetType(new LinkedHashSet<>(
                         AtomSpace.subjectAtoms(types.getFirst(), kinds, sums)));

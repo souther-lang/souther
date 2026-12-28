@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * An application met again in the reading of one body is what it was read as before, where nothing
@@ -78,23 +79,21 @@ class AnApplicationReadAgainAlikeIsReadOnceTest {
         assertEquals(2, readings);
     }
 
-    /** And what it said of a function is said again, where that was put back in between. */
+    /** And what it said of a function is said again, where that was put back in between. What
+     *  another use gives that function is not known to it before the reading of the body ends. */
     @Test
     void itIsReadOnceForAllThatIsKnownOfAFunctionItAskedOf() {
         Runnable unread = functions.mark();
         read(Type.BOOL, Type.INT);
         unread.run();
-        assertEquals(List.of(Type.NEVER), functions.takes(FUNCTION, 1));
-        unread.run();
-
-        read(Type.BOOL, Type.INT);
-        assertEquals(1, readings);
-        assertEquals(List.of(Type.INT), functions.takes(FUNCTION, 1));
-
-        unread.run();
         functions.given(FUNCTION, 0, Type.STRING);
         read(Type.BOOL, Type.INT);
-        assertEquals(2, readings, "the function was known to take something else");
+        unread.run();
+        read(Type.BOOL, Type.INT);
+
+        assertEquals(1, readings);
+        assertTrue(functions.toReadAgain());
+        assertEquals(List.of(Type.INT), functions.takes(FUNCTION, 1));
     }
 
     /** One that was refused is refused again for the same, and what it said of a function before that
@@ -113,9 +112,10 @@ class AnApplicationReadAgainAlikeIsReadOnceTest {
                         functions.given(FUNCTION, 0, Type.INT);
                         throw refused;
                     })));
-            assertEquals(List.of(Type.INT), functions.takes(FUNCTION, 1));
         }
         assertEquals(1, readings);
+        assertTrue(functions.toReadAgain());
+        assertEquals(List.of(Type.INT), functions.takes(FUNCTION, 1));
     }
 
     /** Each step is read at what its position names, at the case it is given and at each sum of that
