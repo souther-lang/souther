@@ -16,6 +16,7 @@ import souther.compiler.diag.msg.AttemptMessage;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.types.BindingId;
+import souther.compiler.types.BindingOwner;
 import souther.compiler.types.OccurrenceLineage;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
@@ -1314,6 +1315,7 @@ public final class Elaborator {
                                   Fillings fillings) {
         Runnable unread = Substitution.markTheBody(env.decisions(), ctx.functions());
         Applied applied = arguments(ex, env, ctx, expected, grown);
+        givenToWhatIsExpanded(ex, applied, ctx);
         Substitution decided = applied.decided();
         Scope inner = applied.inner();
         Type declaredResult = declaredResult(ex);
@@ -1390,6 +1392,22 @@ public final class Elaborator {
                     "an expansion answered with a type it had not decided: " + Type.show(type));
         }
         return applied.wrap(Core.standingAs(body, type), type, ex.pos());
+    }
+
+    /** Says what {@code ex} gives the function it is a copy of, where a binding holds that. The
+     *  binding stands beside its copies wherever its name is read as a value, and is of the type
+     *  its applications say, written out or not. The application the copy belongs to names that
+     *  binding whatever name it was applied under, and is moved with it when both are copied. */
+    private static void givenToWhatIsExpanded(Hir.Expansion ex, Applied applied,
+                                              CheckContext ctx) {
+        if (ctx.functions() != null
+                && ex.application() instanceof BindingOwner.Expansion copy
+                && copy.expanded() instanceof ValueName.Local held) {
+            List<Type> given = applied.arguments().stream().map(AppliedArgument::bindType).toList();
+            if (saysWhatIsGiven(given)) {
+                ctx.functions().expandedAt(held.id(), given, ex.pos());
+            }
+        }
     }
 
     /** All that is said of each variable that a function given to {@code ex} takes, where the body

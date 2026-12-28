@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -634,29 +635,51 @@ final class OneTypeForABinding {
     /** The function {@code read} names whose uses say what it takes, or null where it names none. An
      *  application of one names the function that answers. */
     private Standing namedBy(Hir.Expr read) {
+        return namedBy(read, new HashMap<>());
+    }
+
+    /** The same, {@code found} holding what each function asked of was found to answer. Several of
+     *  those chosen between may be of one. */
+    private Standing namedBy(Hir.Expr read, Map<BindingId, Optional<Standing>> found) {
         return switch (read) {
             case Hir.Var.Denoting v when v.denotes() instanceof ValueName.Local local ->
                     standing.get(named.getOrDefault(local.id(), local.id()));
-            case Hir.Apply call -> namedBy(call.function()) instanceof Standing function
-                    ? answeredBy(function.li().value()) : null;
+            case Hir.Apply call -> namedBy(call.function(), found) instanceof Standing function
+                    ? answeredBy(function, found) : null;
             default -> null;
         };
     }
 
-    /** The function that the function {@code value} is answers, where its body ends in the name of
-     *  one ({@link FunctionsAnswered}) and this reading read that body, or null. */
-    private Standing answeredBy(Hir.Expr value) {
-        if (value instanceof Hir.Block block) {
-            return endsIn(block.body());
-        }
-        Standing named = namedBy(value);
-        return named != null ? answeredBy(named.li().value())
-                : first(Elaborator.answeredBy(value), this::answeredBy);
+    /** The function that {@code function} answers, where its body ends in the name of one
+     *  ({@link FunctionsAnswered}) and this reading read that body, or null. */
+    private Standing answeredBy(Standing function) {
+        return answeredBy(function, new HashMap<>());
     }
 
-    private Standing endsIn(Hir.Expr body) {
-        Standing named = namedBy(body);
-        return named != null ? named : first(Elaborator.answeredBy(body), this::endsIn);
+    private Standing answeredBy(Standing function, Map<BindingId, Optional<Standing>> found) {
+        BindingId binding = function.li().binder().id();
+        Optional<Standing> before = found.get(binding);
+        if (before != null) {
+            return before.orElse(null);
+        }
+        Standing answered = answeredBy(function.li().value(), found);
+        found.put(binding, Optional.ofNullable(answered));
+        return answered;
+    }
+
+    private Standing answeredBy(Hir.Expr value, Map<BindingId, Optional<Standing>> found) {
+        if (value instanceof Hir.Block block) {
+            return endsIn(block.body(), found);
+        }
+        Standing named = namedBy(value, found);
+        return named != null ? answeredBy(named, found)
+                : first(Elaborator.answeredBy(value), each -> answeredBy(each, found));
+    }
+
+    private Standing endsIn(Hir.Expr body, Map<BindingId, Optional<Standing>> found) {
+        Standing named = namedBy(body, found);
+        return named != null ? named
+                : first(Elaborator.answeredBy(body), each -> endsIn(each, found));
     }
 
     private static Standing first(List<Hir.Expr> of, Function<Hir.Expr, Standing> each) {
@@ -703,8 +726,21 @@ final class OneTypeForABinding {
         if (!(wanted.result() instanceof Type.FnOf inner)) {
             return answers;
         }
-        Type answered = handedOver(answeredBy(function.li().value()), at, inner);
+        Type answered = handedOver(answeredBy(function), at, inner);
         return answered == null ? answers : Type.fn(inner.params(), answered);
+    }
+
+    /** Says the function {@code binding} holds is applied to values of the types {@code given} where
+     *  its body stands copied in place of the application, {@code at} there. The copy answers. */
+    void expandedAt(BindingId binding, List<Type> given, SourcePos at) {
+        Standing function = standing.get(named.getOrDefault(binding, binding));
+        if (function == null || given.size() != function.takes().size()) {
+            return;
+        }
+        Hir.Binder binder = function.li().binder();
+        List<Type> gives = given.stream().map(this::byWhatTakesItAll).toList();
+        use(new Object(), new Use(binder.id(), binder.name(), gives, false, at));
+        given(binder.id(), gives);
     }
 
     private Type givenTo(Standing function, SourcePos at, Supplier<List<Type>> gives) {
@@ -755,7 +791,7 @@ final class OneTypeForABinding {
      */
     boolean toReadAgain() {
         boolean moved = settleByWhatWasGiven();
-        if (settledByAnotherName() || moved) {
+        if (settledByAnotherName() || moved || settledByWhatIsChosen()) {
             return comesToAnEnd();
         }
         for (Use use : uses.values()) {
@@ -765,6 +801,60 @@ final class OneTypeForABinding {
             }
         }
         return false;
+    }
+
+    /** Has each function that no use says the type of, and that is one of several chosen between,
+     *  take what those do where they all take the same, and answers whether there was one. */
+    private boolean settledByWhatIsChosen() {
+        boolean one = false;
+        for (Standing function : List.copyOf(standing.values())) {
+            BindingId binding = function.li().binder().id();
+            List<Type> takes = settled.getOrDefault(binding, List.of());
+            if (function.known() || !takes.stream().allMatch(each -> each instanceof Type.Never)) {
+                continue;
+            }
+            Set<List<Type>> chosen = chosenIn(function.li().value()).stream()
+                    .map(this::namedBy)
+                    .map(each -> each == null ? List.<Type>of() : each.takes())
+                    .collect(Collectors.toSet());
+            if (chosen.size() != 1) {
+                continue;
+            }
+            List<Type> all = chosen.iterator().next();
+            if (all.size() == function.takes().size()
+                    && all.stream().allMatch(OneTypeForABinding::known)) {
+                IntStream.range(0, all.size()).forEach(i -> settle(binding, i, all.get(i)));
+                one = true;
+            }
+        }
+        return one;
+    }
+
+    /** The lambdas and names of functions that {@code value} is one of. */
+    private static List<Hir.Expr> chosenIn(Hir.Expr value) {
+        List<Hir.Expr> chosen = new ArrayList<>();
+        chosenIn(value, new HashMap<>(), chosen);
+        return Collections.unmodifiableList(chosen);
+    }
+
+    /** Adds them to {@code to}, a name of what {@code inside} says is bound over it being what that
+     *  holds, which is asked of one name of it only. */
+    private static void chosenIn(Hir.Expr value, Map<BindingId, Optional<Hir.Expr>> inside,
+                                 List<Hir.Expr> to) {
+        if (value instanceof Hir.Var.Denoting v && v.denotes() instanceof ValueName.Local local
+                && inside.containsKey(local.id())) {
+            inside.put(local.id(), Optional.empty())
+                    .ifPresent(held -> chosenIn(held, inside, to));
+            return;
+        }
+        if (value instanceof Hir.LetIn li) {
+            inside.put(li.binder().id(), Optional.of(li.value()));
+        }
+        List<Hir.Expr> answered = Elaborator.answeredBy(value);
+        if (answered.isEmpty()) {
+            to.add(value);
+        }
+        answered.forEach(each -> chosenIn(each, inside, to));
     }
 
     private CompileException atTwoTypes(Use use, String takes, String given) {
@@ -808,15 +898,35 @@ final class OneTypeForABinding {
      *  reader of it says is given to, or null where there is none. That nothing here says its type
      *  is no reason a reader would, so it is asked of what a reader says alone. */
     private CompileException saidByNoReader(LeftToReaders.Definition definition) {
-        List<Hir.LetIn> unknown = standing.values().stream().filter(each -> !each.known())
-                .map(Standing::li).toList();
+        List<Standing> unknown = standing.values().stream().filter(each -> !each.known()).toList();
         if (unknown.isEmpty()) {
             return null;
         }
         LeftToReaders said = leftToReaders(definition, Set.of());
-        return unknown.stream().filter(li -> !said.mayBeGiven(li.binder().id())
-                        && HelperInliner.theFirstUnansweredIn(li) == null)
-                .map(Elaborator::ofNoKnownType).findFirst().orElse(null);
+        Map<BindingId, Boolean> found = new HashMap<>();
+        return unknown.stream().filter(each -> !mayComeToBeKnown(each, said, found)
+                        && HelperInliner.theFirstUnansweredIn(each.li()) == null)
+                .map(each -> Elaborator.ofNoKnownType(each.li())).findFirst().orElse(null);
+    }
+
+    /** Whether the type of {@code function} is known, or is once a reader has {@code said} what it
+     *  does: by what is given to it, or to all that it is chosen from. A name of one that this
+     *  reading did not come to is of one that may. Each is asked once, {@code found} holding what
+     *  was found. */
+    private boolean mayComeToBeKnown(Standing function, LeftToReaders said,
+                                     Map<BindingId, Boolean> found) {
+        BindingId binding = function.li().binder().id();
+        Boolean before = found.get(binding);
+        if (before != null) {
+            return before;
+        }
+        boolean may = function.known() || said.mayBeGiven(binding)
+                || chosenIn(function.li().value()).stream()
+                        .allMatch(each -> !(each instanceof Hir.Block)
+                                && (!(namedBy(each) instanceof Standing one)
+                                        || mayComeToBeKnown(one, said, found)));
+        found.put(binding, may);
+        return may;
     }
 
     /** Says the part {@code at} of the body is {@code refused}, the reading going on past it. */
@@ -952,20 +1062,22 @@ final class OneTypeForABinding {
                         .map(Map.Entry::getKey).collect(Collectors.toUnmodifiableSet());
         Hir.RetType answers = type.result() instanceof Type.FnOf inner
                 ? Hir.RetType.of(List.of(written(function == null ? null
-                        : answeredBy(function.li().value()), inner, pos)), pos)
+                        : answeredBy(function), inner, pos)), pos)
                 : Hir.RetType.of(type.result(), pos);
         return new Hir.FnType(type.params().stream()
                 .map(each -> Hir.RetType.of(each, pos)).toList(), answers, not, pos);
     }
 
     /** The functions standing as values here, but for those of {@code but}, that a use gives anything
-     *  but what they take. A copy of one at each use would be read at another type at each. */
+     *  but what they take. A copy of one at each use would be read at another type at each. What is
+     *  given while its type is yet to be said is not known to be another. */
     List<Hir.LetIn> givenMoreThanOne(Set<BindingId> but) {
         Set<BindingId> apart = new HashSet<>();
         for (Use use : uses.values()) {
             List<Type> takes = settled.getOrDefault(use.function(), List.of());
             if (!use.read() && IntStream.range(0, Math.min(takes.size(), use.given().size()))
-                    .anyMatch(i -> !isWhereItHoldsAnything(use.given().get(i), takes.get(i)))) {
+                    .anyMatch(i -> known(use.given().get(i))
+                            && !isWhereItHoldsAnything(use.given().get(i), takes.get(i)))) {
                 apart.add(use.function());
             }
         }

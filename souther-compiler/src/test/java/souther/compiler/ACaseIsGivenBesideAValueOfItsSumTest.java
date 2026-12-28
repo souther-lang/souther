@@ -399,7 +399,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     | B -> (n, true)
                 """).diagnostic().code());
         for (String named : List.of("let u = w\n    (y, n)",
-                "let u = if true then w else w\n    let v = u\n    (w(y), n)")) {
+                "let g = z -> w\n    let u = g(y)\n    y",
+                "let g = (h, z) -> z\n    g(w, y)")) {
             assertEquals("E1808", refused("""
                     let made (n: Int) = y -> {
                         let w = x -> x
@@ -415,6 +416,25 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 }
                 let use (s: S): List<S> = f([s])
                 """), "what a list holds is a reader's to say where the parameter leaves it open");
+    }
+
+    /** What a function is given says its type wherever that is written and whatever else names it:
+     *  an application copied out beside a name of it, one of two chosen between, one handed to a
+     *  function, and one answered by a function that is given what a reader says. */
+    @Test
+    void whatAFunctionIsGivenSaysItsTypeWhateverElseNamesIt() {
+        for (String body : List.of("let g = z -> w\n    let u = g(y)\n    w(y)",
+                "let u = if n > 0 then w else w\n    w(y)",
+                "let g = h -> n\n    let u = g(w)\n    w(y)",
+                "let g = z -> w\n    let u = g(y)\n    let v = (w(A), w(s))\n    y")) {
+            assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                    let made (n: Int, s: S) = y -> {
+                        let w = x -> x
+                        %s
+                    }
+                    let use (s: S, b: Bool): Bool = made(1, s)(b)
+                    """.formatted(body)), body);
+        }
     }
 
     /** Functions answering functions take together what each does, which of them is met first
