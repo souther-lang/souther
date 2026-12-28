@@ -9,8 +9,10 @@ import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -100,6 +102,8 @@ final class OneTypeForABinding {
     }
 
     private Beside beside = Beside.THE_REST;
+    /** The places whose type the bodies being read are to answer, the outermost first. */
+    private final Deque<Stated> stated = new ArrayDeque<>();
     /** What this reading of the body wrote over in what is above. */
     private final WrittenOver writtenOver = new WrittenOver();
     /** What this reading of the body said here, in the order it did, each as what says it again. */
@@ -128,8 +132,11 @@ final class OneTypeForABinding {
     private record Refusal(Hir.Expr at, CompileException refused, int unsaid,
                            Map<Hir.Expr, Type> read) {}
 
-    /** A use of what {@code function} binds at {@code at}, giving it {@code given}. Where it is
-     *  {@code read}, that is what the function was read as taking there. */
+    /** What a function answers is to be of type {@code wanted} at {@code at}. */
+    private record Stated(Type wanted, SourcePos at) {}
+
+    /** A use of what {@code function} binds, giving it {@code given}, which is said at {@code at}.
+     *  Where it is {@code read}, that is what the function was read as taking there. */
     private record Use(BindingId function, String name, List<Type> given, boolean read,
                        SourcePos at) {}
 
@@ -733,7 +740,7 @@ final class OneTypeForABinding {
      */
     Type givenTo(Hir.Expr read, Supplier<List<Type>> gives) {
         Standing function = namedBy(read);
-        return function == null ? null : givenTo(function, read.pos(), gives);
+        return function == null ? null : givenTo(function, read.pos(), read.pos(), gives);
     }
 
     /** The same, where {@code read} is handed over to where a function of type {@code wanted} is
@@ -748,9 +755,10 @@ final class OneTypeForABinding {
             return null;
         }
         boolean says = Elaborator.saysWhatIsGiven(wanted.params());
-        Type answers = says ? givenTo(function, at, wanted::params) : null;
+        Type answers = says
+                ? givenTo(function, at, whereWritten(wanted, at), wanted::params) : null;
         if (!(wanted.result() instanceof Type.FnOf inner)) {
-            states(function, wanted.params(), wanted.result());
+            states(function, wanted.params(), wanted.result(), at);
             return answers;
         }
         Type answered = handedOver(answeredBy(function), at, inner);
@@ -760,23 +768,39 @@ final class OneTypeForABinding {
     /** Says that a value of type {@code wanted} is taken where {@code call} stands. */
     void statesAnswer(Hir.Apply call, Type wanted) {
         if (!(wanted instanceof Type.FnOf) && namedBy(call.function()) instanceof Standing function) {
-            states(function, function.takes(), wanted);
+            states(function, function.takes(), wanted, call.pos());
         }
     }
 
+    /** Where what has a function of type {@code wanted} taken {@code at} there is written: the
+     *  outermost place that is to answer something holding one of that type, a body read for that
+     *  only passing it on, or {@code at} itself where there is none. */
+    private SourcePos whereWritten(Type.FnOf wanted, SourcePos at) {
+        return stated.stream()
+                .filter(each -> Type.mentions(each.wanted(), part -> part instanceof Type.FnOf one
+                        && one.params().equals(wanted.params())))
+                .map(Stated::at).findFirst().orElse(at);
+    }
+
     /**
-     * Says that what {@code function} answers taking {@code takes} is to be of type {@code wanted}.
+     * Says that what {@code function} answers taking {@code takes} is to be of type {@code wanted}
+     * {@code at} there.
      * Each function held in it is handed over there, and that is all this says: what it is given is
      * weighed with its other uses. Whether what is answered is of that type is asked where it
      * stands.
      */
-    private void states(Standing function, List<Type> takes, Type wanted) {
+    private void states(Standing function, List<Type> takes, Type wanted, SourcePos at) {
         if (beside == Beside.THE_REST
                 && Type.mentions(wanted, each -> each instanceof Type.FnOf)
                 && Stream.concat(takes.stream(), Stream.of(wanted))
                         .allMatch(each -> known(each) && Elaborator.settled(each))) {
             asks(function.li().binder().id());
-            answered(function, new At(takes, wanted, goingOn));
+            stated.addLast(new Stated(wanted, at));
+            try {
+                answered(function, new At(takes, wanted, goingOn));
+            } finally {
+                stated.removeLast();
+            }
         }
     }
 
@@ -793,13 +817,16 @@ final class OneTypeForABinding {
         given(binder.id(), gives);
     }
 
-    private Type givenTo(Standing function, SourcePos at, Supplier<List<Type>> gives) {
+    /** The same of {@code function}, read {@code at} there and given what is {@code written} at
+     *  that place. */
+    private Type givenTo(Standing function, SourcePos at, SourcePos written,
+                         Supplier<List<Type>> gives) {
         asks(function.li().binder().id());
         List<Type> given = gives.get().stream().map(this::byWhatTakesItAll).toList();
         Hir.Binder binder = function.li().binder();
         boolean fits = given.size() == function.takes().size();
         use(new Object(), new Use(binder.id(), binder.name(),
-                fits ? given : function.takes(), false, at));
+                fits ? given : function.takes(), false, written));
         if (!fits) {
             throw new AnotherNumberOfArguments(Diagnostic.at(at)
                     .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(

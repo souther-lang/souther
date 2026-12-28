@@ -2,7 +2,9 @@ package souther.compiler;
 
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
-import souther.compiler.diag.LabeledRegion;
+import souther.compiler.diag.DiagnosticPlace;
+import souther.compiler.diag.Primary;
+import souther.compiler.diag.Region;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.query.Compilation;
 
@@ -882,15 +884,47 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         }
     }
 
-    /** A function with no name is not refused under the name of the one that answers it. */
+    /** A function with no name is not refused under the name of the one that answers it: it is
+     *  reported where the type it does not go with is written, and pointed at. */
     @Test
     void aFunctionAnsweredAtTwoTypesIsPointedAt() {
-        Diagnostic said = refused("let f (n: Int) = {\n let g = y -> x -> y\n"
-                + " g(true)(A) && g(true)(1)\n}\n").diagnostic();
+        Map<String, String> bodies = Map.of("x -> y", "%s", "(q -> [x -> y])(n)", "List<%s>");
+        bodies.forEach((body, held) -> {
+            String f = "let f (n: Int) = {\n let g = y -> " + body
+                    + "\n let a: " + held.formatted("(A) -> Bool") + " = g(true)"
+                    + "\n let b: " + held.formatted("(Int) -> Bool") + " = g(true)\n true\n}\n";
+            Diagnostic said = refused(f).diagnostic();
+            Region at = ((Primary.InSource) said.primary()).place().region();
+            Region function = ((DiagnosticPlace.InSource) said.secondary().getFirst().place())
+                    .region();
+            int first = WhereItSits.in(MODEL + f, function).start().line();
 
-        assertEquals(new HelperMessage.AFunctionAnsweredIsUsedAtTwoTypes("A", "Int"), said.said());
-        assertEquals(List.of(new HelperMessage.ThisIsTheFunctionAnswered()),
-                said.secondary().stream().map(LabeledRegion::said).toList());
+            assertEquals(new HelperMessage.AFunctionAnsweredIsUsedAtTwoTypes("A", "Int"),
+                    said.said());
+            assertEquals("x -> y", WhereItSits.underlined(MODEL + f, function));
+            assertEquals(first + 2, WhereItSits.in(MODEL + f, at).start().line(), body);
+        });
+    }
+
+    /** What is found of a definition that is refused is not taken for written by a module reading
+     *  it, which would refuse it for that. */
+    @Test
+    void whatIsRefusedIsRefusedForTheSameWhereItIsImported() {
+        CompileException refused = assertThrows(CompileException.class,
+                () -> Compiler.compileModules(List.of("""
+                        module lib exposing (f)
+                        let f (n: Int) = {
+                          let g = x -> true
+                          g(true) && g(n)
+                        }
+                        """, """
+                        module demo
+                        import lib (f)
+                        let use (n: Int) = f(n)
+                        """)));
+
+        assertEquals(Set.of(new HelperMessage.TheFunctionIsAppliedAtTwoTypes("g", "Bool", "Int")),
+                refused.diagnostics().stream().map(Diagnostic::said).collect(Collectors.toSet()));
     }
 
     /** What a function held in an answer takes is said by every type written for that, each of its

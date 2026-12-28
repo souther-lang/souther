@@ -213,14 +213,7 @@ public final class FunctionTypes {
         }
         ClosedImports imported = imports.get();
         FunctionTypes types = of(module, symbols, declarations, Map.of(), Map.of(), imported);
-        // One that is refused goes on as it was: with what was found of it written, the reading that
-        // is to refuse it would take that for what its author wrote.
-        Map<String, Hir.FnDef> before = module.fns().stream()
-                .collect(Collectors.toMap(Hir.FnDef::name, fn -> fn, (first, _) -> first));
-        Hir.Module read = types.written(module, binding, Map.of());
-        Hir.Module written = read.withFns(read.fns().stream()
-                .map(fn -> types.refused.containsKey(fn.name()) ? before.get(fn.name()) : fn)
-                .toList());
+        Hir.Module written = types.written(module, binding, Map.of());
         FunctionTypes after = types.over(written, imported);
         return written.withDefs(module.defs().stream().map(after::written).toList())
                 .withBehaviors(module.behaviors().stream()
@@ -351,10 +344,12 @@ public final class FunctionTypes {
                 ? written(fn, behaviors.get(fn.name())) : fn).toList());
     }
 
-    /** {@code fn} with the types its own body settles written in it. */
+    /** {@code fn} with the types its own body settles written in it, or as it is where a function in
+     *  it is of two. What was found of that one is not its type, and what reads the definition would
+     *  take it for what the author wrote. */
     private Hir.FnDef written(Hir.FnDef fn, Hir.SpecBehavior spec) {
         Read read = read(fn, spec);
-        if (read == null) {
+        if (read == null || refused.get(fn.name()) == Refused.OF_TWO_TYPES) {
             return fn;
         }
         Hir.Expr body = fn.writtenBody();
