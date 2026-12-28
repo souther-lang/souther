@@ -77,6 +77,8 @@ final class OneTypeForABinding {
     /** When this reading last came to each expression it went on to, counted in {@link #comings}. */
     private final Map<Hir.Expr, Integer> cameTo = new IdentityHashMap<>();
     private int comings;
+    /** The type each of those was last found to be of. */
+    private final Map<Hir.Expr, Type> cameToBe = new IdentityHashMap<>();
     /** The names bound over a part this reading went on to with nothing saying their type, in the
      *  order it did. */
     private final Set<BindingId> unsaid = new LinkedHashSet<>();
@@ -229,6 +231,7 @@ final class OneTypeForABinding {
         said.clear();
         refusals.clear();
         cameTo.clear();
+        cameToBe.clear();
         unsaid.clear();
         applications = new ApplicationsRead(this);
         applicationsAlone = new ApplicationsRead(this);
@@ -947,6 +950,19 @@ final class OneTypeForABinding {
             writtenOver.write(cameTo, e, ++comings);
         }
         return comings;
+    }
+
+    /** Says that {@code e}, which this reading came to, is of {@code type}. */
+    void comesTo(Hir.Expr e, Type type) {
+        if (goingOn) {
+            writtenOver.write(cameToBe, e, type);
+        }
+    }
+
+    /** The type that {@code e} was last found to be of in this reading, or {@link Type#NEVER} where
+     *  it was not read. */
+    Type cameTo(Hir.Expr e) {
+        return cameToBe.getOrDefault(e, Type.NEVER);
     }
 
     /** Whether this reading came to {@code e} since {@code before}, and what that said stands. */

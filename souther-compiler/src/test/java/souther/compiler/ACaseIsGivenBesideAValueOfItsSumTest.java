@@ -518,18 +518,43 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     }
 
     /** A function written to take one sum is given values of another of the same cases, which it
-     *  counts in its own order. What holds of them in theirs says nothing of what it is handed. */
+     *  counts in its own order. What holds of them in theirs says nothing of what it is handed. One
+     *  that a definition answers applies functions handed over at a type written on another binding
+     *  or a parameter, or given what a type written answers, and those are of what that says
+     *  whatever a reader gives the one answered. */
     @Test
     void aFunctionTakingOneSumIsGivenValuesOfAnother() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
                 data AfterA = { s: S } invariant s > A
                 data Out = { isA: Bool, mapped: List<AfterA>, held: List<AfterA>,
-                    inATuple: List<AfterA>, taken: List<AfterA>, last: List<AfterA> }
+                    inATuple: List<AfterA>, taken: List<AfterA>, last: List<AfterA>,
+                    answered: List<Bool> }
 
                 behavior run : (r: In) -> Out constructs Out, AfterA
 
                 let t (r: In): T = A
+                let asS (s: S): S = s
+                let apply (p: (S) -> Bool, t: T): Bool = p(t)
+                let walk (p: (S) -> Bool, t: T): Bool = List.all(p, [t])
+                let named (c: Bool) = y -> {
+                    let w = x -> x > A
+                    let a: (S) -> Bool = w
+                    a(y) == w(B)
+                }
+                let chosen (c: Bool) = y -> {
+                    let w = if c then (x -> x > A) else (x -> false)
+                    apply(w, y)
+                }
+                let walked (c: Bool) = y -> {
+                    let w = x -> x > A
+                    walk(w, y) == w(y)
+                }
+                let valued (c: Bool) = y -> {
+                    let w = x -> x > A
+                    w(asS(y)) == w(B)
+                }
                 let run (r) = {
+                    let b: T = B
                     let same: (S, S) -> S = (acc, x) -> acc
                     let after: (S) -> AfterA =
                         x -> if x > A then AfterA { s = x } else AfterA { s = B }
@@ -550,6 +575,9 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                         if s > A then [AfterA { s = s }] else []
                     }
                     Out {
+                        answered = [named(true)(t(r)), named(true)(b), chosen(true)(t(r)),
+                            chosen(true)(b), chosen(false)(b), walked(true)(other),
+                            valued(true)(t(r)), valued(true)(b)],
                         inATuple = if one > B then (if other > A then [AfterA { s = other }] else [])
                             else List.flatMap(whenAfter, List.filter(p -> {
                                 let (s, k) = p
@@ -573,7 +601,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
 
         List<?> afterA = List.of(Map.of("s", "B"));
         assertEquals(Map.of("isA", true, "mapped", afterA, "held", afterA, "inATuple", List.of(),
-                "taken", List.of(), "last", List.of()), out);
+                "taken", List.of(), "last", List.of(), "answered",
+                List.of(false, true, false, true, false, true, false, true)), out);
     }
 
     /** Two sums of the same cases count them in two orders, so a value made as one and standing as

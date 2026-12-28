@@ -219,16 +219,50 @@ public final class Elaborator {
             return elaborateWhole(e, env, ctx, expected);
         }
         int before = ctx.functions().begins(e);
+        Core read;
         try {
-            return equatableCollections(elaborating(e, env, ctx, expected), ctx);
+            read = equatableCollections(elaborating(e, env, ctx, expected), ctx);
         } catch (CompileException refused) {
             if (!goingOn(ctx)) {
                 throw refused;
             }
             ctx.functions().refuses(e, refused);
             readUnread(e, before, env, ctx);
-            return new Core.Unreachable("", Type.NEVER, ctx.lineage(), e.pos());
+            read = new Core.Unreachable("", ofThoughRefused(e, expected, ctx), ctx.lineage(),
+                    e.pos());
         }
+        ctx.functions().comesTo(e, read.type());
+        return read;
+    }
+
+    /** The type that {@code e}, refused for a part whose type is yet to be said, is of whatever that
+     *  is said to be, or {@link Type#NEVER} where it has none: that of a comparison or of what is
+     *  built, and of a choice what its branches come to. Refused with every part known, it is wrong
+     *  and of no type. */
+    private static Type ofThoughRefused(Hir.Expr e, Type expected, CheckContext ctx) {
+        boolean[] unsaid = {false};
+        Hir.forEachChild(e, part -> unsaid[0] |= Type.mentions(ctx.functions().cameTo(part),
+                t -> t instanceof Type.Never));
+        if (!unsaid[0]) {
+            return Type.NEVER;
+        }
+        if (e instanceof Hir.Binary two
+                && (two.op().compares() || two.op().joinsTwoConditions())) {
+            return Type.BOOL;
+        }
+        if (e instanceof Hir.NewData built && built.typeName() instanceof Hir.Name.Denoting name) {
+            return Type.ref(name.type());
+        }
+        if (!(e instanceof Hir.If || e instanceof Hir.IfConstructed || e instanceof Hir.Match)) {
+            return Type.NEVER;
+        }
+        List<Type> branches = answeredBy(e).stream().map(ctx.functions()::cameTo).toList();
+        if (branches.stream().anyMatch(each -> Type.mentions(each, t -> t instanceof Type.Never))) {
+            return Type.NEVER;
+        }
+        OneTypeForAPosition one =
+                OneTypeForAPosition.of(expected, branches, ctx.kinds(), ctx.sums());
+        return one.goTogether() == branches.size() ? one.type() : Type.NEVER;
     }
 
     /**

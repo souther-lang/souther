@@ -6,6 +6,7 @@ import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.HelperMessage;
+import souther.compiler.stdlib.Stdlib;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.MaterialisationSite;
@@ -334,14 +335,15 @@ public final class FunctionTypes {
                 return fn;
             }
             CompileException settled = e;
+            Scope around = env.reaching(signatures);
+            LeftToReaders.Definition definition = new LeftToReaders.Definition(read, open,
+                    name -> declared(name, around));
             if (toItsReaders) {
-                Elaborator.elaborateForItsReaders(functions, read, env.reaching(signatures),
-                        context(injected));
-                settled = functions.refusedWhateverIsSaid(
-                        new LeftToReaders.Definition(read, open));
+                Elaborator.elaborateForItsReaders(functions, read, around, context(injected));
+                settled = functions.refusedWhateverIsSaid(definition);
             }
             if (settled == null) {
-                settledHere = functions.settledIn(new LeftToReaders.Definition(read, open));
+                settledHere = functions.settledIn(definition);
             } else {
                 refuse(fn.name(), functions.refusedOne() ? Refused.OF_TWO_TYPES
                         : Refused.OF_ANYTHING_ELSE, settled);
@@ -357,6 +359,19 @@ public final class FunctionTypes {
                 .forEach(li -> settledAt.add(li.pos()));
         return found.isEmpty() ? fn
                 : fn.withBody(new Hir.FnBody.Written(writtenOn(body, found)));
+    }
+
+    /** The type declared of what {@code name} names, in {@code around} or by what declares it, or null
+     *  where neither says one. */
+    private Type declared(Hir.Var.Denoting name, Scope around) {
+        return switch (name.denotes()) {
+            case ValueName.Behavior behavior when calleeSigs.get(behavior) instanceof ReqSig sig ->
+                    Type.fn(sig.params(), sig.success());
+            case ValueName.Stdlib.Operation operation when symbols.library()
+                    .intrinsicOf(operation) instanceof Stdlib.Intrinsic kernel ->
+                    Type.fn(kernel.signature().parameters(), kernel.signature().result());
+            default -> around.of(name.denotes(), name.reaches());
+        };
     }
 
     /** Whether {@code read}, a body declaring no answer, was refused with something yet to be said
