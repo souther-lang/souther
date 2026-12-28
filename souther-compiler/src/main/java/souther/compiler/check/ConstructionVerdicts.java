@@ -185,7 +185,7 @@ final class ConstructionVerdicts {
     private Judgment takenApart(TypeSymbol.AtModule named, Map<BindingId, Core> given, Known k,
                                 Denotations at, boolean decidesFalse, ContextMultiplicity copies,
                                 Judgment whole, Set<Known.OneOf> apart) {
-        if (whole.verdict().holds()) {
+        if (whole == null || whole.verdict().holds()) {
             return whole;
         }
         for (Known.OneOf condition : k.heldAsOneOfTheirParts()) {
@@ -230,7 +230,7 @@ final class ConstructionVerdicts {
     }
 
     /** The discharge verdict for a construction of {@code type} whose fields are being given
-     * {@code given}, under {@code k} as it stands. */
+     * {@code given}, under {@code k} as it stands, or null where that leaves no value built. */
     private Judgment judging(TypeSymbol.AtModule named, Map<BindingId, Core> given, Known k,
                              Denotations at, boolean decidesFalse) {
         // What the construction hands over that no clause may be read against. A clause naming one of
@@ -293,6 +293,11 @@ final class ConstructionVerdicts {
             asked.addAll(owing.owed().atomsItIsDecidedBy());
         }
         NumericDomain<FactSubject> dom = readingOf(k.numbers(), asked);
+        // What the values the clauses reach carry may contradict the path, as the size of a list
+        // written out does the way on which it has no greatest element. No value is built there.
+        if (dom.isBottom()) {
+            return null;
+        }
         // The same clauses read against the same site, under what would be known here had no
         // condition on the path settled anything. What each clause states of the sizes it names holds
         // either way, so both readings take it. Made where a clause is refuted and nowhere else:
