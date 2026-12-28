@@ -235,6 +235,13 @@ public final class Elaborator {
         return read;
     }
 
+    /** Whether {@code e} compares two values or joins two conditions, and so is a {@code Bool}
+     *  whatever stands on either side. */
+    static boolean answersATruth(Hir.Expr e) {
+        return e instanceof Hir.Binary two
+                && (two.op().compares() || two.op().joinsTwoConditions());
+    }
+
     /** The type that {@code e}, refused for a part whose type is yet to be said, is of whatever that
      *  is said to be, or {@link Type#NEVER} where it has none: that of a comparison or of what is
      *  built, and of a choice what its branches come to. Refused with every part known, it is wrong
@@ -246,8 +253,7 @@ public final class Elaborator {
         if (!unsaid[0]) {
             return Type.NEVER;
         }
-        if (e instanceof Hir.Binary two
-                && (two.op().compares() || two.op().joinsTwoConditions())) {
+        if (answersATruth(e)) {
             return Type.BOOL;
         }
         if (e instanceof Hir.NewData built && built.typeName() instanceof Hir.Name.Denoting name) {

@@ -299,7 +299,7 @@ final class LeftToReaders {
                     ? List.of() : List.of(ex.body());
             case Hir.ListComp comp -> List.of(comp.element());
             case Hir.NewData _ -> List.of();
-            case Hir.Binary two when two.op().compares() || two.op().joinsTwoConditions() ->
+            case Hir.Binary _ when Elaborator.answersATruth(e) ->
                     List.of();
             default -> {
                 List<Hir.Expr> parts = new ArrayList<>();
