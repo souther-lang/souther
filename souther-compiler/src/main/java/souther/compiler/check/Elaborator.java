@@ -180,7 +180,8 @@ public final class Elaborator {
     private static void readGoingOn(OneTypeForABinding functions, Supplier<Core> reading) {
         functions.read(true);
         try {
-            reading.get();
+            // What it says of the functions is what it is read for, and not what it comes to.
+            var _ = reading.get();
         } catch (CompileException | Unanswerable _) {
             // what was found before that stands
         }
