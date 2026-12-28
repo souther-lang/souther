@@ -744,8 +744,7 @@ final class OneTypeForABinding {
         SourcePos at = call.function().pos();
         return function == null ? null : givenTo(function, at, gives,
                 (takes, given) -> FunctionsAnswered.binds(function.li().binder().id())
-                        || HelperInliner.isComposed(call.written())
-                        ? AnotherNumberOfArguments.ofALambda(at, takes, given)
+                        ? AnotherNumberOfArguments.ofNoName(at, takes, given)
                         : AnotherNumberOfArguments.ofACall(call, takes, given));
     }
 
@@ -763,7 +762,7 @@ final class OneTypeForABinding {
         boolean says = Elaborator.saysWhatIsGiven(wanted.params());
         Type answers = says
                 ? givenTo(function, whereWritten(wanted, at), wanted::params,
-                        (takes, given) -> AnotherNumberOfArguments.ofALambda(at, takes, given))
+                        (takes, given) -> AnotherNumberOfArguments.ofNoName(at, takes, given))
                 : null;
         if (!(wanted.result() instanceof Type.FnOf inner)) {
             states(function, wanted.params(), wanted.result(), at);

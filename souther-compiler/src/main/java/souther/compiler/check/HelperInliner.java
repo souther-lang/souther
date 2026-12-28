@@ -1329,6 +1329,13 @@ public final class HelperInliner {
         return name.startsWith(SUPPLIED);
     }
 
+    /** Whether {@code name}, what a call or a binding goes by, is one an author wrote and so one a
+     *  message may quote. A call of what no name is of goes by the empty spelling
+     *  ({@link Hir.Apply#written}). */
+    static boolean isAuthored(String name) {
+        return !name.isEmpty() && !isComposed(name);
+    }
+
     /** The one spelling for a rule written at a call site. */
     private static final String SUPPLIED = "$";
 

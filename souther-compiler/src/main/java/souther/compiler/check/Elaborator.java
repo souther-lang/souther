@@ -838,7 +838,8 @@ public final class Elaborator {
      *
      * <p>{@code handover} is the parameter it was handed to, where the callee names one and declares
      * it to answer a type of its own. One that {@code accumulates} answers what the call is building,
-     * which is no parameter's to report, and it is said as that.
+     * which is no parameter's to report, and it is said as that of the call by its name
+     * {@code fnName}. Of a call no name is of, it is an argument that does not fit.
      */
     static CompileException theFunctionAnswersAnotherType(String fnName,
                                                           Hir.FunctionHandover handover,
@@ -847,7 +848,7 @@ public final class Elaborator {
         if (handover != null) {
             return theBlockAnswersAnotherType(handover, must, returns, answerRegion(function));
         }
-        if (!accumulates) {
+        if (!accumulates || !HelperInliner.isAuthored(fnName)) {
             return doesNotFit(function, returns, must, what);
         }
         return CompileException.of(Diagnostic.at(answerRegion(function))
@@ -900,16 +901,22 @@ public final class Elaborator {
      * <p>{@code handover} is the parameter the argument was handed to, where the callee declares
      * one by name, and null for a kernel. Where there is one, a value written in place of a function
      * and a block of another arity are reported against it, as they are at a call that is expanded.
+     * {@code fnName} is what the call goes by, and a report names it where its author did.
      */
     static Core elaborateBlockArg(String fnName, Hir.FunctionHandover handover, Hir.Expr arg,
                                   Type.FnOf takes, Scope env, CheckContext ctx) {
         List<Type> paramTypes = takes.params();
+        boolean named = HelperInliner.isAuthored(fnName);
         if (!(arg instanceof Hir.Block block)) {
             // a function-typed value — a helper's function parameter (spec §fn-declaration) —
             // stands in for a block: check its shape and yield its result type.
             Core value = elaborateFunctionValue(arg, takes, env, ctx);
             if (value.type() instanceof Type.FnOf fn) {
                 if (fn.params().size() != paramTypes.size()) {
+                    if (!named) {
+                        throw AnotherNumberOfArguments.ofNoName(arg.pos(), fn.params().size(),
+                                paramTypes.size());
+                    }
                     throw new AnotherNumberOfArguments(Diagnostic.at(arg.pos())
                             .say(new HelperMessage.TheFunctionTakesAnotherNumberOfArguments(fnName,
                                     String.valueOf(paramTypes.size()),
@@ -919,11 +926,14 @@ public final class Elaborator {
                 for (int i = 0; i < paramTypes.size(); i++) {
                     if (!TypeOps.assignable(paramTypes.get(i), fn.params().get(i),
                             ctx.kinds(), ctx.sums())) {
-                        throw CompileException.of(Diagnostic.at(arg.pos())
-                                .say(new HelperMessage.TheFunctionTakesAnotherType(fnName,
-                                        Type.show(paramTypes.get(i)),
-                                        Type.show(fn.params().get(i))))
-                                .build());
+                        String given = Type.show(paramTypes.get(i));
+                        String taken = Type.show(fn.params().get(i));
+                        Diagnostic.Builder at = Diagnostic.at(arg.pos());
+                        throw CompileException.of((named
+                                ? at.say(new HelperMessage.TheFunctionTakesAnotherType(fnName,
+                                        given, taken))
+                                : at.say(new HelperMessage.TheFunctionHereTakesAnotherType(
+                                        given, taken))).build());
                     }
                 }
                 // A function taking what the call hands its block, or more, stands as one taking
@@ -938,7 +948,10 @@ public final class Elaborator {
             if (handover != null) {
                 throw aValueWhereAFunctionIsTaken(handover, arg);
             }
-            throw CompileException.of(Diagnostic.say(new HelperMessage.ThisExpectsABlock(fnName)).at(arg.pos()).build());
+            Diagnostic.Builder at = Diagnostic.at(arg.pos());
+            throw CompileException.of((named
+                    ? at.say(new HelperMessage.ThisExpectsABlock(fnName))
+                    : at.say(new HelperMessage.AFunctionIsTakenHere())).build());
         }
         if (handover != null && block.params().size() != paramTypes.size()) {
             throw new AnotherNumberOfArguments(Diagnostic.at(block.pos())
@@ -2262,7 +2275,7 @@ public final class Elaborator {
     static CompileException aValueWhereAFunctionIsTaken(Hir.FunctionHandover handover,
                                                         Hir.Expr value) {
         Diagnostic.Builder at = Diagnostic.at(value.pos());
-        if (value instanceof Hir.Var.Denoting named) {
+        if (value instanceof Hir.Var.Denoting named && HelperInliner.isAuthored(named.name())) {
             return CompileException.of(at.say(new HelperMessage.AValueWhereAFunctionIsTaken(
                     handover.parameter(), handover.call(), named.name())).build());
         }
@@ -2335,7 +2348,7 @@ public final class Elaborator {
         return switch (value) {
             case Hir.Block b -> {
                 if (b.params().size() != paramTypes.size()) {
-                    throw AnotherNumberOfArguments.ofALambda(b.pos(), b.params().size(),
+                    throw AnotherNumberOfArguments.ofNoName(b.pos(),b.params().size(),
                             paramTypes.size());
                 }
                 Scope inner = env;

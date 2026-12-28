@@ -2,9 +2,16 @@ package souther.compiler.check;
 
 import souther.compiler.Compiler;
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.msg.HelperMessage;
+import souther.compiler.diag.msg.Message;
+import souther.compiler.diag.msg.NameMessage;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -79,6 +86,33 @@ class AReportQuotesTheNameTheAuthorAppliedTest {
 
         assertTrue(refused.getMessage().contains("argument 3 of " + WROTE),
                 () -> "the list is the third of the three the author wrote: " + refused.getMessage());
+    }
+
+    /** Where the author applied no name, what is wrong is said of what stands there. */
+    @Test
+    void andWhereTheAuthorAppliedNoNameNoneIsQuoted() {
+        Map<String, Message> said = new LinkedHashMap<>();
+        said.put("(if n > 0 then ((a, b) -> true) else ((a, b) -> false))(n)",
+                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
+        said.put("((a, b) -> true)(n)",
+                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
+        said.put("takes(n)(p)",
+                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
+        said.put("takes(n)(two, n)",
+                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
+        said.put("takes(n)(ofText, n)",
+                new HelperMessage.TheFunctionHereTakesAnotherType("Int", "String"));
+        said.put("takes(n)(n, n)", new HelperMessage.AFunctionIsTakenHere());
+        said.put("(n + 1)(n)", new NameMessage.WhatIsAppliedIsNotAFunction());
+        said.put("(if n > 0 then List.any else List.any)(n, [n])",
+                new HelperMessage.ThisArgumentTakesAFunction("List.any", "1", "p"));
+        said.forEach((body, message) -> assertEquals(message, refusing("""
+                module m
+                let given (p: (Int) -> Bool, n: Int): Bool = p(n)
+                let takes (n: Int): ((Int) -> Bool, Int) -> Bool = given
+                let made (n: Int, p: (Int) -> Bool, two: (Int, Int) -> Bool,
+                        ofText: (String) -> Bool): Bool = %s
+                """.formatted(body)).diagnostic().said(), body));
     }
 
     private static CompileException quotesWhatWasWritten(String source) {

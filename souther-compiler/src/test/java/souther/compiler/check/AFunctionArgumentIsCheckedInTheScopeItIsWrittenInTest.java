@@ -625,7 +625,8 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                         new HelperMessage.AValueWhereAFunctionIsTaken("p", "ignores", "v"),
                         new DeclarationMessage.ItExpectsAnotherType("`a function` of `ignores`",
                                 "(S) -> Bool", "(A) -> Bool"),
-                        new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments("2", "1")),
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments(
+                                "2", "1")),
                 ACompiledModel.diagnosticsOf(Compilation.ofSource(source, "m")).stream()
                         .map(Diagnostic::said).collect(Collectors.toSet()));
     }

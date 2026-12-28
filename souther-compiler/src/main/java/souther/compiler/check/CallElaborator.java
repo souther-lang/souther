@@ -618,7 +618,11 @@ public final class CallElaborator {
             // — a value applied as though it were — or it has no type yet, which is what an inference
             // probe sees when it types a body before the binding it asks about has one and reads the
             // report to find out. The same sentence answers both: at the point of the report, this
-            // name is not a function here.
+            // name is not a function here. A binding a pass made for what is applied under no name
+            // is one no message quotes, and it hid nothing.
+            case ValueName.Local _ when !HelperInliner.isAuthored(call.written()) ->
+                    CompileException.of(Diagnostic.at(call.appliedAt())
+                            .say(new NameMessage.WhatIsAppliedIsNotAFunction()).build());
             case ValueName.Local _ -> CompileException.of(hidden(Diagnostic.at(call.appliedAt())
                             .say(new NameMessage.ItIsNotAFunctionHere(call.written())),
                     call, locations).build());
@@ -993,11 +997,7 @@ public final class CallElaborator {
         if (declaredKernel != null) {
             Kernel kernel = declaredKernel.kernel();
             KernelSignature intrinsic = declaredKernel.signature();
-            if (args.size() != intrinsic.parameters().size()) {
-                throw new AnotherNumberOfArguments(Diagnostic
-                                .at(call.appliedAt())
-                                .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(intrinsic.parameters().size()), String.valueOf(args.size()))).build());
-            }
+            arity(call, intrinsic.parameters().size());
             SignatureApplication applied = SignatureApplication.ofDeclaration(callee.denotes(),
                     new Type.FnOf(intrinsic.parameters(), intrinsic.result()), env.decisions(),
                     Elaborator.enclosing(ctx));
@@ -1025,11 +1025,7 @@ public final class CallElaborator {
                             .toList()) instanceof Type answers) {
                 return new TypedCall(ca.cores(), answers);
             }
-            if (args.size() != fn.params().size()) {
-                throw new AnotherNumberOfArguments(Diagnostic
-                                .at(call.appliedAt())
-                                .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(fn.params().size()), String.valueOf(args.size()))).build());
-            }
+            arity(call, fn.params().size());
             // A recursive helper's declaration names its parameters, which a function value in
             // force does not.
             StandingSignature declared = env.standingOn(callee.denotes(), callee.reaches());
@@ -1314,10 +1310,7 @@ public final class CallElaborator {
 
     static void arity(Hir.Apply call, int n) {
         if (call.args().size() != n) {
-            throw new AnotherNumberOfArguments(Diagnostic
-                            .at(call.appliedAt())
-                            .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(n),
-                                    String.valueOf(call.args().size()))).build());
+            throw AnotherNumberOfArguments.ofWhatIsDeclared(call, n);
         }
     }
 

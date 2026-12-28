@@ -126,7 +126,7 @@ class CompileLetAnnotationTest {
                     Out { v = f(i.v) }
                 }
                 """);
-        assertInstanceOf(HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments.class, d.said());
+        assertInstanceOf(HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments.class, d.said());
     }
 
     // The annotated type is the binding's type for everything downstream: the value reaches a helper
