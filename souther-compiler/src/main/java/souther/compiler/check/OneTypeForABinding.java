@@ -3,7 +3,6 @@ package souther.compiler.check;
 import souther.compiler.ast.Hir;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
-import souther.compiler.diag.DiagnosticCode;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.types.BindingId;
@@ -126,14 +125,7 @@ final class OneTypeForABinding {
      *  then. Those bound in it are so for its being refused, and are not why. {@code read} is
      *  what each part of {@code at} read by then came to, held by identity. */
     private record Refusal(Hir.Expr at, CompileException refused, int unsaid,
-                           Map<Hir.Expr, Type> read) {
-        /** Whether that is for the number of arguments an application gives. How many a function
-         *  takes is said where it is written, whatever they are, so that no type yet to be said has
-         *  it be another. */
-        boolean isOfHowManyAreGiven() {
-            return DiagnosticCode.E1802.name().equals(refused.diagnostic().code());
-        }
-    }
+                           Map<Hir.Expr, Type> read) {}
 
     /** A use of what {@code function} binds at {@code at}, giving it {@code given}. Where it is
      *  {@code read}, that is what the function was read as taking there. */
@@ -765,7 +757,7 @@ final class OneTypeForABinding {
         use(new Object(), new Use(binder.id(), binder.name(),
                 fits ? given : function.takes(), false, at));
         if (!fits) {
-            throw CompileException.of(Diagnostic.at(at)
+            throw new AnotherNumberOfArguments(Diagnostic.at(at)
                     .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
                             String.valueOf(function.takes().size()),
                             String.valueOf(given.size())))
@@ -902,7 +894,8 @@ final class OneTypeForABinding {
         }
         Map<Integer, LeftToReaders> leftWhereRefused = new HashMap<>(Map.of(unsaid.size(), left));
         // One comes of what was refused before it, so the first of them is what is wrong.
-        return refusals.stream().filter(each -> each.isOfHowManyAreGiven() || leftWhereRefused
+        return refusals.stream().filter(each -> each.refused() instanceof AnotherNumberOfArguments
+                || leftWhereRefused
                         .computeIfAbsent(each.unsaid(), names -> leftToReaders(definition, names))
                         .settled(each.at(), each.read()))
                 .map(Refusal::refused).findFirst().orElseGet(() -> saidByNoReader(definition));

@@ -39,15 +39,11 @@ import java.util.stream.Stream;
  */
 final class LeftToReaders {
 
-    /** What a reader has a function given. One applied is given what it takes, and what it answers
-     *  is given nothing until that is applied too. */
-    private enum Given { NOTHING, WHAT_IT_TAKES, AND_WHAT_IT_ANSWERS_TOO }
-
     private final Definition definition;
     private final Hir.Expr body;
     private final Set<BindingId> names;
     /** What a reader has the function each name is given, where that is anything. */
-    private final Map<BindingId, Given> given = new HashMap<>();
+    private final Map<BindingId, GivenByReaders> given = new HashMap<>();
     /** The parts of the body found to be of a type a reader has a say in. */
     private final Set<Hir.Expr> of = Collections.newSetFromMap(new IdentityHashMap<>());
     /** What each name bound in the body holds, where no type is written on it. */
@@ -58,8 +54,8 @@ final class LeftToReaders {
     private final Map<BindingId, Optional<Type>> writtenHeld = new HashMap<>();
     /** The lambdas each of those asked of may be, or none where it may be anything else. */
     private final Map<BindingId, Set<Hir.Block>> lambdasHeld = new HashMap<>();
-    /** What was {@linkplain #given(Hir.Expr, Given) said} of each part. */
-    private final Map<Hir.Expr, Given> saidOf = new IdentityHashMap<>();
+    /** What was {@linkplain #given(Hir.Expr, GivenByReaders) said} of each part. */
+    private final Map<Hir.Expr, GivenByReaders> saidOf = new IdentityHashMap<>();
     private final Function<Hir.Expr, BindingId> functionNamedBy;
     private final Function<Hir.Expr, Type> cameTo;
 
@@ -100,7 +96,7 @@ final class LeftToReaders {
                 functionNamedBy, cameTo);
         reaching.holdings(body);
         reaching.names.addAll(definition.open());
-        reaching.given(body, Given.AND_WHAT_IT_ANSWERS_TOO);
+        reaching.given(body, GivenByReaders.ALL_IT_MAY_BE);
         reaching.expects(body);
         int before;
         do {
@@ -112,7 +108,8 @@ final class LeftToReaders {
 
     /** How much was found so far, which only grows. */
     private int found() {
-        return names.size() + of.size() + given.values().stream().mapToInt(Given::ordinal).sum();
+        return names.size() + of.size() + given.values().stream()
+                .mapToInt(each -> Long.bitCount(each.applications())).sum();
     }
 
     private void holdings(Hir.Expr e) {
@@ -179,14 +176,14 @@ final class LeftToReaders {
 
     /** Whether a reader may say what the function {@code function} binds takes: something it says is
      *  given to that function. That it is of a type a reader has a say in is not enough, which one
-     *  is for what its body names. */
+     *  is for what its body names, and neither is that something is given to what it answers. */
     boolean mayBeGiven(BindingId function) {
-        return given(function) != Given.NOTHING;
+        return given(function).isWhatItTakes();
     }
 
     /** Whether what a reader says is given to {@code function} and to nothing that it answers. */
     boolean isGivenOnlyWhatItTakes(BindingId function) {
-        return given(function) == Given.WHAT_IT_TAKES;
+        return given(function).equals(GivenByReaders.WHAT_IT_TAKES);
     }
 
     /** The names bound in the body that are left to its readers. */
@@ -414,7 +411,7 @@ final class LeftToReaders {
             if (of.contains(li.value())) {
                 names.add(binding);
             }
-            if (names.contains(binding) || given(binding) != Given.NOTHING) {
+            if (isReached(binding)) {
                 given(li.value(), given(binding));
             }
         }
@@ -427,7 +424,9 @@ final class LeftToReaders {
                 if (of.contains(each.value())) {
                     bound(each.binder());
                 }
-                given(each.value(), given(each.binder().id()));
+                if (isReached(each.binder().id())) {
+                    given(each.value(), given(each.binder().id()));
+                }
             });
         }
         List<Hir.Expr> says = typedBy(e);
@@ -437,9 +436,13 @@ final class LeftToReaders {
         if (!(e instanceof Hir.LetIn) && !(e instanceof Hir.Block)) {
             // Beside what is reached it may be of a type that says. It is given nothing by standing
             // there.
-            says.forEach(each -> given(each, Given.NOTHING));
+            says.forEach(each -> given(each, GivenByReaders.NOTHING));
         }
         return true;
+    }
+
+    private boolean isReached(BindingId name) {
+        return names.contains(name) || !given(name).isNothing();
     }
 
     /** Whether what {@code arm} binds is of the one type it names, whatever that is a case of. */
@@ -484,13 +487,16 @@ final class LeftToReaders {
             applied(call, lambdas);
             return lambdas.stream().anyMatch(each -> of.contains(each.body()));
         }
-        if (!of.contains(call.function()) && call.args().stream().noneMatch(of::contains)) {
+        boolean isGivenOne = call.args().stream().anyMatch(of::contains);
+        if (!of.contains(call.function()) && !isGivenOne) {
             return false;
         }
         // Nothing says what it does with what it is given, and it may give a function it is handed
         // anything.
-        given(call.function(), Given.WHAT_IT_TAKES);
-        call.args().forEach(each -> given(each, Given.AND_WHAT_IT_ANSWERS_TOO));
+        if (isGivenOne) {
+            given(call.function(), GivenByReaders.WHAT_IT_TAKES);
+        }
+        call.args().forEach(each -> given(each, GivenByReaders.ALL_IT_MAY_BE));
         return true;
     }
 
@@ -506,27 +512,26 @@ final class LeftToReaders {
                 if (of.contains(call.args().get(i))) {
                     reached.addAll(variablesIn(takes.get(i)));
                 }
-                if (takes.get(i) instanceof Type.FnOf handed && isGiven(handed, reached)) {
+                if (takes.get(i) instanceof Type.FnOf handed
+                        && !givenTo(handed, reached).isNothing()) {
                     reached.addAll(variablesIn(handed.result()));
                 }
             }
         } while (reached.size() > before);
         for (int i = 0; i < Math.min(takes.size(), call.args().size()); i++) {
             if (!Collections.disjoint(variablesIn(takes.get(i)), reached)) {
-                given(call.args().get(i),
-                        (takes.get(i) instanceof Type.FnOf handed && !isGiven(handed, reached))
-                                ? Given.NOTHING : Given.AND_WHAT_IT_ANSWERS_TOO);
+                given(call.args().get(i), takes.get(i) instanceof Type.FnOf handed
+                        ? givenTo(handed, reached) : GivenByReaders.ALL_IT_MAY_BE);
             }
         }
         return !Collections.disjoint(variablesIn(function.result()), reached);
     }
 
-    /** Whether one written as {@code function} is given what one of {@code reached} is, or answers
-     *  one that is. */
-    private static boolean isGiven(Type.FnOf function, Set<Type> reached) {
-        return function.params().stream()
-                        .anyMatch(each -> !Collections.disjoint(variablesIn(each), reached))
-                || (function.result() instanceof Type.FnOf inner && isGiven(inner, reached));
+    /** What one written as {@code function} is given where a reader has a say in the variables that
+     *  are {@code reached}. */
+    private static GivenByReaders givenTo(Type.FnOf function, Set<Type> reached) {
+        return GivenByReaders.where(function,
+                each -> !Collections.disjoint(variablesIn(each), reached));
     }
 
     /** Notes what {@code call}, of what is one of {@code lambdas}, gives that and what it hands
@@ -538,7 +543,7 @@ final class LeftToReaders {
             boolean isReached = of.contains(arg);
             if (isReached && functionNamedBy.apply(call.function()) instanceof BindingId function) {
                 names.add(function);
-                raise(function, Given.WHAT_IT_TAKES);
+                raise(function, GivenByReaders.WHAT_IT_TAKES);
             }
             for (Hir.Block lambda : lambdas) {
                 if (i < lambda.params().size()) {
@@ -546,7 +551,7 @@ final class LeftToReaders {
                     if (isReached) {
                         bound(takes);
                     }
-                    if (given(takes.id()) != Given.NOTHING) {
+                    if (!given(takes.id()).isNothing()) {
                         given(arg, given(takes.id()));
                     }
                 }
@@ -560,50 +565,43 @@ final class LeftToReaders {
         }
     }
 
-    /** Says that the type of the function {@code e} is, where it is one, is reached, and that a
-     *  reader has it given {@code what}. Said of one part again, that says nothing more. */
-    private void given(Hir.Expr e, Given what) {
-        Given before = saidOf.get(e);
-        if (before != null && before.compareTo(what) >= 0) {
+    /** Says that a reader has the function {@code e} is, where it is one, given {@code what}. Its
+     *  type is reached by that where it is what the function takes, or where it is nothing and is
+     *  said of one beside what is reached. What is given to what it answers reaches its type by
+     *  its body or not at all. Said of one part again, that says nothing more. */
+    private void given(Hir.Expr e, GivenByReaders what) {
+        GivenByReaders before = saidOf.get(e);
+        if (before != null && before.and(what).equals(before)) {
             return;
         }
-        saidOf.put(e, what);
+        saidOf.put(e, before == null ? what : before.and(what));
         BindingId function = functionNamedBy.apply(e);
         if (function != null) {
-            names.add(function);
+            if (what.isNothing() || what.isWhatItTakes()) {
+                names.add(function);
+            }
             raise(function, what);
         } else if (e instanceof Hir.Var.Denoting v
                 && v.denotes() instanceof ValueName.Local local) {
             raise(local.id(), what);
-        } else if (e instanceof Hir.Apply call && what != Given.NOTHING) {
-            // What it applies is given nothing by that, only what that answers is.
-            Set<Hir.Block> lambdas = lambdasOf(call.function());
-            lambdas.forEach(each -> given(each.body(), what));
-            if (lambdas.isEmpty() && call.function() instanceof Hir.Var.Denoting v
-                    && v.denotes() instanceof ValueName.Local local) {
-                raise(local.id(), Given.AND_WHAT_IT_ANSWERS_TOO);
-            }
-        }
-        if (e instanceof Hir.Block block && what != Given.NOTHING) {
-            block.params().forEach(this::bound);
-            if (what == Given.AND_WHAT_IT_ANSWERS_TOO) {
-                given(block.body(), what);
-            }
         }
         switch (e) {
-            case Hir.Block _ -> { }
-            case Hir.Apply _ when what == Given.NOTHING -> { }
+            case Hir.Block block -> {
+                if (what.isWhatItTakes()) {
+                    block.params().forEach(this::bound);
+                }
+                if (!what.toItsAnswer().isNothing()) {
+                    given(block.body(), what.toItsAnswer());
+                }
+            }
+            case Hir.Apply _ when what.isNothing() -> { }
             case Hir.Apply call when written(call.function()) instanceof Type.FnOf is ->
-                    ofTheAnswer(call, is, (arg, takes) -> {
-                        if (takes instanceof Type.FnOf) {
-                            lambdasOf(arg).forEach(each -> given(each.body(), what));
-                        } else {
-                            given(arg, what);
-                        }
-                    });
+                    ofTheAnswer(call, is, (arg, takes) -> given(arg,
+                            takes instanceof Type.FnOf ? what.toWhatAnswersIt() : what));
             case Hir.Apply call when isAnOptional(call) ->
                     call.args().forEach(each -> given(each, what));
-            case Hir.Apply _ -> { }
+            // What it applies is given nothing by that, only what that answers is.
+            case Hir.Apply call -> given(call.function(), what.toWhatAnswersIt());
             case Hir.Expansion ex -> given(ex.body(), what);
             default -> Hir.forEachChild(e, each -> {
                 if (handsOn(e, each)) {
@@ -644,8 +642,9 @@ final class LeftToReaders {
     /** The same of {@code function}, handed over as {@code handed} where what is expected is said of
      *  the variables {@code expected}. */
     private void expects(Hir.Expr function, Type.FnOf handed, Set<Type> expected) {
-        if (!(function instanceof Hir.Block) && isGiven(handed, expected)) {
-            given(function, Given.AND_WHAT_IT_ANSWERS_TOO);
+        GivenByReaders gives = givenTo(handed, expected);
+        if (!(function instanceof Hir.Block) && !gives.isNothing()) {
+            given(function, gives);
         }
         for (Hir.Block lambda : lambdasOf(function)) {
             for (int i = 0; i < Math.min(lambda.params().size(), handed.params().size()); i++) {
@@ -679,14 +678,12 @@ final class LeftToReaders {
                 && ValueName.Builtin.SOME.equals(name.denotes());
     }
 
-    private void raise(BindingId name, Given what) {
-        if (what.compareTo(given(name)) > 0) {
-            given.put(name, what);
-        }
+    private void raise(BindingId name, GivenByReaders what) {
+        given.merge(name, what, GivenByReaders::and);
     }
 
-    private Given given(BindingId name) {
-        return given.getOrDefault(name, Given.NOTHING);
+    private GivenByReaders given(BindingId name) {
+        return given.getOrDefault(name, GivenByReaders.NOTHING);
     }
 
     /** The lambdas that {@code e} may be, or none where it may be anything else. */

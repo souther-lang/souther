@@ -10,6 +10,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -449,6 +451,27 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     [w]
                 }
                 """));
+    }
+
+    /** Handed what a function answers, a reader gives that function nothing, whatever holds the
+     *  answer: what it takes is what it is applied to, by another function as well. That is a
+     *  reader's to say only where that one applies it to what a reader gives. */
+    @Test
+    void whatAReaderGivesAnAnswerIsNotGivenToTheFunctionAnsweringIt() {
+        String made = """
+                let made%d (n: Int) = y -> {
+                    let w = x -> x
+                    let g = h -> h(%s)
+                    let a = w(n)
+                    %s
+                }
+                """;
+        List<String> answers = List.of("g(w)", "(a, g(w), y)", "[g(w)]", "Some(g(w))");
+        answers.forEach(answer -> assertEquals("E1317",
+                refused(made.formatted(0, "true", answer)).diagnostic().code(), answer));
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + IntStream.range(0, answers.size())
+                .mapToObj(i -> made.formatted(i, "y", answers.get(i)))
+                .collect(Collectors.joining())));
     }
 
     /** What a function is given says its type wherever that is written and whatever else names it:

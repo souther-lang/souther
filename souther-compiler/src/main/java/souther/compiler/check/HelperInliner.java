@@ -2284,14 +2284,14 @@ public final class HelperInliner {
     private CompileException wrongArity(Hir.Apply call, Hir.FnDef helper, int given) {
         LambdaOrigin origin = handedOver(call.answered());
         if (origin != null) {
-            return CompileException.of(Diagnostic.at(origin.pos())
+            return new AnotherNumberOfArguments(Diagnostic.at(origin.pos())
                     .say(new HelperMessage.TheBlockTakesAnotherNumberOfArguments(
                             origin.handover().parameter(), origin.handover().call(),
                             String.valueOf(given),
                             String.valueOf(helper.params().size())))
                     .build());
         }
-        return CompileException.of(Diagnostic.at(call.appliedAt())
+        return new AnotherNumberOfArguments(Diagnostic.at(call.appliedAt())
                 .say(new HelperMessage.CalledWithAnotherNumberOfArguments(call.written(),
                         String.valueOf(helper.params().size()), String.valueOf(given)))
                 .build());

@@ -899,7 +899,7 @@ public final class Elaborator {
             Core value = elaborateFunctionValue(arg, takes, env, ctx);
             if (value.type() instanceof Type.FnOf fn) {
                 if (fn.params().size() != paramTypes.size()) {
-                    throw CompileException.of(Diagnostic.at(arg.pos())
+                    throw new AnotherNumberOfArguments(Diagnostic.at(arg.pos())
                             .say(new HelperMessage.TheFunctionTakesAnotherNumberOfArguments(fnName,
                                     String.valueOf(paramTypes.size()),
                                     String.valueOf(fn.params().size())))
@@ -930,7 +930,7 @@ public final class Elaborator {
             throw CompileException.of(Diagnostic.say(new HelperMessage.ThisExpectsABlock(fnName)).at(arg.pos()).build());
         }
         if (handover != null && block.params().size() != paramTypes.size()) {
-            throw CompileException.of(Diagnostic.at(block.pos())
+            throw new AnotherNumberOfArguments(Diagnostic.at(block.pos())
                     .say(new HelperMessage.TheBlockTakesAnotherNumberOfArguments(
                             handover.parameter(), handover.call(),
                             String.valueOf(paramTypes.size()),
@@ -938,7 +938,7 @@ public final class Elaborator {
                     .build());
         }
         if (block.params().size() != paramTypes.size()) {
-            throw CompileException.of(Diagnostic.at(block.pos())
+            throw new AnotherNumberOfArguments(Diagnostic.at(block.pos())
                     .say(new HelperMessage.TheBlockIsWrittenWithAnotherNumberOfParameters(
                             String.valueOf(paramTypes.size()),
                             String.valueOf(block.params().size())))
@@ -2326,7 +2326,7 @@ public final class Elaborator {
         return switch (value) {
             case Hir.Block b -> {
                 if (b.params().size() != paramTypes.size()) {
-                    throw CompileException.of(Diagnostic.at(b.pos())
+                    throw new AnotherNumberOfArguments(Diagnostic.at(b.pos())
                             .say(new HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments(
                                     String.valueOf(b.params().size()),
                                     String.valueOf(paramTypes.size())))

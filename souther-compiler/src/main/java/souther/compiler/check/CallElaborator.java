@@ -606,7 +606,7 @@ public final class CallElaborator {
             // construction of it and is left as it was written; it reaches here from a place the
             // rewrite covers, and what is wrong with it is the count and not the place.
             case ValueName.OfType named when isANewtype(named, symbols) && call.args().size() != 1 ->
-                    CompileException.of(Diagnostic.at(call.appliedAt())
+                    new AnotherNumberOfArguments(Diagnostic.at(call.appliedAt())
                             .say(new DataMessage.ANewtypeWrapsOneValue(
                                     call.written(), String.valueOf(call.args().size())))
                             .build());
@@ -994,7 +994,7 @@ public final class CallElaborator {
             Kernel kernel = declaredKernel.kernel();
             KernelSignature intrinsic = declaredKernel.signature();
             if (args.size() != intrinsic.parameters().size()) {
-                throw CompileException.of(Diagnostic
+                throw new AnotherNumberOfArguments(Diagnostic
                                 .at(call.appliedAt())
                                 .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(intrinsic.parameters().size()), String.valueOf(args.size()))).build());
             }
@@ -1026,7 +1026,7 @@ public final class CallElaborator {
                 return new TypedCall(ca.cores(), answers);
             }
             if (args.size() != fn.params().size()) {
-                throw CompileException.of(Diagnostic
+                throw new AnotherNumberOfArguments(Diagnostic
                                 .at(call.appliedAt())
                                 .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(fn.params().size()), String.valueOf(args.size()))).build());
             }
@@ -1314,7 +1314,7 @@ public final class CallElaborator {
 
     static void arity(Hir.Apply call, int n) {
         if (call.args().size() != n) {
-            throw CompileException.of(Diagnostic
+            throw new AnotherNumberOfArguments(Diagnostic
                             .at(call.appliedAt())
                             .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(n),
                                     String.valueOf(call.args().size()))).build());
