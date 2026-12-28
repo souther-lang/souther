@@ -56,8 +56,6 @@ record EnclosingSums(DeclarationKinds kinds, SumCases sums,
 
     /** What values of all of {@code types} come to, or null where they come to nothing. */
     Type together(List<Type> types) {
-        OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(types.stream()
-                .map(each -> new OneTypeForAVariable.Reading(each, false, 0)).toList(), kinds, sums);
-        return answer.disagrees() == null ? answer.type() : null;
+        return OneTypeForAVariable.come(types, false, kinds, sums);
     }
 }

@@ -4,7 +4,6 @@ import souther.compiler.types.Type;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
@@ -33,13 +32,8 @@ record TypesSaid(Set<Type> each, Type type) {
     /** What {@code each} place says, {@code taken} being whether it is what a place takes the
      *  variable as and not a value of it. */
     static TypesSaid of(Set<Type> each, boolean taken, DeclarationKinds kinds, SumCases sums) {
-        if (each.size() < 2) {
-            return each.isEmpty() ? NOTHING : only(each.iterator().next());
-        }
-        List<OneTypeForAVariable.Reading> readings = each.stream()
-                .map(type -> new OneTypeForAVariable.Reading(type, taken, 0)).toList();
-        OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(readings, kinds, sums);
-        return new TypesSaid(each, answer.disagrees() == null ? answer.type() : null);
+        return each.isEmpty() ? NOTHING
+                : new TypesSaid(each, OneTypeForAVariable.come(each, taken, kinds, sums));
     }
 
     /** This and what {@code other} places say. */

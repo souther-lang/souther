@@ -398,12 +398,23 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     }
                     | B -> (n, true)
                 """).diagnostic().code());
-        assertEquals("E1808", refused("""
-                let made (n: Int) = y -> {
+        for (String named : List.of("let u = w\n    (y, n)",
+                "let u = if true then w else w\n    let v = u\n    (w(y), n)")) {
+            assertEquals("E1808", refused("""
+                    let made (n: Int) = y -> {
+                        let w = x -> x
+                        %s
+                    }
+                    """.formatted(named)).diagnostic().code(), named);
+        }
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                let f (xs) = {
                     let w = x -> x
-                    (y, n)
+                    let u = w
+                    List.map(u, xs)
                 }
-                """).diagnostic().code(), "no reader gives a function nothing names anything");
+                let use (s: S): List<S> = f([s])
+                """), "what a list holds is a reader's to say where the parameter leaves it open");
     }
 
     /** Functions answering functions take together what each does, which of them is met first

@@ -290,13 +290,18 @@ public final class FunctionTypes {
     private Hir.FnDef written(Hir.FnDef fn, Hir.SpecBehavior spec) {
         Scope env = Scope.OF_WHAT_IS_EXPANDED;
         Type answers;
+        Set<BindingId> open = new HashSet<>();
         Map<BindingId, ValueName.Behavior> injected = Map.of();
         if (spec == null) {
             for (Hir.FnParam p : fn.params()) {
                 if (p.type() == null) {
                     return fn;
                 }
-                env = env.with(p.binder(), TypeOps.resolveParamType(p.type()));
+                Type takes = TypeOps.resolveParamType(p.type());
+                env = env.with(p.binder(), takes);
+                if (Type.mentions(takes, t -> t instanceof Type.Open)) {
+                    open.add(p.binder().id());
+                }
             }
             answers = fn.declaredReturn() == null ? null : TypeOps.successType(fn.declaredReturn());
         } else {
@@ -332,10 +337,11 @@ public final class FunctionTypes {
             if (toItsReaders) {
                 Elaborator.elaborateForItsReaders(functions, read, env.reaching(signatures),
                         context(injected));
-                settled = functions.refusedWhateverIsSaid(read);
+                settled = functions.refusedWhateverIsSaid(
+                        new LeftToReaders.Definition(read, open));
             }
             if (settled == null) {
-                settledHere = functions.settledIn(read);
+                settledHere = functions.settledIn(new LeftToReaders.Definition(read, open));
             } else {
                 refuse(fn.name(), functions.refusedOne() ? Refused.OF_TWO_TYPES
                         : Refused.OF_ANYTHING_ELSE, settled);

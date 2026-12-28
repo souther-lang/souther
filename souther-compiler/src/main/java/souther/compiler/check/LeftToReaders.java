@@ -16,10 +16,11 @@ import java.util.function.Function;
 /**
  * What in a definition is of a type that what reads the definition may have a say in.
  *
- * <p>A reader says what the functions the definition answers are given. That is carried on by what
- * they answer: to a name bound to it, to a function handed it or handed over beside it, and to what
- * that function answers in turn. What none of this reaches is of the type the definition gives it,
- * whoever reads that, and so is what is wrong with it.
+ * <p>A reader says what the functions the definition answers are given, and what the definition's own
+ * parameters are where it leaves their types open. That is carried on: to a name bound to it, to a
+ * function handed it or handed over beside it, and to what that function answers in turn. What none
+ * of this reaches is of the type the definition gives it, whoever reads that, and so is what is
+ * wrong with it.
  *
  * <p>What may be reached is taken to be: which position of a call says which other is the
  * signature's, and is not asked here.
@@ -28,6 +29,8 @@ final class LeftToReaders {
 
     private final Hir.Expr body;
     private final Set<BindingId> names;
+    /** Those of them that something a reader says is given to, and the other names of those. */
+    private final Set<BindingId> given = new HashSet<>();
     private final Function<Hir.Expr, BindingId> functionNamedBy;
 
     private LeftToReaders(Hir.Expr body, Set<BindingId> names,
@@ -37,24 +40,41 @@ final class LeftToReaders {
         this.functionNamedBy = functionNamedBy;
     }
 
+    /** A definition as its readers find it: its {@code body}, and those of its parameters whose
+     *  types it leaves {@code open}. */
+    record Definition(Hir.Expr body, Set<BindingId> open) {
+        Definition {
+            open = Set.copyOf(open);
+        }
+    }
+
     /**
-     * What is left to readers of {@code body}, the names in {@code unknown} being so for nothing
-     * here saying their type.
+     * What is left to readers of {@code definition}, the names in {@code unknown} being so for
+     * nothing in it saying their type.
      *
      * @param functionNamedBy the binding of the function an expression names or applies one to
      *                        come to, or null where it does neither
      */
-    static LeftToReaders in(Hir.Expr body, Set<BindingId> unknown,
+    static LeftToReaders in(Definition definition, Set<BindingId> unknown,
                             Function<Hir.Expr, BindingId> functionNamedBy) {
+        Hir.Expr body = definition.body();
         LeftToReaders reaching =
                 new LeftToReaders(body, new HashSet<>(unknown), functionNamedBy);
-        reaching.given(body);
+        reaching.names.addAll(definition.open());
+        reaching.given(body, true);
         int before;
         do {
-            before = reaching.names.size();
+            before = reaching.names.size() + reaching.given.size();
             reaching.reaches(body);
-        } while (reaching.names.size() > before);
+        } while (reaching.names.size() + reaching.given.size() > before);
         return reaching;
+    }
+
+    /** Whether a reader may say what the function {@code function} binds takes: something it says is
+     *  given to that function. That it is of a type a reader has a say in is not enough, which one
+     *  is for what its body names. */
+    boolean mayBeGiven(BindingId function) {
+        return given.contains(function);
     }
 
     /** The names bound in the body that are left to its readers. */
@@ -118,13 +138,13 @@ final class LeftToReaders {
                     names.add(li.binder().id());
                 }
                 if (names.contains(li.binder().id())) {
-                    given(li.value());
+                    given(li.value(), given.contains(li.binder().id()));
                 }
             }
             case Hir.Block _ -> { }
             default -> {
                 if (!reached.isEmpty()) {
-                    children.forEach(this::given);
+                    children.forEach(child -> given(child, true));
                 }
                 if (e instanceof Hir.Match match && reached.contains(match.scrutinee())) {
                     match.cases().stream().map(Hir.Case::binding).forEach(this::bound);
@@ -147,15 +167,19 @@ final class LeftToReaders {
     }
 
     /** Says that what the function {@code e} is, where it is one, is given is reached, and what one
-     *  it answers is. */
-    private void given(Hir.Expr e) {
+     *  it answers is. Where it is {@code said}, it is given what is, and otherwise it is only of a
+     *  value that is reached. */
+    private void given(Hir.Expr e, boolean said) {
         if (functionNamedBy.apply(e) instanceof BindingId function) {
             names.add(function);
+            if (said) {
+                given.add(function);
+            }
         }
         if (e instanceof Hir.Block block) {
             block.params().forEach(this::bound);
-            given(block.body());
+            given(block.body(), said);
         }
-        Elaborator.answeredBy(e).forEach(this::given);
+        Elaborator.answeredBy(e).forEach(each -> given(each, said));
     }
 }

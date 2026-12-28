@@ -536,12 +536,8 @@ final class OneTypeForABinding {
 
     /** The one type values of all of {@code given} come to, or null where there is none. */
     private Type comeTo(Set<Type> given) {
-        if (given.size() == 1) {
-            return byWhatTakesItAll(given.iterator().next());
-        }
-        OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(given.stream()
-                .map(each -> new OneTypeForAVariable.Reading(each, false, 0)).toList(), kinds, sums);
-        return answer.disagrees() == null ? byWhatTakesItAll(answer.type()) : null;
+        Type come = OneTypeForAVariable.come(given, false, kinds, sums);
+        return come == null ? null : byWhatTakesItAll(come);
     }
 
     /** {@code type} with each union in it of one sum and what that sum takes, as branches answering
@@ -551,11 +547,8 @@ final class OneTypeForABinding {
         if (!(type instanceof Type.Union union)) {
             return Type.mapChildren(type, this::byWhatTakesItAll);
         }
-        OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(union.members().stream()
-                .map(each -> new OneTypeForAVariable.Reading(Type.ref(each), false, 0)).toList(),
-                kinds, sums);
-        return (answer.disagrees() == null && answer.type() instanceof Type.Ref) ? answer.type()
-                : type;
+        return OneTypeForAVariable.come(union.members().stream().<Type>map(Type::ref).toList(),
+                false, kinds, sums) instanceof Type.Ref one ? one : type;
     }
 
     /** {@code type} with each sum in it as the cases it holds, under no name. */
@@ -788,16 +781,15 @@ final class OneTypeForABinding {
     }
 
     /**
-     * What {@code body}, refused here and read on past that, is refused for whatever a reader of
-     * its definition says, or null where there is no such thing.
+     * What the body of {@code definition}, refused here and read on past that, is refused for
+     * whatever a reader of it says, or null where there is no such thing.
      *
-     * <p>All a reader says is what a function the body answers is applied to. A function which that
-     * does not reach ({@link LeftToReaders}) is given all it ever is in the body itself, so that its
-     * uses do not go together is settled here, and so is that a part of the body it does not reach
-     * does not read.
+     * <p>A function that nothing a reader says reaches ({@link LeftToReaders}) is given all it ever
+     * is in the body itself, so that its uses do not go together is settled here, and so is that a
+     * part of the body it does not reach does not read.
      */
-    CompileException refusedWhateverIsSaid(Hir.Expr body) {
-        LeftToReaders left = leftToReaders(body);
+    CompileException refusedWhateverIsSaid(LeftToReaders.Definition definition) {
+        LeftToReaders left = leftToReaders(definition);
         for (Use use : uses.values()) {
             List<Type> takes = settled.getOrDefault(use.function(), List.of());
             if (!left.names().contains(use.function()) && !covers(takes, use.given())) {
@@ -807,21 +799,22 @@ final class OneTypeForABinding {
         Map<Integer, LeftToReaders> leftWhereRefused = new HashMap<>(Map.of(unsaid.size(), left));
         // One comes of what was refused before it, so the first of them is what is wrong.
         return refusals.stream().filter(each -> leftWhereRefused
-                        .computeIfAbsent(each.unsaid(), names -> leftToReaders(body, names))
+                        .computeIfAbsent(each.unsaid(), names -> leftToReaders(definition, names))
                         .settled(each.at()))
-                .map(Refusal::refused).findFirst().orElseGet(() -> neverNamed(body));
+                .map(Refusal::refused).findFirst().orElseGet(() -> saidByNoReader(definition));
     }
 
-    /** The refusal of a function that nothing says the type of and nothing in {@code body} names,
-     *  or null where there is none. A reader says what one is given only where it is given it. */
-    private CompileException neverNamed(Hir.Expr body) {
+    /** The refusal of a function that nothing in {@code definition} says the type of and nothing a
+     *  reader of it says is given to, or null where there is none. That nothing here says its type
+     *  is no reason a reader would, so it is asked of what a reader says alone. */
+    private CompileException saidByNoReader(LeftToReaders.Definition definition) {
         List<Hir.LetIn> unknown = standing.values().stream().filter(each -> !each.known())
                 .map(Standing::li).toList();
         if (unknown.isEmpty()) {
             return null;
         }
-        Set<BindingId> named = ApplicationsRead.namedIn(body);
-        return unknown.stream().filter(li -> !named.contains(li.binder().id())
+        LeftToReaders said = leftToReaders(definition, Set.of());
+        return unknown.stream().filter(li -> !said.mayBeGiven(li.binder().id())
                         && HelperInliner.theFirstUnansweredIn(li) == null)
                 .map(Elaborator::ofNoKnownType).findFirst().orElse(null);
     }
@@ -856,26 +849,30 @@ final class OneTypeForABinding {
         unsaid.add(name);
     }
 
-    /** The functions bound in {@code body} whose type no reader of its definition has a say in. */
-    Set<BindingId> settledIn(Hir.Expr body) {
-        Set<BindingId> left = leftToReaders(body).names();
+    /** The functions bound in {@code definition} whose type no reader of it has a say in. */
+    Set<BindingId> settledIn(LeftToReaders.Definition definition) {
+        Set<BindingId> left = leftToReaders(definition).names();
         return Stream.concat(ofItsOwn.keySet().stream(),
                         standing.keySet().stream().filter(each -> !left.contains(each)))
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    /** What is bound in {@code body} whose type what is said of the functions it answers may
-     *  reach, or rests on a function or a name nothing here says the type of. */
-    private LeftToReaders leftToReaders(Hir.Expr body) {
-        return leftToReaders(body, unsaid.size());
+    /** What is bound in {@code definition} whose type what a reader says may reach, or rests on a
+     *  function or a name nothing here says the type of. */
+    private LeftToReaders leftToReaders(LeftToReaders.Definition definition) {
+        return leftToReaders(definition, unsaid.size());
     }
 
     /** The same, of the {@linkplain #unsaid names} only the first {@code names} being so. */
-    private LeftToReaders leftToReaders(Hir.Expr body, int names) {
-        Set<BindingId> unknown = Stream.concat(unsaid.stream().limit(names), standing.entrySet().stream()
-                .filter(each -> !each.getValue().known()).map(Map.Entry::getKey))
-                .collect(Collectors.toSet());
-        return LeftToReaders.in(body, unknown, each -> namedBy(each) instanceof Standing function
+    private LeftToReaders leftToReaders(LeftToReaders.Definition definition, int names) {
+        return leftToReaders(definition, Stream.concat(unsaid.stream().limit(names),
+                standing.entrySet().stream().filter(each -> !each.getValue().known())
+                        .map(Map.Entry::getKey)).collect(Collectors.toSet()));
+    }
+
+    private LeftToReaders leftToReaders(LeftToReaders.Definition definition,
+                                        Set<BindingId> unknown) {
+        return LeftToReaders.in(definition, unknown, each -> namedBy(each) instanceof Standing function
                 ? function.li().binder().id() : null);
     }
 

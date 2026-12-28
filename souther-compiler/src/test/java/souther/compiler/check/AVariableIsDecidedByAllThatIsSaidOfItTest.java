@@ -12,8 +12,10 @@ import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -107,6 +109,31 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                 assertEquals(EITHER, said.type());
             }
         }
+    }
+
+    /** Where the values at one position part is found by the walk that types them, however many
+     *  stand after it. */
+    @Test
+    void whichValuePartsFromThoseBeforeItIsFoundInOneWalk() {
+        List<Type> values = new ArrayList<>(Collections.nCopies(100, Type.INT));
+        values.set(1, Type.BOOL);
+        int[] read = {0};
+        List<Type> counted = new AbstractList<>() {
+            @Override
+            public Type get(int index) {
+                read[0]++;
+                return values.get(index);
+            }
+
+            @Override
+            public int size() {
+                return values.size();
+            }
+        };
+
+        assertEquals(new OneTypeForAPosition(Type.INT, 1),
+                OneTypeForAPosition.of(Type.INT, counted, KINDS, SUMS));
+        assertTrue(read[0] < 3 * values.size(), () -> read[0] + " reads");
     }
 
     @Test

@@ -4,6 +4,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -115,6 +116,15 @@ final class OneTypeForAVariable {
             came = together(readings.subList(0, before), kinds, sums);
         }
         return new Answer(came, new Fit.Disagrees(came, readings.get(before).type()), before);
+    }
+
+    /** The one type {@code types}, of which there is at least one, come to, or null where they come
+     *  to none: for a reader that asks nothing of which of them parts from the rest, which takes
+     *  weighing them again without each. {@code taken} is whether functions take them. */
+    static Type come(Collection<Type> types, boolean taken, DeclarationKinds kinds, SumCases sums) {
+        return types.size() == 1 ? types.iterator().next()
+                : together(types.stream().map(each -> new Reading(each, taken, 0)).toList(), kinds,
+                        sums);
     }
 
     /** The one type all of {@code readings} go together at, or null where they do not. One reading

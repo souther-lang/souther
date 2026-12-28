@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BinaryOperator;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 /**
@@ -37,83 +38,111 @@ record OneTypeForAPosition(Type type, int goTogether) {
      *  null being nothing. */
     static OneTypeForAPosition of(Type expected, List<Type> types, DeclarationKinds kinds,
                                   SumCases sums) {
-        int together = types.size();
-        Type type = agreed(expected, types, kinds, sums);
-        // Two that part may go together beside a third, so the one that disagrees is the one no
-        // other before it makes up for.
-        while (type == null) {
-            together--;
-            type = agreed(expected, types.subList(0, together), kinds, sums);
-        }
-        return new OneTypeForAPosition(type, together);
-    }
-
-    /** The one type all of {@code types} are, or null where they agree on none. */
-    private static Type agreed(Type expected, List<Type> types, DeclarationKinds kinds,
-                               SumCases sums) {
         if (types.contains(Type.ERRONEOUS)) {
-            return Type.ERRONEOUS;
+            return new OneTypeForAPosition(Type.ERRONEOUS, types.size());
         }
-        Type joined = types.getFirst();
-        for (int i = 1; i < types.size() && joined != null; i++) {
-            joined = TypeOps.join(joined, types.get(i));
-        }
-        if (joined != null || expected == null) {
+        // Each way of being one type is lost for good at the first of them that is not of it, so one
+        // walk says both how far it goes and what those are. The way that goes farthest is theirs.
+        OneTypeForAPosition joined = joined(types);
+        if (joined.goTogether == types.size() || expected == null) {
             return joined;
         }
-        List<Type> values = types.stream().filter(t -> !BottomInfer.answersNoValue(t)).distinct()
-                .toList();
         if (expected instanceof Type.Union) {
-            if (!values.stream().allMatch(t -> TypeOps.subtypeOf(t, expected))) {
-                return null;
-            }
-            Set<TypeSymbol> names = new LinkedHashSet<>();
-            values.forEach(t -> names.addAll(TypeOps.namesOf(t)));
-            return TypeOps.caseSetType(names);
+            return joined.or(namedIn(expected, types));
         }
         // What the functions answer is asked first: the position may be one a type is only tried at,
         // and would hide a name one of them answers.
-        Type function = expected instanceof Type.FnOf handed
-                ? ofFunctions(handed, values, kinds, sums) : null;
-        return function != null ? function
-                : !Type.mentions(expected, t -> t instanceof Type.Open)
-                        && values.stream().allMatch(t ->
-                                TypeOps.assignable(t, expected, kinds, sums)) ? expected : null;
+        OneTypeForAPosition functions = expected instanceof Type.FnOf handed
+                ? joined.or(functions(handed, types, kinds, sums)) : joined;
+        return Type.mentions(expected, t -> t instanceof Type.Open) ? functions
+                : functions.or(new OneTypeForAPosition(expected, leading(types, t ->
+                        TypeOps.assignable(t, expected, kinds, sums))));
     }
 
-    /** {@code values} as one function where {@code handed} says what it is given, or null where they
-     *  are none. */
-    private static Type ofFunctions(Type.FnOf handed, List<Type> values, DeclarationKinds kinds,
+    /** This, or {@code other} where that goes farther. */
+    private OneTypeForAPosition or(OneTypeForAPosition other) {
+        return other.goTogether > goTogether ? other : this;
+    }
+
+    /** How many of {@code types}, from the first, are {@code each} or say nothing of a value. */
+    private static int leading(List<Type> types, Predicate<Type> each) {
+        int leading = 0;
+        while (leading < types.size() && (BottomInfer.answersNoValue(types.get(leading))
+                || each.test(types.get(leading)))) {
+            leading++;
+        }
+        return leading;
+    }
+
+    private static OneTypeForAPosition joined(List<Type> types) {
+        Type joined = types.getFirst();
+        for (int i = 1; i < types.size(); i++) {
+            Type with = TypeOps.join(joined, types.get(i));
+            if (with == null) {
+                return new OneTypeForAPosition(joined, i);
+            }
+            joined = with;
+        }
+        return new OneTypeForAPosition(joined, types.size());
+    }
+
+    /** {@code types} as the names they have of those {@code union} does. */
+    private static OneTypeForAPosition namedIn(Type union, List<Type> types) {
+        Set<TypeSymbol> names = new LinkedHashSet<>();
+        int leading = leading(types, t -> {
+            boolean named = TypeOps.subtypeOf(t, union);
+            if (named) {
+                names.addAll(TypeOps.namesOf(t));
+            }
+            return named;
+        });
+        return new OneTypeForAPosition(names.isEmpty() ? union : TypeOps.caseSetType(names),
+                leading);
+    }
+
+    /** {@code types} as one function where {@code handed} says what it is given: of what all of them
+     *  take where that is one type, and otherwise of what each is handed. It answers what any of
+     *  them may. */
+    private static OneTypeForAPosition functions(Type.FnOf handed, List<Type> types,
+                                                 DeclarationKinds kinds, SumCases sums) {
+        Predicate<Type.FnOf> takesWhatIsHanded = each -> IntStream
+                .range(0, handed.params().size()).allMatch(i -> isKnown(handed.params().get(i))
+                        && TypeOps.assignable(handed.params().get(i), each.params().get(i), kinds,
+                                sums));
+        Type.FnOf so = null;
+        for (int i = 0; i < types.size(); i++) {
+            if (BottomInfer.answersNoValue(types.get(i))) {
+                continue;
+            }
+            Type.FnOf with = !Type.ofOneShape(handed, types.get(i)) ? null
+                    : beside(so, (Type.FnOf) types.get(i), handed, takesWhatIsHanded, kinds, sums);
+            if (with == null) {
+                return new OneTypeForAPosition(so == null ? handed : so, i);
+            }
+            so = with;
+        }
+        return new OneTypeForAPosition(so == null ? handed : so, types.size());
+    }
+
+    /** The function {@code so} is with {@code each} beside it, null being none so far, or null where
+     *  they are none. */
+    private static Type.FnOf beside(Type.FnOf so, Type.FnOf each, Type.FnOf handed,
+                                    Predicate<Type.FnOf> takesWhatIsHanded, DeclarationKinds kinds,
                                     SumCases sums) {
-        if (!values.stream().allMatch(t -> Type.ofOneShape(handed, t))) {
+        if (so == null || so.equals(each)) {
+            return each;
+        }
+        boolean alike = so.params().equals(each.params());
+        if (!alike && !(takesWhatIsHanded.test(so) && takesWhatIsHanded.test(each))) {
             return null;
         }
-        List<Type.FnOf> functions = values.stream().map(Type.FnOf.class::cast).toList();
-        List<Type> takes = functions.getFirst().params();
-        if (!functions.stream().allMatch(each -> each.params().equals(takes))) {
-            boolean takeIt = functions.stream().allMatch(each -> IntStream
-                    .range(0, takes.size()).allMatch(i -> isKnown(handed.params().get(i))
-                            && TypeOps.assignable(handed.params().get(i), each.params().get(i),
-                                    kinds, sums)));
-            return takeIt ? answering(handed.params(), functions, kinds, sums) : null;
-        }
-        return answering(takes, functions, kinds, sums);
+        Type answer = either(so.result(), each.result(), kinds, sums);
+        return answer == null ? null : new Type.FnOf(alike ? so.params() : handed.params(), answer);
     }
 
     private static boolean isKnown(Type type) {
         return !BottomInfer.answersNoValue(type)
                 && !Type.mentions(type, t -> t instanceof Type.Open);
-    }
-
-    /** The function taking {@code takes} that answers what any of {@code functions} may, or null
-     *  where there is none. */
-    private static Type answering(List<Type> takes, List<Type.FnOf> functions,
-                                  DeclarationKinds kinds, SumCases sums) {
-        Type answer = functions.getFirst().result();
-        for (int i = 1; i < functions.size() && answer != null; i++) {
-            answer = either(answer, functions.get(i).result(), kinds, sums);
-        }
-        return answer == null ? null : Type.fn(takes, answer);
     }
 
     /** What is {@code one} or {@code other}, or null where that is of no type: what they
