@@ -33,10 +33,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
 /**
@@ -106,12 +107,12 @@ public final class CallElaborator {
      */
     private static OrderingRequirement requiresOrderedKey(Kernel kernel, Hir.Apply call,
                                                           Type.FnOf declaredKey,
-                                                          Map<String, Type> bindings,
+                                                          SignatureApplication applied,
                                                           CheckContext ctx) {
         if (kernel != Kernel.LIST_SORT_BY) {
             return null;
         }
-        Type answered = TypeOps.substitute(declaredKey.result(), bindings);
+        Type answered = applied.settled(declaredKey.result());
         if (BottomInfer.isBottom(answered) || answered instanceof Type.Var) {
             return OrderingRequirement.overNothingToOrder(answered);
         }
@@ -164,9 +165,10 @@ public final class CallElaborator {
         if (entry == null || !entry.declaration().params().isEmpty()) {
             return null;
         }
-        Type declared = entry.signature().result();
-        Map<String, Type> bindings = new HashMap<>();
-        BottomInfer.pinResultTypeVars(declared, expected, bindings, ctx.kinds(), ctx.sums());
+        SignatureApplication applied = SignatureApplication.ofDeclaration(lib,
+                new Type.FnOf(List.of(), entry.signature().result()), null,
+                Elaborator.enclosing(ctx));
+        applied.expect(expected);
         // A name written where a value goes, and no call written anywhere: reading a value's name
         // is running its body, so the call is this compiler's and there is none to send anybody to.
         //
@@ -177,7 +179,7 @@ public final class CallElaborator {
                 ? new Core.CallSettlement.AtKernel(List.of(), Core.KernelFact.None.INSTANCE)
                 : Core.CallSettlement.None.INSTANCE;
         return new Core.Call(reached, List.of(), ConstructOccurrence.unwritten(), settlement,
-                TypeOps.toBottom(TypeOps.substitute(declared, bindings)), v.pos());
+                applied.result(), v.pos());
     }
 
     /**
@@ -332,32 +334,15 @@ public final class CallElaborator {
         if (call.args().size() != params.size()) {
             arity(call, params.size());
         }
-        Map<String, Type> bind = SignatureApplication.settledByValues(
-                params, kept.result(), expected, i -> ca.type(i, params.get(i)), ctx.kinds(),
-                ctx.sums());
-        requireValueArgs(call, params, ca, bind);
-        for (int i = 0; i < params.size(); i++) {
-            if (params.get(i) instanceof Type.FnOf declared) {
-                Type.FnOf at = (Type.FnOf) TypeOps.substitute(declared, bind);
-                Type answered = ca.block(i, call.written(), at);
-                // What the function answers settles the rest: this is an application of a declared
-                // signature and nothing more. The fold rule that reads a step's result as an
-                // accumulator to grow is one operation's meaning, and an operation kept standing is
-                // kept because its meaning belongs to whoever reads it, not to this.
-                //
-                // Refused here rather than inside the walk, and by the sentence a value argument is
-                // refused by: both kinds of argument are one rule, and this is the reader that
-                // still has the argument to point at.
-                if (TypeOps.unify(declared.result(), answered, bind, ctx.kinds(), ctx.sums())
-                        instanceof Fit.Disagrees d) {
-                    throw Elaborator.doesNotFit(call.args().get(i), d.actual(), d.expected(),
-                            argument(i, call));
-                }
-            }
-        }
+        SignatureApplication applied = SignatureApplication.ofDeclaration(
+                call.answered().denotes(), new Type.FnOf(params, kept.result()), env.decisions(),
+                Elaborator.enclosing(ctx));
+        applied.settleByValues(expected, i -> ca.type(i, params.get(i)));
+        requireValueArgs(call, ca, applied, applied::at);
+        settledByFunctions(call, null, ca, applied, env, ctx);
+        Core.KernelFact settled = settledWhereKept(call, applied, expected, env, ctx);
         // Every argument stands as what the signature settled it to be taken as, which is known once
         // every argument has been read.
-        Applied applied = new Applied(new Type.FnOf(params, kept.result()), bind);
         List<Core> placed = materialized(call, applied, null, ca);
         // The operation as the signature that just typed this call says it: what was applied and
         // what it takes are one answer, and asking anything a second time for the name would be
@@ -371,7 +356,7 @@ public final class CallElaborator {
         return asTheMapItIs(new Core.PreservedCall(kept.declaring(), placed,
                 new Core.KeptCallPlace(call.answered().origin(), call.application(),
                         ctx.lineage()),
-                settledWhereKept(call, env, ctx), applied.result(), call.pos()), ctx);
+                settled, applied.result(), call.pos()), ctx);
     }
 
     private static final ValueName FLAT_MAP = ValueName.Stdlib.operation("List", "flatMap");
@@ -408,20 +393,44 @@ public final class CallElaborator {
     }
 
     /**
-     * What the checker settles about a kept application, which is what only it can settle.
-     *
-     * <p>The pattern of {@code String.matches}, read by {@link #settledPattern} as it is for an
-     * emitted call, so a reader of the kept call takes the meaning from the call and no reader works
-     * it out from the text again. Nothing else: what a kept operation means beyond that is left to
-     * whoever reads it, which is why it was kept.
+     * What the checker settles about a kept application, which is what only it can settle: the same
+     * as of an emitted one ({@link #settledByTheKernel}). A call is what it is whether or not it is
+     * kept standing, so a body that kept one is refused where the emitted one would be, and a
+     * reader of the kept call takes what was settled from the call.
      */
-    private static Core.KernelFact settledWhereKept(Hir.Apply call, Scope env, CheckContext ctx) {
-        if (call.answered().denotes() instanceof ValueName.Stdlib.Operation operation
+    private static Core.KernelFact settledWhereKept(Hir.Apply call, SignatureApplication applied,
+                                                    Type expected, Scope env, CheckContext ctx) {
+        return call.answered().denotes() instanceof ValueName.Stdlib.Operation operation
                 && ctx.symbols().library().intrinsicOf(operation) instanceof Stdlib.Intrinsic kernel
-                && kernel.kernel() == Kernel.STRING_MATCHES) {
+                ? settledByTheKernel(kernel.kernel(), call, applied, expected, env, ctx)
+                : Core.KernelFact.None.INSTANCE;
+    }
+
+    /**
+     * What is {@code kernel}'s own in a call of it: the constraints it places on the outcome that
+     * its signature could not state, and what they settle for whoever lowers or reads the call.
+     *
+     * <p>They read the settled substitution and result of {@code applied}, being checks on what the
+     * application became and not part of how one is typed. A numeric fold over no element settles
+     * its own from the position, so this is asked before the arguments are placed.
+     */
+    private static Core.KernelFact settledByTheKernel(Kernel kernel, Hir.Apply call,
+                                                      SignatureApplication applied, Type expected,
+                                                      Scope env, CheckContext ctx) {
+        OrderingRequirement ordered = requiresOrdering(kernel, call, applied.result(), ctx);
+        for (Type param : applied.signature().params()) {
+            if (ordered == null && param instanceof Type.FnOf declaredStep) {
+                ordered = requiresOrderedKey(kernel, call, declaredStep, applied, ctx);
+            }
+        }
+        if (DefaultBoundOperationFacts.get().foldsNumbers(call.answered().denotes())) {
+            settleTheElement(call, applied, expected);
+        }
+        if (kernel == Kernel.STRING_MATCHES) {
             return settledPattern(new BoundExpr(call.args().get(0), env.values()), ctx.symbols());
         }
-        return Core.KernelFact.None.INSTANCE;
+        return ordered == null ? Core.KernelFact.None.INSTANCE
+                : new Core.KernelFact.OrderingSubject(ordered.subject(), ordered.ordering());
     }
 
     /**
@@ -506,15 +515,6 @@ public final class CallElaborator {
                     ctx.sums(), what);
         }
 
-        /** Argument {@code i} as a block (or a function value standing in for one), returning the
-         * result type the block yields at what {@code takes} says it takes. What {@code takes}
-         * says it answers is what a body that is itself a function is read against. */
-        Type block(int i, String fnName, Type.FnOf takes) {
-            Core c = Elaborator.elaborateBlockArg(fnName, null, args.get(i), takes, env, ctx);
-            cores[i] = c;
-            return ((Type.FnOf) c.type()).result();
-        }
-
         void put(int i, Core c) {
             cores[i] = c;
         }
@@ -528,8 +528,8 @@ public final class CallElaborator {
          * substitution that moved afterwards cannot be given the settled ones, and it cannot stand
          * as a function taking them either: one that takes less does not take what the call hands
          * it. What it answers stands as what the call takes it to answer, as {@link
-         * Elaborator#answering} says, except where that is a variable nothing settled, which is no
-         * type to stand as.
+         * Elaborator#answering} says, except where it {@code answersOpen}: a variable nothing
+         * settled is no type to stand as.
          *
          * <p>Held to that here, whether it was read again or not. A {@link Core.Widen} says the
          * checker decided the one type may stand as the other, and it is placed here, so this is
@@ -537,26 +537,24 @@ public final class CallElaborator {
          * otherwise have its answer stand as something narrower.
          *
          * <p>{@code handover} is the parameter the function was handed to, where the callee names
-         * one, and null for a kernel; a function answering something else is reported against it.
+         * one, and null for a kernel; a function answering something else is reported against it, or
+         * against what the call is building where it {@code accumulates}.
          */
-        void settledAs(int i, String fnName, Hir.FunctionHandover handover, Type.FnOf takes,
-                       String what) {
+        void settledAs(int i, String fnName, Hir.FunctionHandover handover, boolean accumulates,
+                       boolean answersOpen, Type.FnOf takes, String what) {
             Core read = cores[i];
             if (!((Type.FnOf) read.type()).params().equals(takes.params())) {
                 read = Elaborator.elaborateBlockArg(fnName, handover, args.get(i), takes, env,
                         ctx);
             }
-            if (takes.result() instanceof Type.Var) {
+            if (answersOpen) {
                 cores[i] = read;
                 return;
             }
             Type answered = ((Type.FnOf) read.type()).result();
             if (!TypeOps.assignable(answered, takes.result(), ctx.kinds(), ctx.sums())) {
-                if (handover != null) {
-                    throw Elaborator.theBlockAnswersAnotherType(handover, takes.result(),
-                            answered, Elaborator.answerRegion(args.get(i)));
-                }
-                throw Elaborator.doesNotFit(args.get(i), answered, takes.result(), what);
+                throw Elaborator.theFunctionAnswersAnotherType(fnName, handover, accumulates,
+                        args.get(i), takes.result(), answered, what);
             }
             cores[i] = Elaborator.answering(read, takes.result());
         }
@@ -608,7 +606,7 @@ public final class CallElaborator {
             // construction of it and is left as it was written; it reaches here from a place the
             // rewrite covers, and what is wrong with it is the count and not the place.
             case ValueName.OfType named when isANewtype(named, symbols) && call.args().size() != 1 ->
-                    CompileException.of(Diagnostic.at(call.appliedAt())
+                    new AnotherNumberOfArguments(Diagnostic.at(call.appliedAt())
                             .say(new DataMessage.ANewtypeWrapsOneValue(
                                     call.written(), String.valueOf(call.args().size())))
                             .build());
@@ -620,7 +618,11 @@ public final class CallElaborator {
             // — a value applied as though it were — or it has no type yet, which is what an inference
             // probe sees when it types a body before the binding it asks about has one and reads the
             // report to find out. The same sentence answers both: at the point of the report, this
-            // name is not a function here.
+            // name is not a function here. A binding a pass made for what is applied under no name
+            // is one no message quotes, and it hid nothing.
+            case ValueName.Local _ when !HelperInliner.isAuthored(call.written()) ->
+                    CompileException.of(Diagnostic.at(call.appliedAt())
+                            .say(new NameMessage.WhatIsAppliedIsNotAFunction()).build());
             case ValueName.Local _ -> CompileException.of(hidden(Diagnostic.at(call.appliedAt())
                             .say(new NameMessage.ItIsNotAFunctionHere(call.written())),
                     call, locations).build());
@@ -675,42 +677,7 @@ public final class CallElaborator {
     }
 
     /**
-     * What one application of a declared signature settled: the substitution of the signature's
-     * variables, from which what it takes and what it answers are both read. Held as the one
-     * substitution so the two cannot come to answer from different settlements — a kernel that
-     * settles a variable further ({@link #settlingTheElement}) settles both at once. Copied at
-     * construction, not shared with the unifier.
-     */
-    private record Applied(Type.FnOf signature, Map<String, Type> substitution) {
-
-        private Applied {
-            substitution = Map.copyOf(substitution);
-        }
-
-        /** What the application takes each argument as. */
-        List<Type> takes() {
-            List<Type> out = new ArrayList<>();
-            for (Type param : signature.params()) {
-                out.add(TypeOps.substitute(param, substitution));
-            }
-            return out;
-        }
-
-        /** What the application answers. */
-        Type result() {
-            return TypeOps.substitute(signature.result(), substitution);
-        }
-
-        /** This application with {@code variable} settled as {@code as}. */
-        Applied settling(Type.Var variable, Type as) {
-            Map<String, Type> settled = new HashMap<>(substitution);
-            settled.put(variable.name(), as);
-            return new Applied(signature, settled);
-        }
-    }
-
-    /**
-     * Types an application against a declared signature — the same four steps whichever holds the
+     * Types {@code applied}, an application of a signature — the same four steps whichever holds the
      * signature, a kernel declaration or a function type in scope (a function-typed parameter, a
      * recursive helper's signature):
      *
@@ -743,28 +710,25 @@ public final class CallElaborator {
      * <p>{@code declared} is the declaration standing behind the signature, which names the
      * parameters a function argument is reported against, and null for a kernel, which names none.
      */
-    private static Applied applySignature(Hir.Apply call, Type.FnOf signature,
-                                          StandingSignature declared, CallArgs ca,
-                                          Type expected, Scope env, CheckContext ctx) {
+    private static void applySignature(Hir.Apply call, SignatureApplication applied,
+                                       StandingSignature declared, CallArgs ca,
+                                       Type expected, Scope env, CheckContext ctx) {
         List<Hir.Expr> args = call.args();
-        if (args.size() != signature.params().size()) {
+        List<Type> params = applied.signature().params();
+        if (args.size() != params.size()) {
             throw new IllegalStateException("`" + call.written() + "` reached signature application"
-                    + " with " + args.size() + " argument(s) against " + signature.params().size());
+                    + " with " + args.size() + " argument(s) against " + params.size());
         }
-        Map<String, Type> bind = SignatureApplication.settledByValues(
-                signature.params(), signature.result(), expected,
-                i -> ca.type(i, signature.params().get(i)), ctx.kinds(), ctx.sums());
-        requireValueArgs(call, signature.params(), ca, bind);
+        applied.settleByValues(expected, i -> ca.type(i, params.get(i)));
+        requireValueArgs(call, ca, applied, applied::at);
         try {
-            for (int i = 0; i < args.size(); i++) {
-                if (signature.params().get(i) instanceof Type.FnOf declaredStep) {
-                    ca.put(i, Elaborator.resolveStepBinding(call.written(),
-                            handedTo(call, declared, i), declaredStep, args.get(i), bind, env,
-                            ctx));
-                }
-            }
+            settledByFunctions(call, declared, ca, applied, env, ctx);
         } catch (CompileException stepError) {
-            int seed = BottomInfer.untypedEmptySeed(ctx.symbols().library(), args, signature, bind);
+            // A function told what a value here is does not read, and that value is not what the
+            // position the call stands in has it be: the value is what is wrong, and the function
+            // was written for the other.
+            requireValueArgs(call, ca, applied, applied::whereItStands);
+            int seed = BottomInfer.untypedEmptySeed(ctx.symbols().library(), args, applied);
             if (seed < 0 || !BottomInfer.reportsUnresolvedBottom(stepError)) {
                 throw stepError;
             }
@@ -781,20 +745,148 @@ public final class CallElaborator {
             }
             throw CompileException.of(b.say(new NameMessage.TheElementTypeCannotBeInferredHere()).build());
         }
-        return new Applied(signature, bind);
+    }
+
+    /**
+     * Settles by the functions the call is given what its values left of the variables of
+     * {@code applied} ({@link FunctionsGiven}), and reads each of those functions. Whether each
+     * answers what the settlement came to is held with the rest of the arguments
+     * ({@link #materialized}).
+     */
+    private static void settledByFunctions(Hir.Apply call, StandingSignature declared, CallArgs ca,
+                                           SignatureApplication applied, Scope env,
+                                           CheckContext ctx) {
+        List<Type> params = applied.signature().params();
+        List<StepGiven> steps = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            if (params.get(i) instanceof Type.FnOf step) {
+                steps.add(new StepGiven(call, i, step, handedTo(call, declared, i), applied, env,
+                        ctx));
+            }
+        }
+        List<Fit> fits = FunctionsGiven.decideBy(steps, applied.decisions(ctx.functions()));
+        for (StepGiven step : steps) {
+            ca.put(step.argument, step.settled());
+        }
+        for (int i = 0; i < steps.size(); i++) {
+            StepGiven step = steps.get(i);
+            // Functions that part leave what they answer open, and open it takes any answer: there
+            // is no settlement the rest of the arguments could show this one not to go with.
+            if (applied.decided().open(step.declared.result())) {
+                Elaborator.refuse(fits.get(i), call.args().get(step.argument),
+                        argument(step.argument, call));
+            }
+        }
+    }
+
+    /** A function a standing call is given, as far as it has been read. */
+    private static final class StepGiven implements FunctionsGiven.Given {
+
+        private final Hir.Apply call;
+        private final int argument;
+        private final Type.FnOf declared;
+        private final Hir.FunctionHandover handover;
+        private final SignatureApplication applied;
+        private final Scope env;
+        private final CheckContext ctx;
+        private Core read;
+        /** What it was last read taking, and what was wrong where it did not read at that. */
+        private Type.FnOf readAt;
+        private CompileException failed;
+
+        private StepGiven(Hir.Apply call, int argument, Type.FnOf declared,
+                          Hir.FunctionHandover handover, SignatureApplication applied, Scope env,
+                          CheckContext ctx) {
+            this.call = call;
+            this.argument = argument;
+            this.declared = declared;
+            this.handover = handover;
+            this.applied = applied;
+            // An application inside the function is told apart from this one by standing in it.
+            this.env = env.deciding(applied.decided());
+            this.ctx = ctx;
+        }
+
+        /** It as it was read, at what the call came to take where it did not read before. */
+        private Core settled() {
+            if (read != null) {
+                return read;
+            }
+            if (failed != null && applied.at(declared) instanceof Type.FnOf now
+                    && now.params().equals(readAt.params())) {
+                throw failed;
+            }
+            return Elaborator.elaborateBlockArg(call.written(), handover,
+                    call.args().get(argument), (Type.FnOf) applied.settled(declared), env, ctx);
+        }
+
+        @Override
+        public Type.FnOf declared() {
+            return declared;
+        }
+
+        /** What a name in scope is bound at, where that is a function and is its type whatever it is
+         *  given to. */
+        @Override
+        public Type own() {
+            return (call.args().get(argument) instanceof Hir.Var.Denoting name
+                    && Elaborator.valueNamed(name, ctx) == null
+                    && name.denotes() instanceof ValueName.Local local
+                    && env.typeOf(local.id()) instanceof Type.FnOf is) ? is : null;
+        }
+
+        @Override
+        public Set<List<Type>> notReadTaking() {
+            return Elaborator.notReadTaking(Elaborator.writtenAs(call.args().get(argument),
+                    env::writtenAs));
+        }
+
+        @Override
+        public Type readAt(Type.FnOf takes) {
+            readAt = takes;
+            Substitution.ToldWhatIsOpen open = new Substitution.ToldWhatIsOpen(takes);
+            try {
+                read = Elaborator.elaborateBlockArg(call.written(), handover,
+                        call.args().get(argument), open.told(), env, ctx);
+                return open.back(read.type());
+            } catch (CompileException e) {
+                read = null;
+                failed = e;   // said once the others have settled what it takes
+                return null;
+            }
+        }
+
+        @Override
+        public Type triedAt(Type.FnOf takes) {
+            Core readBefore = read;
+            Type.FnOf readAtBefore = readAt;
+            CompileException failedBefore = failed;
+            Type is = readAt(takes);
+            read = readBefore;
+            readAt = readAtBefore;
+            failed = failedBefore;
+            return is;
+        }
+
+        @Override
+        public List<List<Type>> saysItTakes(boolean contested) {
+            return Elaborator.saysItTakes(call.args().get(argument), contested,
+                    declared.params().size(), applied.at(declared.result()), env, ctx);
+        }
     }
 
     /** Each value argument held to the parameter it was given to, at its own position — the
-     * refusal {@link SignatureApplication#settledByValues} leaves to whoever has the argument in
+     * refusal {@link SignatureApplication#settleByValues} leaves to whoever has the argument in
      * hand. Held and not placed: a function argument read afterwards may settle further a variable
-     * the parameter reads. */
-    private static void requireValueArgs(Hir.Apply call, List<Type> params, CallArgs ca,
-                                         Map<String, Type> bind) {
+     * the parameter reads. What a parameter takes is {@code takes}'s to say, and a variable it leaves
+     * open is shown as the declaration writes it. */
+    private static void requireValueArgs(Hir.Apply call, CallArgs ca,
+                                         SignatureApplication applied, UnaryOperator<Type> takes) {
+        List<Type> params = applied.signature().params();
         for (int i = 0; i < params.size(); i++) {
             Type param = params.get(i);
             if (!(param instanceof Type.FnOf)) {
-                ca.fits(i, TypeOps.substitute(param, bind),
-                        argument(i, call));
+                ca.fits(i, Elaborator.asDeclared(takes.apply(param)), argument(i, call));
             }
         }
     }
@@ -811,17 +903,19 @@ public final class CallElaborator {
      *
      * <p>{@code standing} is as {@link #applySignature} has it.
      */
-    private static List<Core> materialized(Hir.Apply call, Applied applied,
+    private static List<Core> materialized(Hir.Apply call, SignatureApplication applied,
                                            StandingSignature standing, CallArgs ca) {
         List<Type> declared = applied.signature().params();
         List<Type> takes = applied.takes();
         for (int i = 0; i < declared.size(); i++) {
             String what = argument(i, call);
             if (declared.get(i) instanceof Type.FnOf step) {
-                // A step declared to answer a variable answers an accumulator, which is no
-                // parameter's to report (Elaborator#resolveStepBinding).
+                // One declared to answer a variable answers what the call came to, which is no
+                // parameter's to report (Elaborator#theFunctionAnswersAnotherType).
                 ca.settledAs(i, call.written(),
-                        step.result() instanceof Type.Var ? null : handedTo(call, standing, i),
+                        step.result() instanceof Type.Open ? null : handedTo(call, standing, i),
+                        FunctionsGiven.accumulates(step),
+                        applied.at(step.result()) instanceof Type.MetaVar,
                         (Type.FnOf) takes.get(i), what);
             } else {
                 ca.requireTyped(i, takes.get(i), what);
@@ -903,42 +997,12 @@ public final class CallElaborator {
         if (declaredKernel != null) {
             Kernel kernel = declaredKernel.kernel();
             KernelSignature intrinsic = declaredKernel.signature();
-            if (args.size() != intrinsic.parameters().size()) {
-                throw CompileException.of(Diagnostic
-                                .at(call.appliedAt())
-                                .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(intrinsic.parameters().size()), String.valueOf(args.size()))).build());
-            }
-            Applied applied = applySignature(call,
-                    new Type.FnOf(intrinsic.parameters(), intrinsic.result()), null, ca, expected,
-                    env, ctx);
-            // What remains is the kernel's own: constraints the kernel places on the outcome the
-            // signature could not state, and the emitter's special cases. They read the settled
-            // substitution and result — they are checks on what the application became, not part
-            // of how an application is typed.
-            OrderingRequirement orderingSubject = null;
-            for (Type param : intrinsic.parameters()) {
-                if (param instanceof Type.FnOf declaredStep) {
-                    orderingSubject = requiresOrderedKey(kernel, call, declaredStep,
-                            applied.substitution(), ctx);
-                }
-            }
-            OrderingRequirement orderedElement = requiresOrdering(kernel, call, applied.result(),
-                    ctx);
-            if (orderedElement != null) {
-                orderingSubject = orderedElement;
-            }
-            if (DefaultBoundOperationFacts.get().foldsNumbers(callee.denotes())) {
-                applied = settlingTheElement(call, applied, expected);
-            }
-            Core.KernelFact fact;
-            if (kernel == Kernel.STRING_MATCHES) {
-                fact = settledPattern(new BoundExpr(args.get(0), env.values()), ctx.symbols());
-            } else if (orderingSubject != null) {
-                fact = new Core.KernelFact.OrderingSubject(orderingSubject.subject(),
-                        orderingSubject.ordering());
-            } else {
-                fact = Core.KernelFact.None.INSTANCE;
-            }
+            arity(call, intrinsic.parameters().size());
+            SignatureApplication applied = SignatureApplication.ofDeclaration(callee.denotes(),
+                    new Type.FnOf(intrinsic.parameters(), intrinsic.result()), env.decisions(),
+                    Elaborator.enclosing(ctx));
+            applySignature(call, applied, null, ca, expected, env, ctx);
+            Core.KernelFact fact = settledByTheKernel(kernel, call, applied, expected, env, ctx);
             return new TypedCall(materialized(call, applied, null, ca), applied.result(),
                     new Core.CallSettlement.AtKernel(applied.takes(), fact));
         }
@@ -954,22 +1018,23 @@ public final class CallElaborator {
         // operation it stands for.
         if (env.of(callee.denotes(), callee.reaches()) instanceof Type.FnOf fn) {
             if (callee.denotes() instanceof ValueName.Local && ctx.functions() != null
-                    && ctx.functions().givenTo(callee, () -> IntStream.range(0, args.size())
+                    && ctx.functions().givenTo(call, () -> IntStream.range(0, args.size())
                             .mapToObj(i -> ca.type(i, i >= fn.params().size() ? null
                                     : Elaborator.saidByUses(args.get(i), fn.params().get(i), env,
                                             ctx)))
                             .toList()) instanceof Type answers) {
                 return new TypedCall(ca.cores(), answers);
             }
-            if (args.size() != fn.params().size()) {
-                throw CompileException.of(Diagnostic
-                                .at(call.appliedAt())
-                                .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(fn.params().size()), String.valueOf(args.size()))).build());
-            }
+            arity(call, fn.params().size());
             // A recursive helper's declaration names its parameters, which a function value in
             // force does not.
             StandingSignature declared = env.standingOn(callee.denotes(), callee.reaches());
-            Applied applied = applySignature(call, fn, declared, ca, expected, env, ctx);
+            SignatureApplication applied = declared == null
+                    ? SignatureApplication.ofHeld(callee.denotes(), fn, env,
+                            Elaborator.enclosing(ctx))
+                    : SignatureApplication.ofDeclaration(callee.denotes(), fn, env.decisions(),
+                            Elaborator.enclosing(ctx));
+            applySignature(call, applied, declared, ca, expected, env, ctx);
             return new TypedCall(materialized(call, applied, declared, ca), applied.result());
         }
         // A library name that matched no builtin or intrinsic above. Which of the two it is the
@@ -1111,7 +1176,7 @@ public final class CallElaborator {
     }
 
     /**
-     * {@code applied} with the element {@code List.sum} / {@code List.product} folds settled. It is
+     * Settles in {@code applied} the element {@code List.sum} / {@code List.product} folds. It is
      * {@code Int}, {@code Decimal} or {@code Rational} — the types {@code +} and {@code *} are
      * defined for (ADR-0116) — and nothing else: a newtype over one of them declares neither an
      * addition nor a zero, so it is rejected here rather than folded as the value it wraps.
@@ -1131,20 +1196,22 @@ public final class CallElaborator {
      * that a sum does not go here — asking for an annotation would send the reader after something
      * the position already carries.
      */
-    private static Applied settlingTheElement(Hir.Apply call, Applied applied, Type expected) {
+    private static void settleTheElement(Hir.Apply call, SignatureApplication applied,
+                                         Type expected) {
         Type element = applied.result();
         if (foldsANumber(element)) {
-            return applied;
+            return;
         }
         if (BottomInfer.isBottom(element)) {
             Type position = expected instanceof Type.OptionOf o ? o.element() : expected;
             if (foldsANumber(position)) {
-                if (!(applied.signature().result() instanceof Type.Var variable)) {
+                if (!(applied.signature().result() instanceof Type.MetaVar variable)) {
                     throw new IllegalStateException("`" + call.written() + "` answers "
                             + Type.show(applied.signature().result())
                             + ", which is no element for its position to settle");
                 }
-                return applied.settling(variable, position);
+                applied.decide(List.of(variable), List.of(position));
+                return;
             }
             if (position == null || BottomInfer.isBottom(position)) {
                 throw CompileException.of(Diagnostic
@@ -1243,10 +1310,7 @@ public final class CallElaborator {
 
     static void arity(Hir.Apply call, int n) {
         if (call.args().size() != n) {
-            throw CompileException.of(Diagnostic
-                            .at(call.appliedAt())
-                            .say(new DeclarationMessage.AppliedToAnotherNumberOfArguments(call.written(), String.valueOf(n),
-                                    String.valueOf(call.args().size()))).build());
+            throw AnotherNumberOfArguments.ofWhatIsDeclared(call, n);
         }
     }
 

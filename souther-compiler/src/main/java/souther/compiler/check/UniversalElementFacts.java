@@ -13,6 +13,7 @@ import souther.compiler.numeric.LinearForm;
 import souther.compiler.types.Type;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,11 +74,21 @@ record UniversalElementFacts(Map<RuleKey, Bounds> byPath) {
         Core container = given.value();
         Map<RuleKey, Bounds> held = new LinkedHashMap<>();
         Type element = Terms.elementType(container.type());
+        Type taken = Terms.elementType(written.type());
+        if (!terms.countedAlike(taken, element)) {
+            return ofAny(taken, terms);
+        }
         ValueGuarantees.of(element, terms.ruleReading())
                 .forEach((path, bounds) -> holds(held, path, bounds));
         writtenOut(container, given.at(), element, terms, held);
         transferred(container, given.at(), terms, held);
         return held.isEmpty() ? NONE : new UniversalElementFacts(held);
+    }
+
+    /** What holds of any value of {@code type}, which is all that is known of an element counted
+     *  another way where it came from: what bounded it there bounds another number. */
+    private static UniversalElementFacts ofAny(Type type, Terms terms) {
+        return new UniversalElementFacts(ValueGuarantees.of(type, terms.ruleReading()));
     }
 
     /**
@@ -220,7 +231,11 @@ record UniversalElementFacts(Map<RuleKey, Bounds> byPath) {
         if (handed == null) {
             return Map.of();
         }
-        UniversalElementFacts kept = of(source, at, terms);
+        Type taken = handed.step().paramTypes()
+                .get(handed.step().params().indexOf(handed.element()));
+        UniversalElementFacts kept =
+                terms.countedAlike(taken, Terms.elementType(source.type()))
+                        ? of(source, at, terms) : ofAny(taken, terms);
         BindingId element = handed.element().binding();
         FactSubject root = terms.placeSubject(element);
         Denotations reading = at.location(element, root, terms.placeTerm(element));
@@ -253,6 +268,9 @@ record UniversalElementFacts(Map<RuleKey, Bounds> byPath) {
                                                   FactSubject root, UniversalElementFacts kept) {
         Terms.Given given = terms.given(written, at);
         Core e = given.value();
+        if (!terms.countedAlike(written.type(), e.type())) {
+            return Map.of();   // what bounds it as it was made bounds another number
+        }
         Denotations reading = given.at();
         Map<RuleKey, Bounds> answered = new LinkedHashMap<>();
         FactSubject subject = terms.subjectOf(e, reading);
@@ -276,7 +294,7 @@ record UniversalElementFacts(Map<RuleKey, Bounds> byPath) {
                     assuming(kept.at(root, terms), terms), terms, form.coefs().keySet());
             holds(answered, RuleKey.THE_VALUE, read.isBottom() ? null : read.boundsOf(form));
         }
-        return answered;
+        return Collections.unmodifiableMap(answered);
     }
 
     /**

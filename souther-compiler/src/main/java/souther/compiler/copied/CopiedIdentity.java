@@ -36,6 +36,10 @@ import java.util.function.Predicate;
  * held as, and the two would be compared under two different sayings of one thing: a constant
  * written another way is one constant, and the body it is written into would be another body.
  *
+ * <p><b>So are the operations of the language.</b> What one does is a rule the boundary revision
+ * stands for, and two artifacts read together were written under one revision, so its name says
+ * which body it is.
+ *
  * <p><b>What is left out, and why each.</b> Where the source put a term is where it was written and
  * not what it says. What the module written here calls a helper or a value it holds is where a body
  * came from and not what the body computes, so one renamed is the copy it was. How a name was spelled — an alias, a qualification — is how it was reached, and
@@ -261,15 +265,10 @@ public final class CopiedIdentity {
                     callElsewhere(it);
                     return;
                 }
-                // A helper of the module written here stands as its body, and what the module
-                // called it is where that body came from and not what it computes: the helper
-                // renamed is the copy it was. One of the language's is named, since its name is the
-                // same on every side of every artifact and says which body it is.
-                word("expansion");
-                if (!isOfTheModuleWrittenHere(it.callee())) {
-                    reference(it.callee());
-                }
-                count(it.bound().size());
+                // A helper of the module written here, or a lambda a binding holds, stands as its
+                // body, and what it was called is where that body came from and not what it
+                // computes: either renamed is the copy it was.
+                word("expansion").count(it.bound().size());
                 for (Hir.Bound bound : it.bound()) {
                     expr(bound.value());
                     bind(bound.binder());
@@ -345,8 +344,8 @@ public final class CopiedIdentity {
     }
 
     /**
-     * An expansion of another module's helper, as the call that made it was written: which helper,
-     * and the arguments in the order the call wrote them.
+     * An expansion of another module's helper or of an operation of the language, as the call that
+     * made it was written: which one, and the arguments in the order the call wrote them.
      *
      * <p>Nothing the callee decided. Which arguments became bindings and which were handed on as
      * functions, whether its body still applies one, what it declares of them and what its body
@@ -366,8 +365,7 @@ public final class CopiedIdentity {
     /**
      * What the author of {@code callee}, a helper of the module written here, wrote of what it takes
      * and answers — or nothing, for a callee that is not one: a lambda a binding holds takes the
-     * types of the parameters it was written with, and those are in its body, and one of the
-     * language's is the same on every side of every artifact.
+     * types of the parameters it was written with, and those are in its body.
      */
     private void signatureOf(ValueName callee) {
         Hir.FnDef declared = callee instanceof ValueName.Helper helper
@@ -391,16 +389,11 @@ public final class CopiedIdentity {
         }
     }
 
-    /** Whether {@code callee} is a helper the module written here declares. */
-    private boolean isOfTheModuleWrittenHere(ValueName callee) {
-        return callee instanceof ValueName.Helper helper && helper.module().equals(owner);
-    }
-
-    /** Whether {@code callee} is a helper of a module other than the one written here, and other
-     *  than the language's, which is the same on every side of every artifact. */
+    /** Whether {@code callee} is a helper of a module other than the one written here, or an
+     *  operation of the language. */
     private boolean isElsewhere(ValueName callee) {
-        return callee instanceof ValueName.Helper helper && !helper.module().equals(owner)
-                && !helper.isDeclaredByLanguage();
+        return callee instanceof ValueName.Stdlib
+                || (callee instanceof ValueName.Helper helper && !helper.module().equals(owner));
     }
 
     /** The departures of an attempted construction in the order of the clauses they answer: each

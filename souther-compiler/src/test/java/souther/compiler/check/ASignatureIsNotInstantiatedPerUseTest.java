@@ -7,19 +7,15 @@ import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
-import java.util.Map;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Where a library signature's type variables come from, and what happens to the ones a call leaves
- * unsolved. Read before deciding where a helper's own variables have to be minted.
+ * Where a library signature's type variables come from. Read before deciding where a helper's own
+ * variables have to be minted.
  *
- * <p>A signature is resolved once, when the library is loaded, and every call site reads that one
- * value. Nothing instantiates it: a call builds its own bindings map and substitutes, so a variable
- * the call solves becomes what it was solved to, and one it does not solve comes back out as the
- * variable the library wrote. Two unrelated calls therefore hand back the same {@code 'a}.
+ * <p>A signature is resolved once, when the library is loaded, and every reader is handed that one
+ * value: two unrelated declarations spell their variables the same. What makes the variables of one
+ * application its own is {@link SignatureApplication}, which each reader applies a signature by.
  */
 class ASignatureIsNotInstantiatedPerUseTest {
 
@@ -46,10 +42,11 @@ class ASignatureIsNotInstantiatedPerUseTest {
     void aVariableTheExpectedTypeSettledComesBackAsThatType() {
         Stdlib.Signature get = DefaultStdlib.get()
                 .entry(ValueName.Stdlib.operation("List", "get")).signature();
-        Map<String, Type> bind = new HashMap<>();
-        BottomInfer.pinResultTypeVars(get.result(), Type.option(Type.var("$0")), bind, null,
-                null);
-        assertEquals(Type.var("$0"), bind.get("'a"));
-        assertEquals(Type.list(Type.var("$0")), TypeOps.substitute(get.params().get(1), bind));
+        SignatureApplication applied = SignatureApplication.ofDeclaration(
+                ValueName.Stdlib.operation("List", "get"),
+                new Type.FnOf(get.params(), get.result()), null,
+                EnclosingSums.none(DeclarationKinds.NONE, SumCases.NONE));
+        applied.expect(Type.option(Type.var("$0")));
+        assertEquals(Type.list(Type.var("$0")), applied.takes().get(1));
     }
 }

@@ -662,7 +662,8 @@ class WhatAModuleCopiedIsHeldToWhatItWasBuiltAgainstTest {
                 module lib.p exposing ( capped )
                 let capped (n: Int) = {
                     let bound = 10
-                    if n > bound then bound else n
+                    let over = x -> x > bound
+                    if over(n) then bound else n
                 }
                 """, CALLS_THE_HELPER, """
                 module lib.p exposing ( capped )
@@ -670,7 +671,8 @@ class WhatAModuleCopiedIsHeldToWhatItWasBuiltAgainstTest {
                 // the bound a reading is held to
                 let capped (value: Int) = {
                     let limit = 10
-                    if value > limit
+                    let isPast = y -> y > limit
+                    if isPast(value)
                         then limit
                         else value
                 }

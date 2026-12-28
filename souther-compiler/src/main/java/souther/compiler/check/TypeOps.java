@@ -26,8 +26,8 @@ import souther.compiler.types.TypeSymbols;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -292,32 +292,32 @@ public final class TypeOps {
         return !names.isEmpty() && sup instanceof Type.Union u && u.members().containsAll(names);
     }
 
-    /** The sum type that {@code t}'s case belongs to, or null when {@code t} is not a case of a named
-     * sum. A {@code fold} whose seed is a case ({@code PricedCart}) and whose step grows and matches the
-     * accumulator at the sum ({@code PricedCart | NotFound}) is typed at that sum, not the seed case. */
-    public static Type enclosingSum(Type t, Symbols symbols, DeclarationKinds kinds,
+    /** The sums {@code t}'s case belongs to, none when {@code t} is not a case of a named sum. A
+     * {@code fold} whose seed is a case ({@code PricedCart}) and whose step grows and matches the
+     * accumulator at the sum ({@code PricedCart | NotFound}) is typed at that sum, not the seed case.
+     * Which of several is {@link EnclosingSums}'s to say, whatever order they come in here. */
+    static List<Type> enclosingSums(Type t, Symbols symbols, DeclarationKinds kinds,
                                     ListedCases listed) {
         // A case of a primitive-headed union belongs to no named sum: nothing declares it, so no
         // module holds a sum it is a case of.
         if (!(t instanceof Type.Ref(TypeSymbol.AtModule named)) || kinds.isSum(named.key())) {
-            return null;
+            return List.of();
         }
         // A sum and its cases are declared together, so only that module can hold the sum this case
-        // belongs to. A case may belong to more than one; pick by name so the choice is deterministic
-        // across runs rather than dependent on the symbol map's iteration order. Which names are sums
-        // is asked of their form, and what a sum lists only of those.
-        TypeKey chosen = null;
+        // belongs to. Which names are sums is asked of their form, and what a sum lists only of
+        // those.
+        List<Type> enclosing = new ArrayList<>();
         for (String declared : symbols.declaredNamesIn(named.module())) {
             TypeKey at = new TypeKey(named.module(), declared);
             if (kinds.isSum(at) && listed.of(at) instanceof List<TypeSymbol> cases
-                    && cases.contains(named)
-                    && (chosen == null || declared.compareTo(chosen.name()) < 0)) {
-                chosen = at;
+                    && cases.contains(named)) {
+                // The identity is the one the declaration carries. Put together from this case's
+                // module and the sum's spelling instead, it would be an identity for whatever that
+                // address names.
+                enclosing.add(Type.ref(symbols.declaredNode(at).declares()));
             }
         }
-        // The identity is the one the declaration carries. Put together from this case's module and
-        // the sum's spelling instead, it would be an identity for whatever that address names.
-        return chosen == null ? null : Type.ref(symbols.declaredNode(chosen).declares());
+        return Collections.unmodifiableList(enclosing);
     }
 
     public static boolean isSumType(Type t, DeclarationKinds kinds) {
@@ -667,138 +667,6 @@ public final class TypeOps {
         return null;
     }
 
-    /**
-     * The type two values answered at one position agree on: what they {@link #join} at, or what the
-     * position states where they join at nothing and it admits both. Null when neither says one, and
-     * the caller reports the disagreement.
-     *
-     * <p>A primitive joins nothing by itself — {@code Int} against {@code Decimal} is a mistake
-     * wherever no union was asked for, and that error is worth keeping — so a branch answering the
-     * value and a branch answering the reason there is none are settled by the output that was
-     * written. Two functions that are not of one type are likewise settled by the function type the
-     * position takes, and so is what holds them.
-     */
-    static Type joinAt(Type expected, Type a, Type b, DeclarationKinds kinds, SumCases sums) {
-        Type joined = join(a, b);
-        if (joined != null || expected == null) {
-            return joined;
-        }
-        if (expected instanceof Type.Union) {
-            if (!subtypeOf(a, expected) || !subtypeOf(b, expected)) {
-                return null;
-            }
-            Set<TypeSymbol> names = new LinkedHashSet<>(namesOf(a));
-            names.addAll(namesOf(b));
-            return caseSetType(names);
-        }
-        boolean takesBoth = !Type.mentions(expected, t -> t instanceof Type.Open)
-                && assignable(a, expected, kinds, sums)
-                && assignable(b, expected, kinds, sums);
-        return takesBoth ? expected : null;
-    }
-
-    /**
-     * Matches an intrinsic's declared parameter type against an actual argument type, binding any
-     * type variables it carries (spec §intrinsics). A variable binds on first sight and every later
-     * occurrence must agree; a composite ({@code List<'a>}, {@code Map<String, 'a>}) recurses into
-     * its element; a concrete parameter just requires the argument to be assignable. This is what
-     * monomorphises a generic intrinsic — {@code values(m: Map<String, 'a>): List<'a>} learns
-     * {@code 'a} from the map so {@link #substitute} can resolve the {@code List<'a>} result.
-     *
-     * <p>Answers with the two types that disagreed rather than a report about them. Which operand
-     * supplied either type, where it is written and what a reader is told are the caller's, and the
-     * caller is what still has the expression in hand.
-     *
-     * <p>A walk that does not fit settles nothing. It stops at the first position that disagrees,
-     * so whatever it had settled before that was settled by a reading it went on to refuse, and a
-     * caller reading the map afterwards cannot tell those from what was there before.
-     */
-    public static Fit unify(Type param, Type arg, Map<String, Type> bindings,
-                            DeclarationKinds kinds, SumCases sums) {
-        Map<String, Type> settled = new HashMap<>(bindings);
-        Fit fit = unify(param, arg, settled, kinds, sums, true);
-        if (fit instanceof Fit.Disagrees) {
-            return fit;
-        }
-        bindings.putAll(settled);
-        return fit;
-    }
-
-    /**
-     * What {@code arg} settles of the variables {@code param} carries, refusing nothing.
-     *
-     * <p>For a caller that requires each argument afterwards, against the parameter type this walk
-     * settled and at the argument's own position. Refusing here as well would answer the same
-     * mismatch twice, and this reading is the one with no argument in its hands.
-     *
-     * <p>Reading every position rather than stopping at the first that disagrees is the difference:
-     * a position this cannot settle says nothing about the ones beside it, and refusing is not this
-     * walk's question.
-     */
-    public static void bindVars(Type param, Type arg, Map<String, Type> bindings,
-                                DeclarationKinds kinds, SumCases sums) {
-        unify(param, arg, bindings, kinds, sums, false);
-    }
-
-    private static Fit unify(Type param, Type arg, Map<String, Type> bindings,
-                             DeclarationKinds kinds, SumCases sums,
-                             boolean refusing) {
-        switch (param) {
-            case Type.Var v -> {
-                Type bound = bindings.get(v.name());
-                if (bound == null || BottomInfer.refines(bound, arg, kinds, sums)) {
-                    // first sight, or a reading that says what an earlier one carrying the
-                    // empty-collection bottom did not (ADR-0028), at whatever depth: an earlier
-                    // `[]` / `Map.empty` / `(0, [])` argument bound the bottom, and a later reading
-                    // fixes it. Order-independent, so insert(k, v, Map.empty) infers V.
-                    bindings.put(v.name(), arg);
-                } else if (arg instanceof Type.Nothing) {
-                    // the empty bottom absorbs into the concrete binding already learned
-                } else if (refusing && !assignable(arg, bound, kinds, sums)
-                        && !assignable(bound, arg, kinds, sums)) {
-                    return new Fit.Disagrees(bound, arg);
-                }
-            }
-            case Type.Compound p when Type.ofOneShape(p, arg) -> {
-                Fit[] disagreed = {null};
-                Type.everyPaired(p, arg, (one, other) -> {
-                    Fit at = unify(one, other, bindings, kinds, sums, refusing);
-                    disagreed[0] = at instanceof Fit.Disagrees ? at : null;
-                    return disagreed[0] == null;
-                });
-                if (disagreed[0] != null) {
-                    return disagreed[0];
-                }
-            }
-            default -> {
-                if (refusing && !assignable(arg, param, kinds, sums)) {
-                    return new Fit.Disagrees(param, arg);
-                }
-            }
-        }
-        return Fit.FITS;
-    }
-
-    /**
-     * {@code t} with every type variable still free read as the bottom.
-     *
-     * <p>A declaration's arguments are what bind its variables, so one with no arguments leaves any
-     * the context did not pin standing. That is the same situation an empty {@code []} is in, and it
-     * takes the same answer: the bottom unifies with whatever a later position fixes (ADR-0028).
-     *
-     * <p>Only for a declaration written with no parameter list. Elsewhere a variable left free is a
-     * signature that could not be worked out, and reading it as the bottom would hide that.
-     */
-    public static Type toBottom(Type t) {
-        return t instanceof Type.Var ? Type.NOTHING : Type.mapChildren(t, TypeOps::toBottom);
-    }
-
-    /** {@code t} with each variable a declaration wrote replaced by what {@code bindings} gives it,
-     * by the name the declaration wrote — so two occurrences of one variable stay one. */
-    public static Type substituteVars(Type t, Map<String, Type> bindings) {
-        return substitute(t, bindings);
-    }
-
     /** {@code t} with each variable of an application replaced by what {@code bindings} gives it. */
     public static Type substituteMetas(Type t, Map<Type.MetaVar, Type> bindings) {
         return t instanceof Type.MetaVar m
@@ -806,6 +674,8 @@ public final class TypeOps {
                 : Type.mapChildren(t, child -> substituteMetas(child, bindings));
     }
 
+    /** {@code t} with each variable a declaration wrote replaced by what {@code bindings} gives it,
+     * by the name the declaration wrote — so two occurrences of one variable stay one. */
     public static Type substitute(Type t, Map<String, Type> bindings) {
         return t instanceof Type.Var v
                 ? bindings.getOrDefault(v.name(), v)

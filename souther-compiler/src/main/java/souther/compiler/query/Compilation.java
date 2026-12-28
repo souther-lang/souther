@@ -902,18 +902,13 @@ public final class Compilation {
         // compilation collected separately; said at the place that module was reached from, both
         // are one sentence at one caret, and an author shown it twice has nothing to tell them
         // apart by either.
-        Map<Repeat, Db.Found> reports = new LinkedHashMap<>();
+        Map<Db.Told, Db.Found> reports = new LinkedHashMap<>();
         for (Db.Found found : db.allReports()) {
             Db.Found said = citable(found);
-            reports.putIfAbsent(new Repeat(said.module(), filedUnderOf(said),
-                    said.report().problem()), said);
+            reports.putIfAbsent(Db.Told.of(said, filedUnderOf(said)), said);
         }
         return new ArrayList<>(reports.values());
     }
-
-    /** One thing said once: what {@link Db#allReports()} tells apart before a report is read for
-     *  where it may be said, asked again of what that reading left. */
-    private record Repeat(String module, SourceId sourceId, Diagnostic.Identity problem) {}
 
     /**
      * {@code found} where a reader can be sent to it — itself, for the reports already pointing at a

@@ -4,10 +4,12 @@ import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.WhereItSits;
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.PhysicalPos;
 import souther.compiler.diag.Primary;
 import souther.compiler.diag.msg.ArithmeticMessage;
 import souther.compiler.diag.msg.AttemptMessage;
+import souther.compiler.diag.msg.DeclarationMessage;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.msg.MatchMessage;
 import souther.compiler.diag.msg.Message;
@@ -19,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -506,6 +510,38 @@ class AFunctionArgumentIsCheckedInTheScopeItIsWrittenInTest {
                 "Decimal", "E1024",
                 "injected", "E1024",
                 "String.nowhere", "E1506"));
+    }
+
+    /** What a binding writing no type holds is refused as what was handed over, and not as what
+     *  applying it there would be: a value, a function taking another type, and one taking another
+     *  number of values where only a reader of the definition says what it takes. */
+    @Test
+    void whatABindingHoldsIsRefusedAsWhatWasHandedOver() {
+        String source = """
+                module m
+                data A
+                data B
+                data S = A | B
+                let ignores (p: (S) -> Bool): Bool = true
+                let ofA (a: A): Bool = true
+                let ofS (s: S): Bool = true
+                behavior value : (c: Bool) -> Bool
+                let value (c) = { let w = c  ignores(w) }
+                behavior renamed : (c: Bool) -> Bool
+                let renamed (c) = { let w = c  let v = w  ignores(v) }
+                behavior narrower : (c: Bool) -> Bool
+                let narrower (c) = { let w = if c then ofA else ofA  ignores(w) }
+                let two (c: Bool, k: S) = s -> { let w = if c then ((x, y) -> true) else ((x, y) -> c)  ignores(w) }
+                """;
+        assertEquals(Set.of(
+                        new HelperMessage.AValueWhereAFunctionIsTaken("p", "ignores", "w"),
+                        new HelperMessage.AValueWhereAFunctionIsTaken("p", "ignores", "v"),
+                        new DeclarationMessage.ItExpectsAnotherType("`a function` of `ignores`",
+                                "(S) -> Bool", "(A) -> Bool"),
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments(
+                                "2", "1")),
+                ACompiledModel.diagnosticsOf(Compilation.ofSource(source, "m")).stream()
+                        .map(Diagnostic::said).collect(Collectors.toSet()));
     }
 
     /** A behavior handed over is a function wherever it goes: to a callee that applies it, to one

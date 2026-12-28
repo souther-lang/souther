@@ -249,6 +249,8 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
         into(leavingWhatIsToBeChanged(), out);
         // And over a model with a mistake in it, which is what a compile reports on.
         into(readingAModelWithAMistakeInIt(), out);
+        // And over one whose mistake is in what its author wrote and not in what that expands to.
+        into(readingAFunctionUsedAtTwoTypes(), out);
         return out;
     }
 
@@ -300,6 +302,24 @@ class EveryQuestionThisCompilerDeclaresIsReachedOrOutsideABatchRunTest {
                 let run (n) = use(n)
                 """, "Main");
         return ACompiledModel.refusedWith(List.of("E1803"), compilation);
+    }
+
+    /**
+     * Compiling a model that uses one function at two types, and reporting it.
+     *
+     * <p><b>A world and not a stimulus.</b> Each use is expanded with a copy of the function, and
+     * every copy holds, so what the author is told is asked of the body as it was written.
+     */
+    private static Compilation readingAFunctionUsedAtTwoTypes() {
+        return ACompiledModel.refusedWith(List.of("E1807"), Compilation.ofSource("""
+                module mistaken
+
+                behavior run : (n: Int) -> Int
+                let run (n) = {
+                    let g = x -> x
+                    g(n) + String.length(g("a"))
+                }
+                """, "Main"));
     }
 
     /**

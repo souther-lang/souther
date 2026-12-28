@@ -155,12 +155,29 @@ public final class Shapes {
             ClosedImports published = imported.present()
                     ? imported.value() : ClosedImports.none(InliningPolicy.FULL);
             try {
-                return Answer.of(
-                        InvariantSettled.settle(expandable.value(), scope.value(),
-                                declarationKinds(db), published));
+                List<Report> reports = new ArrayList<>();
+                InvariantSettled settled = InvariantSettled.settle(expandable.value(), scope.value(),
+                        declarationKinds(db), published,
+                        () -> Bodies.publishedTo(db, name, InliningPolicy.DISCHARGE),
+                        refused -> reports.addAll(Report.of(refused)));
+                return Answer.of(settled, reports);
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
+        }
+    }
+
+    /** Whether settling the clauses of a module refused none of them. Apart from {@link Settling},
+     *  so that what reads this and no more is not answered again whenever a clause is edited. */
+    record NoClauseIsRefused(String name) implements Key<Boolean> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Boolean> compute(Db db) {
+            return Answer.of(!db.ask(new Settling(name)).hasError());
         }
     }
 

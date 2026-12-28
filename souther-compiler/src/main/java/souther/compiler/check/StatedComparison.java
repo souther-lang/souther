@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.core.Core;
 import souther.compiler.numeric.Rel;
 
+import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -28,10 +29,22 @@ import java.util.function.Function;
  *
  * <p>What the two sides are read as is carried, because it is part of what is compared: a
  * canonical comparison written back as a node is filed by the term it is, and {@code 金額 <= 100}
- * read in 金額 is not the same term as a comparison that reads its sides as they stand.
+ * read in 金額 is not the same term as a comparison that reads its sides as they stand. What orders
+ * them is carried for the same reason: two values are one pair on the order of every enumeration
+ * listing them, and which of the two is above the other is each enumeration's own answer.
+ *
+ * @param ordering what the two sides are ordered by, as the checker settled it, and empty where the
+ *                 claim places them on no order or no source wrote the comparison
  */
 public record StatedComparison(ComparisonClaim claim, Core left, Core right,
-                               Core.BinaryReading reading) {
+                               Core.BinaryReading reading, Optional<Core.OrderingBasis> ordering) {
+
+    /** A comparison no source wrote, of numbers: a number has one order, so there is no choosing of
+     *  one to carry. One read off a comparison the source wrote carries that one's. */
+    public StatedComparison(ComparisonClaim claim, Core left, Core right,
+                            Core.BinaryReading reading) {
+        this(claim, left, right, reading, Optional.empty());
+    }
 
     /**
      * The relation this states, asserted with polarity {@code positive}.
@@ -67,7 +80,7 @@ public record StatedComparison(ComparisonClaim claim, Core left, Core right,
         Comparison read = Comparison.of(bin).orElse(null);
         return read == null ? null
                 : new StatedComparison(positive ? read.claim() : read.claim().denied(),
-                        read.left(), read.right(), read.reading());
+                        read.left(), read.right(), read.reading(), read.ordering());
     }
 
     /**

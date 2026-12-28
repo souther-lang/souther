@@ -169,7 +169,6 @@ public final class MatchElaborator {
         CasePartition partition =
                 CasePartition.of(AtomSpace.subjectAtoms(scrutinee, ctx.kinds(), ctx.sums()));
         List<Core.Case> arms = new ArrayList<>();
-        Type branchType = null;
         for (int armIndex = 0; armIndex < m.cases().size(); armIndex++) {
             Hir.Case c = m.cases().get(armIndex);
             List<TypeSymbol> answersFor = new ArrayList<>();
@@ -231,8 +230,8 @@ public final class MatchElaborator {
                 throw inner.takenFromTheMatchAround(space, ctx.kinds(), ctx.sums());
             }
             arms.add(new Core.Case(pattern, binding, body, c.pos()));
-            branchType = mergeBranch(m, branchType, body.type(), c, expected, ctx);
         }
+        Type branchType = answered(arms, expected, ctx);
         List<TypeSymbol> unanswered = partition.unanswered();
         if (!unanswered.isEmpty()) {
             // Said in the model's own names, which is a second reading of a question already
@@ -257,7 +256,6 @@ public final class MatchElaborator {
                                           Scope env, CheckContext ctx, Type expected) {
         Set<TypeSymbol> covered = new HashSet<>();
         List<Core.Case> arms = new ArrayList<>();
-        Type branchType = null;
         for (Hir.Case c : m.cases()) {
             if (c.caseTypes().size() != 1) {
                 throw CompileException.of(Diagnostic.at(c.pos()).say(new MatchMessage.AnOptionMatchTakesNoOrPattern()).build());
@@ -279,8 +277,8 @@ public final class MatchElaborator {
                             expected),
                     expected, ctx.kinds(), ctx.sums());
             arms.add(new Core.Case(pattern, binding, body, c.pos()));
-            branchType = mergeBranch(m, branchType, body.type(), c, expected, ctx);
         }
+        Type branchType = answered(arms, expected, ctx);
         List<String> missing = new ArrayList<>();
         for (TypeSymbol caseName : space.names()) {
             if (!covered.contains(caseName)) {
@@ -495,21 +493,23 @@ public final class MatchElaborator {
         return out;
     }
 
-    static Type mergeBranch(Hir.Match m, Type branchType, Type bt, Hir.Case c, Type expected,
-                            CheckContext ctx) {
-        if (branchType == null) {
-            return bt;
+    /** The one type {@code arms} answer ({@link OneTypeForAPosition}), or null where there is no
+     *  arm. */
+    private static Type answered(List<Core.Case> arms, Type expected, CheckContext ctx) {
+        if (arms.isEmpty()) {
+            return null;
         }
-        // arms merge by the join `if` branches use — equal types collapse, data-like ones widen to
-        // their union, and both hold under a collection or a tuple as well (spec §if). An arm
-        // answering a primitive joins only where the output written for this behavior says so.
-        Type joined = TypeOps.joinAt(expected, branchType, bt, ctx.kinds(), ctx.sums());
-        if (joined != null) {
-            return joined;
+        OneTypeForAPosition one = OneTypeForAPosition.of(expected,
+                arms.stream().map(arm -> arm.body().type()).toList(), ctx.kinds(), ctx.sums());
+        if (one.goTogether() == arms.size()) {
+            return one.type();
         }
-        throw CompileException.of(Diagnostic.at(c.pos())
-                .say(new MatchMessage.TheBranchesDisagree(Type.show(branchType), Type.show(bt)))
-                .diff(Type.show(bt, branchType), Type.show(branchType, bt)).build());
+        Core.Case parts = arms.get(one.goTogether());
+        Type before = one.type();
+        Type type = parts.body().type();
+        throw CompileException.of(Diagnostic.at(parts.pos())
+                .say(new MatchMessage.TheBranchesDisagree(Type.show(before), Type.show(type)))
+                .diff(Type.show(type, before), Type.show(before, type)).build());
     }
 
     /** A non-exhaustive-match error (E1201) listing every missing case. The legacy message names the

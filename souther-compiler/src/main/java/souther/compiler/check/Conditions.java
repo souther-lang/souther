@@ -13,6 +13,7 @@ import souther.compiler.types.Type;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * What a condition states, read off the condition and nothing else.
@@ -371,7 +372,7 @@ final class Conditions {
      * leave a clause written the other unsettled.
      */
     static Polar polar(StatedComparison stated, boolean positive) {
-        AsPolar as = new AsPolar(stated.reading());
+        AsPolar as = new AsPolar(stated.reading(), stated.ordering());
         Polar written = stated.claim().canonical(stated.left(), stated.right()).expressedAs(as);
         return positive ? written : as.denied(written);
     }
@@ -380,32 +381,34 @@ final class Conditions {
      * A canonical comparison, written as a node with what is asserted of it held beside it.
      *
      * <p>The node is this reader's own spelling and stands nowhere. What a comparison is filed under
-     * is what it places, what it reads its sides as, and the terms of its two sides ({@link Terms}),
-     * so where it came from, what it answers and where it stands decide nothing here — which is why
-     * they are written inert rather than taken from a comparison the source wrote. A statement is a
-     * claim, a reading and two sides, and there is no occurrence in it to inherit. The reading reads
-     * both sides alike, so turning the comparison round to its canonical order keeps it.
+     * is what it places, what it reads its sides as, what orders them, and the terms of its two
+     * sides ({@link Terms}), so where it came from, what it answers and where it stands decide
+     * nothing here — which is why they are written inert rather than taken from a comparison the
+     * source wrote. A statement is a claim, a reading, an order and two sides, and there is no
+     * occurrence in it to inherit. The reading reads both sides alike, so turning the comparison
+     * round to its canonical order keeps it.
      */
-    private record AsPolar(Core.BinaryReading reading)
+    private record AsPolar(Core.BinaryReading reading, Optional<Core.OrderingBasis> ordering)
             implements CanonicalComparison.Expression<Core, Polar> {
 
         @Override
         public Polar theSameValue(Core left, Core right) {
-            return new Polar(canonical(BinOp.EQ, left, right), true);
+            return new Polar(canonical(BinOp.EQ, left, right, Optional.empty()), true);
         }
 
         @Override
         public Polar below(Core left, Core right) {
-            return new Polar(canonical(BinOp.LT, left, right), true);
+            return new Polar(canonical(BinOp.LT, left, right, ordering), true);
         }
 
         /** Written over nothing the source holds. The three the node needs besides its operator
          *  and sides decide nothing any reader of this asks, so they are filled with what says so:
          *  unwritten, so no coverage site is named by it, the type a comparison answers, and a
          *  position taken from a side because the constructor takes one. */
-        private Core.Binary canonical(BinOp op, Core left, Core right) {
-            return new Core.Binary(op, left, right, reading, ConstructOccurrence.unwritten(),
-                    Type.BOOL, left.pos());
+        private Core.Binary canonical(BinOp op, Core left, Core right,
+                                      Optional<Core.OrderingBasis> orderedBy) {
+            return new Core.Binary(op, left, right, reading, orderedBy,
+                    ConstructOccurrence.unwritten(), Type.BOOL, left.pos());
         }
 
         /** Carried beside the node, which is what a polarity is for: a denial written as a node

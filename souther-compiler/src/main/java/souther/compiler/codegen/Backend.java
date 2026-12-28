@@ -1578,7 +1578,11 @@ public final class Backend {
      * naming it travel as source, and that source may make an optional anywhere an expression stands,
      * {@code Some(e)} and {@code None}, and may spread any expression into a construction. A reader of
      * 43 refuses each where it is written, in a text its author did not write and cannot edit, so a
-     * module written under 44 is refused by it before its text is read.
+     * module written under 44 is refused by it before its text is read. And what a module offers to
+     * be copied, and what it copied, holds an operation of the language as its name and what it is
+     * given, where 43 wrote out the body the operation has. What an operation of the library does is
+     * therefore a rule this number stands for: a change to what one answers moves it, since no
+     * record of a copy says it.
      *
      * <p>That is also where this number stops. It says whether a jar and this compiler agree on
      * what the metadata says and on the rules a declaration is turned into JVM facts by — a

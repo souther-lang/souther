@@ -8,6 +8,10 @@ public sealed interface NameMessage extends Message {
     @Code(DiagnosticCode.E1803)
     record ItIsNotAFunctionHere(String name) implements NameMessage, Reported {}
 
+    /** The same, where what is applied is written without a name. */
+    @Code(DiagnosticCode.E1803)
+    record WhatIsAppliedIsNotAFunction() implements NameMessage, Reported {}
+
     @Code(DiagnosticCode.E1809)
     record NothingSaysWhatThisFunctionTakes() implements NameMessage, Reported {}
 

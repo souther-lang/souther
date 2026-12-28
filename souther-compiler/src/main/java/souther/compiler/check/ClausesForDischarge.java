@@ -57,7 +57,8 @@ public final class ClausesForDischarge {
                                          PublishedDeclarations declarations, DeclarationKinds kinds,
                                          ClosedImports published) {
         Hir.Module settled =
-                ClauseHelpers.settled(expandable.module(), symbols, declarations, kinds);
+                ClauseHelpers.everyClauseSettled(expandable.module(), symbols, declarations, kinds,
+                        () -> published);
         return new ClausesForDischarge(settled, HelperInliner.forHelpers(settled.name(),
                 HelperInliner.helpersOf(settled), published, InliningPolicy.DISCHARGE,
                 symbols.library(), ValueAtAReference.SHARED_PER_REGION));

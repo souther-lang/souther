@@ -134,7 +134,8 @@ final class AnEmptinessCheck {
         boolean onTheLeft = side[0] == stated.left();
         StatedComparison written = new StatedComparison(stated.claim(),
                 onTheLeft ? stood[0].value() : stated.left(),
-                onTheLeft ? stated.right() : stood[0].value(), stated.reading());
+                onTheLeft ? stated.right() : stood[0].value(), stated.reading(),
+                stated.ordering());
         return new Checked(sizes.number().sizes.stream().map(size -> new Denotation(
                 size.applied().args().getFirst(), size.at())).toList(), !sizes.number().ofASum,
                 atNought, written, stood[0].at(),

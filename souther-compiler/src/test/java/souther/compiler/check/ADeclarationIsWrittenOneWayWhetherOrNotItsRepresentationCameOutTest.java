@@ -128,7 +128,10 @@ class ADeclarationIsWrittenOneWayWhetherOrNotItsRepresentationCameOutTest {
         return InvariantSettled.settle(
                 Expandable.check(resolved(), ClosedImports.none(InliningPolicy.FULL),
                         DefaultStdlib.get()), scope,
-                ScopedDeclarations.kindsOf(scope), ClosedImports.none(InliningPolicy.FULL));
+                ScopedDeclarations.kindsOf(scope), ClosedImports.none(InliningPolicy.FULL),
+                () -> ClosedImports.none(InliningPolicy.DISCHARGE), refused -> {
+                    throw refused;
+                });
     }
 
     private static Hir.Module resolved() {

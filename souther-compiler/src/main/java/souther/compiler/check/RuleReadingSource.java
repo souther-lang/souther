@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.identity.DecidedByTheRest;
+import souther.compiler.types.Type;
 
 import java.util.Objects;
 
@@ -123,6 +124,13 @@ public record RuleReadingSource(Symbols symbols, ExpandedClauseLookup invariants
                              FieldBindings bindings, ClauseLocations written) {
         this(symbols, invariants, declarations, newtypes, bindings, written,
                 AReadingOfItsOwn.next());
+    }
+
+    /** Whether what stands at a position of {@code stands}, read as one of {@code type}, is the
+     *  number the position holds ({@link Carrier#countedAlike}). So is one at a position nothing
+     *  says the type of, which is counted on no order. */
+    public boolean countedAlike(Type type, Type stands) {
+        return stands == null || Carrier.countedAlike(type, stands, declarations);
     }
 
     // Each question asked of the declarations, for a reader that asks one of them.

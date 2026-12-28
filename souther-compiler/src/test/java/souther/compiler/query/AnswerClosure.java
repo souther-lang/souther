@@ -961,6 +961,12 @@ final class AnswerClosure {
             new KnownDeclared(declared(Q + "Names$Cycles", "souther.compiler.diag.Diagnostic",
                     part(Q + "Names$Cycles$Of", "reported"), MAP_VALUE,
                     part(Q + "Report", "diagnostic")), A_REPORT,
+                    Traversal.Why.SAYS_NOTHING_OF_ITSELF),
+            // And under the one a module's refusals are kept by until each is to be said.
+            new KnownDeclared(declared(Q + "Bodies$FunctionsSettled",
+                    "souther.compiler.diag.Diagnostic",
+                    part(Q + "Bodies$SettledFunctions", "why"), MAP_VALUE, HELD,
+                    part(Q + "Report", "diagnostic")), A_REPORT,
                     Traversal.Why.SAYS_NOTHING_OF_ITSELF)));
         // Twice over, because two questions answer with the reading: the behavior whose reading it
         // is, and the module that hands that same reading out under the behavior's name. One step

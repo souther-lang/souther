@@ -1019,10 +1019,22 @@ public interface Hir {
      * state this tree is reached with. Refused here too, the way a {@link TypeRef} that denotes
      * nothing is: what a reader below has to take apart is a written type and never an absence, and
      * a tree that arrived holding one says the reading above it let something through.
+     *
+     * <p>{@code notReadTaking} is what the body of the function this type was found of was found
+     * not to read at, each what it would take at its parameters. The type says more than that at
+     * one of them, for what the function is given elsewhere, and does not say that it does. Empty
+     * for a type an author wrote.
      */
-    record FnType(List<RetType> params, RetType result, SourcePos pos) implements TypeTerm {
+    record FnType(List<RetType> params, RetType result, Set<List<Type>> notReadTaking,
+                  SourcePos pos) implements TypeTerm {
+
+        /** One nothing was found out about. */
+        public FnType(List<RetType> params, RetType result, SourcePos pos) {
+            this(params, result, Set.of(), pos);
+        }
 
         public FnType {
+            notReadTaking = Set.copyOf(notReadTaking);
             if (result == null) {
                 throw new IllegalArgumentException("a function type answers something: " + pos);
             }
@@ -1640,25 +1652,34 @@ public interface Hir {
      * The function a name written where a value goes reaches, as the block that stands for it holds
      * it.
      *
-     * <p>{@code target} says which function it is, and the kinds of function say where its type
+     * <p>{@link #target} says which function it is, and the kinds of function say where its type
      * is read: a binding holds its own, a behavior is typed by the requirements the body was
-     * checked under, and every other declaration says it in its parameters.
+     * checked under, and every other declaration says it in its parameters. {@code reaches} is that
+     * with how it is reached, which is what a call of it is left standing under.
      *
      * <p>{@code declaredTakes} is what the declaration has settled for those parameters, resolved:
      * the type its author wrote, or the one reading its body gave a parameter left unwritten. Null
-     * where the declaration is one of the first two, where a parameter has no type settled, and
-     * where one of them is not a type until something instantiates it. It is read off the declaration when the
-     * name is written out, the one place the declaration is at hand for every kind of function —
-     * whether the body is later expanded, left standing or bound is decided after, and none of the
-     * three changes what the function takes.
+     * where the declaration is one of the first two, where a parameter has no type settled,
+     * where one of them is not a type until something instantiates it, and where the declaration is
+     * a value whose own body is what says the type of the function it holds. It is read off the
+     * declaration when the name is written out, the one place the declaration is at hand for every
+     * kind of function — whether the body is later expanded, left standing or bound is decided
+     * after, and none of the three changes what the function takes.
+     *
+     * <p>{@code writtenAs} is the function type written on the binding the name reaches it through,
+     * or null where that is none or has none written on it.
      */
-    record NamedFunction(ValueName target, List<Type> declaredTakes) {
+    record NamedFunction(ReachName reaches, List<Type> declaredTakes, FnType writtenAs) {
 
         public NamedFunction {
-            if (target == null) {
+            if (reaches == null) {
                 throw new IllegalArgumentException("a function is the one a name reaches");
             }
             declaredTakes = declaredTakes == null ? null : List.copyOf(declaredTakes);
+        }
+
+        public ValueName target() {
+            return reaches.denotes();
         }
     }
 
@@ -1878,11 +1899,6 @@ public interface Hir {
         /** The same argument, holding {@code rewritten}. */
         public Bound with(Expr rewritten) {
             return new Bound(binder, declaredType, rewritten, argument, handover);
-        }
-
-        /** The same argument, bound as {@code renamed} and holding {@code rewritten}. */
-        public Bound with(Binder renamed, Expr rewritten) {
-            return new Bound(renamed, declaredType, rewritten, argument, handover);
         }
     }
 

@@ -1,91 +1,70 @@
 package souther.compiler.check;
 
+import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * What a solving walk leaves behind when it does not fit.
+ * What reading a result against the position it stands in leaves behind when it does not fit.
  *
- * <p>A walk settles variables as it goes and stops at the first position that disagrees, so the
- * positions it had already settled were settled by a reading the walk went on to refuse. Every
- * caller that tries a solve it may not keep reads the same map afterwards, and a caller cannot tell
- * a variable this walk settled from one that was there before. So a walk that does not fit settles
+ * <p>The position is tried before anything is given, and one the result does not go with is reported
+ * by whoever holds the call to it. A caller goes on to read the arguments, and could not tell a
+ * variable a refused reading settled from one the position did. So one that does not fit settles
  * nothing.
  */
 class AFailedSolveCommitsNothingTest {
+
+    private static final Type.MetaVar A =
+            new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "'a");
+    private static final Type.MetaVar SETTLED =
+            new Type.MetaVar(new BindingOwner.OfValue("m", "f"), "'settled");
+
+    private static void expect(Substitution decided, Type first, Type second) {
+        decided.expect(Type.tuple(List.of(A, Type.INT)), Type.tuple(List.of(first, second)),
+                DeclarationKinds.NONE, SumCases.NONE);
+    }
 
     /** {@code ('a, Int)} read against {@code (String, Bool)}: the first position settles
      * {@code 'a}, the second disagrees. The disagreement is the whole answer, so {@code 'a} was
      * never settled. */
     @Test
     void aVariableSettledBeforeTheDisagreementIsNotKept() {
-        Map<String, Type> bind = new HashMap<>();
-        Type param = Type.tuple(List.of(Type.var("'a"), Type.INT));
-        Type arg = Type.tuple(List.of(Type.STRING, Type.BOOL));
+        Substitution decided = new Substitution();
 
-        Fit fit = TypeOps.unify(param, arg, bind, DeclarationKinds.NONE,
-                SumCases.NONE);
+        expect(decided, Type.STRING, Type.BOOL);
 
-        assertInstanceOf(Fit.Disagrees.class, fit);
-        assertTrue(bind.isEmpty(),
-                "a walk that did not fit settled " + bind + " on the way to refusing");
+        assertEquals(A, decided.zonk(A));
     }
 
-    /** The same walk when it does fit keeps what it settled — the contract is about failure, and
+    /** The same reading when it does fit keeps what it settled — the contract is about failure, and
      * a success that settled nothing would be no contract at all. */
     @Test
-    void aWalkThatFitsKeepsWhatItSettled() {
-        Map<String, Type> bind = new HashMap<>();
-        Type param = Type.tuple(List.of(Type.var("'a"), Type.INT));
-        Type arg = Type.tuple(List.of(Type.STRING, Type.INT));
+    void aReadingThatFitsKeepsWhatItSettled() {
+        Substitution decided = new Substitution();
 
-        Fit fit = TypeOps.unify(param, arg, bind, DeclarationKinds.NONE,
-                SumCases.NONE);
+        expect(decided, Type.STRING, Type.INT);
 
-        assertInstanceOf(Fit.Fits.class, fit);
-        assertEquals(Type.STRING, bind.get("'a"));
+        assertEquals(Type.STRING, decided.zonk(A));
     }
 
     /**
-     * What the contract says is that the map is as the caller left it, which is not the same as
-     * empty. A walk that emptied it on the way out would answer this test's first case and still
-     * take away what another reading had settled before this one was tried.
+     * What the contract says is that what was decided is as it was, which is not the same as
+     * nothing. A reading that emptied it on the way out would answer this test's first case and
+     * still take away what another had settled before this one was tried.
      */
     @Test
-    void whatWasSettledBeforeTheWalkIsStillThereAfterwards() {
-        Map<String, Type> bind = new HashMap<>();
-        bind.put("'settled", Type.STRING);
-        Type param = Type.tuple(List.of(Type.var("'a"), Type.INT));
-        Type arg = Type.tuple(List.of(Type.BOOL, Type.STRING));
+    void whatWasSettledBeforeIsStillThereAfterwards() {
+        Substitution decided = new Substitution();
+        decided.decide(SETTLED, Type.STRING, DeclarationKinds.NONE, SumCases.NONE);
 
-        assertInstanceOf(Fit.Disagrees.class, TypeOps.unify(param, arg, bind,
-                DeclarationKinds.NONE, SumCases.NONE));
+        expect(decided, Type.BOOL, Type.STRING);
 
-        assertEquals(Map.of("'settled", Type.STRING), bind,
-                "a walk that did not fit left the map as " + bind);
-    }
-
-    /** The answer names the position that disagreed, not the pair the walk started from — the two
-     * types a reader is shown are the ones that did not go together. */
-    @Test
-    void theAnswerCarriesTheTypesAtThePositionThatDisagreed() {
-        Type param = Type.tuple(List.of(Type.var("'a"), Type.INT));
-        Type arg = Type.tuple(List.of(Type.STRING, Type.BOOL));
-
-        Fit.Disagrees d = assertInstanceOf(Fit.Disagrees.class,
-                TypeOps.unify(param, arg, new HashMap<>(), DeclarationKinds.NONE,
-                        SumCases.NONE));
-
-        assertEquals(Type.INT, d.expected());
-        assertEquals(Type.BOOL, d.actual());
+        assertEquals(Type.STRING, decided.zonk(SETTLED));
+        assertEquals(A, decided.zonk(A));
     }
 }

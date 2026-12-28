@@ -873,6 +873,25 @@ class CompilePublishedHelperTest {
                 """)));
     }
 
+    /** What a function names is not known where only its reader says what it takes, so a module
+     * keeping a type to itself has the helper answering one say it. */
+    @Test
+    void aPublishedHelperAnsweringAFunctionSaysItsTypeWhereTheModuleKeepsOne() {
+        String model = """
+                module pricing exposing ( added )
+
+                data Marker
+
+                let added (n: Int)%s = x -> x + n
+                """;
+
+        CompileException e = assertThrows(CompileException.class,
+                () -> Compiler.compile(model.formatted("")));
+
+        assertEquals("E1809", e.code(), e.getMessage());
+        assertDoesNotThrow(() -> Compiler.compile(model.formatted(": (Int) -> Int")));
+    }
+
     /** A published value runs in the module that declares it, so what its body builds stays that
      * module's and its reader is handed the answer. */
     @Test
