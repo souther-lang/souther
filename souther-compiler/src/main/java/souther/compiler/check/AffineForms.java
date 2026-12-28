@@ -932,6 +932,12 @@ public final class AffineForms {
         if (taken != null) {
             return of(taken.value(), taken.at(), reading, following);
         }
+        // A value standing as one of another enumeration is counted by that one's declaration, and
+        // the number it is where it was made is no part of a form over the other.
+        if (raw instanceof Core.Widen(Core made, Type as)
+                && !Carrier.countedAlike(as, made.type(), reading.declarations())) {
+            return new Outcome.StoppedAt<>(made, at, new Halt.NoRule<>());
+        }
         Core e = Terms.asOperator(raw);
         // Where the reading stopped inside what this walk does compose, kept while the questions
         // below are still asked. A name over an expression nothing reads is still a name the caller

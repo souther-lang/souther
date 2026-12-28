@@ -335,7 +335,7 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
                     "copies it into the node it is rebuilding"),
             new Held("souther.compiler.core.Core.atSlots",
                     "copies it into the node it is rebuilding"),
-            new Held("souther.compiler.check.HelperInliner.inline",
+            new Held("souther.compiler.check.HelperInliner.inlineNamed",
                     "copies it into the node a spliced helper becomes"),
             new Held("souther.compiler.check.ValuePlan.isShortCircuit",
                     "asks whether what stands on the right of an operator is reached only for some"
@@ -795,6 +795,14 @@ class WhereAnOperatorMayStillBeHeldIsWrittenDownTest {
                     "names the addition a count of the elements walked moves by at each step"),
             new Held("souther.compiler.check.BinaryElaborator.operandBeside",
                     "names the two that scale a newtype"),
+            new Held("souther.compiler.check.Elaborator.answersATruth",
+                    "asks whether an operator compares or joins two conditions, which is when what"
+                            + " it answers is a Bool with neither operand's type known"),
+            new Held("souther.compiler.check.LeftToReaders.isOfAStatedType",
+                    "asks whether an operator joins two conditions, whose operands are each a Bool"
+                            + " whatever stands beside them"),
+            new Held("souther.compiler.check.LeftToReaders.isOfItsOperands",
+                    "names the one that hands on to its operands what is expected of it"),
             new Held("souther.compiler.codegen.BodyGen.arithmetic",
                     "names the operator whose quotient is exact, which is what decides between a"
                             + " carrier's kernel and the exact arithmetic's"),

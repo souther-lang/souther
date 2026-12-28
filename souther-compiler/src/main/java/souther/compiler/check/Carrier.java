@@ -248,6 +248,19 @@ public sealed interface Carrier extends ValueOrder {
         };
     }
 
+    /**
+     * Whether a value of {@code came} read as one of {@code type} is the one number at both.
+     *
+     * <p>An enumeration counts a case by where its declaration writes it, so one value is a number
+     * of each enumeration listing it and they are different numbers. What was worked out of it in
+     * one of them says nothing of it in another: {@code s > A} of an {@code s} that stands as a
+     * value of one is no cut on the order of the other.
+     */
+    static boolean countedAlike(Type type, Type came, DeclarationAccess declarations) {
+        return type.equals(came) || !(ofValue(type, declarations) instanceof Ordinal here)
+                || here.equals(ofValue(came, declarations));
+    }
+
     /** The count a primitive's values are placed on. */
     private static Carrier countOf(Type base) {
         if (!(base instanceof Type.Prim prim)) {

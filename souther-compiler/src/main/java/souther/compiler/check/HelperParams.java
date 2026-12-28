@@ -169,7 +169,7 @@ final class HelperParams {
                                     Map<ValueName.Behavior, ReqSig> reqSigs,
                                     Map<String, StandingSignature> recursiveHelperFns) {
         List<Integer> open = new ArrayList<>();
-        Scope env = Scope.NONE;
+        Scope env = Scope.OF_WHAT_IS_EXPANDED;
         Hir.Expr body;
         try {
             for (int i = 0; i < h.params().size(); i++) {
@@ -812,40 +812,47 @@ final class HelperParams {
          */
         private Substitution fromGiven(Hir.Expansion ex, Scope env) {
             Substitution decided = new Substitution();
-            for (Hir.Given g : ex.given()) {
-                if (g.declaredType() == null
-                        || !(TypeOps.resolveParamType(g.declaredType()) instanceof Type.FnOf step)
-                        || !(g.value() instanceof Hir.Block lambda)
-                        || lambda.params().size() != step.params().size()) {
-                    continue;
-                }
-                Scope inner = walking(env, lambda, step);
-                try {
-                    for (int i = 0; i < lambda.params().size(); i++) {
-                        Type t = new BodyTyping(symbols, declarations, ctx.reachedLocations(), reqSigs,
-                                recursiveHelperFns, freshening)
-                                .typeOf(lambda.params().get(i), lambda.body(), inner, step.result());
-                        if (t != null   // a position the lambda's body leaves open says nothing
-                                && decided.decide(step.params().get(i), t, kinds, sums)
-                                        instanceof Fit.Disagrees) {
-                            return new Substitution();   // it does not agree; settle nothing from it
-                        }
+            List<Hir.Block> lambdas = new ArrayList<>();
+            List<Type.FnOf> steps = new ArrayList<>();
+            List<Type> declared = new ArrayList<>();
+            List<Type> read = new ArrayList<>();
+            try {
+                for (Hir.Given g : ex.given()) {
+                    if (g.declaredType() != null
+                            && TypeOps.resolveParamType(g.declaredType()) instanceof Type.FnOf step
+                            && g.value() instanceof Hir.Block lambda
+                            && lambda.params().size() == step.params().size()) {
+                        lambdas.add(lambda);
+                        steps.add(step);
+                        readClosure(lambda, step, step, env, declared, read);
                     }
-                    // What it answers is a position of the signature too. `(f: (Int) -> 'a, x: 'a)`
-                    // relates the argument to what the function answers, and reading only what it
-                    // takes would carry one of those and drop the other.
-                    Type answers = typed(lambda.body(), walking(env, lambda,
-                            decided.zonk(step) instanceof Type.FnOf f ? f : step));
-                    if (answers != null
-                            && decided.decide(step.result(), answers, kinds, sums)
-                                    instanceof Fit.Disagrees) {
-                        return new Substitution();   // it does not agree; settle nothing from it
-                    }
-                } catch (CompileException _) {
-                    return new Substitution();   // it could not be typed; settle nothing from it
                 }
+                if (!goTogether(decided, declared, read)) {
+                    return new Substitution();
+                }
+                // What it answers is a position of the signature too. `(f: (Int) -> 'a, x: 'a)`
+                // relates the argument to what the function answers, and reading only what it
+                // takes would carry one of those and drop the other. Read once what every one of
+                // them takes is known, since that may be what another says.
+                declared.clear();
+                read.clear();
+                for (int i = 0; i < lambdas.size(); i++) {
+                    Type answers = typed(lambdas.get(i).body(), walking(env, lambdas.get(i),
+                            (Type.FnOf) decided.zonk(steps.get(i))));
+                    if (answers != null) {
+                        declared.add(steps.get(i).result());
+                        read.add(answers);
+                    }
+                }
+                return goTogether(decided, declared, read) ? decided : new Substitution();
+            } catch (CompileException _) {
+                return new Substitution();   // one could not be typed; settle nothing from any
             }
-            return decided;
+        }
+
+        private boolean goTogether(Substitution decided, List<Type> declared, List<Type> read) {
+            return decided.decideTogether(declared, read, kinds, sums).stream()
+                    .allMatch(Fit.Fits.class::isInstance);
         }
 
         /** {@code env} with every binding of the expansion in force but the one at {@code except}. */
@@ -961,35 +968,38 @@ final class HelperParams {
          * The signature's variables that a closure argument settles. A combinator names its element only
          * through the closure it hands it to — nothing else in {@code List.map((v) -> v * 2, xs)} says
          * what {@code xs} holds — so the closure's parameters are read the way a helper's are, by the
-         * same rule one step in. Only the positions its body determines are answered; the rest stay
-         * the variables the signature wrote, which unify against anything.
+         * same rule one step in. Only the positions its body determines are said, {@code takes} at the
+         * place of what is declared in {@code taking}; nothing is settled here, so that what several
+         * closures say is settled together.
          */
-        private Fit solveFromClosure(Hir.Expr arg, Type.FnOf step, Scope env,
-                                     Map<String, Type> bind) {
+        private void readClosure(Hir.Expr arg, Type.FnOf step, Type.FnOf known, Scope env,
+                                 List<Type> taking, List<Type> takes) {
             if (!(arg instanceof Hir.Block lambda)
                     || lambda.params().size() != step.params().size()) {
-                return Fit.FITS;
+                return;
             }
-            // What the arguments beside it have settled, as the closure sees it: its parameters are
-            // in force over its body at those types, and its result is what the body is asked for.
+            // `known` is `step` with what the arguments beside it have settled, as the closure sees
+            // it: its parameters are in force over its body at those types, and its result is what
+            // the body is asked for.
             // `List.find((v) -> v, xs)` says the body answers a Bool, which is what settles `v` —
             // and `v` is the element, so it settles what `xs` holds.
-            Type.FnOf known = TypeOps.substitute(step, bind) instanceof Type.FnOf f ? f : step;
             Scope inner = walking(env, lambda, known);
             for (int i = 0; i < lambda.params().size(); i++) {
                 Type t = new BodyTyping(symbols, declarations, ctx.reachedLocations(), reqSigs,
                                 recursiveHelperFns, freshening)
                         .typeOf(lambda.params().get(i), lambda.body(), inner, known.result());
                 if (t != null) {
-                    // only a position the closure's body settled: unifying an undetermined one
-                    // against the variable the signature wrote would bind that variable to itself
-                    Fit fit = TypeOps.unify(step.params().get(i), t, bind, kinds, sums);
-                    if (fit instanceof Fit.Disagrees) {
-                        return fit;
-                    }
+                    // only a position the closure's body settled
+                    taking.add(taking(step.params().get(i)));
+                    takes.add(taking(t));
                 }
             }
-            return Fit.FITS;
+        }
+
+        /** A function taking {@code t}, which is how what a closure takes is said: a reading of it as
+         *  a value would have the widest of several stand where only the narrowest is taken by all. */
+        private static Type taking(Type t) {
+            return Type.fn(List.of(t), Type.BOOL);
         }
 
         /**
@@ -1020,7 +1030,12 @@ final class HelperParams {
             if (!Type.mentions(sig, x -> x instanceof Type.Open)) {
                 return sig.params();
             }
-            Map<String, Type> bind = new HashMap<>();
+            EnclosingSums none = EnclosingSums.none(kinds, sums);
+            ValueName callee = call.answered().denotes();
+            SignatureApplication applied = callee instanceof ValueName.Local
+                    ? SignatureApplication.ofHeld(callee, sig, env, none)
+                    : SignatureApplication.ofDeclaration(callee, sig, env.decisions(), none);
+            List<Type> params = applied.signature().params();
             try {
                 if (determinesOuterType(expected)) {
                     // tolerantly: a result that does not fit leaves what the arguments settled
@@ -1028,31 +1043,45 @@ final class HelperParams {
                     // carries a variable this walk minted says as much as a stated one: the variable
                     // is this parameter's, so solving the callee's against it is what links the two
                     // positions the body read together.
-                    BottomInfer.pinResultTypeVars(sig.result(), expected, bind, kinds, sums);
+                    applied.expect(expected);
                 }
                 // The stages `CallElaborator.applySignature` types a call in, in that order and
                 // for its reason: an argument that is not a closure binds the variables, and the
                 // closure is read against what they turned out to be — `List.fold((acc, x) -> acc + x,
                 // 0, xs)` reads its step knowing the seed said `acc` is an Int.
+                List<Type> values = new ArrayList<>();
+                List<Type> stated = new ArrayList<>();
                 for (int i = 0; i < call.args().size(); i++) {
                     Hir.Expr arg = call.args().get(i);
-                    Type param = sig.params().get(i);
-                    if (param instanceof Type.FnOf || mentions(arg, target)) {
-                        continue;   // a closure waits for the stage below; this argument is the one
-                    }               // being typed, and typing it is the question being worked out
-                    Type actual = typed(arg, env);
-                    if (actual != null
-                            && TypeOps.unify(param, actual, bind, kinds, sums)
-                                    instanceof Fit.Disagrees) {
+                    // a closure waits for the stage below; and an argument holding the parameter is
+                    // the one being typed, and typing it is the question being worked out
+                    Type is = params.get(i) instanceof Type.FnOf || mentions(arg, target)
+                            ? null : typed(arg, env);
+                    if (is != null) {
+                        values.add(params.get(i));
+                        stated.add(is);
+                    }
+                }
+                List<Fit> fits = applied.decide(values, stated);
+                for (int i = 0; i < stated.size(); i++) {
+                    if (fits.get(i) instanceof Fit.Disagrees || !TypeOps.admits(
+                            applied.at(values.get(i)), stated.get(i), kinds, sums)) {
                         return sig.params();   // the call does not fit; the check reports it
                     }
                 }
+                List<Type> taking = new ArrayList<>();
+                List<Type> takes = new ArrayList<>();
+                // An application inside a closure is told apart from this one by standing in it.
+                Scope inside = env.deciding(applied.decided());
                 for (int i = 0; i < call.args().size(); i++) {
                     Hir.Expr arg = call.args().get(i);
-                    if (sig.params().get(i) instanceof Type.FnOf step && !mentions(arg, target)
-                            && solveFromClosure(arg, step, env, bind) instanceof Fit.Disagrees) {
-                        return sig.params();   // the call does not fit; the check reports it
+                    if (params.get(i) instanceof Type.FnOf step && !mentions(arg, target)) {
+                        readClosure(arg, step, (Type.FnOf) applied.at(step), inside, taking, takes);
                     }
+                }
+                if (!applied.decide(taking, takes).stream()
+                        .allMatch(Fit.Fits.class::isInstance)) {
+                    return sig.params();   // the call does not fit; the check reports it
                 }
             } catch (CompileException _) {
                 return sig.params();   // an argument could not be typed; the check reports it
@@ -1061,16 +1090,7 @@ final class HelperParams {
             // solved. The decision belongs to the call, so every parameter reading it reads the same
             // one, and what the call solved outright wins over what it only named.
             Map<String, Type> decided = freshening.of(call, sig.params());
-            Map<String, Type> settled = bind;
-            if (!decided.isEmpty()) {
-                settled = new HashMap<>(decided);
-                settled.putAll(bind);
-            }
-            List<Type> out = new ArrayList<>();
-            for (Type param : sig.params()) {
-                out.add(TypeOps.substitute(param, settled));
-            }
-            return out;
+            return params.stream().map(param -> applied.leaving(param, decided)).toList();
         }
 
         /** Each field of a construction, asked for the type that field holds. */

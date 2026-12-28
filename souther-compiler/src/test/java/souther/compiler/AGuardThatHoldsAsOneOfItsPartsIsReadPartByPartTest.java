@@ -79,6 +79,28 @@ class AGuardThatHoldsAsOneOfItsPartsIsReadPartByPartTest {
         return AMOUNT + "\n    " + guards + "\n    Share(Rational.toInt(DOWN, amount / among))";
     }
 
+    /** A list written out has a greatest element, so the way on which it has none is not judged,
+     *  and the one that is left breaks the rule. */
+    @Test
+    void aWayThatWhatTheRuleReachesContradictsIsNotJudged() {
+        assertEquals(List.of("E2010"), judged("""
+                module demo
+
+                data No
+                data In = { t: Int, u: Int }
+                    invariant t < u
+
+                behavior make : (t: Int, u: Int) -> In | No
+                    constructs In
+
+                let make (t, u) = {
+                    guard t >= u else No
+                    guard Option.withDefault(0, List.max([t, u])) > 1 else No
+                    In { t = t, u = u }
+                }
+                """));
+    }
+
     /**
      * A hundred shared among at least two either way is at most fifty either way, and not nearer
      * nought than that: among two it is fifty, and among minus two minus fifty.

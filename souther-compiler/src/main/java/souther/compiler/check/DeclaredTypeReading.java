@@ -1,7 +1,6 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
-import souther.compiler.diag.CompileException;
 import souther.compiler.stdlib.Stdlib;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
@@ -9,6 +8,7 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * What declarations already say about the type of a value expression.
@@ -174,7 +175,7 @@ public record DeclaredTypeReading(DeclarationFacts facts,
     private sealed interface Settlement {
 
         /** What the arguments decided, which may be nothing. */
-        record Settled(Map<String, Type> bindings) implements Settlement {}
+        record Settled(SignatureApplication applied) implements Settlement {}
 
         /** The declaration does not admit this application. */
         record Disagrees() implements Settlement {}
@@ -324,10 +325,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
          */
         private Type ofExpansion(Hir.Expansion ex) {
             // The variables of what an expansion holds are this one application's, and the
-            // application is what decides them. Not the step a written call takes: there a
-            // declaration's own variables are settled for one call and left where they were, and
-            // here the copy in hand already names variables minted for it. Two questions with two
-            // owners, and each is asked of the one that owns it.
+            // application is what decides them. The copy in hand already names variables minted for
+            // it, which is what a written call has made for it first.
             Substitution decided = new Substitution(ex.application(), null);
             List<Type> declared = new ArrayList<>();
             List<Type> arrived = new ArrayList<>();
@@ -341,7 +340,7 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                         ? null : TypeOps.resolveParamType(bound.declaredType()));
                 arrived.add(of(bound.value()));
             }
-            if (!settles(decided, declared, arrived) || !admitted(ex, decided, declared, arrived)) {
+            if (!settles(ex, decided, declared, arrived) ||!admitted(ex, decided, declared, arrived)) {
                 return null;
             }
             Map<BindingId, BindingEvidence> outer = new LinkedHashMap<>();
@@ -353,6 +352,11 @@ public record DeclaredTypeReading(DeclarationFacts facts,
                     // would still be standing here.
                     Type required = declared.get(i) == null
                             ? null : decided.zonk(declared.get(i));
+                    if (required != null && arrived.get(i) != null && decided.open(required)) {
+                        // An argument not read here may have the parameter take more than what
+                        // arrived at it, so that is not what a name for it stands at.
+                        continue;
+                    }
                     outer.put(bound.binder().id(), inForce.enter(bound.binder().id(),
                             boundBy(bound, required, arrived.get(i))));
                 }
@@ -374,16 +378,33 @@ public record DeclaredTypeReading(DeclarationFacts facts,
 
         /** What each argument says about the variables the declaration carries. Nothing where two
          *  readings of one variable do not go together, which leaves an application nothing can be
-         *  built from — what the deciding says of itself. */
-        private boolean settles(Substitution decided, List<Type> declared, List<Type> arrived) {
+         *  built from — what the deciding says of itself. The values decide together and a function
+         *  after them, so one not read here leaves what they settled, save the variable one both
+         *  takes and answers: its answer may have that be more than they say, so it is left open. */
+        private boolean settles(Hir.Expansion ex, Substitution decided, List<Type> declared,
+                                List<Type> arrived) {
+            List<Type> ofValues = new ArrayList<>();
+            List<Type> ofFunctions = new ArrayList<>();
             for (int i = 0; i < declared.size(); i++) {
-                if (declared.get(i) != null && arrived.get(i) != null
-                        && decided.decide(declared.get(i), arrived.get(i), kinds(), sums())
-                                instanceof Fit.Disagrees) {
-                    return false;
-                }
+                boolean function = ex.bound().get(i).handover() != null;
+                ofValues.add(function ? null : declared.get(i));
+                ofFunctions.add((function && arrived.get(i) != null) ? declared.get(i) : null);
             }
-            return true;
+            List<Fit> fits = new ArrayList<>(
+                    decided.decideTogether(ofValues, arrived, kinds(), sums()));
+            decided.stand();
+            fits.addAll(decided.decideTogether(ofFunctions, arrived, kinds(), sums()));
+            List<Type> accumulated = Stream.concat(
+                            ex.bound().stream().filter(bound -> bound.handover() != null)
+                                    .map(Hir.Bound::declaredType),
+                            ex.given().stream().map(Hir.Given::declaredType))
+                    .filter(Objects::nonNull).map(TypeOps::resolveParamType)
+                    .filter(type -> type instanceof Type.FnOf function
+                            && FunctionsGiven.accumulates(function))
+                    .map(type -> ((Type.FnOf) type).result()).toList();
+            decided.decideTogether(accumulated, Collections.nCopies(accumulated.size(), null),
+                    kinds(), sums());
+            return fits.stream().allMatch(Fit.Fits.class::isInstance);
         }
 
         /**
@@ -528,9 +549,8 @@ public record DeclaredTypeReading(DeclarationFacts facts,
             return switch (applied) {
                 case Applied.StatesNothing _ -> null;
                 case Applied.OfASignature(Type.FnOf declared) ->
-                        admits(declared.params(), declared.result(), call)
-                                instanceof Settlement.Settled(var bindings)
-                                ? closed(TypeOps.substitute(declared.result(), bindings)) : null;
+                        admits(declared, call) instanceof Settlement.Settled(var settled)
+                                ? closed(settled.at(settled.signature().result())) : null;
                 case Applied.OfADefinition(ValueName.Helper named, Hir.FnDef definition) ->
                         answerOfDefinition(named, definition, call);
             };
@@ -546,25 +566,31 @@ public record DeclaredTypeReading(DeclarationFacts facts,
          */
         private Type answerOfDefinition(ValueName.Helper named, Hir.FnDef definition,
                                         Hir.Apply call) {
+            // Where it writes no type, the signature has a variable no other position has.
             List<Type> written = new ArrayList<>();
             for (Hir.FnParam parameter : definition.params()) {
-                written.add(parameter.type() == null ? null
+                written.add(parameter.type() == null
+                        ? Type.inferredVar("parameter " + written.size())
                         : TypeOps.resolveParamType(parameter.type()));
             }
             Type answers = definition.declaredReturn() == null
                     ? null : TypeOps.successType(definition.declaredReturn());
-            if (!(admits(written, answers, call) instanceof Settlement.Settled(var bindings))) {
+            if (!(admits(new Type.FnOf(written, answers == null
+                    ? Type.inferredVar("answer") : answers), call)
+                    instanceof Settlement.Settled(var settled))) {
                 return null;
-            }
-            List<Type> at = new ArrayList<>();
-            for (int i = 0; i < written.size(); i++) {
-                at.add(written.get(i) == null ? of(call.args().get(i))
-                        : TypeOps.substitute(written.get(i), bindings));
             }
             // A definition that declares what it answers says it here — a shipped kernel does, and
             // its body names a primitive rather than stating anything.
-            return answers == null ? ofDefinition(named, definition, at)
-                    : closed(TypeOps.substitute(answers, bindings));
+            if (answers != null) {
+                return closed(settled.at(settled.signature().result()));
+            }
+            List<Type> at = new ArrayList<>();
+            for (int i = 0; i < written.size(); i++) {
+                at.add(definition.params().get(i).type() == null ? of(call.args().get(i))
+                        : Elaborator.asDeclared(settled.at(settled.signature().params().get(i))));
+            }
+            return ofDefinition(named, definition, at);
         }
 
         /**
@@ -585,44 +611,42 @@ public record DeclaredTypeReading(DeclarationFacts facts,
          * does not type one, so a rule that wanted the whole declaration settled would take the
          * answer away exactly where an argument said more.
          *
-         * <p>A position where the declaration states nothing, or where the arguments do, settles
-         * nothing and is held to nothing. Standing a type in for either would settle a variable off
-         * a value this reading does not have.
-         *
-         * @param declared what the declaration takes at each position, aligned with the arguments,
-         *                 null where it states nothing there
+         * <p>A position where the arguments state nothing is held to nothing, and leaves open the
+         * variables written there. Standing a type in for it would settle a variable off a value
+         * this reading does not have.
          */
-        private Settlement admits(List<Type> declared, Type answers, Hir.Apply call) {
-            if (declared.size() != call.args().size()) {
+        private Settlement admits(Type.FnOf declared, Hir.Apply call) {
+            if (declared.params().size() != call.args().size()) {
                 return new Settlement.Disagrees();
             }
-            List<Type> settling = new ArrayList<>();
+            SignatureApplication applied = SignatureApplication.ofDeclaration(
+                    call.answered().denotes(), declared, null,
+                    EnclosingSums.none(kinds(), sums()));
+            List<Type> params = applied.signature().params();
             List<Type> stated = new ArrayList<>();
-            for (int i = 0; i < declared.size(); i++) {
-                Type at = declared.get(i) == null ? null : of(call.args().get(i));
-                if (at != null) {
-                    settling.add(declared.get(i));
-                    stated.add(at);
+            List<Type> grown = new ArrayList<>();
+            for (int i = 0; i < params.size(); i++) {
+                if (params.get(i) instanceof Type.FnOf function
+                        && FunctionsGiven.accumulates(function)) {
+                    grown.add(function.result());
+                    stated.add(null);
+                } else {
+                    stated.add(of(call.args().get(i)));
                 }
             }
-            Map<String, Type> bindings;
-            try {
-                // No position is read: what the declaration answers is what this reading is asking
-                // about, and there is nothing above the call requiring anything of it.
-                bindings = SignatureApplication.settledByValues(settling, answers, null,
-                        stated::get, kinds(), sums());
-            } catch (CompileException _) {
-                // What a variable cannot be settled to at once is a disagreement between two
-                // arguments, and what is wrong with it is reported where the call is written.
-                return new Settlement.Disagrees();
-            }
-            for (int i = 0; i < settling.size(); i++) {
-                if (!TypeOps.admits(TypeOps.substitute(settling.get(i), bindings), stated.get(i),
-                        kinds(), sums())) {
+            // No position is read: what the declaration answers is what this reading is asking
+            // about, and there is nothing above the call requiring anything of it.
+            applied.settleByValues(null, stated::get);
+            for (int i = 0; i < params.size(); i++) {
+                if (stated.get(i) != null && !TypeOps.admits(applied.at(params.get(i)),
+                        stated.get(i), kinds(), sums())) {
                     return new Settlement.Disagrees();
                 }
             }
-            return new Settlement.Settled(bindings);
+            // A function leaves what the values settled, save a variable it both takes and answers,
+            // which its answer may have be more than they say.
+            applied.leaveOpen(grown);
+            return new Settlement.Settled(applied);
         }
 
         /**

@@ -54,6 +54,7 @@ public final class HelperTyping {
                                      Map<String, StandingSignature> recursiveHelperFns,
                                      Map<String, Hir.Expr> loweredBodies,
                                      Set<String> valuesWithAnEntry,
+                                     FunctionTypes.AsWritten asWritten,
                                      TypeChecker.Elaborated elaborated) {
         SumCases sums = declarations.sums();
         // What each value of this module was settled as, filled in as they are checked. A value is
@@ -66,6 +67,10 @@ public final class HelperTyping {
         // this map for each helper rather than copying it.
         Map<String, StandingSignature> standingCalls = Map.copyOf(recursiveHelperFns);
         for (Hir.FnDef h : valuesBeforeTheValuesThatNameThem(inliner, symbols.library(), toCheck)) {
+            if (asWritten.refused(h.name()) == FunctionTypes.Refused.OF_TWO_TYPES) {
+                // Reported by whoever asks for this check, wherever the check stops.
+                throw new Unanswerable(h.pos());
+            }
             boolean recursive = recursiveHelperFns.containsKey(h.name());
             // What it runs as, settled once where this module was lowered and read here rather than
             // answered again from the definition. Not narrowed to what is emitted: most of what is
@@ -116,7 +121,7 @@ public final class HelperTyping {
                         throw new IllegalStateException("`" + h.name() + "` is checked standalone as"
                                 + " `" + inliner.moduleName() + "`'s own, and its role is " + role);
             };
-            Scope env = Scope.NONE;
+            Scope env = recursive ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED;
             List<Integer> inferred = new ArrayList<>();
             for (int i = 0; i < h.params().size(); i++) {
                 Hir.FnParam p = h.params().get(i);
@@ -228,12 +233,14 @@ public final class HelperTyping {
                      LoweringRole.ValueDeclaredElsewhere _ -> false;
             };
             if (typedWhereItIsRead && declaredReturn == null
-                    && Elaborator.producesFunction(body)) {
+                    && (Elaborator.producesFunction(body)
+                            || FunctionsAnswered.answersAnUntypedLambda(body))) {
                 if (valuesWithAnEntry.contains(h.name())) {
                     throw CompileException.of(Diagnostic.at(h.pos())
                             .say(new HelperMessage.TheValuesFunctionTypeIsNotWritten(h.name()))
                             .build());
                 }
+                rejectRefusedAsWritten(h, asWritten);
                 continue;
             }
 
@@ -289,6 +296,7 @@ public final class HelperTyping {
                 answers = declared;
                 definition = Core.standingAs(elaboratedBody, declared);
             }
+            rejectRefusedAsWritten(h, asWritten);
             elaborated.definitionTypes.put(h.name(), answers);
             if (settled != null) {
                 // Both halves of what a reference to it is held to, said where both are in hand:
@@ -309,6 +317,15 @@ public final class HelperTyping {
                 elaborated.helpers.put(h.name(), new EmittedDefinition(definition, takes,
                         LoweringRole.emitted(role, h.name(), inliner.moduleName())));
             }
+        }
+    }
+
+    /** Refuses {@code h} where its body does not hold as it is written. What it is expanded to does
+     *  not show that: each use of a function it binds stands there on a copy. Asked once the
+     *  expansion holds. */
+    private static void rejectRefusedAsWritten(Hir.FnDef h, FunctionTypes.AsWritten asWritten) {
+        if (asWritten.refused(h.name()) != null) {
+            throw asWritten.why(h.name());
         }
     }
 
@@ -480,7 +497,7 @@ public final class HelperTyping {
                                 DeclarationAccess declarations,
                                 ReachedValueLocations reachedLocations,
                                 Map<String, StandingSignature> recursiveHelperFns) {
-        Scope env = Scope.NONE;
+        Scope env = recursiveHelperFns.containsKey(h.name()) ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED;
         List<Integer> open = new ArrayList<>();
         for (int i = 0; i < h.params().size(); i++) {
             Hir.FnParam p = h.params().get(i);

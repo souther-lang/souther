@@ -1,10 +1,19 @@
 package souther.compiler.check;
 
+import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.msg.HelperMessage;
+import souther.compiler.diag.msg.NameMessage;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -79,6 +88,46 @@ class AReportQuotesTheNameTheAuthorAppliedTest {
 
         assertTrue(refused.getMessage().contains("argument 3 of " + WROTE),
                 () -> "the list is the third of the three the author wrote: " + refused.getMessage());
+    }
+
+    /** Where the author applied no name, what is wrong is said of what stands there. */
+    @Test
+    void andWhereTheAuthorAppliedNoNameNoneIsQuoted() {
+        String source = """
+                module m
+                let given (p: (Int) -> Bool, n: Int): Bool = p(n)
+                let takes (n: Int): ((Int) -> Bool, Int) -> Bool = given
+                behavior ofABody : (n: Int) -> Bool
+                let ofABody (n) = (if true then ((a, b, c) -> true) else ((a, b, c) -> false))(n)
+                behavior ofAType : (n: Int) -> Bool
+                let ofAType (n) = takes(n)(n)
+                behavior ofTheOneGiven : (n: Int) -> Bool
+                let ofTheOneGiven (n) = {
+                    let w: (Int, Int, Int, Int) -> Bool = (a, b, c, d) -> true
+                    takes(n)(w, n)
+                }
+                behavior ofAnotherType : (n: Int) -> Bool
+                let ofAnotherType (n) = {
+                    let w: (String) -> Bool = t -> true
+                    takes(n)(w, n)
+                }
+                behavior ofAValue : (n: Int) -> Bool
+                let ofAValue (n) = takes(n)(n, n)
+                behavior ofNoFunction : (n: Int) -> Bool
+                let ofNoFunction (n) = (n + 1)(n)
+                behavior ofANameComposed : (n: Int) -> Bool
+                let ofANameComposed (n) = (if true then List.any else List.any)(n, [n])
+                """;
+        assertEquals(Set.of(
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("3", "1"),
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"),
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("4", "1"),
+                        new HelperMessage.TheFunctionHereTakesAnotherType("Int", "String"),
+                        new HelperMessage.AFunctionIsTakenHere(),
+                        new NameMessage.WhatIsAppliedIsNotAFunction(),
+                        new HelperMessage.ThisArgumentTakesAFunction("List.any", "1", "p")),
+                ACompiledModel.diagnosticsOf(Compilation.ofSource(source, "m")).stream()
+                        .map(Diagnostic::said).collect(Collectors.toSet()));
     }
 
     private static CompileException quotesWhatWasWritten(String source) {

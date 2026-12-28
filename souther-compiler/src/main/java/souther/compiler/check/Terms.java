@@ -1548,7 +1548,7 @@ final class Terms {
         // Read where it is going to be an answer, and not before: what a value is called is a walk
         // of the whole expression, and a value of a type the domain carries nothing of takes no atom
         // however it was written.
-        return carriesANumber(e) ? atomOfIdentity(subjectOf(e, at), e.type(), e, at) : null;
+        return carriesANumber(e, at) ? atomOfIdentity(subjectOf(e, at), e.type(), e, at) : null;
     }
 
     /**
@@ -1588,7 +1588,8 @@ final class Terms {
         if (size != null) {
             return new Position(key, size);
         }
-        return new Position(key, carriesANumber(e) ? atomOfIdentity(key, e.type(), e, at) : null);
+        return new Position(key,
+                carriesANumber(e, at) ? atomOfIdentity(key, e.type(), e, at) : null);
     }
 
     /** What a position is called, and the atom it is — either may be absent. */
@@ -1606,9 +1607,23 @@ final class Terms {
      *
      * <p>A string is a carrier and counts nothing: its values are ordered and stand no measurable
      * distance apart, which is a difference the carrier already answers.
+     *
+     * <p>A value standing as another type is called what it is called where it was made, and is one
+     * number: the one it is counted as there. Two enumerations of the same cases count them in two
+     * orders, so where one stands as the other, under a name given it or not, the position is no
+     * number of this value.
      */
-    private boolean carriesANumber(Core e) {
-        return carriesANumber(e.type());
+    private boolean carriesANumber(Core e, Denotations at) {
+        Carrier carrier = Carrier.ofValue(e.type(), declarations());
+        return carrier != null && carrier.counts() && (!(carrier instanceof Carrier.Ordinal)
+                || Carrier.countedAlike(e.type(), given(e, at).value().type(), declarations()));
+    }
+
+    /** Whether a value of {@code came} standing as one of {@code type} is the one number at both
+     *  ({@link Carrier#countedAlike}), and so is each value it holds. */
+    boolean countedAlike(Type type, Type came) {
+        return Carrier.countedAlike(type, came, declarations())
+                && (!Type.ofOneShape(type, came) || Type.everyPaired(type, came, this::countedAlike));
     }
 
     /** The same, of a type a caller already holds. */
@@ -1620,8 +1635,16 @@ final class Terms {
     /** {@code identity} as the atom of a value of {@code type} computed at {@code e}: held to how
      * that type's values are spaced, and recorded against the arithmetic it was built by. The type
      * is a parameter because it is not always {@code e}'s own — an operation answering a union
-     * computes a number one of its cases carries. */
+     * computes a number one of its cases carries.
+     *
+     * <p>None where the value is already named as counted by another enumeration. What a value is
+     * called does not say which enumeration it is read as: an element of one list is one value
+     * whether the list stands as a list of one or of the other. It is a number of each, and the name
+     * is of the first. */
     private FactSubject atomOfIdentity(FactSubject identity, Type type, Core e, Denotations at) {
+        if (countedByAnother(identity, carrierOf(type))) {
+            return null;
+        }
         FactSubject atom = named(identity, carrierOf(type));
         if (atom != null) {
             // Of the type itself, which is what the carrier is asked of. An atom named with nothing
@@ -1800,8 +1823,17 @@ final class Terms {
      * this composes nothing out of is named all the same, so a step that branches is a form over the
      * choice it is and is bounded by what its arms answer ({@link Derivation.Chosen}). What stays
      * outside is a seed that is what some behavior answered.
+     *
+     * <p>Nor is a walk recorded whose step takes the accumulator counted another way than the walk
+     * answers it, as a step written to take one enumeration is where the walk builds another of the
+     * same cases. What it answers is handed to it again as another number, so the numbers it is
+     * handed are not the ones it answered.
      */
     private void recordingWalk(FactSubject atom, Reductions.Reducing walk, Core e, Denotations at) {
+        int accumulated = walk.step().params().indexOf(walk.accumulator());
+        if (!countedAlike(e.type(), walk.step().paramTypes().get(accumulated))) {
+            return;
+        }
         LinearForm<FactSubject> seed = affineOf(walk.seed(), at);
         if (seed == null) {
             return;
@@ -3715,7 +3747,7 @@ final class Terms {
      */
     FactSubject atomAt(FactSubject place, Type type) {
         Carrier carrier = place == null ? null : Carrier.ofValue(type, declarations());
-        if (carrier == null || !carrier.counts()) {
+        if (carrier == null || !carrier.counts() || countedByAnother(place, carrier)) {
             return null;
         }
         FactSubject atom = named(place, carrier);
@@ -3829,6 +3861,13 @@ final class Terms {
         OneTermTwoKinds(String message) {
             super(message);
         }
+    }
+
+    /** Whether {@code subject} is named as counted by an enumeration, and {@code carrier} is another
+     *  enumeration's count. */
+    private boolean countedByAnother(FactSubject subject, Carrier carrier) {
+        return carrier instanceof Carrier.Ordinal
+                && atomCarriers.get(subject) instanceof Carrier.Ordinal had && !had.equals(carrier);
     }
 
     /** {@code key}, with the order its values are counted on recorded against it. A key is what a
@@ -4259,11 +4298,12 @@ final class Terms {
      * question and is asked of {@link Known}, not here.
      *
      * <p>Asked of the expression, so a name for it answers the same. That is what makes naming an
-     * expression not change what is known of it.
+     * expression not change what is known of it. And asked of the value as it was made: standing as
+     * a value of another enumeration it is another number, and no less one that can be read.
      */
     boolean intrinsicallyReadable(Core e, Denotations at) {
-        return isAPlace(e, at)
-                || (bodyKey(e, at) != null && (affineOf(e, at) != null || namedByRule(e, at)));
+        return isAPlace(e, at) || (bodyKey(e, at) != null
+                && (affineOf(Core.withoutStanding(e), at) != null || namedByRule(e, at)));
     }
 
     /**
@@ -4572,13 +4612,15 @@ final class Terms {
                     ? over(joined.args(), at, bound, depth, leaf,
                             ps -> interned.called(joined.operation(), ps))
                     : over(sizedOver(c, leaf), at, bound, depth, leaf,
-                            ps -> interned.called(c.operation(), ps));
+                            ps -> calledUnder(c.settled(), c.operation(), ps));
             case Core.Call c -> switch (c.fn()) {
                 case Core.Reached reached -> switch (answersOf(reached.denotes())) {
                     case Naming.OfAName.AnswersNothing none ->
                             ranOut(raw, leaf, new Naming.Opaque(none.reason()));
                     case Naming.OfAName.Answers _ -> over(c.args(), at, bound, depth, leaf,
-                            ps -> interned.called(reached.denotes(), ps));
+                            ps -> calledUnder(c.settlement() instanceof Core.CallSettlement.AtKernel(
+                                    var _, Core.KernelFact fact) ? fact
+                                    : Core.KernelFact.None.INSTANCE, reached.denotes(), ps));
                 };
                 // A walk this compiler minted for a shape the backend lowers as a whole. The reading
                 // this check is given keeps no such call, so one arriving is a pass having run over a
@@ -4652,6 +4694,23 @@ final class Terms {
     }
 
     /**
+     * The call of {@code operation} over {@code args}, where the checker settled {@code fact} about
+     * it. One that orders the elements of a list by an enumeration's declaration is handed the
+     * places they take there ({@link Term.Shape#PLACED}), as a comparison on it is of its sides'.
+     */
+    private Term calledUnder(Core.KernelFact fact, ValueName operation, List<Term> args) {
+        TypeSymbol order = fact instanceof Core.KernelFact.OrderingSubject ordered
+                ? Ordering.enumerationOf(ordered.ordering()) : null;
+        if (order == null) {
+            return interned.called(operation, args);
+        }
+        // The list is the last each of them takes, after the key where there is one.
+        List<Term> placed = new ArrayList<>(args);
+        placed.add(interned.placed(order, placed.removeLast()));
+        return interned.called(operation, placed);
+    }
+
+    /**
      * What a binary is named by: what the comparison it is states, or the operator over its two
      * operands.
      *
@@ -4660,13 +4719,18 @@ final class Terms {
      * two clauses comparing the same two values meet as one term. Handed the
      * operator instead, what a comparison states would be read a second time below the point where
      * it was already settled. What is left is an operator the interner takes as written.
+     *
+     * <p>One on the order of an enumeration is of the places its sides take there
+     * ({@link Term.Shape#PLACED}), so that what is above what in one is no answer about another.
      */
     private Naming binary(Core.Binary b, Denotations at, Map<BindingId, Term> bound, int depth,
                           Leaf leaf) {
         List<Core> sides = List.of(b.left(), b.right());
         ComparisonClaim placed = Comparison.of(b).map(Comparison::claim).orElse(null);
         if (placed != null) {
-            return over(sides, at, bound, depth, leaf, ps -> comparisonTerm(placed, ps));
+            TypeSymbol order = Ordering.enumerationOf(b.ordering());
+            return over(sides, at, bound, depth, leaf, ps -> comparisonTerm(placed, order == null
+                    ? ps : ps.stream().map(side -> interned.placed(order, side)).toList()));
         }
         if (leaf == Leaf.AN_EVALUATION) {
             return over(sides, at, bound, depth, leaf, ps -> joinedText(b, ps));
@@ -5207,7 +5271,8 @@ final class Terms {
             }
             ValueStanding.ReadThrough<Denotations> given = at.givenTo(r.binding());
             boolean answer = computesAsWhatItWasGiven(r.binding(), at) && given != null
-                    && given.value() != e && (affineOf(given.value(), given.at()) != null
+                    && given.value() != e
+                    && (affineOf(Core.withoutStanding(given.value()), given.at()) != null
                             || namedByRule(given.value(), given.at()));
             named.put(r.binding(), new Named(at, answer));
             return answer;

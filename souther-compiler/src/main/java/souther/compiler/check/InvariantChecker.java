@@ -5404,7 +5404,12 @@ public final class InvariantChecker {
             return out;
         }
         Core container = handed.container();
-        Type elem = Terms.elementType(container.type());
+        // Read as what the container holds, except where the closure takes it counted another way:
+        // its body then reads another number than the container's element is.
+        Type held = Terms.elementType(container.type());
+        Type taken = handed.step().paramTypes()
+                .get(handed.step().params().indexOf(handed.element()));
+        Type elem = terms.countedAlike(taken, held) ? held : taken;
         // The container is read under what every argument answered, which is what holds where the
         // operation is entered.
         List<ElementRelation> relations = predicates.elementRelations(container, out, at);

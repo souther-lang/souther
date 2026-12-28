@@ -349,6 +349,9 @@ public final class Linkages {
             CompleteSignature signature =
                     answered.signatures().get(new ValueName.Helper(name, value));
             if (signature == null) {
+                if (!checked.value().sound()) {
+                    return null;   // refused, or not come to, and that is reported
+                }
                 throw new IllegalStateException("`" + name + "." + value + "` is published and"
                         + " was settled as nothing");
             }

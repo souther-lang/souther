@@ -111,7 +111,8 @@ public final class TypeChecker {
                                        Map<String, StandingSignature> recursiveHelperFns,
                                        ClosedImports imported, Set<String> settled,
                                        Map<TypeSymbol.AtModule, ValueShape> shapes,
-                                       Preserved.SettledValues declaredElsewhere) {
+                                       Preserved.SettledValues declaredElsewhere,
+                                       FunctionTypes.AsWritten asWritten) {
         Elaborated elaborated = new Elaborated();
         elaborated.carried.putAll(carried);
         elaborated.roles.putAll(roles);
@@ -129,7 +130,8 @@ public final class TypeChecker {
                     bodies,
                     importedUnwritten,
                     lowered, calleeSigs, errors,
-                    elaborated, abandoned, reqSigs, recursiveHelperFns, imported, settled, shapes);
+                    elaborated, abandoned, reqSigs, recursiveHelperFns, imported, settled, shapes,
+                    asWritten);
         } catch (Unanswerable e) {
             abandoned.add(e);
             stopped = true;
@@ -260,7 +262,8 @@ public final class TypeChecker {
                                         Map<String, StandingSignature> recursiveHelperFns,
                                         ClosedImports publishedToHere,
                                         Set<String> settled,
-                                        Map<TypeSymbol.AtModule, ValueShape> shapes) {
+                                        Map<TypeSymbol.AtModule, ValueShape> shapes,
+                                        FunctionTypes.AsWritten asWritten) {
         SumCases sums = declarations.sums();
         DeclarationKinds kinds = declarations.kinds();
         // Both components, because what reads this walks both: a helper is checked whether the module
@@ -555,7 +558,8 @@ public final class TypeChecker {
         // nothing left here for a reading of its own to ask.
         collect(errors, abandoned, () -> HelperTyping.checkHelpers(inliner, toCheck, symbols,
                 declarations, reachedLocations, reqSigs, recursiveHelperFns, loweredBodies,
-                LoweringRole.valuesWithAnEntry(elaborated.roles, module.name()), elaborated));
+                LoweringRole.valuesWithAnEntry(elaborated.roles, module.name()), asWritten,
+                elaborated));
         // Recursion is total by default (spec §fn-declaration): a non-`partial` recursive helper must
         // be structurally recursive, so its examples terminate at compile time.
         collect(errors, abandoned, () -> TotalityChecker.check(inliner));

@@ -48,6 +48,9 @@ class WhatCarriesADeclarationSaysSoInItsTypeTest {
             "souther.compiler.ast.Hir$Var.denoting",
             "souther.compiler.ast.Hir$Var.respelled",
             "souther.compiler.ast.Hir$Apply.synthetic",
+            // The function such a name was, where the block standing for it holds it: a binding, a
+            // behavior or a declaration.
+            "souther.compiler.ast.Hir$NamedFunction.reaches",
             // The one place a route is worked out, and the copy of one a rewrite moves.
             "souther.compiler.types.ReachName.of",
             "souther.compiler.check.HelperInliner$Copy.of",

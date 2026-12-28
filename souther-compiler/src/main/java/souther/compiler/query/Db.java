@@ -663,15 +663,27 @@ public final class Db implements StoreWork {
                 // into, and both are looking at the same line. The first to say it is the one that
                 // says it, so the order is the order the work happened in.
                 Found one = new Found(key.module(), key.sourceId(), report);
-                found.putIfAbsent(new Told(key.module(), one.claimedSourceId(), report.problem()),
-                        one);
+                found.putIfAbsent(Told.of(one, one.claimedSourceId()), one);
             }
         }
         return new ArrayList<>(found.values());
     }
 
-    /** One thing the author is told, wherever it was found: a problem, on a file. */
-    private record Told(String module, SourceId sourceId, Diagnostic.Identity problem) {}
+    /**
+     * One thing the author is told, wherever it was found: a problem, on a file.
+     *
+     * <p>{@code module} is the one asked about where the problem is at no place in a source, and
+     * null where it is at one. A definition is read again in each module that takes it in, and what
+     * is wrong at its own line is one problem whichever of them met it.
+     */
+    record Told(String module, SourceId sourceId, Diagnostic.Identity problem) {
+
+        /** What {@code found} tells, filed under {@code source}. */
+        static Told of(Found found, SourceId source) {
+            boolean placed = found.report().diagnostic().primary() instanceof Primary.InSource;
+            return new Told(placed ? null : found.module(), source, found.report().problem());
+        }
+    }
 
     /** What {@code key} read while it was answered, empty if it has not been asked. */
     public Set<Key<?>> dependenciesOf(Key<?> key) {

@@ -23,6 +23,7 @@ import souther.compiler.check.SpecChecker;
 import souther.compiler.check.SpecImplementation;
 import souther.compiler.check.CheckSurface;
 import souther.compiler.check.InvariantSettled;
+import souther.compiler.check.FunctionTypes;
 import souther.compiler.check.GoverningInvariant;
 import souther.compiler.check.SettledInvariant;
 import souther.compiler.check.BehaviorContract;
@@ -1723,7 +1724,8 @@ public final class Bodies {
     }
 
     /** A module with every helper parameter the author left unwritten carrying the type its body
-     * gives it — the surface tree the check reads its declarations from. */
+     * gives it, and every function a body binds the type its uses do — the surface tree the check
+     * reads its declarations from. */
     public record Settled(String name) implements Key<Hir.Module> {
         @Override
         public String module() {
@@ -1732,22 +1734,125 @@ public final class Bodies {
 
         @Override
         public Answer<Hir.Module> compute(Db db) {
+            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(name));
+            return written.present() ? Answer.of(written.value().module()) : Answer.absent();
+        }
+    }
+
+    /** {@link Settled}, with what each definition binding a function is refused for where it does not
+     *  hold as it is written. The check of that definition is what reports it. */
+    record WrittenTypes(String name) implements Key<FunctionTypes.Written> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<FunctionTypes.Written> compute(Db db) {
+            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(name));
+            return settled.present() ? Answer.of(settled.value().written()) : Answer.absent();
+        }
+    }
+
+    /** What settling the functions of a module came to, and what each definition it refuses is
+     *  refused for, as it is reported. */
+    record SettledFunctions(FunctionTypes.Written written, Map<String, List<Report>> why) {
+        SettledFunctions {
+            why = Collections.unmodifiableMap(new LinkedHashMap<>(why));
+        }
+    }
+
+    /**
+     * The one settling of the functions of a module, whoever asks for a part of it.
+     *
+     * <p>Read through {@link WrittenTypes} and {@link WhyRefusedAsWritten} and by nothing else.
+     * What an author is told changes where the definitions are still read as the same, and a body
+     * asking this would be checked again for it.
+     */
+    record FunctionsSettled(String name) implements Key<SettledFunctions> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<SettledFunctions> compute(Db db) {
             // The assembly and not the state built on it. What this settles is helper parameter
             // types across a tree, which says nothing about whether every declaration came out —
             // and a module where one did not is still read for what its other definitions say.
-            Answer<CheckSurface> surface = db.ask(new Shapes.CheckSurface(name));
-            Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
-            Answer<Map<ValueName.Behavior, ReqSig>> reqSigs = db.ask(new ReqSigs(name));
-            if (!surface.present() || !scope.present() || !reqSigs.present()) {
-                return Answer.absent();
-            }
             try {
-                return Answer.of(Lower.settle(surface.value(), scope.value(),
-                        Shapes.declarationAccess(db), reqSigs.value()));
+                FunctionTypes.Settling settling = settling(db, name);
+                if (settling == null) {
+                    return Answer.absent();
+                }
+                Map<String, List<Report>> why = new LinkedHashMap<>();
+                settling.why().forEach((fn, refused) -> why.put(fn, Report.of(refused)));
+                return Answer.of(new SettledFunctions(settling.written(), why));
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
         }
+    }
+
+    /** What settling {@code module} comes to, or null where what it is read off is not there. */
+    private static FunctionTypes.Settling settling(Db db, String module) {
+        Answer<CheckSurface> surface = db.ask(new Shapes.CheckSurface(module));
+        Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
+        Answer<Map<ValueName.Behavior, ReqSig>> reqSigs = db.ask(new ReqSigs(module));
+        Answer<Map<ValueName.Behavior, ReqSig>> calleeSigs = db.ask(new CalleeSigs(module));
+        if (!surface.present() || !scope.present() || !reqSigs.present()
+                || !calleeSigs.present()) {
+            return null;
+        }
+        // What the imports publish is asked for by a module that binds a function or names what
+        // another declares, and by no other: an edit to a published body is no reason to settle the
+        // rest again.
+        return Lower.settle(surface.value(), scope.value(), Shapes.declarationAccess(db),
+                reqSigs.value(), calleeSigs.value(),
+                () -> publishedTo(db, module, InliningPolicy.DISCHARGE));
+    }
+
+    /** Whether the body of {@code fn}, binding a function, is refused as it is written, and empty
+     *  where it holds. */
+    record RefusedAsWritten(String module, String fn)
+            implements Key<Optional<FunctionTypes.Refused>> {
+
+        @Override
+        public Answer<Optional<FunctionTypes.Refused>> compute(Db db) {
+            Answer<FunctionTypes.Written> written = db.ask(new WrittenTypes(module));
+            return written.present()
+                    ? Answer.of(Optional.ofNullable(written.value().refused().get(fn)))
+                    : Answer.absent();
+        }
+    }
+
+    /**
+     * What the body of {@code fn} is refused for as it is written: an answer to nothing but what it
+     * reports.
+     *
+     * <p>Asked only of one that is refused, and only once that is what is to be said of it.
+     */
+    record WhyRefusedAsWritten(String module, String fn) implements Key<Boolean> {
+
+        @Override
+        public Answer<Boolean> compute(Db db) {
+            Answer<SettledFunctions> settled = db.ask(new FunctionsSettled(module));
+            List<Report> why = settled.present() ? settled.value().why().get(fn) : null;
+            return why == null ? Answer.of(Boolean.TRUE) : Answer.absent(why);
+        }
+
+        /** What this reports, to be thrown by a check that stops at it. */
+        static CompileException of(Db db, String module, String fn) {
+            return CompileException.of(db.ask(new WhyRefusedAsWritten(module, fn))
+                    .reports().getFirst().diagnostic());
+        }
+    }
+
+    /** What the imports of {@code module} publish to it, and nothing where they form a cycle, which
+     *  is reported where it is found. */
+    static ClosedImports publishedTo(Db db, String module, InliningPolicy policy) {
+        Answer<ClosedImports> imported = db.ask(new ImportedDefinitions(module, policy));
+        return imported.present() ? imported.value() : ClosedImports.none(policy);
     }
 
     /**
@@ -2395,10 +2500,16 @@ public final class Bodies {
                 EmittedDefinition emitted = carried.name().startsWith(prefix)
                         ? checked.value().emittedDefinitions()
                         .get(carried.name().substring(prefix.length())) : null;
-                Set<TypeSymbol.AtModule> named = emitted != null
-                        ? CarriedBodyDependencies.of(emitted, symbols.value(), newtypes)
-                        : CarriedBodyDependencies.of(carried, symbols.value(), declarations,
-                        newtypes, standingCalls);
+                Set<TypeSymbol.AtModule> named;
+                try {
+                    named = emitted != null
+                            ? CarriedBodyDependencies.of(emitted, symbols.value(), newtypes)
+                            : CarriedBodyDependencies.of(carried, symbols.value(), declarations,
+                            newtypes, standingCalls);
+                } catch (CompileException e) {
+                    reports.add(Report.raised(e.diagnostic()));
+                    continue;
+                }
                 for (TypeSymbol.AtModule built : named) {
                     if (built.module().equals(name) && kept.contains(built.name())) {
                         String helper = carried.written().canonical();
@@ -3440,6 +3551,15 @@ public final class Bodies {
                     || !sigs.present() || !constructs.present() || !settledValues.present()) {
                 return Answer.absent();
             }
+            // In the expansion each use of a function stands on a copy of it, so that it holds does
+            // not say the body does.
+            Answer<Optional<FunctionTypes.Refused>> asWritten =
+                    db.ask(new RefusedAsWritten(module, behavior));
+            FunctionTypes.Refused refused =
+                    asWritten.present() ? asWritten.value().orElse(null) : null;
+            if (refused == FunctionTypes.Refused.OF_TWO_TYPES) {
+                return Answer.absent();   // ModuleCheck reports it
+            }
             ReadingPolicy policy = db.ask(new Front.Reading()).value();
             // The invariant-discharge analysis reads its own representation of the body and of the
             // invariants (spec §invariant-discharge). Where the body's is not available the check is
@@ -3489,6 +3609,9 @@ public final class Bodies {
                         calleeSigs.value(), reqSigs.value(),
                         inliner.value(), sigs.value(), constructs.value(),
                         settledValues.value());
+                if (refused != null) {
+                    return Answer.absent(WhyRefusedAsWritten.of(db, module, behavior));
+                }
                 Core core = checked.emitted();
                 // The last thing done to a body before it is emitted, and the only one that is not a
                 // check: a fold that only grows a list is turned into a build (see GrowingFold).
@@ -3814,7 +3937,20 @@ public final class Bodies {
             // beside a declaration that cannot change it.
             Answer<UninhabitableTypes.WithNoValue> withNoValue =
                     db.ask(new Shapes.TypesWithNoValue(name));
-            if (!lowering.present() || !scope.present()
+            Answer<FunctionTypes.Written> asWritten = db.ask(new WrittenTypes(name));
+            // Before anything this may stop at. What reads a definition giving a function two types
+            // has nothing to say of it, and leaves saying it to here.
+            boolean eachFunctionIsOfOneType = true;
+            if (asWritten.present()) {
+                for (Map.Entry<String, FunctionTypes.Refused> each
+                        : asWritten.value().refused().entrySet()) {
+                    if (each.getValue() == FunctionTypes.Refused.OF_TWO_TYPES) {
+                        eachFunctionIsOfOneType = false;
+                        db.ask(new WhyRefusedAsWritten(name, each.getKey()));
+                    }
+                }
+            }
+            if (!lowering.present() || !scope.present() || !asWritten.present()
                     || !bodies.present() || !unwritten.present()
                     || !reqSigs.present() || !sigs.present() || !withNoValue.present()
                     || !calleeSigs.present() || !published.present() || !elsewhere.present()) {
@@ -3847,7 +3983,17 @@ public final class Bodies {
                         lowering.value().carried(), lowering.value().roles(), reqSigs.value(),
                         calleeSigs.value(), sigs.value(), published.value(),
                         settled, shapes.present() ? shapes.value() : Map.of(),
-                        elsewhere.value());
+                        elsewhere.value(), new FunctionTypes.AsWritten() {
+                            @Override
+                            public FunctionTypes.Refused refused(String definition) {
+                                return asWritten.value().refused().get(definition);
+                            }
+
+                            @Override
+                            public CompileException why(String definition) {
+                                return WhyRefusedAsWritten.of(db, name, definition);
+                            }
+                        });
             } catch (CompileException e) {
                 return Answer.absent(e);
             }
@@ -3883,6 +4029,8 @@ public final class Bodies {
             // are not repeated, and what is read off them here is whether there was a refusal.
             Answer<Map<String, CheckedEnsures>> contracts = db.ask(new Contracts(name));
             boolean sound = reported.errors().isEmpty() && reported.abandoned().isEmpty()
+                    && eachFunctionIsOfOneType
+                    && db.ask(new Shapes.NoClauseIsRefused(name)).value()
                     && namesKept && contracts.present() && !contracts.hasError()
                     && shapes.present() && !shapes.hasError();
             Map<String, EmittedDefinition> definitions = new LinkedHashMap<>();

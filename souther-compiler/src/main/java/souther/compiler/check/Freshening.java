@@ -11,14 +11,13 @@ import java.util.Map;
 /**
  * What each call standing in one body decides for the variables its callee's signature left open.
  *
- * <p>A library signature is resolved once, when the library is loaded, and every call site reads that
- * one value; nothing instantiates it. A call builds its own bindings and substitutes, so a variable
- * the call solves becomes what it was solved to and one it does not solve comes back out as the
- * variable the library wrote. Two unrelated calls therefore hand back one name — {@code List.length}
- * and {@code Set.size} both wrote {@code 'a} — and a parameter that took its answer from each of them
- * would claim the two hold the same thing.
+ * <p>A call's own variables live no longer than the typing of it ({@link SignatureApplication}), and
+ * what a parameter is read as outlives that: the parameter may be what the call left open. So what
+ * was left open leaves the call as a variable of the body, under a name no other call's has —
+ * {@code List.length} and {@code Set.size} both wrote {@code 'a}, and a parameter that took its
+ * answer from each of them under that name would claim the two hold the same thing.
  *
- * <p>So the instantiation that never happened is done here, and it belongs to <em>the call</em>. One
+ * <p>The name belongs to <em>the call</em>. One
  * application of a signature decides its variables once, and every parameter of the helper that reads
  * that call reads the same decision: {@code Set.contains(v, s)} says {@code v} is what {@code s}
  * holds, whichever of the two the walk is settling. Deciding afresh for each parameter would say that

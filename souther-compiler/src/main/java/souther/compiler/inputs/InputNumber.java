@@ -167,7 +167,10 @@ public final class InputNumber {
         // And a number of the input is the value at a position, so an expression naming none names
         // no number here.
         return switch (reads.pathOf(e, source.newtypes())) {
-            case ValuesAt.At(var at) -> LinearForm.atom(new NumericTerm.ValueOf(at));
+            // One read as a value of another enumeration than the position's is a number of that
+            // one's order, and the position is counted on its own.
+            case ValuesAt.At(var at) -> source.countedAlike(e.type(), inputs.typeAt(at, source))
+                    ? LinearForm.atom(new NumericTerm.ValueOf(at)) : null;
             // Asked only of what stands at no position, which is what a call is: following what an
             // expression stands as is a walk of its own, and every value of the input would pay it.
             case ValuesAt.NotAPosition _ -> atomOf(wholeUnitsOf(e, inputs, reads, source));

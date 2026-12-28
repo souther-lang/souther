@@ -117,7 +117,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
         rows.put("{ let g = ofCall; let h = g; ignores(h, n) }", List.of());
         rows.put("String.length(appliesText(ofCall, n))", List.of("E1805"));
         rows.put("handsOn(ofCall, n)", List.of("E1317"));
-        rows.put("{ let g = ofCall; List.length([ appliesText(g, n) ]) }", List.of("E1805"));
+        rows.put("{ let g = ofCall; List.length([ appliesText(g, n) ]) }", List.of("E1317"));
         rows.put("ignoresTwo(ofCall, n)", List.of("E1802"));
         rows.put("{ let g = ofCall; appliesBoth(g, g, n) }", List.of("E1317"));
         rows.put("{ let g = ofCall; let h = g; ignoresText(h, n) }", List.of("E1317"));
@@ -309,6 +309,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("{ let g = " + f + "; g(n) + g(n) }", List.of());
         }
         for (String use : List.of("let h = g; g(n) + String.length(h(\"a\"))",
+                "let h = ofHelper; g(n) + String.length(g(\"a\"))",
                 "let h: (Int) -> Int = g; let k: (String) -> String = g; h(n) + String.length(k(\"a\"))",
                 "applies(g, n) + String.length(ofText(g, \"a\"))",
                 "ignores(g, n) + String.length(g(\"a\"))",
@@ -371,7 +372,7 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("{ let s: S = B; let g = " + f + "; onlyA(g(A)) + ofSum(g(s)) }",
                     List.of("E1317"));
         }
-        rows.put("{ let s: S = B; let g = x -> x; aToA(g, n) + ofSum(g(s)) }", List.of("E1805"));
+        rows.put("{ let s: S = B; let g = x -> x; aToA(g, n) + ofSum(g(s)) }", List.of("E1317"));
         rows.put("{ let s: S = B; let g = " + matching + "; g(A) + g(s) }", List.of());
         rows.put("{ let s: S = B; let g = " + matching + "; g(s) + g(A) }", List.of());
         rows.put("{ let g = " + matching + "; g(A) + g(A) }", List.of("E1202"));
@@ -421,6 +422,17 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
             rows.put("{ let f = " + f + "; let g = y -> [ y ]; let h = z -> [ z ]; "
                     + "List.length(h(g(f([])))) }", List.of());
         }
+
+        assertEquals(rows, said(rows, "", ""));
+    }
+
+    /** One that puts what stands at one position inside another takes more at each use, and what it
+     *  takes is a type however many uses that takes to be known. */
+    @Test
+    void aFunctionFillingOnePositionFromAnotherTakesWhatThatComesTo() {
+        Map<String, List<String>> rows = new LinkedHashMap<>();
+        rows.put("{ let g = p -> { let (x, y, z) = p; ([ y ], [ z ], []) }; "
+                + "let (a, b, c) = g(g(g(([], [], [])))); List.length(c) }", List.of());
 
         assertEquals(rows, said(rows, "", ""));
     }
@@ -551,6 +563,94 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
                 """), ModulePath.EMPTY));
 
         assertTrue(c.db().ask(new Bodies.RecursionAtACall("app", "down")).present());
+    }
+
+    private static final String SUMS = """
+            data A
+            data B
+            data C
+            data S = A | B
+            data T = B | A
+            data U = A | B | C
+            """;
+
+    /** One function is not read at one type for one use and at another for the next, wherever it is
+     *  bound and wherever what it is bound in is copied to: the two sums order their cases each
+     *  their own way, and what both come to does not order them. */
+    @Test
+    void aFunctionIsOfOneTypeWhereverWhatBindsItIsCopied() {
+        String open = "{\n    let k = x -> x > A\n    (a, b) -> k(a) == k(b)\n}\n";
+        String both = "{\n    let k = x -> x > A\n    k(s) == k(t)\n}\n";
+        Map<List<String>, List<String>> rows = new LinkedHashMap<>();
+        rows.put(List.of("let u (s: S, t: T) = " + both), List.of("E1319"));
+        rows.put(List.of("data D = { s: S, t: T }\n    invariant " + both), List.of("E1319"));
+        rows.put(List.of("behavior b : (s: S, t: T) -> Bool\n    ensures value == " + both
+                + "let b (s, t) = true\n"), List.of("E1319"));
+        String made = "let made (n: Int) = " + open;
+        rows.put(List.of(made + "let u (s: S, t: T) = made(1)(s, t)\n"), List.of("E1319"));
+        rows.put(List.of(made + "let u (s: S, w: U) = made(1)(s, w)\n"), List.of("E1808"));
+        rows.put(List.of(made + "let u (s: S, t: S) = made(1)(s, t)\n"), List.of());
+        rows.put(List.of("import lib ( S, T, made )\nlet u (s: S, t: T) = made(1)(s, t)\n",
+                "module lib exposing ( A, B, C, S, T, U, made )\n" + SUMS + made),
+                List.of("E1319"));
+        String answered = "{\n    let k = n -> x -> x > A\n    k(1)(s) == k(2)(t)\n}\n";
+        rows.put(List.of("let u (s: S, t: T) = " + answered), List.of("E1319"));
+        rows.put(List.of("let u (s: S, t: S) = " + answered), List.of());
+
+        Map<List<String>, List<String>> said = new LinkedHashMap<>();
+        rows.keySet().forEach(row -> {
+            List<String> sources = new ArrayList<>(row);
+            sources.set(0, "module m\n" + (row.size() == 1 ? SUMS : "") + row.getFirst());
+            said.put(row, ACompiledModel.diagnosticsOf(
+                            Compilation.ofSources(sources, ModulePath.EMPTY))
+                    .stream().map(Diagnostic::code).toList());
+        });
+
+        assertEquals(rows, said);
+    }
+
+    /** What a function is given is said by what its callee writes and by nothing its body was read
+     *  at before that was known: neither the sums declared beside it nor whether the callee's own
+     *  answer is known has a part in it. */
+    @Test
+    void aFunctionHandedOverIsGivenWhatTheCalleeWrites() {
+        ACompiledModel.compiles(Compilation.ofSource("module m\n" + SUMS + """
+                let folded (n: Int): S = {
+                    let step = (x, i) -> if x > A then A else B
+                    List.fold(step, A, [ n ])
+                }
+                let later (p: (S) -> Bool, t: T) = x -> p(t) == x
+                let handed (n: Int): Bool = {
+                    let k = x -> x > A
+                    let j: (Bool) -> Bool = later(k, B)
+                    j(true)
+                }
+                """, "m"));
+    }
+
+    /** A function bound in a body is read there with all that the body may name, and one that a
+     *  function answers is given what that answer is. */
+    @Test
+    void aFunctionIsReadWithAllThatItsBodyMayName() {
+        ACompiledModel.compiles(Compilation.ofSource("""
+                module m
+                behavior twice : (n: Int) -> Int
+                let twice (n) = n * 2
+                behavior sent : (n: Int) -> Int
+                let applied (f: (Int) -> Int, n: Int): Int = f(n)
+                let curried (f: (Int) -> (Int) -> Int): Int = f(1)(2)
+                behavior run : (n: Int) -> Int
+                    depends on sent
+                let run (n, sent) = {
+                    let k = x -> x + n
+                    let of = twice
+                    let c = x -> y -> z -> x + y + z
+                    let d = x -> y -> k(x) + y
+                    let none = List.map(x -> x, List.map(k, []))
+                    let all = List.fold((acc, x) -> k(acc), 0, [])
+                    applied(sent, k(1)) + of(all) + c(1)(2)(3) + d(1)(2) + curried(d)
+                }
+                """, "m"));
     }
 
     /** A rule a clause states beside such a function is still known where a value is built. */

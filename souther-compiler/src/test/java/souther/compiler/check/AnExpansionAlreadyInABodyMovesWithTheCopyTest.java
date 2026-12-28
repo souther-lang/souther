@@ -6,11 +6,15 @@ import souther.compiler.ast.DefinitionName;
 import souther.compiler.ast.Hir;
 import souther.compiler.frontend.CstFrontend;
 import souther.compiler.types.BindingOwner;
+import souther.compiler.types.Type;
+import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -88,6 +92,59 @@ class AnExpansionAlreadyInABodyMovesWithTheCopyTest {
 
         assertEquals(List.of(), astray,
                 "a copy of an expansion owns the bindings that copy wrote");
+    }
+
+    /**
+     * And what each decides is its own: the variables it was written against, and the function it
+     * applied where the body bound that. One bound around the body is the one function in every
+     * copy, whose uses are all of them.
+     */
+    @Test
+    void andEachOfThemIsWrittenAgainstVariablesAndFunctionsOfItsOwn() {
+        List<Hir.Expansion> held = expansionsIn("""
+                module demo
+
+                let top (m: Int) : Int = {
+                    let outside = k -> k + 1
+                    let copied = j -> {
+                        let inside = i -> i + 1
+                        Set.fold((acc, n) -> acc, inside(outside(j)), Set.singleton(1))
+                    }
+                    copied(m) + copied(m)
+                }
+                """);
+
+        List<Hir.Expansion> folds = of(held, "fold");
+        assertEquals(2, folds.size());
+        folds.forEach(each -> assertEquals(
+                new Type.MetaVar(each.application(), "'acc"),
+                TypeOps.resolveParamType(each.declaredReturn())));
+        assertEquals(2, functionsApplied(held, "inside").size());
+        assertEquals(1, functionsApplied(held, "outside").size());
+    }
+
+    private static List<Hir.Expansion> of(List<Hir.Expansion> held, String helper) {
+        return held.stream().filter(each -> each.callee().name().equals(helper)).toList();
+    }
+
+    /** The functions the applications of {@code name} say they are of. */
+    private static Set<ValueName> functionsApplied(List<Hir.Expansion> held, String name) {
+        Set<ValueName> out = new HashSet<>();
+        for (Hir.Expansion each : of(held, name)) {
+            out.add(((BindingOwner.Expansion) each.application()).expanded());
+        }
+        return out;
+    }
+
+    /** Every expansion {@code top} of {@code module} comes to hold. */
+    private static List<Hir.Expansion> expansionsIn(String module) {
+        Ast.Module parsed = CstFrontend.parse(module);
+        Hir.Module resolved = Resolve.module(parsed, SyntaxSymbols.of(parsed, DefaultStdlib.get()));
+        HelperInliner inliner = inlinerOver(resolved);
+        List<Hir.Expansion> out = new ArrayList<>();
+        eachExpansion(inliner.inline(fnOf(resolved, "top").writtenBody(), inliner.bodyOf("top")),
+                out::add);
+        return out;
     }
 
     /** That the body under test holds what this is about: an expansion arriving already built. */

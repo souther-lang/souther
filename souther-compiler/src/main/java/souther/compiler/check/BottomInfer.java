@@ -8,7 +8,6 @@ import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * The bottom an empty collection literal carries, and how a concrete type replaces it.
@@ -21,32 +20,6 @@ import java.util.Map;
 public final class BottomInfer {
 
     private BottomInfer() {}
-
-    /**
-     * Whether {@code reading}, a later reading of a variable one application already read at
-     * {@code held}, is what the variable stands for from now on.
-     *
-     * <p>A reading that carries the bottom said what the value is made of and not what it holds:
-     * {@code []} is a list, and {@code (0, [])} a count beside a list, of nothing yet. A later
-     * reading that says what it holds is what stands, at whatever depth the bottom turned up — a
-     * fold seeded with {@code (0, [])} whose step answers {@code (Int, List<Int>)}, a map built
-     * from {@code Map.empty} and the key and value put in it. It stands only where what was held
-     * may stand as it. A reading the held one cannot stand as says the variable is something else,
-     * which is a disagreement between the two and not a refinement of either.
-     *
-     * <p>The one rule. Every reader that settles a signature's variables asks it, so the evidence
-     * an application weighs does not depend on which of them settled it: one that refined only a
-     * bare bottom settled {@code (Int, List<Nothing>)} where the others settled {@code (Int,
-     * List<Int>)}, and the call it settled read its step and seed at the first.
-     */
-    static boolean refines(Type held, Type reading, DeclarationKinds kinds,
-                           SumCases sums) {
-        if (isBottom(held)) {
-            return true;
-        }
-        return !isBottom(reading) && Type.mentions(held, BottomInfer::isBottom)
-                && TypeOps.assignable(held, reading, kinds, sums);
-    }
 
     /** The scalar empty-collection bottom: the element type of a {@code []} whose type is not yet
      * fixed (ADR-0028). It unifies with any type, so a comparison against it is left to run time. */
@@ -86,21 +59,6 @@ public final class BottomInfer {
         return e instanceof Hir.Var.Denoting v
                 && v.denotes() instanceof ValueName.Stdlib.Operation lib
                 && stdlib.isEmptyCollectionValue(lib);
-    }
-
-    /** Best-effort: bind the type variables of {@code result} from an {@code expected} type the context
-     * pushed down, into {@code bind}. An expected type that does not fit the result leaves
-     * {@code bind} untouched and the ordinary checks report the mismatch rather than this refusing
-     * early — which is what a solve that does not fit leaves behind anyway, so nothing is asked of
-     * the walk here beyond its own contract. Shared by the checker's call typing and the backend's
-     * fold materialisation so both pin the same accumulator type. */
-    public static void pinResultTypeVars(Type result, Type expected, Map<String, Type> bind,
-                                         DeclarationKinds kinds,
-                                         SumCases sums) {
-        if (expected == null) {
-            return;
-        }
-        TypeOps.unify(result, expected, bind, kinds, sums);
     }
 
     /** Whether a step-typing error is the unresolved-bottom error (an operand/branch reported as the
@@ -149,8 +107,8 @@ public final class BottomInfer {
      * module reported at its caller, and it says nothing about a seed written where the copy came
      * from. The position says which it is now, so it is read.
      */
-    static int untypedEmptySeed(Stdlib stdlib, List<Hir.Expr> args, Type.FnOf fn,
-                                Map<String, Type> bind) {
+    static int untypedEmptySeed(Stdlib stdlib, List<Hir.Expr> args, SignatureApplication applied) {
+        Type.FnOf fn = applied.signature();
         int seed = 1;
         if (fn.params().size() <= seed || args.size() <= seed) {
             return -1;
@@ -161,7 +119,7 @@ public final class BottomInfer {
         if (foldShaped
                 && isEmptyCollectionLiteral(stdlib, args.get(seed))
                 && !args.get(seed).pos().wasCopiedHere()
-                && Type.mentions(TypeOps.substitute(fn.params().get(seed), bind), BottomInfer::isBottom)) {
+                && Type.mentions(applied.at(fn.params().get(seed)), BottomInfer::isBottom)) {
             return seed;
         }
         return -1;

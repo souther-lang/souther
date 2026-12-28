@@ -156,10 +156,13 @@ final class Predicates {
     }
 
     /** What {@code predicate} says of the value at {@code element}, taken into {@code k}: of one
-     * element of a container as a quantifier does, or of the one value an operation found. */
+     * element of a container as a quantifier does, or of the one value an operation found. The
+     * element stands there as what the predicate takes, which is what the predicate compares it
+     * as. */
     Known instantiatePredicate(Core.Block predicate, Core element, Known k, Denotations at) {
         Core stated = Clauses.substituted(predicate.body(),
-                Map.of(predicate.params().get(0).binding(), element));
+                Map.of(predicate.params().get(0).binding(),
+                        Core.standingAs(element, predicate.paramTypes().get(0))));
         List<Quantified> nested = new ArrayList<>();
         quantifiedBy(stated, at, true, nested);
         // A quantifier is recorded by a guard and by a type's invariant alike, and carries no record

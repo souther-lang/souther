@@ -84,6 +84,24 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
             let built            = Date("2026-09-30")
             let held             = List.get(0, basket.items)
             let mapped           = List.map(n -> n + 1, basket.items)
+
+            data Deals = { items: List<Deal> }
+
+            let deals = Deals { items = [] }
+
+            let besideItsSum   = Option.withDefault(closed, List.get(0, deals.items))
+            let besideAnUnread = Option.withDefault(closed,
+                if List.length(deals.items) > 0 then List.get(0, deals.items) else None)
+
+            data Kept = { deal: Deal, closed: Closed, ns: Set<Int>, byKey: Map<String, Closed> }
+
+            let kept = Kept { deal = closed, closed = closed, ns = Set.empty, byKey = Map.empty }
+
+            let foldedOverAList = List.fold((acc, n) -> kept.deal, kept.closed, ints.items)
+            let foldedOverASet  = Set.fold((acc, n) -> kept.deal, kept.closed, kept.ns)
+            let updated         = Map.updateIfPresent("k", d -> kept.deal, kept.byKey)
+            let inserted        = Map.updateOrInsert("k", kept.closed, d -> kept.deal, kept.byKey)
+            let filtered        = Set.filter(n -> n > 0, kept.ns)
             """;
 
     /** The same declarations, with a call the check refuses: what arrives at {@code costOf} is no
@@ -150,7 +168,7 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
      * was written against, so the binding the expansion wrote holds the sum.
      */
     private static final List<String> ACROSS_A_PUBLISHED_DEFINITION = List.of("""
-            module lib exposing ( Deal, Open, Closed, widened, tail, each )
+            module lib exposing ( Deal, Open, Closed, widened, tail, each, last )
 
             data Open   = { id: String }
             data Closed = { id: String, closedOn: Date }
@@ -163,10 +181,12 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
             let tail (xs: List<Int>) = List.drop(1, xs)
 
             let each (xs: List<Int>) = List.map(n -> n + 1, xs)
+
+            let last (d: Deal, c: Closed, ns: Set<Int>) = Set.fold((acc, n) -> d, c, ns)
             """, """
             module app
 
-            import lib as l ( Deal, Open, Closed, widened, tail, each )
+            import lib as l ( Deal, Open, Closed, widened, tail, each, last )
 
             data Basket = { items: List<Int> }
 
@@ -176,6 +196,7 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
             let read    = widened(closed)
             let dropped = tail(basket.items)
             let mapped  = each(basket.items)
+            let grown   = last(closed, closed, Set.empty)
             """);
 
     private final Compilation compilation = compiled();
@@ -275,6 +296,19 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
     void aLibrarySignatureIsSettledByWhatTheArgumentsState() {
         assertEquals(new Type.OptionOf(Type.INT), declaredTypeOf("held"),
                 "`List.first` answers an `Option<'a>`, and the argument says what `'a` is");
+    }
+
+    /**
+     * What the arguments state is taken together, as the check takes it: a case beside a value of
+     * its sum is given as the sum. Where one of them is not read here, what the rest state may not
+     * be the whole of it, and a type the check does not settle on is not stated.
+     */
+    @Test
+    void aVariableIsStatedOnlyWhereNoArgumentLeftUnreadCouldMakeMoreOfIt() {
+        assertEquals("Deal", assertInstanceOf(Type.Ref.class, declaredTypeOf("besideItsSum"))
+                .name().name());
+        assertNull(declaredTypeOf("besideAnUnread"),
+                "a fork is not read here, and this one holds a `Deal`");
     }
 
     /**
@@ -408,6 +442,20 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
                 "and expanded into a published body it states the same nothing");
     }
 
+    /**
+     * What a function both takes and answers is not stated by the values beside it: each of these is
+     * begun with a {@code Closed}, and its function answers a {@code Deal}. One that answers
+     * something else leaves what the values say.
+     */
+    @Test
+    void whatAFunctionMayGrowIsNotStated() {
+        for (String grows : List.of("foldedOverAList", "foldedOverASet", "updated", "inserted")) {
+            assertNull(declaredTypeOf(grows), grows);
+        }
+        assertNull(declaredTypeAcross(ACROSS_A_PUBLISHED_DEFINITION, "app", "grown"));
+        assertEquals(Type.set(Type.INT), declaredTypeOf("filtered"));
+    }
+
     /** The namespace of a temporal applied builds a value of it, which the library says of itself
      *  and no other namespace says. */
     @Test
@@ -482,7 +530,7 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
     /** The same, for a value one module of a compile of several declares. */
     private static Type declaredTypeAcross(List<String> sources, String module, String name) {
         List<String> refusedWith = sources.equals(ACROSS_ONE_THAT_DOES_NOT_CHECK)
-                ? List.of("E1317", "E1611", "E1317") : List.of();
+                ? List.of("E1317", "E1611") : List.of();
         Compilation read = ACompiledModel.refusedWith(refusedWith,
                 Compilation.ofSources(sources, ModulePath.EMPTY));
         return declaredTypeOf(read, module, name);

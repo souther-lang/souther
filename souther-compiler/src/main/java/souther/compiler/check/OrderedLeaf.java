@@ -7,6 +7,7 @@ import souther.compiler.numeric.OrderedInterval;
 import souther.compiler.numeric.OrderedRuns;
 import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Rel;
+import souther.compiler.types.TypeSymbol;
 
 import java.util.function.Function;
 
@@ -155,9 +156,24 @@ final class OrderedLeaf {
                     ? onlyTheValue(said.number(), carrier, written)
                     : new Left.PlacesNoEnd<>(said.number(), carrier,
                             written == null ? null : carrier.literalOf(written));
-            case ComparisonClaim.Cut cut ->
-                    ends(said.number(), carrier, InvariantBound.at(cut, written, carrier));
+            case ComparisonClaim.Cut cut -> cutsAnotherOrder(bin, carrier) ? new Left.NotFollowed<>()
+                    : ends(said.number(), carrier, InvariantBound.at(cut, written, carrier));
         }, against);
+    }
+
+    /**
+     * Whether {@code bin} places its sides on the order of another enumeration than
+     * {@code carrier}'s.
+     *
+     * <p>Which order it is, is the comparison's and not the position's: a value named at one
+     * position may be read as one of another enumeration before it is compared, and the cases above
+     * a case in one declaration are not those above it in the other. Asked of a cut alone, since
+     * which value a value is turns on no order.
+     */
+    private static boolean cutsAnotherOrder(Core.Binary bin, Carrier carrier) {
+        return carrier instanceof Carrier.Ordinal own
+                && Ordering.enumerationOf(bin.ordering()) instanceof TypeSymbol cut
+                && !cut.equals(own.enumeration());
     }
 
     /** The range of one value, or nothing where the rule meets the number at something this order

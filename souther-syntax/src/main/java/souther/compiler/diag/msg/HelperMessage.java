@@ -96,6 +96,10 @@ public sealed interface HelperMessage extends Message {
     @Code(DiagnosticCode.E1804)
     record ThisExpectsABlock(String call) implements HelperMessage, Reported {}
 
+    /** The same, of a call whose author applied no name. */
+    @Code(DiagnosticCode.E1804)
+    record AFunctionIsTakenHere() implements HelperMessage, Reported {}
+
     /** A function is called with a number of arguments it does not take. */
     @Code(DiagnosticCode.E1802)
     record TheFunctionTakesAnotherNumberOfArguments(String call, String called, String takes)
@@ -106,14 +110,19 @@ public sealed interface HelperMessage extends Message {
     record TheBlockIsWrittenWithAnotherNumberOfParameters(String takes, String written)
             implements HelperMessage, Reported {}
 
-    /** A lambda is applied with a number of arguments it does not take. */
+    /** A function no name is of is applied with a number of arguments it does not take. */
     @Code(DiagnosticCode.E1802)
-    record TheLambdaIsAppliedWithAnotherNumberOfArguments(String takes, String applied)
+    record TheFunctionIsAppliedWithAnotherNumberOfArguments(String takes, String applied)
             implements HelperMessage, Reported {}
 
     /** What the function is given is not what it takes. */
     @Code(DiagnosticCode.E1806)
     record TheFunctionTakesAnotherType(String call, String given, String takes)
+            implements HelperMessage, Reported {}
+
+    /** The same, of a call whose author applied no name. */
+    @Code(DiagnosticCode.E1806)
+    record TheFunctionHereTakesAnotherType(String given, String takes)
             implements HelperMessage, Reported {}
 
     /** A fold's step answers a type the accumulator it builds cannot hold. */
@@ -134,6 +143,15 @@ public sealed interface HelperMessage extends Message {
     @Code(DiagnosticCode.E1807)
     record TheFunctionIsAppliedAtTwoTypes(String name, String one, String other)
             implements HelperMessage, Reported {}
+
+    /** The same of a function that has no name: one that applying another answers, or that what it
+     *  answers holds. */
+    @Code(DiagnosticCode.E1807)
+    record AFunctionAnsweredIsUsedAtTwoTypes(String one, String other)
+            implements HelperMessage, Reported {}
+
+    /** Which one it is. */
+    record ThisIsTheFunctionAnswered() implements HelperMessage, Supporting {}
 
     /** Two branches answer function values of different types. */
     @Code(DiagnosticCode.E1807)

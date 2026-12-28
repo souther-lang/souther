@@ -4,6 +4,7 @@ import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
@@ -125,7 +126,7 @@ class CompileLetAnnotationTest {
                     Out { v = f(i.v) }
                 }
                 """);
-        assertInstanceOf(HelperMessage.TheLambdaIsAppliedWithAnotherNumberOfArguments.class, d.said());
+        assertInstanceOf(HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments.class, d.said());
     }
 
     // The annotated type is the binding's type for everything downstream: the value reaches a helper
@@ -212,6 +213,75 @@ class CompileLetAnnotationTest {
         Object behavior = Emitted.behavior(loader, "demo", "run").getConstructor().newInstance();
         Map<?, ?> out = (Map<?, ?>) Codecs.encode(loader, "demo.Out", Codecs.apply(behavior, in));
         assertEquals(42L, out.get("v"));
+    }
+
+    // Whatever form the function has, and whether or not its uses say what it takes, the type written
+    // on the binding is one it may have wherever leaving it off is taken.
+    @Test
+    void aFunctionTypeIsWrittenOnAnyFormOfAFunctionOrLeftOff() {
+        String[] forms = {"inc", "if c then inc else inc", "if c then inc else (x -> x - 1)",
+                "match o with\n        | Some n -> inc\n        | None -> inc",
+                "{\n        let k = inc\n        k\n    }",
+                "{\n        let k = if c then inc else inc\n        k\n    }"};
+        StringBuilder src = new StringBuilder("module demo\n");
+        for (String form : forms) {
+            for (String before : List.of("", "\n    let v = inc(1)")) {
+                for (String written : List.of("", ": (Int) -> Int")) {
+                    src.append("""
+                            let use%d (c: Bool, o: Option<Int>): Int = {
+                                let inc = x -> x + 1%s
+                                let step%s = %s
+                                step(1)
+                            }
+                            """.formatted(src.length(), before, written, form));
+                }
+            }
+        }
+        ACompiledModel.checks(Compilation.ofSource(src.toString(), "demo"));
+    }
+
+    // And it is held to what is written: under another function type or an ordinary one, a choice of
+    // names is shown as the function it is.
+    @Test
+    void aFunctionTypeWrittenOnAChoiceOfNamesIsHeldToThem() {
+        for (String written : List.of("(Int) -> String", "Int")) {
+            Diagnostic d = diagnosticOf("""
+                    module demo
+                    let use (c: Bool): Int = {
+                        let inc = x -> x + 1
+                        let v = inc(1)
+                        let step: %s = if c then inc else inc
+                        v
+                    }
+                    """.formatted(written));
+            assertEquals("E1317", d.code(), written);
+        }
+    }
+
+    /** What is given to a function where it was handed to a written function type is held to that
+     *  type, and is no use of the function handed over: read as one, {@code k} would take a value of
+     *  either sum and have no order to compare it on. A helper a clause names is read alike. */
+    @Test
+    void aFunctionHandedToAWrittenTypeIsNotGivenWhatThatIsGiven() {
+        ACompiledModel.checks(Compilation.ofSource("""
+                module demo
+                data A
+                data B
+                data S = A | B
+                data T = B | A
+                data Held = { t: T, c: Bool }
+                    invariant bound(c, t) && given(c, t)
+                let apply (p: (S) -> Bool, t: T) = p(t)
+                let bound (c: Bool, t: T): Bool = {
+                    let k = if c then (x -> x > A) else (x -> false)
+                    let h: (S) -> Bool = k
+                    h(t)
+                }
+                let given (c: Bool, t: T): Bool = {
+                    let k = if c then (x -> x > A) else (x -> false)
+                    apply(k, t)
+                }
+                """, "demo"));
     }
 
     // A sum annotation widens a case value to its sum, so the body's `match` sees both arms.

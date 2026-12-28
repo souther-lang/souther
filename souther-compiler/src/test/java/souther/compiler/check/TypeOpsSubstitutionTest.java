@@ -83,18 +83,11 @@ class TypeOpsSubstitutionTest {
         assertEquals(Type.list(Type.INT), result.elements().get(1));
     }
 
+    /** What leaves an application is read as the bottom where the application left it open, and a
+     *  variable the body it stands in is written over is a type there and stays. */
     @Test
-    void toBottomReadsAVariableInsideAFunctionAndATupleAsTheBottom() {
-        assertEquals(
-                Type.tuple(List.of(Type.fn(List.of(Type.NOTHING), Type.list(Type.NOTHING)),
-                        Type.map(Type.STRING, Type.NOTHING))),
-                TypeOps.toBottom(Type.tuple(List.of(Type.fn(List.of(A), Type.list(A)),
-                        Type.map(Type.STRING, B)))));
-    }
-
-    @Test
-    void toBottomLeavesAMetaVariableAlone() {
-        Type t = Type.list(META_A);
-        assertSame(t, TypeOps.toBottom(t));
+    void whatAnApplicationLeftOpenLeavesItAsTheBottom() {
+        assertEquals(nesting(Type.NOTHING), new Substitution().settle(nesting(META_A)));
+        assertEquals(nesting(A), new Substitution().settle(nesting(A)));
     }
 }
