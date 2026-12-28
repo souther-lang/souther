@@ -919,6 +919,11 @@ public final class Elaborator {
                 // what the call hands it.
                 return Core.standingAs(value, Type.fn(paramTypes, fn.result()));
             }
+            if (goingOn(ctx) && value.type() instanceof Type.Never) {
+                // Refused itself, and read on past that: a function that answers nothing.
+                return new Core.Unreachable("", Type.fn(paramTypes, Type.NEVER), ctx.lineage(),
+                        arg.pos());
+            }
             if (handover != null) {
                 throw aValueWhereAFunctionIsTaken(handover, arg);
             }

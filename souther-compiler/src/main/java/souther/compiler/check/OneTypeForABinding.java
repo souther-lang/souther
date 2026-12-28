@@ -909,7 +909,15 @@ final class OneTypeForABinding {
         Map<BindingId, Boolean> found = new HashMap<>();
         return unknown.stream().filter(each -> !mayComeToBeKnown(each, said, found)
                         && HelperInliner.theFirstUnansweredIn(each.li()) == null)
-                .map(each -> Elaborator.ofNoKnownType(each.li())).findFirst().orElse(null);
+                .map(this::refusedWhereUsed).findFirst().orElse(null);
+    }
+
+    /** What {@code function}, that nothing says the type of, is refused for: what is wrong with a use
+     *  of it, as with the number of values that is given, or else that nothing does. */
+    private CompileException refusedWhereUsed(Standing function) {
+        return refusals.stream().filter(each -> namedBy(each.at()) == function)
+                .map(Refusal::refused).findFirst()
+                .orElseGet(() -> Elaborator.ofNoKnownType(function.li()));
     }
 
     /** Whether the type of {@code function} is known, or is once a reader has {@code said} what it

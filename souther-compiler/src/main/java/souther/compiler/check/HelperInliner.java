@@ -1490,7 +1490,8 @@ public final class HelperInliner {
         boolean read = (!handed.twice() && expandedIn(body, lambda))
                 || references(body, lambda);
         Hir.Expr value = given.value();
-        if (given.arrivesAs() == null && value instanceof Hir.Var.Denoting v) {
+        if (given.arrivesAs() == null && value instanceof Hir.Var.Denoting v
+                && lambdaNamed(v) != null) {
             value = applying(v);
         }
         return new Hir.Given(given.handover(), given.declaredType(), value, read,
@@ -2468,9 +2469,12 @@ public final class HelperInliner {
                 // Asked of the callee as written, not of what it expanded to: applying a
                 // function parameter is what removes it, because the application β-reduces
                 // to the lambda's body, so the expansion holds no reference either way.
+                // What was handed over is held to what is declared as the call wrote it. A block that
+                // applies a name is this pass's, and what is wrong with the name is not that.
+                Hir.Expr asGiven = args.get(i);
                 Hir.Given handed = new Hir.Given(handover, instantiated(p.type(), applied),
-                        asTheValueItNames(arg),
-                        references(helper.writtenBody(), p.binder().id()), arrivesAs(arg), i);
+                        asTheValueItNames(asGiven),
+                        references(helper.writtenBody(), p.binder().id()), arrivesAs(asGiven), i);
                 Hir.FnType declares = handed.declaredType().asFn();
                 // Which rule this call handed to this parameter, said where the call site is
                 // still here to say it. What the expansion holds afterwards is the rule's own body
@@ -2569,7 +2573,7 @@ public final class HelperInliner {
                     handedHere.put(f.id(), crossedInto(null, crossingInto, i));
                     stands(f.id(), ruleOf(lambda));
                     unreduced.put(f.id(),
-                            new Hir.Bound(f, instantiated(p.type(), applied), lambda, i,
+                            new Hir.Bound(f, instantiated(p.type(), applied), asGiven, i,
                                     handover));
                     if (handsEveryElement != null && i == handsEveryElement.closureArg()) {
                         theHandedLambda = f.id();
