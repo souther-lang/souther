@@ -497,6 +497,9 @@ public final class Elaborator {
             };
             case Hir.FieldAccess fa -> elaborateFieldAccess(fa, env, ctx);
             case Hir.Apply call -> {
+                if (expected != null && ctx.functions() != null) {
+                    ctx.functions().statesAnswer(call, expected);
+                }
                 Core answered = ApplicationsRead.of(call, env, ctx, expected,
                         () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
                 // What it answers is a function this reads by now, and is handed over here.
@@ -1136,11 +1139,12 @@ public final class Elaborator {
         List<Type> takes = functions.takes(li.binder().id(),
                 arityOfOneTakingWhatItIsGiven(li.value(), ctx).orElseThrow());
         // Read on past what the body is refused for, a function refused as a whole answers nothing.
-        functions.standsTaking(li, takes, at -> elaborateFunctionValueOfUnknownAnswer(li.value(),
-                at, env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
+        functions.standsTaking(li, takes, (at, expected) -> functionValue(li.value(), at, expected,
+                env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
         boolean said = !takes.contains(Type.NEVER);
         if (said && !goingOn(ctx)) {
-            return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
+            return functionValue(li.value(), takes, functions.answerStated(li.binder().id()), env,
+                    ctx);
         }
         Type answers = Type.NEVER;
         if (said || functions.readsWhatIsLeftToReaders()) {
@@ -2319,8 +2323,8 @@ public final class Elaborator {
     private static final Type ANSWERS_ANYTHING = new Type.Var("answer", true);
 
     /** The one reading of a function value, {@code result} being what the body is expected to
-     *  answer or null where nothing says. Reached only through the two above, so that a function
-     *  type known whole is never taken apart on the way. */
+     *  answer or null where nothing says. Reached only through the two above and for a function its
+     *  uses say the type of, so that a function type known whole is never taken apart on the way. */
     private static Core functionValue(Hir.Expr value, List<Type> paramTypes, Type result,
                                       Scope env, CheckContext ctx) {
         Type answers = settledAnswer(result);

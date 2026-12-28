@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -46,6 +47,11 @@ final class OneTypeForABinding {
     /** What the readings before this one say each function takes, which it takes at least. It stays
      *  as it is until a reading has met every use, and holds no fewer cases then. */
     private final Map<BindingId, List<Type>> settled = new LinkedHashMap<>();
+    /** What the readings before this one say each function answers, where a type written for what
+     *  that is holds a function: the one there that every other such type may be used as. */
+    private final Map<BindingId, Type> answersStated = new HashMap<>();
+    /** What this reading found stated so, in the order it did. */
+    private final Map<BindingId, Set<Type>> statedHere = new LinkedHashMap<>();
     /** What the uses in this reading gave each parameter met, in the order they were met. */
     private final Map<Parameter, Set<Type>> gave = new LinkedHashMap<>();
     /** The parameters that took the cases of a sum under its name until a use gave them under
@@ -132,10 +138,12 @@ final class OneTypeForABinding {
     private record Use(BindingId function, String name, List<Type> given, boolean read,
                        SourcePos at) {}
 
-    /** The function {@code li} binds, standing as a value read taking {@code takes}: what
-     *  {@code reader} answers its body comes to at given parameter types, each read once, and the
-     *  same read {@link #alone} and {@linkplain #besideWhatWasSettled beside what was settled}. */
-    private record Standing(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> reader,
+    /** The function {@code li} binds, standing as a value read taking {@code takes} and expected to
+     *  answer {@code states}, or null where nothing states it: what {@code reader} answers its body comes to at given parameter types and expected to answer a
+     *  type, or null where nothing says one, each read once, and the same read {@link #alone} and
+     *  {@linkplain #besideWhatWasSettled beside what was settled}. */
+    private record Standing(Hir.LetIn li, List<Type> takes, Type states,
+                            BiFunction<List<Type>, Type, Type> reader,
                             Map<At, Answered> read, Map<List<Type>, Apart> alone,
                             Map<List<Type>, Apart> besideSettled) {
         boolean known() {
@@ -143,8 +151,9 @@ final class OneTypeForABinding {
         }
     }
 
-    /** What a body is read taking, and whether that goes on past what it is refused for. */
-    private record At(List<Type> takes, boolean goingOn) {}
+    /** What a body is read taking, what it is expected to answer or null where nothing says, and
+     *  whether that goes on past what it is refused for. */
+    private record At(List<Type> takes, Type answers, boolean goingOn) {}
 
     /** What a body answered where it was read, what says again all that reading it said here, and
      *  whether that is said here now. */
@@ -163,23 +172,26 @@ final class OneTypeForABinding {
      *  what reading it said here is said wherever it answers: a part of the body whose reading is
      *  dropped may be where it was read. */
     private Type answers(Standing function, List<Type> takes) {
-        At at = new At(takes, goingOn);
+        return answered(function, new At(takes, function.states(), goingOn)).orThrow();
+    }
+
+    private Apart answered(Standing function, At at) {
         Answered answered = function.read().get(at);
         if (answered == null) {
             int before = said();
-            Apart read = read(function, takes);
+            Apart read = read(function, at.takes(), at.answers());
             answered = new Answered(read, saidSince(before));
             function.read().put(at, answered);
             saidHere(answered);
         } else {
             says(answered);
         }
-        return answered.read.orThrow();
+        return answered.read;
     }
 
-    private static Apart read(Standing function, List<Type> takes) {
+    private static Apart read(Standing function, List<Type> takes, Type answers) {
         try {
-            return new Apart(function.reader().apply(takes), null);
+            return new Apart(function.reader().apply(takes, answers), null);
         } catch (CompileException | Unanswerable e) {
             return new Apart(null, e);
         }
@@ -228,6 +240,7 @@ final class OneTypeForABinding {
         standing.clear();
         ofItsOwn.clear();
         gave.clear();
+        statedHere.clear();
         anyLambda = false;
         this.goingOn = goingOn;
         writtenOver.keep();
@@ -323,13 +336,14 @@ final class OneTypeForABinding {
     }
 
     /** All an answer about one function is read off that may be another later in one reading: what
-     *  it stands as a value {@code taking}, or null where it does not. */
-    record Known(List<Type> taking) {}
+     *  it stands as a value {@code taking}, or null where it does not, and what is stated of its
+     *  {@code answer}. */
+    record Known(List<Type> taking, Type answer) {}
 
     /** What is known of the function {@code binding} binds. */
     Known known(BindingId binding) {
         Standing value = standing.get(binding);
-        return new Known(value == null ? null : value.takes());
+        return value == null ? new Known(null, null) : new Known(value.takes(), value.states());
     }
 
     /** Says one more thing here, {@code again} being what says it once more. */
@@ -614,11 +628,13 @@ final class OneTypeForABinding {
     }
 
     /** Says the function {@code li} binds is read as a value taking {@code takes}, and what it
-     *  {@code answers} where it is read taking anything else. */
-    void standsTaking(Hir.LetIn li, List<Type> takes, Function<List<Type>, Type> answers) {
+     *  {@code answers} where it is read taking anything else and expected to answer a type, or
+     *  null where nothing says one. */
+    void standsTaking(Hir.LetIn li, List<Type> takes,
+                      BiFunction<List<Type>, Type, Type> answers) {
         Hir.Binder binder = li.binder();
-        stands(new Standing(li, takes, answers, new HashMap<>(), new HashMap<>(),
-                new HashMap<>()));
+        stands(new Standing(li, takes, answerStated(binder.id()), answers, new HashMap<>(),
+                new HashMap<>(), new HashMap<>()));
         use(binder.id(), new Use(binder.id(), binder.name(), takes, true,
                 binder.pos()));
     }
@@ -738,13 +754,55 @@ final class OneTypeForABinding {
         if (function == null) {
             return null;
         }
-        Type answers = Elaborator.saysWhatIsGiven(wanted.params())
-                ? givenTo(function, at, wanted::params) : null;
+        boolean says = Elaborator.saysWhatIsGiven(wanted.params());
+        Type answers = says ? givenTo(function, at, wanted::params) : null;
         if (!(wanted.result() instanceof Type.FnOf inner)) {
+            states(function, wanted.params(), wanted.result());
             return answers;
         }
         Type answered = handedOver(answeredBy(function), at, inner);
         return answered == null ? answers : Type.fn(inner.params(), answered);
+    }
+
+    /** Says that a value of type {@code wanted} is taken where {@code call} stands. */
+    void statesAnswer(Hir.Apply call, Type wanted) {
+        if (!(wanted instanceof Type.FnOf) && namedBy(call.function()) instanceof Standing function) {
+            states(function, function.takes(), wanted);
+        }
+    }
+
+    /**
+     * Says that what {@code function} answers taking {@code takes} is to be of type {@code wanted}.
+     * That says of a function held in it what it is given, as handing it over itself would: one
+     * written there takes that, and one named there is used so. Where it is not of that type
+     * whatever is said, it is refused where it stands, and nothing is stated of the function.
+     */
+    private void states(Standing function, List<Type> takes, Type wanted) {
+        if (beside != Beside.THE_REST || !takes.stream().allMatch(Elaborator::settled)
+                || !takes.stream().allMatch(OneTypeForABinding::known) || !known(wanted)
+                || !Elaborator.settled(wanted)
+                || !Type.mentions(wanted, each -> each instanceof Type.FnOf)) {
+            return;
+        }
+        BindingId binding = function.li().binder().id();
+        asks(binding);
+        Type answers = answered(function, new At(takes, wanted, goingOn)).answers();
+        if (answers != null && known(answers) && TypeOps.assignable(answers, wanted, kinds, sums)) {
+            stated(binding, wanted);
+        }
+    }
+
+    private void stated(BindingId binding, Type wanted) {
+        saying(() -> stated(binding, wanted));
+        Set<Type> with = new LinkedHashSet<>(statedHere.getOrDefault(binding, Set.of()));
+        if (with.add(wanted)) {
+            writtenOver.write(statedHere, binding, with);
+        }
+    }
+
+    /** What is stated of what the function {@code binding} binds answers, or null. */
+    Type answerStated(BindingId binding) {
+        return answersStated.get(binding);
     }
 
     /** Says the function {@code binding} holds is applied to values of the types {@code given} where
@@ -794,7 +852,7 @@ final class OneTypeForABinding {
         if (before != null) {
             return before;
         }
-        Apart now = read(function, given);
+        Apart now = read(function, given, beside == Beside.NOTHING ? null : function.states());
         read.put(given, now);
         return now;
     }
@@ -808,8 +866,12 @@ final class OneTypeForABinding {
      */
     boolean toReadAgain() {
         boolean moved = settleByWhatWasGiven();
+        boolean stated = settleWhatIsStated();
         if (settledByAnotherName() || moved || settledByWhatIsChosen()) {
             return comesToAnEnd();
+        }
+        if (stated) {
+            return true;
         }
         for (Use use : uses.values()) {
             List<Type> takes = settled.getOrDefault(use.function(), List.of());
@@ -818,6 +880,28 @@ final class OneTypeForABinding {
             }
         }
         return false;
+    }
+
+    /** Has each function answer what this reading found stated of that, and answers whether one is
+     *  to answer another type than it was read answering. Each type taken may be used as the one
+     *  before it and not the other way round, so there is an end to it. */
+    private boolean settleWhatIsStated() {
+        boolean moved = false;
+        for (Map.Entry<BindingId, Set<Type>> each : statedHere.entrySet()) {
+            Type before = answersStated.get(each.getKey());
+            Type now = before;
+            for (Type stated : each.getValue()) {
+                if (now == null || (TypeOps.assignable(stated, now, kinds, sums)
+                        && !TypeOps.assignable(now, stated, kinds, sums))) {
+                    now = stated;
+                }
+            }
+            if (now != null && !now.equals(before)) {
+                answersStated.put(each.getKey(), now);
+                moved = true;
+            }
+        }
+        return moved;
     }
 
     /** Has each function that no use says the type of, and that is one of several chosen between,

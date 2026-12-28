@@ -866,6 +866,19 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                         .map(each -> ((Number) out.get(each)).longValue()).toList());
     }
 
+    /** A type written for what a function answers is said of a function held in that, by the one
+     *  that every other type written of it may be used as. */
+    @Test
+    void aTypeWrittenForWhatIsAnsweredSaysWhatAFunctionInItTakes() {
+        for (String body : List.of("[x -> y]", "{\n let w = x -> y\n [w]\n}")) {
+            String f = "let f (n: Int) = {\n let g = y -> " + body
+                    + "\n let r: List<(A) -> Bool> = g(true)\n let q: %s = g\n true\n}\n";
+            assertDoesNotThrow(() -> Compiler.compile(MODEL
+                    + f.formatted("(Bool) -> List<(S) -> Bool>")), body);
+            refused(f.formatted("(Bool) -> List<(Int) -> Bool>"));
+        }
+    }
+
     @Test
     void whatNoReaderPutsRightIsRefusedByWhateverNameItIsAnswered() {
         for (String answered : List.of("y -> %s", "{\n let r = y -> %s\n r\n}",
