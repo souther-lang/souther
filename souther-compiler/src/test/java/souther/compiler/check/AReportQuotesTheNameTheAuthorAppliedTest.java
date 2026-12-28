@@ -1,15 +1,17 @@
 package souther.compiler.check;
 
+import souther.compiler.ACompiledModel;
 import souther.compiler.Compiler;
 import souther.compiler.diag.CompileException;
+import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.msg.HelperMessage;
-import souther.compiler.diag.msg.Message;
 import souther.compiler.diag.msg.NameMessage;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -91,28 +93,41 @@ class AReportQuotesTheNameTheAuthorAppliedTest {
     /** Where the author applied no name, what is wrong is said of what stands there. */
     @Test
     void andWhereTheAuthorAppliedNoNameNoneIsQuoted() {
-        Map<String, Message> said = new LinkedHashMap<>();
-        said.put("(if n > 0 then ((a, b) -> true) else ((a, b) -> false))(n)",
-                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
-        said.put("((a, b) -> true)(n)",
-                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
-        said.put("takes(n)(p)",
-                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
-        said.put("takes(n)(two, n)",
-                new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"));
-        said.put("takes(n)(ofText, n)",
-                new HelperMessage.TheFunctionHereTakesAnotherType("Int", "String"));
-        said.put("takes(n)(n, n)", new HelperMessage.AFunctionIsTakenHere());
-        said.put("(n + 1)(n)", new NameMessage.WhatIsAppliedIsNotAFunction());
-        said.put("(if n > 0 then List.any else List.any)(n, [n])",
-                new HelperMessage.ThisArgumentTakesAFunction("List.any", "1", "p"));
-        said.forEach((body, message) -> assertEquals(message, refusing("""
+        String source = """
                 module m
                 let given (p: (Int) -> Bool, n: Int): Bool = p(n)
                 let takes (n: Int): ((Int) -> Bool, Int) -> Bool = given
-                let made (n: Int, p: (Int) -> Bool, two: (Int, Int) -> Bool,
-                        ofText: (String) -> Bool): Bool = %s
-                """.formatted(body)).diagnostic().said(), body));
+                behavior ofABody : (n: Int) -> Bool
+                let ofABody (n) = (if true then ((a, b, c) -> true) else ((a, b, c) -> false))(n)
+                behavior ofAType : (n: Int) -> Bool
+                let ofAType (n) = takes(n)(n)
+                behavior ofTheOneGiven : (n: Int) -> Bool
+                let ofTheOneGiven (n) = {
+                    let w: (Int, Int, Int, Int) -> Bool = (a, b, c, d) -> true
+                    takes(n)(w, n)
+                }
+                behavior ofAnotherType : (n: Int) -> Bool
+                let ofAnotherType (n) = {
+                    let w: (String) -> Bool = t -> true
+                    takes(n)(w, n)
+                }
+                behavior ofAValue : (n: Int) -> Bool
+                let ofAValue (n) = takes(n)(n, n)
+                behavior ofNoFunction : (n: Int) -> Bool
+                let ofNoFunction (n) = (n + 1)(n)
+                behavior ofANameComposed : (n: Int) -> Bool
+                let ofANameComposed (n) = (if true then List.any else List.any)(n, [n])
+                """;
+        assertEquals(Set.of(
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("3", "1"),
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("2", "1"),
+                        new HelperMessage.TheFunctionIsAppliedWithAnotherNumberOfArguments("4", "1"),
+                        new HelperMessage.TheFunctionHereTakesAnotherType("Int", "String"),
+                        new HelperMessage.AFunctionIsTakenHere(),
+                        new NameMessage.WhatIsAppliedIsNotAFunction(),
+                        new HelperMessage.ThisArgumentTakesAFunction("List.any", "1", "p")),
+                ACompiledModel.diagnosticsOf(Compilation.ofSource(source, "m")).stream()
+                        .map(Diagnostic::said).collect(Collectors.toSet()));
     }
 
     private static CompileException quotesWhatWasWritten(String source) {

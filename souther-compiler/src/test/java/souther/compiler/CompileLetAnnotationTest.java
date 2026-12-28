@@ -4,13 +4,13 @@ import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -237,7 +237,7 @@ class CompileLetAnnotationTest {
                 }
             }
         }
-        assertDoesNotThrow(() -> Compiler.compile(src.toString()));
+        ACompiledModel.checks(Compilation.ofSource(src.toString(), "demo"));
     }
 
     // And it is held to what is written: under another function type or an ordinary one, a choice of
@@ -263,22 +263,25 @@ class CompileLetAnnotationTest {
      *  either sum and have no order to compare it on. A helper a clause names is read alike. */
     @Test
     void aFunctionHandedToAWrittenTypeIsNotGivenWhatThatIsGiven() {
-        for (String use : List.of("let h: (S) -> Bool = k\n    h(t)", "apply(k, t)")) {
-            assertDoesNotThrow(() -> Compiler.compile("""
-                    module demo
-                    data A
-                    data B
-                    data S = A | B
-                    data T = B | A
-                    data Held = { t: T, c: Bool }
-                        invariant use(c, t)
-                    let apply (p: (S) -> Bool, t: T) = p(t)
-                    let use (c: Bool, t: T): Bool = {
-                        let k = if c then (x -> x > A) else (x -> false)
-                        %s
-                    }
-                    """.formatted(use)), use);
-        }
+        ACompiledModel.checks(Compilation.ofSource("""
+                module demo
+                data A
+                data B
+                data S = A | B
+                data T = B | A
+                data Held = { t: T, c: Bool }
+                    invariant bound(c, t) && given(c, t)
+                let apply (p: (S) -> Bool, t: T) = p(t)
+                let bound (c: Bool, t: T): Bool = {
+                    let k = if c then (x -> x > A) else (x -> false)
+                    let h: (S) -> Bool = k
+                    h(t)
+                }
+                let given (c: Bool, t: T): Bool = {
+                    let k = if c then (x -> x > A) else (x -> false)
+                    apply(k, t)
+                }
+                """, "demo"));
     }
 
     // A sum annotation widens a case value to its sum, so the body's `match` sees both arms.
