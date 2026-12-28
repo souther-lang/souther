@@ -667,60 +667,6 @@ public final class TypeOps {
         return null;
     }
 
-    /**
-     * The type two values answered at one position agree on: what they {@link #join} at, or what the
-     * position states where they join at nothing and it admits both. Null when neither says one, and
-     * the caller reports the disagreement.
-     *
-     * <p>A primitive joins nothing by itself — {@code Int} against {@code Decimal} is a mistake
-     * wherever no union was asked for, and that error is worth keeping — so a branch answering the
-     * value and a branch answering the reason there is none are settled by the output that was
-     * written. Two functions that are not of one type are likewise settled by the function type the
-     * position takes, and so is what holds them. Where that says only what they are handed, one read
-     * taking just that and one read taking more, as other uses of its name have it, are both a
-     * function taking that and answering what the second does, where it answers all the first may.
-     * Two taking the same and answering the same cases under other names are one answering what
-     * values of both come to ({@link OneTypeForAVariable}).
-     */
-    static Type joinAt(Type expected, Type a, Type b, DeclarationKinds kinds, SumCases sums) {
-        Type joined = join(a, b);
-        if (joined != null || expected == null) {
-            return joined;
-        }
-        if (expected instanceof Type.FnOf handed && a instanceof Type.FnOf one
-                && b instanceof Type.FnOf other) {
-            if (one.params().equals(other.params())
-                    && assignable(one.result(), other.result(), kinds, sums)
-                    && assignable(other.result(), one.result(), kinds, sums)) {
-                return Type.fn(one.params(), OneTypeForAVariable.of(List.of(
-                        new OneTypeForAVariable.Reading(one.result(), false, 0),
-                        new OneTypeForAVariable.Reading(other.result(), false, 0)),
-                        kinds, sums).type());
-            }
-            for (List<Type.FnOf> each : List.of(List.of(one, other), List.of(other, one))) {
-                Type.FnOf narrow = each.getFirst();
-                Type wide = Type.fn(narrow.params(), each.getLast().result());
-                if (narrow.params().equals(handed.params()) && assignable(each.getLast(), wide, kinds, sums)
-                        && assignable(narrow, wide, kinds, sums)
-                        && !narrow.params().equals(each.getLast().params())) {
-                    return wide;
-                }
-            }
-        }
-        if (expected instanceof Type.Union) {
-            if (!subtypeOf(a, expected) || !subtypeOf(b, expected)) {
-                return null;
-            }
-            Set<TypeSymbol> names = new LinkedHashSet<>(namesOf(a));
-            names.addAll(namesOf(b));
-            return caseSetType(names);
-        }
-        boolean takesBoth = !Type.mentions(expected, t -> t instanceof Type.Open)
-                && assignable(a, expected, kinds, sums)
-                && assignable(b, expected, kinds, sums);
-        return takesBoth ? expected : null;
-    }
-
     /** {@code t} with each variable of an application replaced by what {@code bindings} gives it. */
     public static Type substituteMetas(Type t, Map<Type.MetaVar, Type> bindings) {
         return t instanceof Type.MetaVar m

@@ -142,9 +142,10 @@ public final class BinaryElaborator {
                                     
                                     .say(new TypeMessage.JoinsTwoListsOrTwoStrings(Type.show(lt, rt), Type.show(rt, lt))).build());
                 }
-                Type element = TypeOps.joinAt(joinedAs == null ? null : joinedAs.element(),
-                        lo.element(), ro.element(), ctx.kinds(), ctx.sums());
-                if (element == null) {
+                OneTypeForAPosition one = OneTypeForAPosition.of(
+                        joinedAs == null ? null : joinedAs.element(),
+                        List.of(lo.element(), ro.element()), ctx.kinds(), ctx.sums());
+                if (one.goTogether() < 2) {
                     // Both sides are written operands, one level in from what is compared: the
                     // element types have no source of their own, but the lists holding them do, so
                     // each is labelled where it is written and the message names neither.
@@ -156,7 +157,7 @@ public final class BinaryElaborator {
                                     .say(new TypeMessage.TheTwoListsHoldDifferentElements()).build());
                 }
                 // Each side stands as the list both of them join at.
-                Type joined = Type.list(element);
+                Type joined = Type.list(one.type());
                 yield new Core.Binary(bin.op(), Core.standingAs(left, joined),
                         Core.standingAs(right, joined), Core.BinaryReading.AS_THEY_STAND,
                         ctx.occurrenceOf(bin.origin()), joined, bin.pos());

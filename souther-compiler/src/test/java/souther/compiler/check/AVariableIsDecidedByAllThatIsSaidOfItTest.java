@@ -94,6 +94,21 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                 && TypeOps.assignable(EITHER, T, KINDS, SUMS), "and it stands as either");
     }
 
+    /** A place found to be of the same variable later is weighed with what each before it said, and
+     *  not with what they came to. */
+    @Test
+    void placesFoundToBeOfOneVariableSayTheSameInEveryOrder() {
+        for (boolean taken : new boolean[] {true, false}) {
+            for (List<Type> each : List.of(List.of(S, T, S), List.of(S, S, T))) {
+                TypesSaid said = TypesSaid.NOTHING;
+                for (Type type : each) {
+                    said = said.and(TypesSaid.only(type), taken, KINDS, SUMS);
+                }
+                assertEquals(EITHER, said.type());
+            }
+        }
+    }
+
     @Test
     void functionsComeToTheWidestEachOfThemTakes() {
         assertEquals(A, come(true, S, A));

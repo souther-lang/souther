@@ -123,10 +123,19 @@ public final class Elaborator {
                         Collections.nCopies(arity.getAsInt(), Type.NEVER), env, settling);
         try {
             elaborateOver(functions, reading);
+            return;
         } catch (CompileException | Unanswerable _) {
-            if (!functions.goingOn()) {
-                readGoingOn(functions, reading);
-            }
+            // what it is refused for is asked of the reading that goes on past it
+        }
+        if (functions.goingOn()) {
+            return;
+        }
+        // What the uses give a function is all in hand only once they are weighed. One not weighed
+        // yet is not one a reader has to say the type of.
+        try {
+            while (learnsGoingOn(functions, reading)) { }
+        } catch (CompileException _) {
+            // the uses of one do not go together, which is asked of each function apart
         }
     }
 
@@ -161,6 +170,11 @@ public final class Elaborator {
         if (nothing != null) {
             throw new Unanswerable(nothing.pos());
         }
+        return ofNoKnownType(li);
+    }
+
+    /** The refusal of the function {@code li} binds, nothing saying its type. */
+    static CompileException ofNoKnownType(Hir.LetIn li) {
         Hir.Binder binder = li.binder();
         return CompileException.of(HelperInliner.isComposed(binder.name())
                 ? Diagnostic.at(binder.pos())
@@ -496,8 +510,10 @@ public final class Elaborator {
                         ctx.kinds(), ctx.sums());
                 Type tt = then.type();
                 Type et = els.type();
-                Type joined = TypeOps.joinAt(expected, tt, et, ctx.kinds(), ctx.sums());
-                if (joined != null) {
+                OneTypeForAPosition one = OneTypeForAPosition.of(expected, List.of(tt, et),
+                        ctx.kinds(), ctx.sums());
+                if (one.goTogether() == 2) {
+                    Type joined = one.type();
                     yield new Core.If(cond, Core.standingAs(then, joined),
                             Core.standingAs(els, joined),
                             new Core.ForkPlace(ctx.occurrenceOf(iff.origin()), ctx.within()),
@@ -524,25 +540,27 @@ public final class Elaborator {
                 Core then = liftIntoOption(elaborate(ic.then(), attempted.then(), ctx, expected),
                         expected, ctx.kinds(), ctx.sums());
                 List<Core.ElseArm> arms = new ArrayList<>();
-                Type joined = then.type();
+                List<Type> answers = new ArrayList<>(List.of(then.type()));
                 for (Hir.ElseArm arm : ic.els()) {
                     Core body = liftIntoOption(elaborate(arm.body(), env, ctx, expected), expected,
                             ctx.kinds(), ctx.sums());
                     arms.add(new Core.ElseArm(arm.clause(), body));
-                    Type next = TypeOps.joinAt(expected, joined, body.type(), ctx.kinds(),
-                            ctx.sums());
-                    if (next == null) {
-                        // An `else` answering per clause folds its arms, so what this arm conflicts
-                        // with is the join of the branches before it and not the `then` branch's
-                        // type — labelling `then` with it named a type the join was not refused at
-                        // and left the arms between them out of the report altogether.
-                        throw CompileException.of(Diagnostic.at(arm.body().reportedAt())
-                                        .say(new TypeMessage.ThisBranchAndThePrecedingOnes(
-                                                Type.show(body.type()), Type.show(joined)))
-                                        .hint(new TypeMessage.MakeBothBranchesProduceOneType())
-                                        .build());
-                    }
-                    joined = next;
+                    answers.add(body.type());
+                }
+                OneTypeForAPosition one = OneTypeForAPosition.of(expected, answers, ctx.kinds(),
+                        ctx.sums());
+                Type joined = one.type();
+                if (one.goTogether() < answers.size()) {
+                    // What the arm conflicts with is what the branches before it come to and not
+                    // the `then` branch's type: labelling `then` with that would name a type the
+                    // arm was not refused at and leave the arms between them out of the report.
+                    throw CompileException.of(Diagnostic
+                                    .at(ic.els().get(one.goTogether() - 1).body().reportedAt())
+                                    .say(new TypeMessage.ThisBranchAndThePrecedingOnes(
+                                            Type.show(answers.get(one.goTogether())),
+                                            Type.show(joined)))
+                                    .hint(new TypeMessage.MakeBothBranchesProduceOneType())
+                                    .build());
                 }
                 // Each arm stands as what all of them joined at, which is known only once the last
                 // has been read.
@@ -562,31 +580,28 @@ public final class Elaborator {
                             expected instanceof Type.ListOf le ? le : Type.EMPTY_LIST, lit.pos());
                 }
                 List<Core> elements = new ArrayList<>();
-                Type elem = null;
                 // an expected list type reaches each element, so a list of functions says what its
                 // elements take without every one of them being annotated
                 Type want = expected instanceof Type.ListOf le ? le.element() : null;
                 for (Hir.Expr el : lit.elements()) {
-                    Core c = elaborate(el, env, ctx, want);
-                    elements.add(c);
-                    if (elem == null) {
-                        elem = c.type();
-                        continue;
-                    }
-                    Type joined = TypeOps.joinAt(want, elem, c.type(), ctx.kinds(), ctx.sums());
-                    if (joined == null) {
-                        // The element is where the join was refused and is pointed at. What it
-                        // conflicts with is `elem`, the join of the elements before it — one
-                        // element's type only when one has been read, which is a fact about how
-                        // long the list is rather than about where the type came from. It is said
-                        // instead, so `[1, "x", 2]` and `[1, 2, "x"]` are reported the one way.
-                        throw CompileException.of(Diagnostic.at(el.reportedAt())
-                                .say(new TypeMessage.ThisElementAndThePrecedingOnes(
-                                        Type.show(c.type()), Type.show(elem)))
-                                .hint(new TypeMessage.MakeEveryElementTheSameType())
-                                .build());
-                    }
-                    elem = joined;
+                    elements.add(elaborate(el, env, ctx, want));
+                }
+                OneTypeForAPosition one = OneTypeForAPosition.of(want,
+                        elements.stream().map(Core::type).toList(), ctx.kinds(), ctx.sums());
+                Type elem = one.type();
+                if (one.goTogether() < elements.size()) {
+                    // The element that parts from those before it is pointed at. What it conflicts
+                    // with is what they come to — one element's type only when there is one, which
+                    // is a fact about how long the list is rather than about where the type came
+                    // from. It is said instead, so `[1, "x", 2]` and `[1, 2, "x"]` are reported the
+                    // one way.
+                    throw CompileException.of(Diagnostic
+                            .at(lit.elements().get(one.goTogether()).reportedAt())
+                            .say(new TypeMessage.ThisElementAndThePrecedingOnes(
+                                    Type.show(elements.get(one.goTogether()).type()),
+                                    Type.show(elem)))
+                            .hint(new TypeMessage.MakeEveryElementTheSameType())
+                            .build());
                 }
                 // Each element stands as what all of them joined at, which is known only once the
                 // last has been read.
@@ -1074,17 +1089,18 @@ public final class Elaborator {
         // Read on past what the body is refused for, a function refused as a whole answers nothing.
         functions.standsTaking(li, takes, at -> elaborateFunctionValueOfUnknownAnswer(li.value(),
                 at, env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
+        Type answers = Type.NEVER;
         if (!takes.contains(Type.NEVER)) {
-            try {
+            if (!goingOn(ctx)) {
                 return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
+            }
+            try {
+                answers = functions.answersWhereItStands(li.binder().id());
             } catch (CompileException refused) {
-                if (!goingOn(ctx)) {
-                    throw refused;
-                }
                 functions.refuses(li.value(), refused);
             }
         }
-        return new Core.Unreachable("", Type.fn(takes, Type.NEVER), ctx.lineage(), li.pos());
+        return new Core.Unreachable("", Type.fn(takes, answers), ctx.lineage(), li.pos());
     }
 
     /** Whether the body is being read for what its functions are given, past what it is refused for.

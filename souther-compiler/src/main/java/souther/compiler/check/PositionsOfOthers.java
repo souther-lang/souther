@@ -38,24 +38,24 @@ record PositionsOfOthers(Type at) {
         return variablesIn(at);
     }
 
-    /** What {@code type}, null being nothing, says where {@code variable} stands, or null where it
-     *  says nothing there. */
-    Type said(Type type, Type.MetaVar variable) {
-        return type == null ? null : said(type, at, variable);
+    /** What each of {@code types} says wherever {@code variable} stands. */
+    Set<Type> said(Set<Type> types, Type.MetaVar variable) {
+        Set<Type> there = new LinkedHashSet<>();
+        types.forEach(type -> addSaid(type, at, variable, there));
+        return Collections.unmodifiableSet(there);
     }
 
-    private static Type said(Type type, Type at, Type.MetaVar variable) {
+    private static void addSaid(Type type, Type at, Type.MetaVar variable, Set<Type> to) {
         if (at.equals(variable)) {
-            return type instanceof Type.Nothing ? null : type;
-        }
-        Type[] there = {null};
-        if (Type.ofOneShape(type, at)) {
+            if (!(type instanceof Type.Nothing)) {
+                to.add(type);
+            }
+        } else if (Type.ofOneShape(type, at)) {
             Type.everyPaired(type, at, (is, here) -> {
-                there[0] = said(is, here, variable);
-                return there[0] == null;
+                addSaid(is, here, variable, to);
+                return true;
             });
         }
-        return there[0];
     }
 
     /** {@code type} saying nothing at any of them. */

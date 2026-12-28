@@ -144,7 +144,7 @@ final class ApplicationsRead {
 
     /** Every binding a name in {@code e} reads. One bound inside is held by no scope {@code e} is
      *  read in, and tells no two of them apart. */
-    private static Set<BindingId> namedIn(Hir.Expr e) {
+    static Set<BindingId> namedIn(Hir.Expr e) {
         Set<BindingId> names = new HashSet<>();
         addNamedIn(e, names);
         return names;

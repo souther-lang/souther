@@ -389,6 +389,51 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     y -> y
                 }
                 """).diagnostic().code());
+        assertEquals("E1807", refused("""
+                let made (n: Int) = y ->
+                    match y with
+                    | A -> {
+                        let h = x -> x
+                        (h(n), h(true))
+                    }
+                    | B -> (n, true)
+                """).diagnostic().code());
+        assertEquals("E1808", refused("""
+                let made (n: Int) = y -> {
+                    let w = x -> x
+                    (y, n)
+                }
+                """).diagnostic().code(), "no reader gives a function nothing names anything");
+    }
+
+    /** Functions answering functions take together what each does, which of them is met first
+     *  deciding nothing: a {@code B} for one of {@code A | B} and one of {@code B | C}. */
+    @Test
+    void functionsAnsweringFunctionsTakeWhatAllOfThemDo() {
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+                data C
+                data V = B | C
+                let f (i: Int): (S) -> Int = x -> i
+                let g (i: Int): (V) -> Int = x -> i
+                let h (i: Int): (B) -> Int = x -> i
+                let use (c: Bool, d: Bool) = (List.map(if c then f else if d then g else h, [1]),
+                    List.map(if c then h else if d then f else g, [1]))
+                """));
+    }
+
+    /** A name one branch ruled out is not brought back by one more branch giving the other. */
+    @Test
+    void functionsChosenBetweenAnswerWhatAllOfThemDo() {
+        for (String chosen : List.of("match u with | A -> p | B -> q | C -> p",
+                "if c then p else if d then q else p")) {
+            assertEquals("E1816", refused("""
+                    data C
+                    data U = A | B | C
+                    let p (i: Int): S = A
+                    let q (i: Int): T = A
+                    let f (u: U, c: Bool, d: Bool) = List.sort(List.map(%s, [1]))
+                    """.formatted(chosen)).diagnostic().code(), chosen);
+        }
     }
 
     /** What is given a function where the reader has yet to say what is chosen by is given it

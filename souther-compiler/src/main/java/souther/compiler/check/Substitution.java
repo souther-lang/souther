@@ -36,7 +36,7 @@ final class Substitution {
     private final Map<Type.MetaVar, Type> decided = new LinkedHashMap<>();
     private final Map<Type.MetaVar, WhatIsSaidOfAVariable> said = new LinkedHashMap<>();
     /** What the position this application stands in takes each of its variables as. */
-    private final Map<Type.MetaVar, Type> expected = new LinkedHashMap<>();
+    private final Map<Type.MetaVar, TypesSaid> expected = new LinkedHashMap<>();
     /** Whether the functions given do not hold at what that position says. */
     private boolean namesNothing;
     /** What each variable was where each application of a function given began that took it. */
@@ -311,9 +311,29 @@ final class Substitution {
         for (Type.MetaVar m : variables) {
             Type at = tried.settle(m);
             if (owning(m) == this && !BottomInfer.answersNoValue(at)) {
-                write(expected, m, at);
+                // It may stand at several places of what is declared, and the position name it
+                // otherwise at each.
+                Set<Type> each = new LinkedHashSet<>();
+                tried.saidOf(m).said().forEach(reading -> each.add(reading.type()));
+                boolean names = each.stream().allMatch(name ->
+                        TypeOps.assignable(name, at, kinds, sums)
+                                && TypeOps.assignable(at, name, kinds, sums));
+                write(expected, m, (names && !each.isEmpty()) ? new TypesSaid(each, at)
+                        : TypesSaid.only(at));
             }
         }
+    }
+
+    /** What the position the application stands in takes {@code m} as. */
+    private TypesSaid takenAs(Type.MetaVar m) {
+        return expected.getOrDefault(m, TypesSaid.NOTHING);
+    }
+
+    /** {@code t} with what that position takes each variable as written into it. */
+    private Type asTaken(Type t) {
+        return t instanceof Type.MetaVar m
+                ? Objects.requireNonNullElse(takenAs(m).type(), m)
+                : Type.mapChildren(t, this::asTaken);
     }
 
     /** Has the position the application stands in name {@code variable}
@@ -328,7 +348,7 @@ final class Substitution {
         if (others != null) {
             others.variables().forEach(each -> name(each, kinds, sums));
         }
-        if (expected.containsKey(m) && !(decided.get(m) instanceof Type.MetaVar)) {
+        if (takenAs(m).type() != null && !(decided.get(m) instanceof Type.MetaVar)) {
             WhatIsSaidOfAVariable named = besideOthers(m).named(kinds, sums);
             write(said, m, named);
             write(decided, m, others == null ? named.type() : others.with(named.type()));
@@ -346,7 +366,7 @@ final class Substitution {
     /** {@code declared} with what the position the application stands in takes each variable as
      *  written into it, whatever is decided of that one, and what is decided of any other. */
     Type whereTaken(Type declared) {
-        return zonk(TypeOps.substituteMetas(declared, expected));
+        return zonk(asTaken(declared));
     }
 
     /**
@@ -356,7 +376,7 @@ final class Substitution {
      */
     Type told(Type declared, Type position) {
         Type at = zonk(declared);
-        Type told = namesNothing ? at : TypeOps.substituteMetas(at, expected);
+        Type told = namesNothing ? at : asTaken(at);
         return !open(told) ? told : namesNothing ? null : position;
     }
 
@@ -365,7 +385,7 @@ final class Substitution {
         WhatIsSaidOfAVariable so = said.get(m);
         Type held = at(m);
         return so != null ? so : WhatIsSaidOfAVariable.standingAt(
-                held == null ? null : zonk(held), expected.get(m));
+                held == null ? null : zonk(held), takenAs(m));
     }
 
     private void say(Type.MetaVar m, WhatIsSaidOfAVariable now) {
@@ -380,7 +400,7 @@ final class Substitution {
      *  one that others are part of, it is that they came to what they did. */
     WhatIsSaidOfAVariable allSaidOf(Type.MetaVar variable) {
         return isOfOthers(variable)
-                ? WhatIsSaidOfAVariable.standingAt(settle(variable), expected.get(variable))
+                ? WhatIsSaidOfAVariable.standingAt(settle(variable), takenAs(variable))
                 : saidOf(variable);
     }
 
@@ -432,7 +452,7 @@ final class Substitution {
             return saidOf(m);
         }
         WhatIsSaidOfAVariable so = said.get(m);
-        return so != null ? so : WhatIsSaidOfAVariable.standingAt(null, expected.get(m));
+        return so != null ? so : WhatIsSaidOfAVariable.standingAt(null, takenAs(m));
     }
 
     /**
@@ -507,11 +527,13 @@ final class Substitution {
         }
         WhatIsSaidOfAVariable so = before.get(one.as());
         for (Type.MetaVar each : one.others().variables()) {
-            Type taken = one.others().said(so.expected(), each);
-            Type stands = one.others().said(so.stands(), each);
-            if (owning(each) == owning(one.as()) && (taken != null || stands != null)) {
-                before.computeIfPresent(each, (_, held) -> held.beside(
-                        new WhatIsSaidOfAVariable(List.of(), taken, so.named(), stands, null),
+            Set<Type> taken = one.others().said(so.expected().each(), each);
+            Set<Type> stands = one.others().said(so.stands().each(), each);
+            if (owning(each) == owning(one.as()) && !(taken.isEmpty() && stands.isEmpty())) {
+                before.computeIfPresent(each, (_, held) -> held.beside(new WhatIsSaidOfAVariable(
+                        List.of(), TypesSaid.of(taken, true, enclosing.kinds(), enclosing.sums()),
+                        so.named(),
+                        TypesSaid.of(stands, false, enclosing.kinds(), enclosing.sums()), null),
                         enclosing.kinds(), enclosing.sums()));
             }
         }
@@ -558,7 +580,7 @@ final class Substitution {
         }
         WhatIsSaidOfAVariable now = come;
         return () -> {
-            if (so.expected() != null) {
+            if (!so.expected().each().isEmpty()) {
                 write(expected, one.as(), so.expected());
             }
             write(said, one.as(), now);

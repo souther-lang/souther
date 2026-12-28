@@ -25,13 +25,13 @@ import java.util.function.UnaryOperator;
  * reading that is only tried is still in hand after it.
  *
  * @param said     every reading so far
- * @param expected what the position the application stands in takes the variable as, or null
+ * @param expected what the position the application stands in takes the variable as
  * @param named    whether that position names what the variable grows to
- * @param stands   what something is bound at, or null
+ * @param stands   what something is bound at
  * @param type     what the variable is, or null where nothing has been said of it
  */
-record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expected, boolean named,
-                             Type stands, Type type) {
+record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, TypesSaid expected,
+                             boolean named, TypesSaid stands, Type type) {
 
     /** The argument of a reading weighed before, whose place is no longer in hand. */
     static final int EARLIER = -1;
@@ -41,19 +41,18 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
     }
 
     /** One already standing at {@code stands}, null being nothing, that the position the application
-     *  stands in takes as {@code expected}, null again being nothing. */
-    static WhatIsSaidOfAVariable standingAt(Type stands, Type expected) {
+     *  stands in takes as {@code expected}. */
+    static WhatIsSaidOfAVariable standingAt(Type stands, TypesSaid expected) {
         return new WhatIsSaidOfAVariable(stands == null ? List.of() : List.of(earlier(stands)),
-                expected, false, stands, stands);
+                expected, false, TypesSaid.only(stands), stands);
     }
 
     /** This with each type in it as {@code at} answers. */
     WhatIsSaidOfAVariable map(UnaryOperator<Type> at) {
-        UnaryOperator<Type> each = held -> held == null ? null : at.apply(held);
         return new WhatIsSaidOfAVariable(said.stream().map(reading ->
                 new OneTypeForAVariable.Reading(at.apply(reading.type()), reading.taken(),
-                        reading.argument())).toList(), each.apply(expected), named,
-                each.apply(stands), each.apply(type));
+                        reading.argument())).toList(), expected.map(at), named, stands.map(at),
+                type == null ? null : at.apply(type));
     }
 
     /** This with nothing read of the variable yet, and what is taken and bound as it was. */
@@ -69,19 +68,8 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
      */
     WhatIsSaidOfAVariable beside(WhatIsSaidOfAVariable other, DeclarationKinds kinds,
                                  SumCases sums) {
-        return new WhatIsSaidOfAVariable(said, both(expected, other.expected, true, kinds, sums),
-                named || other.named, both(stands, other.stands, false, kinds, sums), type);
-    }
-
-    private static Type both(Type one, Type other, boolean taken, DeclarationKinds kinds,
-                             SumCases sums) {
-        if (one == null || other == null) {
-            return one == null ? other : one;
-        }
-        OneTypeForAVariable.Answer both = OneTypeForAVariable.of(List.of(
-                new OneTypeForAVariable.Reading(one, taken, 0),
-                new OneTypeForAVariable.Reading(other, taken, 1)), kinds, sums);
-        return both.disagrees() == null ? both.type() : null;
+        return new WhatIsSaidOfAVariable(said, expected.and(other.expected, true, kinds, sums),
+                named || other.named, stands.and(other.stands, false, kinds, sums), type);
     }
 
     /**
@@ -98,29 +86,32 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
         }
         // What was said before goes together, so the one that parts is never among it.
         OneTypeForAVariable.Answer answer = OneTypeForAVariable.of(all, kinds, sums);
-        if (answer.disagrees() != null && expected != null && all.stream().allMatch(each ->
-                !each.taken() && TypeOps.assignable(each.type(), expected, kinds, sums))) {
-            return new WhatIsSaidOfAVariable(kept(all, expected), expected, named, stands,
-                    OneTypeForAVariable.completed(stands, expected));
+        Type position = expected.type();
+        if (answer.disagrees() != null && position != null && all.stream().allMatch(each ->
+                !each.taken() && TypeOps.assignable(each.type(), position, kinds, sums))) {
+            return new WhatIsSaidOfAVariable(kept(all, position), expected, named, stands,
+                    OneTypeForAVariable.completed(stands.type(), position));
         }
         if (answer.disagrees() != null) {
             fits[all.get(answer.goTogether()).argument()] = answer.disagrees();
         }
         return new WhatIsSaidOfAVariable(kept(all.subList(0, answer.goTogether()), null), expected,
-                named, stands, OneTypeForAVariable.completed(stands, answer.type()));
+                named, stands, OneTypeForAVariable.completed(stands.type(), answer.type()));
     }
 
     /** This with the position the application stands in naming it: what that position says wherever
      *  that takes what the values came to. */
     WhatIsSaidOfAVariable named(DeclarationKinds kinds, SumCases sums) {
-        if (expected == null) {
+        Type position = expected.type();
+        if (position == null) {
             return this;
         }
-        Type now = type == null ? expected
-                : OneTypeForAVariable.expectedAs(expected, type, kinds, sums);
+        Type now = type == null ? position
+                : OneTypeForAVariable.expectedAs(position, type, kinds, sums);
         return now.equals(type)
                 ? new WhatIsSaidOfAVariable(said, expected, true, stands, type)
-                : new WhatIsSaidOfAVariable(kept(said, now), expected, true, now, now);
+                : new WhatIsSaidOfAVariable(kept(said, now), expected, true, TypesSaid.only(now),
+                        now);
     }
 
     /**
@@ -155,15 +146,15 @@ record WhatIsSaidOfAVariable(List<OneTypeForAVariable.Reading> said, Type expect
                 return this;
             }
         }
-        Type now = named ? OneTypeForAVariable.expectedAs(expected, come, enclosing.kinds(),
+        Type now = named ? OneTypeForAVariable.expectedAs(expected.type(), come, enclosing.kinds(),
                 enclosing.sums()) : come;
         return new WhatIsSaidOfAVariable(kept(all, together.disagrees() == null ? null : come),
-                expected, named, stands == null ? null : now, now);
+                expected, named, stands.type() == null ? stands : TypesSaid.only(now), now);
     }
 
     /** This with something bound at what the variable is so far, which no later reading moves. */
     WhatIsSaidOfAVariable standing() {
-        return new WhatIsSaidOfAVariable(said, expected, named, type, type);
+        return new WhatIsSaidOfAVariable(said, expected, named, TypesSaid.only(type), type);
     }
 
     /** What was said before, and those of {@code now} that were not said then. */

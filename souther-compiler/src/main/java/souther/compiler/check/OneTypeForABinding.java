@@ -143,12 +143,12 @@ final class OneTypeForABinding {
     /** What a body answered where it was read, what says again all that reading it said here, and
      *  whether that is said here now. */
     private static final class Answered {
-        private final Type type;
+        private final Apart read;
         private final Runnable again;
         private boolean said;
 
-        private Answered(Type type, Runnable again) {
-            this.type = type;
+        private Answered(Apart read, Runnable again) {
+            this.read = read;
             this.again = again;
         }
     }
@@ -161,14 +161,29 @@ final class OneTypeForABinding {
         Answered answered = function.read().get(at);
         if (answered == null) {
             int before = said();
-            Type type = function.reader().apply(takes);
-            answered = new Answered(type, saidSince(before));
+            Apart read = read(function, takes);
+            answered = new Answered(read, saidSince(before));
             function.read().put(at, answered);
             saidHere(answered);
         } else {
             says(answered);
         }
-        return answered.type;
+        return answered.read.orThrow();
+    }
+
+    private static Apart read(Standing function, List<Type> takes) {
+        try {
+            return new Apart(function.reader().apply(takes), null);
+        } catch (CompileException | Unanswerable e) {
+            return new Apart(null, e);
+        }
+    }
+
+    /** What the function {@code binding} holds, read as a value, answers taking what it is read
+     *  taking. A use giving it that is answered by the same reading of its body. */
+    Type answersWhereItStands(BindingId binding) {
+        Standing function = standing.get(binding);
+        return answers(function, function.takes());
     }
 
     /** Says what reading {@code answered} said, once. What was said is held as the parts of it or,
@@ -188,11 +203,14 @@ final class OneTypeForABinding {
         writtenOver.wrote(() -> answered.said = false);
     }
 
-    /** What the body of a function {@code answers} taking something, read apart from what is being
-     *  read, or why it does not read there. */
+    /** What the body of a function {@code answers} taking something, or why it does not read
+     *  there. */
     private record Apart(Type answers, RuntimeException failed) {
-        boolean reads() {
-            return failed == null;
+        Type orThrow() {
+            if (failed != null) {
+                throw failed;
+            }
+            return answers;
         }
     }
 
@@ -409,12 +427,13 @@ final class OneTypeForABinding {
 
     /** What those of {@code given} that go together, from the first, come to with {@code least}. */
     private Type whatGoesTogether(Set<Type> given, Type least) {
-        Type so = least;
+        Set<Type> together = new LinkedHashSet<>();
         for (Type each : given) {
-            Type with = comeTo(Set.of(each), so);
-            so = with == null ? so : with;
+            if (together.add(each) && comeTo(together, least) == null) {
+                together.remove(each);
+            }
         }
-        return so;
+        return together.isEmpty() ? least : comeTo(together, least);
     }
 
     /** Whether {@code now} holds the cases of a sum in {@code took} under no name. */
@@ -711,11 +730,7 @@ final class OneTypeForABinding {
         }
         List<Type> takes = given(binder.id(), given);
         if (beside != Beside.THE_REST) {
-            Apart answered = readApart(function, takes);
-            if (!answered.reads()) {
-                throw answered.failed();
-            }
-            return answered.answers();
+            return readApart(function, takes).orThrow();
         }
         if (!takes.equals(given)) {
             // What it is found not to read taking is written with its type.
@@ -733,12 +748,7 @@ final class OneTypeForABinding {
         if (before != null) {
             return before;
         }
-        Apart now;
-        try {
-            now = new Apart(function.reader().apply(given), null);
-        } catch (CompileException | Unanswerable e) {
-            now = new Apart(null, e);
-        }
+        Apart now = read(function, given);
         read.put(given, now);
         return now;
     }
@@ -799,7 +809,21 @@ final class OneTypeForABinding {
         return refusals.stream().filter(each -> leftWhereRefused
                         .computeIfAbsent(each.unsaid(), names -> leftToReaders(body, names))
                         .settled(each.at()))
-                .map(Refusal::refused).findFirst().orElse(null);
+                .map(Refusal::refused).findFirst().orElseGet(() -> neverNamed(body));
+    }
+
+    /** The refusal of a function that nothing says the type of and nothing in {@code body} names,
+     *  or null where there is none. A reader says what one is given only where it is given it. */
+    private CompileException neverNamed(Hir.Expr body) {
+        List<Hir.LetIn> unknown = standing.values().stream().filter(each -> !each.known())
+                .map(Standing::li).toList();
+        if (unknown.isEmpty()) {
+            return null;
+        }
+        Set<BindingId> named = ApplicationsRead.namedIn(body);
+        return unknown.stream().filter(li -> !named.contains(li.binder().id())
+                        && HelperInliner.theFirstUnansweredIn(li) == null)
+                .map(Elaborator::ofNoKnownType).findFirst().orElse(null);
     }
 
     /** Says the part {@code at} of the body is {@code refused}, the reading going on past it. */
@@ -926,7 +950,7 @@ final class OneTypeForABinding {
     private Hir.FnType written(Standing function, Type.FnOf type, SourcePos pos) {
         Set<List<Type>> not = function == null ? Set.of()
                 : function.alone().entrySet().stream()
-                        .filter(each -> !each.getValue().reads()
+                        .filter(each -> each.getValue().failed() != null
                                 && each.getKey().stream().allMatch(OneTypeForABinding::isOfOne))
                         .map(Map.Entry::getKey).collect(Collectors.toUnmodifiableSet());
         Hir.RetType answers = type.result() instanceof Type.FnOf inner
