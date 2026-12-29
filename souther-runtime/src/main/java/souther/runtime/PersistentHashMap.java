@@ -615,8 +615,8 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
      * than one holding both alternately, because a vector holds as many elements as a size counts,
      * and a bucket holding that many entries holds twice as many keys and values.
      *
-     * <p>A bucket never asks whether it has a place for one more. The map has asked before it puts
-     * anything in, and a bucket holds no more entries than its map does.
+     * <p>A bucket takes one more without asking whether it has a place for it. The map has asked
+     * before it puts anything in, and a bucket holds no more entries than its map does.
      */
     private static final class HashCollisionNode implements Node {
         final int hash;
@@ -702,7 +702,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
                 }
                 // As above: keys is kept as-is and only values changes. An implementation invariant,
                 // not something the language promises about which equal key a map represents.
-                return new HashCollisionNode(hash, keys, replaced(values, at, held(val), checkpoint));
+                return new HashCollisionNode(hash, keys, values.with(at, held(val)));
             }
             addedLeaf.value = true;
             return new HashCollisionNode(hash, keys.grown(held(key)), values.grown(held(val)));
@@ -726,30 +726,19 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
             return new HashCollisionNode(hash, without(keys, at, checkpoint), without(values, at, checkpoint));
         }
 
-        /** {@code xs} with the element at {@code at} replaced by {@code value}. */
-        private static PersistentVector<Object> replaced(PersistentVector<Object> xs, int at, Object value,
-                                                         WorkCheckpoint checkpoint) {
-            PersistentVector<Object> out = PersistentVector.empty();
-            int i = 0;
-            for (Object x : xs) {
-                checkpoint.pass();
-                out = out.grown(i++ == at ? value : x);
-            }
-            return out;
-        }
-
-        /** {@code xs} without the element at {@code at}. */
+        /** {@code xs} without the element at {@code at}. It is filled as an answer and is never full:
+         *  it holds one fewer than {@code xs}. */
         private static PersistentVector<Object> without(PersistentVector<Object> xs, int at,
                                                         WorkCheckpoint checkpoint) {
-            PersistentVector<Object> out = PersistentVector.empty();
+            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
             int i = 0;
             for (Object x : xs) {
                 checkpoint.pass();
                 if (i++ != at) {
-                    out = out.grown(x);
+                    out.add(x);
                 }
             }
-            return out;
+            return out.build();
         }
 
         @Override

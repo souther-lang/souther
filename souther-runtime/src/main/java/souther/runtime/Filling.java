@@ -10,8 +10,8 @@ package souther.runtime;
  * builder says which, and a builder has no default to take where nobody did.
  *
  * <p>The collection asks for the whole of itself, before anything of it is changed. A part it is
- * made of asks nothing: a part that did would end the run for a rule that is about the whole, and
- * for a reason that is the part's.
+ * made of takes one more without asking: a part that asked would end the run for a rule that is
+ * about the whole, and for a reason that is the part's.
  */
 enum Filling {
 

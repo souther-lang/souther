@@ -61,6 +61,38 @@ class PersistentVectorTest {
         }
     }
 
+    /** At the ends of every leaf a size has at its ends: the version replaced in is as it was, and
+     *  the two are extended without either seeing the other's element. */
+    @Test
+    void anElementReplacedIsReplacedInTheNewVersionAlone() {
+        for (int n : SIZES) {
+            List<Integer> before = new ArrayList<>();
+            PersistentVector<Integer> pv = PersistentVector.empty();
+            for (int i = 0; i < n; i++) {
+                before.add(i);
+                pv = pv.append(i);
+            }
+            for (int at : new int[] {0, 31, 32, 1023, 1024, 32 * 1024, n - 33, n - 32, n - 1}) {
+                if (at < 0 || at >= n) {
+                    PersistentVector<Integer> whole = pv;
+                    assertThrows(IndexOutOfBoundsException.class, () -> whole.with(at, -1));
+                    continue;
+                }
+                PersistentVector<Integer> replaced = pv.with(at, -1);
+                PersistentVector<Integer> longer = pv.append(-2);
+                PersistentVector<Integer> replacedLonger = replaced.append(-3);
+
+                assertEquals(before, pv, "at " + at + " of " + n);
+                List<Integer> after = new ArrayList<>(before);
+                after.set(at, -1);
+                assertEquals(after, replaced, "at " + at + " of " + n);
+                assertEquals(-2, longer.get(n));
+                after.add(-3);
+                assertEquals(after, replacedLonger, "at " + at + " of " + n);
+            }
+        }
+    }
+
     @Test
     void appendedVersionsAreIndependent() {
         PersistentVector<Integer> a = PersistentVector.empty();

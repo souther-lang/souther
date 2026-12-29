@@ -249,6 +249,29 @@ public final class PersistentVector<E> extends AbstractList<E>
         return new PersistentVector<>(cnt + 1, shift, root, tail.extendedCopy(used, val));
     }
 
+    /** This vector with {@code val} where element {@code at} was, copying the nodes on the way to it
+     *  and sharing the rest, so what it costs grows with the depth and not with the length. */
+    PersistentVector<E> with(int at, E val) {
+        if (at < 0 || at >= cnt) {
+            throw new IndexOutOfBoundsException("Index " + at + " out of bounds for length " + cnt);
+        }
+        int tailoff = tailoff();
+        if (at < tailoff) {
+            return new PersistentVector<>(cnt, shift, nodeWith(shift, root, at, val), tail);
+        }
+        @Nullable Object[] newTail = Arrays.copyOf(tail.a, cnt - tailoff);
+        newTail[at - tailoff] = val;
+        return new PersistentVector<>(cnt, shift, root, Tail.sealed(newTail));
+    }
+
+    private static @Nullable Object[] nodeWith(int level, @Nullable Object[] node, int at, Object val) {
+        @Nullable Object[] ret = node.clone();
+        int slot = (at >>> level) & MASK;
+        ret[slot] = level == 0 ? val
+                : nodeWith(level - BITS, (@Nullable Object[]) Objects.requireNonNull(node[slot]), at, val);
+        return ret;
+    }
+
     /** The tail is full: push it into the trie as a leaf and start a fresh one-element tail. Split
      *  out so {@link #grown}'s claim path stays small enough for the JIT to inline. */
     private PersistentVector<E> appendSpilling(E val) {

@@ -49,7 +49,8 @@ class WhoMayHoldElementsInOneArrayTest {
      * the length, never what building that length would cost.
      *
      * <p>As long as a trie node or a few more: the nodes {@code PersistentHashMap.BitmapIndexedNode}
-     * copies, and the tail {@code PersistentVector.Builder.build} copies. As long as a chunk or the
+     * copies, and the tail {@code PersistentVector.Builder.build} and {@code PersistentVector.with}
+     * copy. As long as a chunk or the
      * count of them: {@code Sorting.Slots}. As long as the terms a caller writes:
      * {@code ExactOrder.allWrittenOut}. As long as an enumeration: the switch maps
      * {@code ExactRounding}, {@code Admissions} and {@code TemporalForms} are compiled with. As long
@@ -71,6 +72,8 @@ class WhoMayHoldElementsInOneArrayTest {
                     + " new java/lang/Object[]",
             "souther/runtime/PersistentHashMap$BitmapIndexedNode#copyAndRemoveNode new java/lang/Object[]",
             "souther/runtime/PersistentHashMap$BitmapIndexedNode#copyAndRemoveValue new java/lang/Object[]",
+            "souther/runtime/PersistentVector#with"
+                    + " java/util/Arrays.copyOf([Ljava/lang/Object;I)[Ljava/lang/Object;",
             "souther/runtime/PersistentVector$Builder#build"
                     + " java/util/Arrays.copyOf([Ljava/lang/Object;I)[Ljava/lang/Object;",
             "souther/runtime/Representations#sortedMembers"
