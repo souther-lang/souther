@@ -82,7 +82,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void theCallAnswersWhatItDoesWithTheCaseBoundAtTheSum() throws Exception {
         BytesClassLoader loader = new BytesClassLoader(Compiler.compile(MODEL + """
                 data Answers = { withDefault: S, piped: S, listHas: Bool, setHas: Bool,
-                    inserted: Set<S>, put: Map<String, S>, updated: Map<String, S>, joined: Set<S> }
+                    inserted: Set<S>, put: Map<String, S>, updated: Map<String, S>, joined: Set<S>,
+                    applied: S }
                 data Out = { asWritten: Answers, asBound: Answers }
 
                 behavior run : (r: In) -> Out constructs Out, Answers
@@ -90,6 +91,9 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 let run (r) = {
                     let a: S = A
                     let sa: Set<S> = r.sa
+                    let same: (A) -> A = x -> x
+                    let other: (S) -> S = x -> B
+                    let sameToS: (A) -> S = same
                     Out {
                         asWritten = Answers {
                             withDefault = Option.withDefault(A, r.o),
@@ -99,7 +103,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                             inserted = Set.insert(A, r.st),
                             put = Map.insert("k", A, r.m),
                             updated = Map.updateOrInsert("k", A, v -> v, r.m),
-                            joined = Set.union(r.sa, r.st)
+                            joined = Set.union(r.sa, r.st),
+                            applied = Option.withDefault(same, Some(other))(A)
                         },
                         asBound = Answers {
                             withDefault = Option.withDefault(a, r.o),
@@ -109,7 +114,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                             inserted = Set.insert(a, r.st),
                             put = Map.insert("k", a, r.m),
                             updated = Map.updateOrInsert("k", a, v -> v, r.m),
-                            joined = Set.union(sa, r.st)
+                            joined = Set.union(sa, r.st),
+                            applied = Option.withDefault(sameToS, Some(other))(A)
                         }
                     }
                 }
@@ -124,6 +130,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         assertEquals(false, written.get("listHas"));
         assertEquals(Map.of("k", "A"), written.get("put"));
         assertEquals(Map.of("k", "B"), written.get("updated"));
+        assertEquals("B", written.get("applied"), "an `A -> A` beside an `S -> S`");
     }
 
     private static Map<?, ?> run(BytesClassLoader loader, Map<String, ?> in) throws Exception {
@@ -715,6 +722,17 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         String functions = ANSWERS_MORE + "    let v: (S) -> C = x -> C\n    let h = k -> k(A)\n";
         takenInWhicheverOrder(functions, "h(asS)", "h(v)", "h(g0)");
         refusedInWhicheverOrder("E1807", functions + "    let o = g0(A)\n", "h(asS)", "h(v)");
+    }
+
+    /** A function goes with nothing that is none, nor with one of another number of arguments,
+     *  whichever is met first and whatever takes what they answer. */
+    @Test
+    void aFunctionBesideWhatIsNoFunctionOfItsShapeIsOfNoTypeWithIt() {
+        String functions = "    let w: (A) -> List<A> = x -> [x]\n    let h = k -> A\n";
+        refusedInWhicheverOrder("E1807", functions, "h(w)", "h([s])");
+        refusedInWhicheverOrder("E1807", functions, "h([w])", "h([[s]])");
+        refusedInWhicheverOrder("E1807",
+                functions + "    let v: (A, A) -> List<S> = (x, y) -> [x]\n", "h(w)", "h(v)");
     }
 
     /** What a parameter taking functions takes is what those are of in the end, and nothing of what

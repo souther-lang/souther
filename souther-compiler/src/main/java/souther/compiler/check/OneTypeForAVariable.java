@@ -8,8 +8,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.function.BiPredicate;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -28,8 +26,9 @@ import java.util.stream.Stream;
  * value given may stand as; where only functions do, it is the widest that each of them takes.
  *
  * <p>That type is one the readings hold. No union is made for two cases neither of which is the
- * other's, and no sum is looked for that the application does not name. Within a collection or a
- * tuple the question is asked of each position on its own.
+ * other's, and no sum is looked for that the application does not name. Within a collection, a tuple
+ * or a function the question is asked of each position on its own, and what a function takes is
+ * said of the other side: what is given is taken there.
  *
  * <p>Two sums of the same cases may each stand as the other, and a name says more than its cases —
  * an enumeration's order is its declaration's. One name among the readings is kept, over the same
@@ -153,13 +152,13 @@ final class OneTypeForAVariable {
         if (values.isEmpty()) {
             return functions.isEmpty()
                     ? ofNoValue(Stream.concat(given.stream(), taken.stream()).toList())
-                    : common(functions, goes(false, kinds, sums), kinds, sums);
+                    : common(functions, true, kinds, sums);
         }
         Type first = values.getFirst();
         List<Type> beside = functions.stream().filter(t -> Type.ofOneShape(first, t)).toList();
         if (beside.isEmpty() || first instanceof Type.FnOf
                 || !values.stream().allMatch(t -> Type.ofOneShape(first, t))) {
-            return common(values, goes(true, kinds, sums), kinds, sums);
+            return common(values, false, kinds, sums);
         }
         List<List<Type>> ofValues = children(values);
         List<List<Type>> ofFunctions = children(beside);
@@ -234,17 +233,10 @@ final class OneTypeForAVariable {
         return readings.stream().filter(r -> r.taken() == taken).map(Reading::type).toList();
     }
 
-    /** Whether the first may be taken for the second where the second is what is looked for: a value
-     *  may stand as it, or a function taking the first may be handed it. */
-    private static BiPredicate<Type, Type> goes(boolean given, DeclarationKinds kinds,
-                                                SumCases sums) {
-        return given ? (is, as) -> TypeOps.assignable(is, as, kinds, sums)
-                : (is, as) -> TypeOps.assignable(as, is, kinds, sums);
-    }
-
-    /** The type of {@code types} every one of them goes to, or null where there is none. */
-    private static Type common(List<Type> types, BiPredicate<Type, Type> goes,
-                               DeclarationKinds kinds, SumCases sums) {
+    /** The type of {@code types} every one of them goes to, or null where there is none: that each
+     *  may stand as or, {@code taken} by functions, that a value of may be handed to each. */
+    private static Type common(List<Type> types, boolean taken, DeclarationKinds kinds,
+                               SumCases sums) {
         List<Type> saying = types.stream().filter(t -> !BottomInfer.answersNoValue(t)).distinct()
                 .toList();
         if (saying.isEmpty()) {
@@ -253,26 +245,22 @@ final class OneTypeForAVariable {
         if (saying.size() == 1) {
             return saying.getFirst();
         }
-        // What a collection or a tuple holds at one position says nothing of another, so it is not
-        // one of them that is looked for: one taking all the rest may still hold a name at one
-        // position that another of them holds a different name at.
-        if (!(saying.getFirst() instanceof Type.FnOf)
-                && saying.getFirst() instanceof Type.Compound) {
-            return atEachPosition(saying, at -> common(at, goes, kinds, sums));
+        // What a type holds at one position says nothing of another, so it is not one of them that is
+        // looked for: one taking all the rest may still hold a name at one position that another of
+        // them holds a different name at, and of two functions the one may take less and the other
+        // answer more.
+        if (saying.getFirst() instanceof Type.Compound) {
+            return atEachPosition(saying,
+                    (at, turned) -> common(at, taken != turned, kinds, sums));
         }
-        List<Type> takingAll = saying.stream()
-                .filter(as -> saying.stream().allMatch(is -> goes.test(is, as))).toList();
-        if (takingAll.size() < 2) {
-            // Two functions neither of which stands as the other are two functions.
-            if (takingAll.isEmpty()) {
-                return null;
-            }
+        List<Type> takingAll = saying.stream().filter(as -> saying.stream().allMatch(is ->
+                TypeOps.assignable(taken ? as : is, taken ? is : as, kinds, sums))).toList();
+        if (takingAll.size() == 1) {
             List<Type> named = sumsNamedAmong(takingAll, kinds, sums);
             return named.size() == 1 ? named.getFirst() : takingAll.getFirst();
         }
-        return takingAll.stream().allMatch(TypeOps::isDataLike)
-                ? ofOneCaseSet(takingAll, kinds, sums)
-                : atEachPosition(takingAll, at -> common(at, goes, kinds, sums));
+        return !takingAll.isEmpty() && takingAll.stream().allMatch(TypeOps::isDataLike)
+                ? ofOneCaseSet(takingAll, kinds, sums) : null;
     }
 
     /** The sums that {@code types}, each of which may stand as any other, name. Where none of them is
@@ -297,9 +285,16 @@ final class OneTypeForAVariable {
                         AtomSpace.subjectAtoms(types.getFirst(), kinds, sums)));
     }
 
+    /** What the types held at one position come to, or null where that is none. It is {@code turned}
+     *  where what holds them is a function that takes them: what stands as such a function takes as
+     *  much as it does or more, where at any other position it holds as much or less. */
+    interface AtAPosition {
+        Type come(List<Type> held, boolean turned);
+    }
+
     /** {@code types} as one type, each position of it what {@code come} answers of what they hold
      *  there, or null where they are not of one shape or that answers null at one of them. */
-    static Type atEachPosition(List<Type> types, Function<List<Type>, Type> come) {
+    static Type atEachPosition(List<Type> types, AtAPosition come) {
         Type first = types.getFirst();
         if (!types.stream().allMatch(each -> Type.ofOneShape(first, each))) {
             return null;
@@ -307,7 +302,8 @@ final class OneTypeForAVariable {
         List<List<Type>> held = children(types);
         List<Type> each = new ArrayList<>();
         for (int i = 0; i < held.getFirst().size(); i++) {
-            Type at = come.apply(at(held, i));
+            Type at = come.come(at(held, i),
+                    first instanceof Type.FnOf function && i < function.params().size());
             if (at == null) {
                 return null;
             }

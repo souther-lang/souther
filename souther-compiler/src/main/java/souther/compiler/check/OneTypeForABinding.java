@@ -533,8 +533,8 @@ final class OneTypeForABinding {
         if (given.isEmpty()) {
             return false;
         }
-        Type one = atEachPosition(List.copyOf(given),
-                values -> values.getFirst() instanceof Type.FnOf ? toBeStoodAs(values) : null);
+        // What functions handed over are told may be what has them answer more, and be of one type.
+        Type one = holdsAFunction(takes) ? join(List.copyOf(given)) : comeTo(given);
         if (one == null) {
             ofNoType.add(parameter);
         }
@@ -544,14 +544,14 @@ final class OneTypeForABinding {
     }
 
     /** Has each parameter taking functions that takes less than all it is given be of what they
-     *  {@linkplain #ofOneType come to} from here on, and answers whether there was one. Until then
+     *  {@linkplain #comeTo come to} from here on, and answers whether there was one. Until then
      *  it tells them what may have one of them take the others ({@link #join}), and one that a type
      *  is written on does not come to take that. */
     private boolean settledByWhatAllAreOf() {
         int held = ofWhatAllAre.size();
         gave.forEach((parameter, given) -> {
             Type takes = settledOf(parameter);
-            if (holdsAFunction(takes) && ofOneType(given) instanceof Type one
+            if (holdsAFunction(takes) && comeTo(given) instanceof Type one
                     && !TypeOps.assignable(one, takes, kinds, sums) && ofWhatAllAre.add(parameter)) {
                 settle(parameter.function(), parameter.position(), one);
             }
@@ -575,7 +575,7 @@ final class OneTypeForABinding {
      *  does, as an {@code Int} and a {@code String}, it is {@code least}, or what of them goes
      *  together from the first where that is not known. */
     private Type takingAll(Parameter parameter, Set<Type> given, Type least) {
-        if (ofWhatAllAre.contains(parameter) && ofOneType(given) instanceof Type one) {
+        if (ofWhatAllAre.contains(parameter) && comeTo(given) instanceof Type one) {
             return one;
         }
         Set<Type> all = new LinkedHashSet<>(given);
@@ -590,71 +590,25 @@ final class OneTypeForABinding {
     /** What {@code types} come to at each position, or where that is none, the union of the cases
      *  they are of there, or null where they are not all of cases. */
     private Type join(List<Type> types) {
-        return atEachPosition(types, values -> {
-            if (!(values.getFirst() instanceof Type.FnOf)) {
-                return values.stream().allMatch(TypeOps::isDataLike)
-                        ? byWhatTakesItAll(values.stream().reduce(TypeOps::join).orElseThrow()) : null;
-            }
-            Type one = toBeStoodAs(values);
-            return one != null ? one : OneTypeForAVariable.atEachPosition(values, this::join);
-        });
-    }
-
-    /** What {@code functions}, none of which is what the others stand as, are told where they are
-     *  handed, or null where that is nothing. Of those answering all that the others do, or of them
-     *  all where none does, it is what they come to: one of them is what the others may stand as once
-     *  they take what it does. */
-    private Type toBeStoodAs(List<Type> functions) {
-        List<Type> answering = functions.stream().filter(as -> functions.stream().allMatch(is ->
-                TypeOps.assignable(answerOf(is), answerOf(as), kinds, sums))).toList();
-        return ofFunctions(answering.isEmpty() ? functions : answering, this::join);
-    }
-
-    /** The one type {@code types} come to, or null where there is none: at each position it is one
-     *  that one of them is of there and the others go to. */
-    private Type ofOneType(Collection<Type> types) {
-        return atEachPosition(List.copyOf(types), values -> values.getFirst() instanceof Type.FnOf
-                ? ofFunctions(values, this::ofOneType) : null);
-    }
-
-    /** What {@code types} come to at each position, or what {@code otherwise} answers where that is
-     *  none. Functions, which one of them may stand as all the rest of, are one position. */
-    private Type atEachPosition(List<Type> types, Function<List<Type>, Type> otherwise) {
         List<Type> values = types.stream().filter(each -> !BottomInfer.answersNoValue(each)).toList();
-        if (!values.isEmpty() && values.getFirst() instanceof Type.Compound
-                && !(values.getFirst() instanceof Type.FnOf)) {
-            return OneTypeForAVariable.atEachPosition(values,
-                    each -> atEachPosition(each, otherwise));
+        if (!values.isEmpty() && values.getFirst() instanceof Type.Compound) {
+            return OneTypeForAVariable.atEachPosition(answeringAll(values), (held, turned) ->
+                    turned ? OneTypeForAVariable.come(held, true, kinds, sums) : join(held));
         }
         Type come = comeTo(types);
-        return come != null ? come : otherwise.apply(values);
+        return (come != null || !values.stream().allMatch(TypeOps::isDataLike)) ? come
+                : byWhatTakesItAll(values.stream().reduce(TypeOps::join).orElseThrow());
     }
 
-    /** What {@code functions} come to, {@code answers} being what their answers do, or null where
-     *  that is none. One is given what stands where they are taken, and answers what is wanted there.
-     *  So it takes at each parameter the one type that all of them take, and one that takes more
-     *  than another has none of them take more. */
-    private Type ofFunctions(List<Type> functions, Function<List<Type>, Type> answers) {
-        Type first = functions.getFirst();
-        if (!functions.stream().allMatch(each -> Type.ofOneShape(first, each))) {
-            return null;
-        }
-        List<Type> takes = new ArrayList<>();
-        for (int i = 0; i < ((Type.FnOf) first).params().size(); i++) {
-            int at = i;
-            Type each = OneTypeForAVariable.come(functions.stream()
-                    .map(one -> ((Type.FnOf) one).params().get(at)).toList(), true, kinds, sums);
-            if (each == null) {
-                return null;
-            }
-            takes.add(each);
-        }
-        Type answer = answers.apply(functions.stream().map(OneTypeForABinding::answerOf).toList());
-        return answer == null ? null : Type.fn(takes, answer);
-    }
-
-    private static Type answerOf(Type function) {
-        return function instanceof Type.FnOf is ? is.result() : function;
+    /** Those of {@code types} that are functions answering all that the others do, or all of {@code
+     *  types} where none is. One of them is what the others may stand as once they take what it does,
+     *  so where functions are handed over they are told what those take. */
+    private List<Type> answeringAll(List<Type> types) {
+        List<Type> answering = types.stream().filter(as -> types.stream().allMatch(is ->
+                is instanceof Type.FnOf one && as instanceof Type.FnOf other
+                        && Type.ofOneShape(one, other)
+                        && TypeOps.assignable(one.result(), other.result(), kinds, sums))).toList();
+        return answering.isEmpty() ? types : answering;
     }
 
     /** Whether {@code given} name sums, and come to the cases of one under no name. Each use was read
@@ -1100,7 +1054,7 @@ final class OneTypeForABinding {
             List<Type> takes = settled.getOrDefault(function, List.of());
             List<Type> agreed = IntStream.range(0, takes.size()).mapToObj(i -> {
                 Set<Type> given = gave.getOrDefault(new Parameter(function, i), Set.of());
-                return (given.isEmpty() || ofOneType(given) != null) ? takes.get(i)
+                return (given.isEmpty() || comeTo(given) != null) ? takes.get(i)
                         : whatGoesTogether(given);
             }).toList();
             for (Use use : used.get(function)) {
