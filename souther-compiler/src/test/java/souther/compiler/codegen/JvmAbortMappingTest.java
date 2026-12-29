@@ -24,14 +24,21 @@ import souther.runtime.UnreachableReached;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Collections;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -46,6 +53,22 @@ class JvmAbortMappingTest {
 
     private static final KernelContracts KERNELS =
             KernelContracts.of(DefaultStdlib.get().kernelSignatures());
+
+    /**
+     * The kernels whose answer has no place only for an input of some two billion code points or
+     * elements. Each ends through a guard this module cannot call, held to its reason by the
+     * runtime's own tests: the text ones by what {@code Strings} measures a built text with, the
+     * others by {@code Capacity}.
+     */
+    private static final Set<Kernel> TOO_LARGE_TO_BUILD = EnumSet.of(
+            Kernel.STRING_APPEND, Kernel.STRING_REVERSE, Kernel.STRING_LOWERCASE,
+            Kernel.STRING_UPPERCASE, Kernel.MAP_INSERT, Kernel.SET_INSERT, Kernel.SET_UNION);
+
+    /** What each kernel was raised for in this test. */
+    private final Map<Kernel, Set<AbortKind>> raised = new EnumMap<>(Kernel.class);
+
+    /** The kinds read back off what was thrown in this test. */
+    private final Set<AbortKind> read = EnumSet.noneOf(AbortKind.class);
 
     @Test
     void everyAbortKindHasAJvmRepresentation() {
@@ -238,12 +261,29 @@ class JvmAbortMappingTest {
                 () -> Temporals.addMonths(late, Long.MAX_VALUE));
         assertKernelAborts(Kernel.DATE_ADD_YEARS, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
                 () -> Temporals.addYears(late, Long.MAX_VALUE));
+        LocalDateTime latest = LocalDateTime.MAX;
+        assertKernelAborts(Kernel.DATETIME_ADD_MINUTES, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
+                () -> Temporals.addMinutes(latest, 1));
+        assertKernelAborts(Kernel.DATETIME_ADD_HOURS, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
+                () -> Temporals.addHours(latest, 1));
+        assertKernelAborts(Kernel.DATETIME_ADD_DAYS, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
+                () -> Temporals.addDateTimeDays(latest, 1));
+    }
+
+    /** {@code Rational}'s two narrowings to an {@code Int}, of a whole number past every one. */
+    @Test
+    void rationalNarrowingToAnIntRefusesWhatNoIntHolds() {
+        Rational wide = RationalMath.fromDecimal(BigDecimal.valueOf(Long.MAX_VALUE).add(BigDecimal.ONE));
+        assertKernelAborts(Kernel.RATIONAL_TO_WHOLE_NUMBER, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
+                () -> RationalMath.toWholeNumber(wide));
+        assertKernelAborts(Kernel.RATIONAL_TO_INT, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
+                () -> RationalMath.toInt(HALF_UP.INSTANCE, wide));
     }
 
     @Test
     void unreachableAbortsAsTheClassJvmAbortMappingNames() {
         assertAborts(AbortKind.UNREACHABLE_REACHED,
-                () ->UnreachableReached.reached("never", "m", 1, 1));
+                () -> UnreachableReached.reached("never", "m", 1, 1));
     }
 
     /**
@@ -260,7 +300,7 @@ class JvmAbortMappingTest {
                 0);
 
         assertAborts(AbortKind.INVARIANT_NOT_HELD,
-                () ->{ throw ConstraintViolation.notHeld(failure); });
+                () -> { throw ConstraintViolation.notHeld(failure); });
     }
 
     /**
@@ -274,7 +314,7 @@ class JvmAbortMappingTest {
         EnsuresFailure failure = new EnsuresFailure("demo", "halve", null, null, null);
 
         assertAborts(AbortKind.ENSURES_NOT_HELD,
-                () ->{ throw ConstraintViolation.notHeld(failure); });
+                () -> { throw ConstraintViolation.notHeld(failure); });
     }
 
     /**
@@ -283,22 +323,64 @@ class JvmAbortMappingTest {
      * {@code kind} — so a kernel whose contract forgot the reason this call demonstrates fails here
      * rather than only in the runtime.
      */
-    private static void assertKernelAborts(Kernel kernel, AbortKind kind, Executable raises) {
+    private void assertKernelAborts(Kernel kernel, AbortKind kind, Executable raises) {
         assertTrue(KERNELS.contractOf(kernel).aborts().contains(kind),
                 () -> kernel + "'s contract does not name " + kind
                         + ", which souther-runtime demonstrably raises");
         assertAborts(kind, raises);
+        raised.computeIfAbsent(kernel, _ -> EnumSet.noneOf(AbortKind.class)).add(kind);
     }
 
     /** Calls {@code raises}, and checks it throws the class {@code kind} is represented by and that
      *  what it threw says it is that kind and no other. */
-    private static void assertAborts(AbortKind kind, Executable raises) {
+    private void assertAborts(AbortKind kind, Executable raises) {
         RuntimeException thrown = assertThrows(JvmAbortMapping.representationOf(kind), raises,
                 () -> "was expected to abort with " + kind);
         assertEquals(Optional.of(kind), JvmAbortMapping.kindOf(thrown));
+        read.add(kind);
     }
 
-    /** A value a host handed over that is no value of its type ended no run of the language's. */
+    /**
+     * Every kind is read back off something thrown for it, and every kernel is raised for every kind
+     * its contract names, but for the ones whose input is too large to build. So a kernel or a kind
+     * added without a call here fails.
+     */
+    @Test
+    void everyReasonAContractNamesIsRaisedHere() {
+        intArithmeticOverflowsAsAnswerHasNoPlace();
+        truncatingDivideAbortsOnlyWhereTheQuotientHasNoPlace();
+        floorModAbortsOnAZeroDivisor();
+        decimalRoundIsShortOfRoomAndToIntRefusesWhatNoIntHolds();
+        aTextNoStringHoldsAbortsWhereverItIsBuilt();
+        stringSliceAbortsOnInvalidBounds();
+        listRangeInclusiveAbortsWhereTheSpanHasNoPlace();
+        listSumAndProductOverflowThroughTheirIntInstantiation();
+        fromDecimalAbortsWhereTheTextHasNoPlace();
+        everyCalendarShiftAbortsWhereTheResultHasNoPlace();
+        rationalNarrowingToAnIntRefusesWhatNoIntHolds();
+        anExactDivisionAbortsOnAZeroDivisor();
+        unreachableAbortsAsTheClassJvmAbortMappingNames();
+        invariantNotHeldAbortsAsTheClassJvmAbortMappingNames();
+        ensuresNotHeldAbortsAsTheClassJvmAbortMappingNames();
+
+        Map<Kernel, Set<AbortKind>> named = new EnumMap<>(Kernel.class);
+        for (Kernel kernel : Kernel.values()) {
+            Set<AbortKind> kinds = EnumSet.noneOf(AbortKind.class);
+            for (AbortKind kind : AbortKind.values()) {
+                if (KERNELS.contractOf(kernel).aborts().contains(kind)) {
+                    kinds.add(kind);
+                }
+            }
+            if (!kinds.isEmpty() && !TOO_LARGE_TO_BUILD.contains(kernel)) {
+                named.put(kernel, kinds);
+            }
+        }
+        assertEquals(named, raised);
+        assertEquals(EnumSet.allOf(AbortKind.class), read);
+    }
+
+    /** A value a host handed over that is no value of its type is refused for no kind: what is wrong
+     *  is the host's, whether or not a run was under way. */
     @Test
     void aValueRefusedAtACrossingIsNoAbortKind() {
         for (Executable refused : List.<Executable>of(
@@ -314,11 +396,12 @@ class JvmAbortMappingTest {
         }
     }
 
-    /** The two operators that divide exactly, which no kernel is. */
+    /** The two forms the exact {@code /} takes: over {@code Rational}, which is a kernel, and over
+     *  two {@code Int}s, which is none. */
     @Test
     void anExactDivisionAbortsOnAZeroDivisor() {
         assertAborts(AbortKind.DIVISION_BY_ZERO, () -> RationalMath.divideWholeNumbers(1, 0));
-        assertAborts(AbortKind.DIVISION_BY_ZERO,
+        assertKernelAborts(Kernel.RATIONAL_DIVIDE, AbortKind.DIVISION_BY_ZERO,
                 () -> RationalMath.divide(Rational.of(1), Rational.of(0)));
     }
 
@@ -326,6 +409,22 @@ class JvmAbortMappingTest {
     void whatIsNoAbortIsNoKind() {
         assertEquals(Optional.empty(), JvmAbortMapping.kindOf(new OutOfRoom("a number")));
         assertEquals(Optional.empty(), JvmAbortMapping.kindOf(new IllegalStateException("x")));
+    }
+
+    /** An abort of a runtime another loader defined is refused, and not answered as no abort. */
+    @Test
+    void anAbortOfAnotherLoadersRuntimeIsRefused() throws Exception {
+        URL runtime = IntMath.class.getProtectionDomain().getCodeSource().getLocation();
+        try (URLClassLoader apart = new URLClassLoader(new URL[] {runtime},
+                ClassLoader.getPlatformClassLoader())) {
+            Throwable thrown = assertThrows(InvocationTargetException.class,
+                    () -> apart.loadClass(IntMath.class.getName())
+                            .getMethod("addExact", long.class, long.class)
+                            .invoke(null, Long.MAX_VALUE, 1L)).getCause();
+
+            assertTrue(JvmAbortMapping.isAnAbort(thrown), () -> "was " + thrown);
+            assertThrows(IllegalArgumentException.class, () -> JvmAbortMapping.kindOf(thrown));
+        }
     }
 
     /**

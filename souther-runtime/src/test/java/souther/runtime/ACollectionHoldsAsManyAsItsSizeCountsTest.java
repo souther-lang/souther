@@ -22,7 +22,8 @@ class ACollectionHoldsAsManyAsItsSizeCountsTest {
     @Test
     void theLastElementHasAPlaceAndTheOneAfterItDoesNot() {
         assertDoesNotThrow(() -> Capacity.oneMore((int) MOST - 1, "List"));
-        assertThrows(ConstraintViolation.class, () -> Capacity.oneMore((int) MOST, "List"));
+        assertEquals(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE, assertThrows(
+                ConstraintViolation.class, () -> Capacity.oneMore((int) MOST, "List")).reason());
     }
 
     /** What the JVM has to be able to do for the bound to be the language's: count a size in an

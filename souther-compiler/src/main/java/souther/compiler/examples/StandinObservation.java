@@ -58,6 +58,10 @@ public sealed interface StandinObservation {
         /** The implementation was applied and came back with a failure. */
         record TheInvocationAborted(String said) implements Reason {}
 
+        /** The implementation answered, and working out a clause of the behavior's for that answer
+         *  ended before the clause was decided. */
+        record TheClauseWasNotDecided(String said) implements Reason {}
+
         /** What was to apply the behavior could not be reached. */
         record TheImplementationWasNotReached(String said) implements Reason {}
 

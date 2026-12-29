@@ -1,6 +1,7 @@
 package souther.compiler.examples;
 
 import souther.compiler.codegen.Backend;
+import souther.compiler.codegen.JvmAbortMapping;
 import souther.compiler.core.Contract;
 import souther.compiler.core.EnsuresEnforcement;
 import souther.compiler.execute.DeclaredEnsures;
@@ -96,6 +97,25 @@ final class EnsuresChecks {
     }
 
     /**
+     * Why a check did not come to every rule holding, with what the runtime said.
+     *
+     * <p>Two things and not one: a rule is worked out before it is decided, and working it out may
+     * end for a reason of its own. Values that did that were found neither to keep the rule nor to
+     * break it.
+     */
+    sealed interface NotHeld {
+
+        /** What the runtime said ended the check. */
+        String why();
+
+        /** A rule was decided, and the values break it. */
+        record Broken(String why) implements NotHeld {}
+
+        /** Working a rule out ended before it was decided. */
+        record Undecided(String why) implements NotHeld {}
+    }
+
+    /**
      * What {@code behavior}'s check said of an answer of {@code answer} to {@code args}, or null
      * where every rule held — and where the behavior states nothing, which is every rule it has
      * holding.
@@ -106,7 +126,7 @@ final class EnsuresChecks {
      *                              fixture is at fault, and a caller catching one would report a
      *                              broken emission as an author's mistake
      */
-    String notHeld(ValueName.Behavior behavior, Object[] args, Object answer) {
+    NotHeld notHeld(ValueName.Behavior behavior, Object[] args, Object answer) {
         Contract contract = contractOf(behavior, args);
         if (contract == null) {
             return null;
@@ -125,7 +145,7 @@ final class EnsuresChecks {
      *
      * @throws GeneratedClassDefect on the same terms as {@link #notHeld}
      */
-    String notHeldForCase(ValueName.Behavior behavior, Object[] args, TypeSymbol answered) {
+    NotHeld notHeldForCase(ValueName.Behavior behavior, Object[] args, TypeSymbol answered) {
         Contract contract = contractOf(behavior, args);
         if (contract == null) {
             return null;
@@ -209,20 +229,21 @@ final class EnsuresChecks {
     /**
      * What {@code call} said, or null where it held.
      *
-     * <p>A violation is a value here and not an end: what it says is what a row is told. Matched by
-     * name — the check runs under the loader the classes are in, and the runtime it aborts with is
-     * whatever that loader reads it from, so what is wanted is only which abort it was, the same
-     * reading a row's own application does.
+     * <p>An abort is a value here and not an end: what it says is what a row is told. Which abort it
+     * was is what the runtime threw it for, since a rule not kept and a rule whose own working out
+     * ended may leave as one class.
      */
-    private String said(ValueName.Behavior behavior, InvocationFailure.Call call) {
+    private NotHeld said(ValueName.Behavior behavior, InvocationFailure.Call call) {
         try {
             called(behavior, call);
             return null;
         } catch (RuntimeException ended) {
-            if ("souther.runtime.ConstraintViolation".equals(ended.getClass().getName())) {
-                return ended.getMessage();
-            }
-            throw ended;
+            String why = String.valueOf(ended.getMessage());
+            return switch (JvmAbortMapping.kindOf(ended).orElseThrow(() -> ended)) {
+                case ENSURES_NOT_HELD -> new NotHeld.Broken(why);
+                case INVARIANT_NOT_HELD, UNREACHABLE_REACHED, DIVISION_BY_ZERO,
+                        REQUIRED_FORM_HAS_NO_PLACE, INVALID_BOUNDS -> new NotHeld.Undecided(why);
+            };
         }
     }
 

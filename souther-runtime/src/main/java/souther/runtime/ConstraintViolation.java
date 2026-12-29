@@ -3,14 +3,15 @@ package souther.runtime;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A constraint the model declared cannot be broken, broken while the domain ran — the abort of spec
- * §algebraic-types, §violation-destination, §jvm-abort. The model states one in two places and both
- * leave by this: a {@code data}'s {@code invariant}, which every construction of that type owes, and
- * a {@code behavior}'s {@code ensures}, which relates what the behavior is given to what it answers.
- * Either is a model bug and not a business result, so neither has a place in an output sum (spec
- * §unmarked-sum) and the computation aborts rather than answering.
+ * What a run that cannot answer ends with, for each {@link ViolationReason} (spec §jvm-abort). None
+ * of them is a business result, so none has a place in an output sum (spec §unmarked-sum) and the
+ * computation aborts rather than answering. {@link #reason} says which one it was.
  *
- * <p>What broke is a {@link ConstraintFailure}, which says which of the two it was. A third origin is
+ * <p>Two of them are a constraint the model declared, broken while the domain ran (spec
+ * §algebraic-types, §violation-destination): a {@code data}'s {@code invariant}, which every
+ * construction of that type owes, and a {@code behavior}'s {@code ensures}, which relates what the
+ * behavior is given to what it answers. What broke is then a {@link ConstraintFailure}
+ * ({@link #failure}), which says which of the two it was. A third origin is
  * a case written there rather than one of those two stretched to carry it, and it reaches this by the
  * same {@link #notHeld} — so an origin being added is not a second way to abort.
  *
@@ -20,7 +21,9 @@ import org.jspecify.annotations.Nullable;
  * are different: they are carried by Raoh's {@code Result} failure, not by this (spec §decoder-error).
  */
 public final class ConstraintViolation extends RuntimeException {
-    private static final long serialVersionUID = 1L;
+    /** Not the number a form without a {@link #reason} was written under: read as this one, it
+     *  would be a violation that says no reason. */
+    private static final long serialVersionUID = 2L;
 
     /** Why the run ended. */
     private final ViolationReason reason;
@@ -132,6 +135,9 @@ public final class ConstraintViolation extends RuntimeException {
      * a {@link ConstraintFailure}, and it leaves by {@link #notHeld} like any other. What is here
      * rather than there is the unwrapping: this is the boundary a {@code Result} stops at, and the
      * abort is what happens on one side of it.
+     *
+     * @throws IllegalArgumentException where {@code r} failed with no {@link ConstraintFailure},
+     *         and so is no construction's result
      */
     public static Object orThrow(Result<?, ?> r) {
         return refused(r, null);

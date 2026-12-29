@@ -3710,6 +3710,8 @@ A row and a `+fake+` row each write an input and the answer that goes with it, w
 
 [[a-row-keeps-what-the-behavior-states]]The values an `+example+` row states MUST keep what the behavior declares of what it answers (<<e1928>>), and [[a-fake-row-keeps-what-the-dependency-states]]the values a `+fake+` row stands in with MUST keep what the faked behavior declares of what it answers (<<e1929>>). A declaration is what says what a behavior answers, and a row stating otherwise records something the model rules out.
 
+[[an-ensures-not-decided-is-refused-as-that]]Working out an `+ensures+` for the values may itself abort (<<jvm-abort>>), as `+value < n + 10+` does for an `+n+` near the top of `+Int+`. A call with those values would end there, so they are refused under the same code, and the message says that the `+ensures+` was not decided, and not that it was broken.
+
 [[an-implementation-keeps-what-the-behavior-states]]Where an implementation supplied to a run answers an `+example+` row of an injected behavior, what it answered MUST keep what that behavior declares of what it answers (<<e1930>>). A behavior with a body checks its own answer where it answers; an injected one has none, so what it answers is checked where it enters the domain, and applying it for a row is such an entry.
 
 This is not the policy ADR-0093 declined. Two written statements disagreeing is a disagreement with no right side (<<stand-in-and-recorded-row-agree>>), which is why it is a warning naming both; a written value against a declaration is not two descriptions but a description held to what the model states, and the declaration decides.
@@ -5445,7 +5447,7 @@ An invariant violation inside the domain (<<algebraic-types>>, <<violation-desti
 
 An `+ensures+` an answer did not keep, an operation given a zero divisor, an answer with no place in its type, bounds that name nothing, and a value a host handed over that is no value of its type (<<a-value-java-hands-over-is-let-in-as-its-type>>) arrive as the same class. Which of them it was is `+ConstraintViolation.reason()+`, a `+souther.runtime.ViolationReason+`; the message is for a person to read and is not stated here.
 
-Souther code cannot catch this. There is no catching syntax, so it cannot control business flow (<<out-of-scope>>). The boundary Java can catch it, but handles it as distinct from a business failure. A business failure arrives as an output case (<<unmarked-sum>>) and maps to 400; an abort is a model bug and maps to 500.
+Souther code cannot catch this. There is no catching syntax, so it cannot control business flow (<<out-of-scope>>). The boundary Java can catch it, but handles it as distinct from a business failure. A business failure arrives as an output case (<<unmarked-sum>>) and maps to 400; an abort is a model bug and maps to 500. A value a host handed over that was refused is the host's to correct and not the model's.
 
 A decode violation is not this; it returns as a Raoh `+Result+` failure (<<decoder-error>>).
 

@@ -10,9 +10,10 @@ import java.util.Optional;
  * How {@code souther-runtime} represents each {@link AbortKind}: the exception class a run that
  * ended for it throws, and which kind a thrown one is.
  *
- * <p>The JVM's own answer to the question {@link AbortKind} states backend-neutrally: an
- * exhaustive, default-free switch each way, so a new {@link AbortKind}, or a new reason the runtime
- * gives, stops this build rather than reading as an abort this backend has nothing to say about.
+ * <p>The JVM's own answer to the question {@link AbortKind} states backend-neutrally. Which class
+ * represents a kind, and which kind a reason the runtime gives is, are switches with no default: a
+ * new {@link AbortKind} or a new reason stops this build rather than reading as an abort this
+ * backend has nothing to say about.
  * Several kinds are one class, {@link ConstraintViolation}, which carries the reason it was thrown
  * for; the class alone does not say which kind a run ended for, and {@link #kindOf} does.
  *
@@ -43,8 +44,8 @@ public final class JvmAbortMapping {
 
     /**
      * The kind the run that threw {@code thrown} ended for, as the runtime said when it threw it.
-     * None where no run of the language ended: another failure, or a value a host handed over that
-     * was refused before any computation had it.
+     * None where what ended it is no abort of the language's: another failure, or a value a host
+     * handed over that was refused, which may have ended a run and is the host's to correct.
      *
      * @throws IllegalArgumentException where {@code thrown} is an abort of another loader's
      *         runtime, whose reason cannot be read here and is not to be taken for no abort

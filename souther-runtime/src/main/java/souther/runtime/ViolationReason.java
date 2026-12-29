@@ -30,8 +30,9 @@ public enum ViolationReason {
 
     /**
      * A value a host handed over is no value of the type it was handed over as (spec
-     * §a-value-java-hands-over-is-let-in-as-its-type). The one reason here that is the caller's and
-     * not the program's: no Souther computation ended, since the value never entered one.
+     * §a-value-java-hands-over-is-let-in-as-its-type): an argument it called with, or what a
+     * behavior it supplies answered in the middle of a run. The one reason here that is the host's
+     * to correct and not the model's.
      */
     NOT_ADMITTED;
 
