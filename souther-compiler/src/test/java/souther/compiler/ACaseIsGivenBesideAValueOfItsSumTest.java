@@ -575,28 +575,27 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void whatAFunctionAnswersOnTheWayDecidesNothingInEitherOrder() {
         // `g1` is given a `B`, an `S`, and the `S | C` that `g0` answers once it takes an `S`.
-        eachIsTaken(inEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(g1(B)))", "g0(g1(s))"));
-        eachIsTaken(inEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(B))", "g0(g1(s))"));
+        takenInEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(g1(B)))", "g0(g1(s))");
+        takenInEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(B))", "g0(g1(s))");
         // And here nothing it is given takes a `C` and an `S`, so there is no such type.
-        eachRefusedWith("E1807",
-                inEveryOrder(ANSWERS_ITSELF, "g1(if b then B else C)", "g1(s)"));
+        refusedInEveryOrder("E1807", ANSWERS_ITSELF, "g1(if b then B else C)", "g1(s)");
     }
 
     /** What a function answers and is applied to is among what it is given: `g1` given an `S` and a
      *  `C` answers an `S | C`, and has that type where it is given that, and none where it is not. */
     @Test
     void whatAFunctionAnswersIsWhatItIsGivenWhereItIsAppliedToThat() {
-        eachIsTaken(inEveryOrder(ANSWERS_ITSELF, "g1(C)", "g1(g1(s))"));
-        eachRefusedWith("E1807", inEveryOrder(ANSWERS_ITSELF, "g1(C)", "g1(s)"));
+        takenInEveryOrder(ANSWERS_ITSELF, "g1(C)", "g1(g1(s))");
+        refusedInEveryOrder("E1807", ANSWERS_ITSELF, "g1(C)", "g1(s)");
         // One whose branches put a `C` beside the `S` it is given answers a type taking both.
-        eachIsTaken(inEveryOrder(ANSWERS_MORE, "g0(g0(s))", "g0(C)"));
+        takenInEveryOrder(ANSWERS_MORE, "g0(g0(s))", "g0(C)");
     }
 
     /** Functions given what one another answer take together what all of it comes to. */
     @Test
     void functionsGivenWhatOneAnotherAnswerAreOfOneTypeInEveryOrder() {
-        eachIsTaken(inEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF,
-                "g1(s)", "g1(g0(A))", "g0(g1(A))", "g0(C)"));
+        takenInEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF,
+                "g1(s)", "g1(g0(A))", "g0(g1(A))", "g0(C)");
     }
 
     /** What is refused is the function given what does not go together, and not another for being
@@ -605,9 +604,9 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void theFunctionGivenWhatDoesNotGoTogetherIsTheOneRefused() {
         assertEquals(Set.of(new HelperMessage.TheFunctionIsAppliedAtTwoTypes("g0", "A", "C"),
                         new HelperMessage.TheFunctionIsAppliedAtTwoTypes("g0", "C", "A")),
-                inEveryOrder("    let g0 = x -> x\n" + ANSWERS_ITSELF,
-                        "g1(g0(A))", "g1(s)", "g0(C)").stream()
-                        .map(each -> refused(each).diagnostic().said())
+                refused(inEveryOrder("    let g0 = x -> x\n" + ANSWERS_ITSELF,
+                        "g1(g0(A))", "g1(s)", "g0(C)")).diagnostics().stream()
+                        .map(Diagnostic::said)
                         .collect(Collectors.toSet()));
     }
 
@@ -621,21 +620,20 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     let g2 = x -> x
                     let f = g1(g0)
                 """;
-        eachIsTaken(inEveryOrder(functions, "f(A)", "g0(g2(A))", "g2(s)"));
+        takenInEveryOrder(functions, "f(A)", "g0(g2(A))", "g2(s)");
     }
 
     /** What it answers once it takes one of those it is given may be what takes them all: `g0` given
      *  an `S` answers an `S | C` for a `B`, and so is given that. */
     @Test
     void whatAFunctionAnswersTakingOneOfThoseItIsGivenMayTakeThemAll() {
-        eachIsTaken(inEveryOrder(ANSWERS_MORE, "g0(s)", "g0(g0(B))"));
+        takenInEveryOrder(ANSWERS_MORE, "g0(s)", "g0(g0(B))");
         // The same where another function is given what it answers.
-        eachIsTaken(inEveryOrder(
+        takenInEveryOrder(
                 ANSWERS_MORE + "    let h = y -> pickU(g0(y))\n", "if h(s) > 1 then A else B",
-                "if h(g0(B)) > 1 then A else B"));
+                "if h(g0(B)) > 1 then A else B");
         // Taking a `B | C` it answers as much for a `B`, and nothing it is given takes an `S` too.
-        eachRefusedWith("E1807",
-                inEveryOrder(ANSWERS_MORE, "g0(s)", "g0(if b then B else C)"));
+        refusedInEveryOrder("E1807", ANSWERS_MORE, "g0(s)", "g0(if b then B else C)");
     }
 
     /** Of the types a function is read taking, the one the body reads at is its type, and not one
@@ -648,8 +646,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     let f = x -> x
                     let h = (k, y) -> if b then k(y) else y
                 """;
-        eachIsTaken(inEveryOrder(functions, "f(asU(A))",
-                "if pickU(g(A)) > 1 then A else h(x -> h(f, A), h(g, asU(A)))"));
+        takenInEveryOrder(functions, "f(asU(A))",
+                "if pickU(g(A)) > 1 then A else h(x -> h(f, A), h(g, asU(A)))");
     }
 
     /** Handing a function over is no use that gives it what takes all it is given: `g1` given an `S`
@@ -663,10 +661,10 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 "    let z = q -> h(q)\n", "z(g1)",
                 "    let z = y -> g1\n", "h(z(1))",
                 "    let z = x -> g1(x)\n", "h(if b then g1 else z)");
-        handed.forEach((more, use) -> eachRefusedWith("E1807",
-                inEveryOrder(ignores + more, "g1(s)", "g1(C)", use)));
-        eachRefusedWith("E1807", inEveryOrder(ignores, "g1(s)", "g1(C)", "h(g1)", "h(x -> g1(x))"));
-        eachIsTaken(inEveryOrder(ignores, "g1(s)", "g1(C)", "h(g1)", "g1(g1(s))"));
+        handed.forEach((more, use) ->
+                refusedInEveryOrder("E1807", ignores + more, "g1(s)", "g1(C)", use));
+        refusedInEveryOrder("E1807", ignores, "g1(s)", "g1(C)", "h(g1)", "h(x -> g1(x))");
+        takenInEveryOrder(ignores, "g1(s)", "g1(C)", "h(g1)", "g1(g1(s))");
     }
 
     /** Functions handed to one parameter that nothing writes the type of are of one type there: what
@@ -675,12 +673,12 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void functionsHandedToOneParameterTakeWhatOneOfThemIsGiven() {
         String two = ANSWERS_ITSELF + "    let g2 = x -> x\n    let h = k -> A\n";
-        eachIsTaken(inEveryOrder(two, "g1(s)", "g2(A)", "h(g1)", "h(g2)"));
-        eachIsTaken(inEveryOrder(two, "g1(asU(s))", "g2(C)", "h(g1)", "h(g2)"));
-        eachRefusedWith("E1807", inEveryOrder(two, "g1(s)", "g2(C)", "h(g1)", "h(g2)"));
+        takenInEveryOrder(two, "g1(s)", "g2(A)", "h(g1)", "h(g2)");
+        takenInEveryOrder(two, "g1(asU(s))", "g2(C)", "h(g1)", "h(g2)");
+        refusedInEveryOrder("E1807", two, "g1(s)", "g2(C)", "h(g1)", "h(g2)");
         String one = ANSWERS_ITSELF + "    let h = k -> A\n";
-        eachIsTaken(inEveryOrder(one, "g1(A)", "h(g1)", "h(asS)"));
-        eachRefusedWith("E1807", inEveryOrder(one, "g1(C)", "h(g1)", "h(asS)"));
+        takenInEveryOrder(one, "g1(A)", "h(g1)", "h(asS)");
+        refusedInEveryOrder("E1807", one, "g1(C)", "h(g1)", "h(asS)");
     }
 
     /** What a parameter taking functions takes is what those are of in the end, and nothing of what
@@ -690,11 +688,11 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void aParameterTakesTheFunctionsHandedToItAsWhatTheyComeToBe() {
         String functions = ANSWERS_ITSELF + "    let g2 = x -> x\n";
         for (String h : List.of("k -> k(s)", "k -> { let q = k\n q(s) }")) {
-            eachIsTaken(inEveryOrder(functions + "    let h = " + h + "\n",
-                    "h(g2)", "g2(g1(A))", "g1(s)"));
+            takenInEveryOrder(functions + "    let h = " + h + "\n",
+                    "h(g2)", "g2(g1(A))", "g1(s)");
         }
-        eachIsTaken(inEveryOrder(functions + "    let h = (k, y) -> k(y)\n",
-                "h(g2, s)", "g2(g1(A))", "g1(s)"));
+        takenInEveryOrder(functions + "    let h = (k, y) -> k(y)\n",
+                "h(g2, s)", "g2(g1(A))", "g1(s)");
     }
 
     /** What a function is handed may leave a parameter with no type, and that leave out what it was
@@ -718,16 +716,22 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  function given that part is given nothing that takes the rest. */
     @Test
     void aFunctionGivenWhatIsRefusedIsNotSaidToBeUsedAtTwoTypes() {
-        eachRefusedWith("E1317",
-                inEveryOrder(ANSWERS_MORE, "g0(A)", "g0(g0(asS(C)))"));
+        refusedInEveryOrder("E1317", ANSWERS_MORE, "g0(A)", "g0(g0(asS(C)))");
     }
 
     private static final String ANSWERS_MORE = "    let g0 = x -> if b then x else C\n";
     private static final String ANSWERS_ITSELF = "    let g1 = x -> x\n";
 
-    private static void eachIsTaken(List<String> definitions) {
-        definitions.forEach(each ->
-                assertDoesNotThrow(() -> Compiler.compile(MODEL + each), each));
+    private static void takenInEveryOrder(String functions, String... uses) {
+        String every = inEveryOrder(functions, uses);
+        assertDoesNotThrow(() -> Compiler.compile(MODEL + every), every);
+    }
+
+    /** Each order is refused with {@code code}, and that once. */
+    private static void refusedInEveryOrder(String code, String functions, String... uses) {
+        String every = inEveryOrder(functions, uses);
+        assertEquals(Collections.nCopies((int) orders(List.of(uses)).count(), code),
+                refused(every).diagnostics().stream().map(Diagnostic::code).toList(), every);
     }
 
     private static Stream<List<String>> orders(List<String> uses) {
@@ -736,22 +740,26 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                         .map(before -> Stream.concat(before.stream(), Stream.of(last)).toList()));
     }
 
-    /** A definition binding {@code functions} and using them as each of {@code uses} says, in every
-     *  order. */
-    private static List<String> inEveryOrder(String functions, String... uses) {
-        return orders(List.of(uses)).map(order -> """
+    /** For every order of {@code uses}, a behavior binding {@code functions} and using them as those
+     *  say. They stand in one module, each being refused by itself. */
+    private static String inEveryOrder(String functions, String... uses) {
+        StringBuilder every = new StringBuilder("""
                 data C
                 data U = A | B | C
 
                 let pickU (u: U): Int = match u with | A -> 1 | B -> 2 | C -> 3
                 let asS (z: S): S = z
                 let asU (z: U): U = z
+                """);
+        orders(List.of(uses)).forEach(order -> every.append("""
 
-                let t (s: S, b: Bool): Int = {
-                %s    List.sum([ %s ])
+                behavior t%1$d : (s: S, b: Bool) -> Int
+                let t%1$d (s, b) = {
+                %2$s    List.sum([ %3$s ])
                 }
-                """.formatted(functions, order.stream().map("pickU(%s)"::formatted)
-                        .collect(Collectors.joining(", ")))).toList();
+                """.formatted(every.length(), functions, order.stream()
+                        .map("pickU(%s)"::formatted).collect(Collectors.joining(", ")))));
+        return every.toString();
     }
 
     /** What one enumeration's order says of a value is nothing another's rests on: neither that no

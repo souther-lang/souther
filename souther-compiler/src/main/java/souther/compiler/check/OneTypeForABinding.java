@@ -61,6 +61,8 @@ final class OneTypeForABinding {
     private final Set<Map.Entry<Parameter, Type>> cameToOne = new HashSet<>();
     /** What the body came to be read at so far, where some function takes functions. */
     private final Set<ReadAt> readAt = new HashSet<>();
+    /** What was {@linkplain #comeTo asked} of types together, which is the same each time. */
+    private final Map<List<Type>, Optional<Type>> comeTo = new HashMap<>();
     /** What the uses in this reading gave each parameter met, in the order they were met. */
     private final Map<Parameter, Set<Type>> gave = new LinkedHashMap<>();
     /** The parameters that took the cases of a sum under its name until a use gave them under
@@ -704,8 +706,9 @@ final class OneTypeForABinding {
 
     /** The one type values of all of {@code given} come to, or null where there is none. */
     private Type comeTo(Collection<Type> given) {
-        Type come = OneTypeForAVariable.come(given, false, kinds, sums);
-        return come == null ? null : byWhatTakesItAll(come);
+        return comeTo.computeIfAbsent(List.copyOf(given), types ->
+                Optional.ofNullable(OneTypeForAVariable.come(types, false, kinds, sums))
+                        .map(this::byWhatTakesItAll)).orElse(null);
     }
 
     /** {@code type} with each union in it of one sum and what that sum takes, as branches answering
