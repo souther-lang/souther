@@ -568,6 +568,89 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         assertEquals("E1807", refused(made.formatted("1")).diagnostic().code());
     }
 
+    /** What a function answers while less is known of what it takes goes with less than what it
+     *  answers in the end. A function given that is of the type taking all it is given in the end,
+     *  whichever of its uses is written first. */
+    @Test
+    void whatAFunctionAnswersOnTheWayDecidesNothingInEitherOrder() {
+        // `g1` is given a `B`, an `S`, and the `S | C` that `g0` answers once it takes an `S`.
+        eachIsTaken(inEitherOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(g1(B)))", "g0(g1(s))"));
+        eachIsTaken(inEitherOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(B))", "g0(g1(s))"));
+        // And here nothing it is given takes a `C` and an `S`, so there is no such type.
+        eachRefusedWith("E1807",
+                inEitherOrder(ANSWERS_ITSELF, "g1(if b then B else C)", "g1(s)"));
+    }
+
+    /** That a function answers what it takes makes nothing a type it is given: `g1` is given an `S`
+     *  and a `C`, and that is all, however often it is applied to what it answers. */
+    @Test
+    void whatAFunctionAnswersOfItselfNamesNoTypeForIt() {
+        eachRefusedWith("E1807", inEitherOrder(ANSWERS_ITSELF, "g1(g1(C))", "g1(g1(s))"));
+        // One whose branches put a `C` beside the `S` it is given answers a type taking both.
+        eachIsTaken(inEitherOrder(ANSWERS_MORE, "g0(g0(s))", "g0(C)"));
+    }
+
+    /** What it answers once it takes one of those it is given may be what takes them all: `g0` given
+     *  an `S` answers an `S | C` for a `B`, and so is given that. */
+    @Test
+    void whatAFunctionAnswersTakingOneOfThoseItIsGivenMayTakeThemAll() {
+        eachIsTaken(inEitherOrder(ANSWERS_MORE, "g0(s)", "g0(g0(B))"));
+        // The same where another function is given what it answers.
+        eachIsTaken(inEitherOrder(
+                ANSWERS_MORE + "    let h = y -> pickU(g0(y))\n", "if h(s) > 1 then A else B",
+                "if h(g0(B)) > 1 then A else B"));
+        // Taking a `B | C` it answers as much for a `B`, and nothing it is given takes an `S` too.
+        eachRefusedWith("E1807",
+                inEitherOrder(ANSWERS_MORE, "g0(s)", "g0(if b then B else C)"));
+    }
+
+    /** Of the types a function is read taking, the one the body reads at is its type, and not one
+     *  that something else in the body is refused for: `h` is given the `U -> U` that `f` is and the
+     *  `A -> A` that `g` is while it is applied to an `A` alone. */
+    @Test
+    void whatAFunctionTakesIsWhatTheBodyReadsAt() {
+        String functions = """
+                    let g = x -> x
+                    let f = x -> x
+                    let h = (k, y) -> if b then k(y) else y
+                """;
+        eachIsTaken(inEitherOrder(functions, "f(asU(A))",
+                "if pickU(g(A)) > 1 then A else h(x -> h(f, A), h(g, asU(A)))"));
+    }
+
+    /** What is wrong with a body is a part that is wrong whatever its functions take, and not that a
+     *  function given that part is given nothing that takes the rest. */
+    @Test
+    void aFunctionGivenWhatIsRefusedIsNotSaidToBeUsedAtTwoTypes() {
+        eachRefusedWith("E1317",
+                inEitherOrder(ANSWERS_MORE, "g0(A)", "g0(g0(asS(C)))"));
+    }
+
+    private static final String ANSWERS_MORE = "    let g0 = x -> if b then x else C\n";
+    private static final String ANSWERS_ITSELF = "    let g1 = x -> x\n";
+
+    private static void eachIsTaken(List<String> definitions) {
+        definitions.forEach(each ->
+                assertDoesNotThrow(() -> Compiler.compile(MODEL + each), each));
+    }
+
+    /** A definition binding {@code functions} and using them as {@code one} and {@code other} say,
+     *  in each order. */
+    private static List<String> inEitherOrder(String functions, String one, String other) {
+        return Stream.of(List.of(one, other), List.of(other, one)).map(uses -> """
+                data C
+                data U = A | B | C
+
+                let pickU (u: U): Int = match u with | A -> 1 | B -> 2 | C -> 3
+                let asS (z: S): S = z
+                let asU (z: U): U = z
+
+                let t (s: S, b: Bool): Int = {
+                %s    List.sum([ pickU(%s), pickU(%s) ])
+                }
+                """.formatted(functions, uses.get(0), uses.get(1))).toList();
+    }
+
     /** What one enumeration's order says of a value is nothing another's rests on: neither that no
      *  value is left, nor that a rule holds. */
     @Test
@@ -942,6 +1025,29 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
 
         assertEquals(List.of("E1807", "E1317"),
                 refused.diagnostics().stream().map(Diagnostic::code).toList());
+    }
+
+    /** A definition with a function of no one type is not read again where it is named, whichever
+     *  of what is wrong in it is said. */
+    @Test
+    void whatIsWrongBesideAFunctionOfNoOneTypeIsNotSaidAgainWhereTheDefinitionIsNamed() {
+        String made = """
+                let asS (z: S): S = z
+                let made (n: Int) = {
+                  let g = x -> A
+                  let one = g(C)
+                  let two = g(B)
+                  %s
+                  y -> y
+                }
+                let use (s: S): S = made(1)(s)
+                """;
+
+        for (String beside : List.of("let three = g(asS(C))", "let three = asS(C)")) {
+            CompileException refused = assertThrows(CompileException.class,
+                    () -> Compiler.compile(MODEL + "data C\n" + made.formatted(beside)), beside);
+            assertEquals(1, refused.diagnostics().size(), () -> beside + refused.diagnostics());
+        }
     }
 
     /** What is wrong at one line is one problem, in however many modules the line is read. */
