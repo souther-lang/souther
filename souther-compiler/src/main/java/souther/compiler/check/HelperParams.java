@@ -90,15 +90,15 @@ final class HelperParams {
         // calls expanded, and a call the expansion left standing has to be typeable there whether or
         // not this module has taken the callee on. One that does not declare its types gives up the
         // helpers that call it and no other.
-        Map<String, StandingSignature> recursiveHelperFns =
-                HelperTyping.recursiveCallSigsInReach(inliner);
+        Scope outermost = Scope.OF_WHAT_IS_EXPANDED
+                .reaching(HelperTyping.recursiveCallSigsInReach(inliner));
         Map<String, Hir.FnDef> settled = new LinkedHashMap<>();
         for (HelperEntry entry : inliner.held().values()) {
             Hir.FnDef h = entry.definition();
             if (recursive.contains(h.name())) {
                 continue;   // a recursive helper is not inlined and declares its parameters (spec §fn-declaration)
             }
-            Hir.FnDef s = settle(h, inliner, symbols, declarations, reqSigs, recursiveHelperFns);
+            Hir.FnDef s = settle(h, inliner, symbols, declarations, reqSigs, outermost);
             if (s != null) {
                 settled.put(h.name(), s);
             }
@@ -157,7 +157,7 @@ final class HelperParams {
                              Type answers) {
         try {
             return new BodyTyping(ctx.symbols(), ctx.declarations(), ctx.reachedLocations(),
-                    ctx.reqs(), Map.of())
+                    ctx.reqs())
                     .typeOf(param, body, env, answers);
         } catch (CompileException | Unanswerable _) {
             // The two ways a body has no type to give: it does not type, and it depends on a name
@@ -167,13 +167,14 @@ final class HelperParams {
         }
     }
 
-    /** {@code h} with its determinable parameters typed, or null when none of them is. */
+    /** {@code h} with its determinable parameters typed, read in {@code outermost}, or null when none
+     *  of them is. */
     private static Hir.FnDef settle(Hir.FnDef h, HelperInliner inliner, Symbols symbols,
                                     DeclarationAccess declarations,
                                     Map<ValueName.Behavior, ReqSig> reqSigs,
-                                    Map<String, StandingSignature> recursiveHelperFns) {
+                                    Scope outermost) {
         List<Integer> open = new ArrayList<>();
-        Scope env = Scope.OF_WHAT_IS_EXPANDED;
+        Scope env = outermost;
         Hir.Expr body;
         try {
             for (int i = 0; i < h.params().size(); i++) {
@@ -195,7 +196,7 @@ final class HelperParams {
         try {
             // Settling reports nothing, so what typing the body would say is not pointed anywhere.
             found = determine(h, open, env, body, symbols, declarations,
-                    ReachedValueLocations.NOT_HELD, reqSigs, recursiveHelperFns, new HashMap<>());
+                    ReachedValueLocations.NOT_HELD, reqSigs, new HashMap<>());
         } catch (Unanswerable _) {
             // A body resting on a name that denotes nothing gives no type, which is an answer this
             // reading is allowed to have: settling reports nothing, and the name was reported where
@@ -270,10 +271,8 @@ final class HelperParams {
                                         DeclarationAccess declarations,
                                         ReachedValueLocations reachedLocations,
                                         Map<ValueName.Behavior, ReqSig> reqSigs,
-                                        Map<String, StandingSignature> recursiveHelperFns,
                                         Map<Integer, OpenUse> openUses) {
-        BodyTyping typing = new BodyTyping(symbols, declarations, reachedLocations, reqSigs,
-                recursiveHelperFns);
+        BodyTyping typing = new BodyTyping(symbols, declarations, reachedLocations, reqSigs);
         Type answers = declaredReturn(h);
         Map<Integer, Type> found = new LinkedHashMap<>();
         List<Integer> value = new ArrayList<>();
@@ -415,7 +414,6 @@ final class HelperParams {
         private final DeclarationKinds kinds;
         private final CheckContext ctx;
         private final Map<ValueName.Behavior, ReqSig> reqSigs;
-        private final Map<String, StandingSignature> recursiveHelperFns;
         /** What each call in this body has decided for the variables its callee left open. One
          * decision per call, read by every parameter that reaches it — and by the walk one step
          * inside a closure, which reads calls of the same body. */
@@ -433,10 +431,8 @@ final class HelperParams {
 
         BodyTyping(Symbols symbols, DeclarationAccess declarations,
                    ReachedValueLocations reachedLocations,
-                   Map<ValueName.Behavior, ReqSig> reqSigs,
-                   Map<String, StandingSignature> recursiveHelperFns) {
-            this(symbols, declarations, reachedLocations, reqSigs, recursiveHelperFns,
-                    new Freshening());
+                   Map<ValueName.Behavior, ReqSig> reqSigs) {
+            this(symbols, declarations, reachedLocations, reqSigs, new Freshening());
         }
 
         /** The walk one step inside a closure reads the calls of the same body, so what those calls
@@ -446,7 +442,6 @@ final class HelperParams {
         BodyTyping(Symbols symbols, DeclarationAccess declarations,
                    ReachedValueLocations reachedLocations,
                    Map<ValueName.Behavior, ReqSig> reqSigs,
-                   Map<String, StandingSignature> recursiveHelperFns,
                    Freshening freshening) {
             this.freshening = freshening;
             this.symbols = symbols;
@@ -455,7 +450,6 @@ final class HelperParams {
             this.kinds = declarations.kinds();
             this.ctx = new CheckContext(symbols, declarations, reachedLocations, null, reqSigs);
             this.reqSigs = reqSigs;
-            this.recursiveHelperFns = recursiveHelperFns;
         }
 
         /**
@@ -479,9 +473,9 @@ final class HelperParams {
             this.openUse = null;
             // A recursive helper's call is left standing rather than expanded, so the neighbouring
             // expression a parameter takes its type from can be one — `x + count(t)` reads `count(t)`
-            // to type `x`. Its signature goes in here, once, and every inner scope is derived from
-            // this one (spec §fn-declaration). What is bound wins over it, as it does everywhere else.
-            visit(body, env.reaching(recursiveHelperFns), target.id(), answers);
+            // to type `x`. Its signature is in `env`, and every inner scope is derived from that one
+            // (spec §fn-declaration). What is bound wins over it, as it does everywhere else.
+            visit(body, env, target.id(), answers);
             // What the readings settle is asked for once, here: a reading that says what a variable
             // is may arrive after the readings that used it, so nothing before this is the answer.
             return pinned != null ? pinned : readings.answer();
@@ -990,7 +984,7 @@ final class HelperParams {
             Scope inner = walking(env, lambda, known);
             for (int i = 0; i < lambda.params().size(); i++) {
                 Type t = new BodyTyping(symbols, declarations, ctx.reachedLocations(), reqSigs,
-                                recursiveHelperFns, freshening)
+                                freshening)
                         .typeOf(lambda.params().get(i), lambda.body(), inner, known.result());
                 if (t != null) {
                     // only a position the closure's body settled

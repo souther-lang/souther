@@ -63,6 +63,9 @@ public final class FunctionTypes {
     private final HelperInliner standing;
     private final Preserved.Settling values = new Preserved.Settling();
     private final Map<String, StandingSignature> signatures = new HashMap<>();
+    /** {@link #signatures} as a scope holds it, or null where one was signed since. Every body read
+     *  between two that are signed is read against this one copy. */
+    private Map<String, StandingSignature> standingCalls;
     private final Set<ReachName.Declaration> asked = new HashSet<>();
     /** The values whose own body is of no type, and the helpers whose is of none wherever they are
      *  called. */
@@ -135,6 +138,9 @@ public final class FunctionTypes {
         this.standing = HelperInliner.over(table, graph, ValueAtAReference.SHARED_PER_REGION)
                 .namingBehaviors(InjectionSigs.arities(calleeSigs))
                 .leavingStanding(reaches -> signatures.containsKey(reaches.rendered()));
+        // A call of any of them stands wherever it is copied to, so what one is called under is here
+        // whichever body is read and whatever it names itself.
+        this.signatures.putAll(HelperTyping.recursiveCallSigsInReach(this.standing));
     }
 
     private static FunctionTypes of(Hir.Module module, Symbols symbols,
@@ -462,8 +468,7 @@ public final class FunctionTypes {
             if (read == null) {
                 return null;
             }
-            Elaborator.elaborateOver(functions, read, env.reaching(signatures), context(injected),
-                    answers);
+            Elaborator.elaborateOver(functions, read, reaching(env), context(injected), answers);
             if (answers == null && functions.ofNoKnownType(false) instanceof Hir.LetIn unsaid) {
                 throw Elaborator.ofNoKnownType(unsaid);
             }
@@ -475,7 +480,7 @@ public final class FunctionTypes {
                 return null;
             }
             CompileException settled = e;
-            Scope around = env.reaching(signatures);
+            Scope around = reaching(env);
             LeftToReaders.Definition definition = new LeftToReaders.Definition(read, open,
                     name -> declared(name, around));
             if (toItsReaders) {
@@ -657,7 +662,7 @@ public final class FunctionTypes {
             }
             Elaborator.elaborateOver(functions, FunctionsAnswered.boundIn(Lower.desugarExpr(
                             reading().inline(clause, owner, root))),
-                    scope.reaching(signatures), context(Map.of()), null);
+                    reaching(scope), context(Map.of()), null);
         } catch (Unanswerable _) {
             return null;
         }
@@ -793,11 +798,12 @@ public final class FunctionTypes {
         if (fn == null || fn.body() == null || !asked.add(declared)) {
             return;
         }
-        if (graph.recurses(declared) && (fn.declaredReturn() == null
-                || fn.params().stream().anyMatch(p -> p.type() == null))) {
+        if (graph.recurses(declared)) {
             // A call of it stands on what it declares or on nothing, there being no copy of its
             // body to read instead, and it is refused for what it does not declare.
-            ofNoType.add(declared);
+            if (signatures.get(declared.rendered()) instanceof StandingSignature.Unreadable) {
+                ofNoType.add(declared);
+            }
             return;
         }
         Scope env = Scope.OF_WHAT_IS_EXPANDED;
@@ -818,14 +824,26 @@ public final class FunctionTypes {
             return;
         }
         if (!fn.params().isEmpty()) {
-            signatures.put(declared.rendered(),
-                    new StandingSignature.Declared(names, new Type.FnOf(takes, answers)));
+            signed(declared, new StandingSignature.Declared(names, new Type.FnOf(takes, answers)));
         } else if (answers instanceof Type.FnOf function) {
-            signatures.put(declared.rendered(), new StandingSignature.Declared(
+            signed(declared, new StandingSignature.Declared(
                     function.params().stream().map(_ -> fn.name()).toList(), function));
         } else {
             values.settled(CompleteSignature.ofSettledValue(declared.denotes(), answers));
         }
+    }
+
+    private void signed(ReachName.Declaration declared, StandingSignature signature) {
+        signatures.put(declared.rendered(), signature);
+        standingCalls = null;
+    }
+
+    /** {@code env} with what each call left standing is typed against. */
+    private Scope reaching(Scope env) {
+        if (standingCalls == null) {
+            standingCalls = Map.copyOf(signatures);
+        }
+        return env.reaching(standingCalls);
     }
 
     /** What the body of {@code fn} answers in {@code env}, or null where that is not its own to say
@@ -844,7 +862,7 @@ public final class FunctionTypes {
             }
             read = standing(fn, Map.of());
             if (read != null) {
-                answers = Elaborator.elaborateOver(functions, read, env.reaching(signatures),
+                answers = Elaborator.elaborateOver(functions, read, reaching(env),
                         context(Map.of()), null).type();
             }
         } catch (CompileException | Unanswerable _) {

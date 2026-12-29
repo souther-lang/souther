@@ -202,22 +202,34 @@ class CompilePublishedHelperTest {
     }
 
     /** A recursion that does not say what it answers is reported once, where it is declared, and what
-     * calls it says nothing further: a helper whose parameter would be read off the call, one that
-     * writes its types, and a behavior, in the module that declares it and in one that imports it. */
+     * calls it says nothing further: a helper whose parameter would be read off the call, one
+     * reaching it through that helper beside a function it binds, one that writes its types, and a
+     * behavior, in the module that declares it and in one that imports it. What is wrong for a
+     * reason of its own is reported beside it in either. */
     @Test
-    void aRecursionThatDeclaresNoReturnTypeIsReportedAloneWhereverItIsCalled() {
-        ACompiledModel.refusedWith(List.of("E1813"), Compilation.ofSources(List.of("""
+    void aRecursionThatDeclaresNoReturnTypeCostsWhatCallsItAndNothingElse() {
+        ACompiledModel.refusedWith(List.of("E1813", "E1812", "E1812"), Compilation.ofSources(List.of("""
                 module loops exposing ( loop )
 
                 partial let loop (n: Int) = loop(n)
                 partial let near (n: Int, more) = loop(n) + more
+                partial let past (n: Int) = {
+                    let same = v -> v
+                    (near(n, 1), same(n))
+                }
+                let wrong (n: Int): Bool = n + 1
                 """, """
                 module order
 
                 import loops ( loop )
 
                 partial let read (n: Int, more) = loop(n) + more
+                partial let past (n: Int) = {
+                    let same = v -> v
+                    (read(n, 1), same(n))
+                }
                 partial let written (n: Int): Int = loop(n) + 1
+                let wrong (n: Int): Bool = n + 1
 
                 behavior bill : (n: Int) -> Int
                 partial let bill (n) = loop(n) + 1

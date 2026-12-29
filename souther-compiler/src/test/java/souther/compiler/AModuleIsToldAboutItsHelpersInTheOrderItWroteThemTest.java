@@ -7,18 +7,18 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A module with two helpers to complain about complains about the earlier one first.
  *
- * <p>The helpers are checked one after another and the first one wrong is what the author is told
- * about, so which one that is comes from the order the table holds them in — and the order the table
+ * <p>The helpers are checked one after another and each one wrong is reported as it is met, so the
+ * order of the reports comes from the order the table holds them in — and the order the table
  * holds them in should be the order they were written. An author reads their file from the top; a
- * report about the last of eight helpers, when the first is wrong the same way, sends them to the
- * wrong end of it.
+ * report about the last of eight helpers before one about the first sends them to the wrong end of
+ * it.
  *
  * <p>Nothing about a helper table makes this true. A table built for lookup keeps whatever order its
  * hashing gives it, and the two orders agree often enough that a reordering shows up as a report
@@ -60,36 +60,10 @@ class AModuleIsToldAboutItsHelpersInTheOrderItWroteThemTest {
         return assertThrows(CompileException.class, () -> Compiler.compile(source)).diagnostics();
     }
 
-    /** What each report quotes, so a failure message says which helper was named. */
-    private static List<List<Object>> quoted(List<Diagnostic> found) {
-        return found.stream().map(d -> List.copyOf(d.values().values())).toList();
-    }
-
-    private static boolean names(List<Diagnostic> found, String helper) {
-        return found.stream().anyMatch(d -> helper.equals(d.values().get("helper")));
-    }
-
     @Test
-    void theEarlierOfTwoHelpersWrongTheSameWayIsTheOneReported() {
-        List<Diagnostic> found = refusalsFor(BOTH_ENDS_WRONG);
-
-        assertTrue(names(found, "alpha"),
-                "the first helper written is the one reported: " + quoted(found));
-        assertFalse(names(found, "zulu"),
-                "and the last is not, because the first stopped the check: " + quoted(found));
-    }
-
-    /**
-     * The same module with only the last helper wrong. Without this the test above would pass on a
-     * table that never reached the far end at all.
-     */
-    @Test
-    void theLastOneIsReportedWhenItIsTheOnlyOneWrong() {
-        List<Diagnostic> found =
-                refusalsFor(BOTH_ENDS_WRONG.replace("let alpha (n) = n", ALPHA_ANNOTATED));
-
-        assertTrue(names(found, "zulu"),
-                "the one that is wrong is the one reported: " + quoted(found));
+    void twoHelpersWrongTheSameWayAreReportedInTheOrderTheyWereWritten() {
+        assertEquals(List.of("alpha", "zulu"), refusalsFor(BOTH_ENDS_WRONG).stream()
+                .map(d -> d.values().get("helper")).toList());
     }
 
     @Test

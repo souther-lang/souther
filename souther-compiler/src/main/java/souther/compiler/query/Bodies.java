@@ -3122,14 +3122,13 @@ public final class Bodies {
             if (!against.present() || !scope.present()) {
                 return Answer.absent();
             }
-            try {
-                return Answer.of(TypeChecker.recursiveCallSigs(against.value().table(),
-                        against.value().graph().recursive(), scope.value()));
-            } catch (CompileException e) {
-                // A recursive helper that does not say what it returns costs the signatures of all of
-                // them, and there is no module to check without them.
-                return Answer.absent(e);
-            }
+            // A recursive helper that does not say what it returns costs what calls it, and leaves the
+            // rest of the module to check.
+            List<Report> reports = new ArrayList<>();
+            Map<String, StandingSignature> signatures = TypeChecker.recursiveCallSigs(
+                    against.value().table(), against.value().graph().recursive(),
+                    why -> reports.addAll(Report.of(why)));
+            return Answer.of(signatures, reports);
         }
     }
 

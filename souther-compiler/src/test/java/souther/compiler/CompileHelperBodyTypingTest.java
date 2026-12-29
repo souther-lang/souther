@@ -608,12 +608,9 @@ class CompileHelperBodyTypingTest {
 
     @Test
     void aRecursiveHelperMissingItsTypesIsTheOnlyThingReported() {
-        // Settling reads the recursive helpers' signatures, and one that does not declare its types
-        // costs it all of them — so `describe`, which is determined only by a call to the recursive
-        // helper that IS declared, is left unsettled. That is not observable: the check builds the
-        // same map outside its recovery and abandons the module on the same error. Holding it here
-        // means making that map recoverable cannot quietly add a second, derived report about
-        // `describe` on top of the real one.
+        // `describe` is determined only by a call to the recursive helper that is declared, and the
+        // one beside it that is not costs it nothing: no second, derived report about `describe`
+        // stands on top of the real one.
         String src = """
                 module demo
                 data A = { x: Int }
@@ -624,14 +621,14 @@ class CompileHelperBodyTypingTest {
                         | A as a -> a.x
                         | B as b -> b.y
                 partial let brokenRecursive (x) = brokenRecursive(x)
-                let describe (v) = {
+                partial let describe (v) = {
                     let n = validRecursive(v)
                     match v with
                         | A as a -> a.x + n
                         | B as b -> b.y
                 }
                 behavior f : (a: A) -> X constructs X
-                let f (a) = X(describe(a))
+                partial let f (a) = X(describe(a))
                 """;
         assertEquals(List.of("name.a-recursive-helper-must-declare-its-return-type"),
                 Located.diagnosticsOf(Compiler.diagnoseModules(java.util.Map.of("demo.sou", src)))

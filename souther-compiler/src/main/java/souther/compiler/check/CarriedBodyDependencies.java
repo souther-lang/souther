@@ -59,7 +59,7 @@ public final class CarriedBodyDependencies {
             Scope env = HelperTyping.parameterScope(closed, closed.writtenBody(), symbols,
                     declarations, ReachedValueLocations.NOT_HELD, standingCalls);
             typed = Elaborator.elaborateWhole(
-                    closed.writtenBody(), env.reaching(standingCalls),
+                    closed.writtenBody(), env,
                     new CheckContext(symbols, declarations, ReachedValueLocations.NOT_HELD, null,
                             Map.of()),
                     declared);

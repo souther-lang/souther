@@ -520,7 +520,7 @@ class WhatAnApplicationStatesComesFromTheDeclarationItAppliesTest {
         if (source.equals(APPLIED_TO_WHAT_IT_DOES_NOT_TAKE)) {
             refusedWith = List.of("E1317");
         } else if (source.equals(CONSTRUCTED_FROM_ANOTHER_NUMBER)) {
-            refusedWith = List.of("E1802");
+            refusedWith = List.of("E1802", "E1322");
         }
         Compilation read = ACompiledModel.refusedWith(refusedWith,
                 Compilation.ofSource(source, "Main"));

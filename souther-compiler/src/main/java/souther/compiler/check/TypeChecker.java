@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * The slice-3 type checker. Adds a module symbol table so fields, decoders, and encoders
@@ -190,12 +191,13 @@ public final class TypeChecker {
     }
 
     /** The signatures every recursive helper a representation can reach would be called under —
-     *  what typing a call left standing needs, whether or not this module turned out to reach it. */
+     *  what typing a call left standing needs, whether or not this module turned out to reach it.
+     *  What each one the module declares is refused for goes to {@code refused}. */
     public static Map<String, StandingSignature> recursiveCallSigs(
             HelperTable table,
             java.util.Collection<souther.compiler.types.ReachName.Declaration> references,
-            Symbols symbols) {
-        return HelperTyping.recursiveCallSigs(table, references, symbols);
+            Consumer<CompileException> refused) {
+        return HelperTyping.recursiveCallSigs(table, references, refused);
     }
 
     /** What each recursive helper constructs, transitively. A recursive helper is not inlined, so its
@@ -556,10 +558,10 @@ public final class TypeChecker {
         // settled with the rest — and held to the position it stands at by the type its wrapper
         // declares, which is the same check every other definition of this module gets. There is
         // nothing left here for a reading of its own to ask.
-        collect(errors, abandoned, () -> HelperTyping.checkHelpers(inliner, toCheck, symbols,
+        HelperTyping.checkHelpers(inliner, toCheck, symbols,
                 declarations, reachedLocations, reqSigs, recursiveHelperFns, loweredBodies,
                 LoweringRole.valuesWithAnEntry(elaborated.roles, module.name()), asWritten,
-                elaborated));
+                elaborated, errors, abandoned);
         // Recursion is total by default (spec §fn-declaration): a non-`partial` recursive helper must
         // be structurally recursive, so its examples terminate at compile time.
         collect(errors, abandoned, () -> TotalityChecker.check(inliner));
