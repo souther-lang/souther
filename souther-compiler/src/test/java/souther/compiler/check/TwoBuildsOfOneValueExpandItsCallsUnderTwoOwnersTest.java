@@ -140,6 +140,20 @@ class TwoBuildsOfOneValueExpandItsCallsUnderTwoOwnersTest {
         assertEquals(1, inTheValue.size(), inTheValue::toString);
     }
 
+    /**
+     * Whether a value is emitted as a method is asked by expanding it, and what that expansion
+     * writes is no part of the tree the value is then built in.
+     */
+    @Test
+    void aValueWhoseCallsAreExpandedBothToAskOfItAndToBuildIt() {
+        accepted("""
+                let v = List.map(x -> List.map(y -> 2, [1]), [1, viaCall])
+
+                behavior f : (b: Bool) -> List<List<Int>>
+                let f (b) = v
+                """);
+    }
+
     /** What each expansion of {@code same} in {@code e} is owned by. */
     private static void collect(Hir.Expr e, Set<BindingOwner> out) {
         if (e == null) {

@@ -36,7 +36,8 @@ class AnOperationOfTheLibraryIsCopiedAsItsNameTest {
     void theBodyOfAnOperationClosingExpandedIsNotPartOfTheOffer() {
         Hir.FnDef has = closed(InliningPolicy.FULL);
         Hir.Expansion contains = assertInstanceOf(Hir.Expansion.class, has.writtenBody());
-        Hir.Expansion otherwise = new Hir.Expansion(contains.callee(), contains.applies(),
+        Hir.Expansion otherwise = new Hir.Expansion(contains.callee(),
+                contains.asWritten(), contains.applies(),
                 contains.handover(), contains.application(), contains.at(), contains.bound(),
                 contains.given(), contains.declaredReturn(),
                 new Hir.BoolLit(true, contains.pos(), contains.region()),

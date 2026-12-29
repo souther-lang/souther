@@ -1491,7 +1491,8 @@ public final class Elaborator {
         Type want = declaredResult == null ? expected : decided.told(declaredResult, expected);
         // Everything the copy holds stands in this expansion, which is what a fork inside it needs
         // in order to say which copy it is — the call site is here and nowhere below.
-        Core body = elaborate(ex.body(), inner.deciding(decided), ctx.inside(ex.application(), ex.callee(), ex.at()), want);
+        Core body = elaborate(ex.body(), inner.deciding(decided),
+                ctx.inside(ex.application(), ex.asWritten(), ex.at()), want);
         Type type = body.type();
         for (HeldFunction f : applied.functions()) {
             // One the caller was given itself answers a variable of the caller's, which the body may
