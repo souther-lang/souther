@@ -96,9 +96,10 @@ class WhatCrossesIsAValueNothingCanChangeTest {
         // `Entry` is what a stand-in states one call to a dependency as: the arguments it answers
         // for are a list because a dependency takes as many as it declares, and an output holding
         // one asks what it answers by handing over as many. `Supplies` and `Handover` are what a
-        // row that states values is handed and holds to run it with, whichever arm it is.
+        // row that states values is handed and holds to run it with, whichever arm it is. The two
+        // `Tuple`s are the tuple a text states and the tuple a run came to.
         assertEquals(List.of("Mismatch", "Handover", "Supplies", "Entry", "Built", "Elements",
-                        "Entries", "Constructed", "Sequence", "Mapping"),
+                        "Entries", "Tuple", "Constructed", "Sequence", "Mapping", "Tuple"),
                 asked, "what an output holds that keeps a collection");
     }
 

@@ -1,10 +1,12 @@
 package souther.compiler.observe;
 
 import souther.compiler.cst.CstLexer;
+import souther.compiler.numeric.ExactRatio;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +39,8 @@ public sealed interface ObservedValue {
      * records, so that a reader holding no declaration may compare them with {@code equals}.
      *
      * <p>Equality of the record is what the form of an observation says, and the form is the
-     * language's identity only where nothing outside the observation decides it. A decimal is the
+     * language's identity only where nothing outside the observation decides it. A ratio is in one
+     * form per value, so its form is that identity. A decimal is the
      * amount it stands for at whatever scale it was observed, which {@code BigDecimal.equals}
      * does not say. A sequence is a list or a set by the position it stands at, and an observation
      * does not carry that. A moment is kept as the text it was written as. None of these is
@@ -48,8 +51,11 @@ public sealed interface ObservedValue {
      */
     default boolean isSameWhereEqual() {
         return switch (this) {
-            case Bool _, Integer _, Text _, Unit _ -> true;
+            case Bool _, Integer _, Ratio _, Text _, Unit _ -> true;
             case Constructed constructed -> constructed.fields().values().stream()
+                    .allMatch(ObservedValue::isSameWhereEqual);
+            case Present(ObservedValue held) -> held.isSameWhereEqual();
+            case Tuple(List<ObservedValue> parts) -> parts.stream()
                     .allMatch(ObservedValue::isSameWhereEqual);
             case Decimal _, Temporal _, Sequence _, Mapping _, Absent _, Unknown _,
                  Truncated _ -> false;
@@ -62,6 +68,32 @@ public sealed interface ObservedValue {
     record Integer(long value) implements ObservedValue {}
 
     record Decimal(BigDecimal value) implements ObservedValue {}
+
+    /**
+     * A {@code Rational}: {@code numerator / denominator × 2^twos × 5^fives}. It crosses no
+     * boundary, so no behavior is handed one or answers with one: this is what a computation inside
+     * the model came to.
+     *
+     * <p>Four numbers, so that whatever ran the row says one without a type of this compiler's
+     * arithmetic. Put in one form per value however it was handed over, so two that are equal have
+     * the same four.
+     */
+    record Ratio(BigInteger numerator, BigInteger denominator, long twos, long fives)
+            implements ObservedValue {
+
+        public Ratio {
+            ExactRatio value = new ExactRatio(numerator, denominator, twos, fives);
+            numerator = value.numeratorWithoutUnits();
+            denominator = value.denominatorWithoutUnits();
+            twos = value.twos();
+            fives = value.fives();
+        }
+
+        /** As source writes it, one whole number over another. */
+        public String written() {
+            return new ExactRatio(numerator, denominator, twos, fives).spelledAsAQuotient();
+        }
+    }
 
     record Text(String value) implements ObservedValue {}
 
@@ -118,8 +150,26 @@ public sealed interface ObservedValue {
 
     record Entry(ObservedValue key, ObservedValue value) {}
 
-    /** An optional that holds nothing. A present optional is the value it holds, as a fixture writes it. */
+    /** Several values carried together, in their order. Like a {@link Ratio}, no value a boundary
+     *  carries. */
+    record Tuple(List<ObservedValue> parts) implements ObservedValue {
+        public Tuple {
+            parts = List.copyOf(parts);
+        }
+    }
+
+    /** An optional that holds nothing. */
     record Absent() implements ObservedValue {}
+
+    /**
+     * An optional that holds {@code value}, where the reading keeps the optional.
+     *
+     * <p>Most do not. An optional a boundary carries stands at a {@code ?} field, where a value
+     * written on its own is wrapped, so an observation of what crossed one is the value held there
+     * and this is not in it. What a computation inside the model answers with is another matter:
+     * {@code Some(3)} and {@code 3} are two values there, and of two types.
+     */
+    record Present(ObservedValue value) implements ObservedValue {}
 
     /** A value that could not be read back. Carries why, so a measure can say it could not decide
      * rather than reporting a gap it did not see. */
@@ -285,6 +335,7 @@ public sealed interface ObservedValue {
             case Bool _ -> Type.Prim.BOOL;
             case Integer _ -> Type.Prim.INT;
             case Decimal _ -> Type.Prim.DECIMAL;
+            case Ratio _ -> Type.Prim.RATIONAL;
             case Text _ -> Type.Prim.STRING;
             case Temporal t -> {
                 String iso = t.iso();
@@ -294,8 +345,8 @@ public sealed interface ObservedValue {
                 yield iso.contains("T") ? Type.Prim.DATETIME
                         : iso.contains("-") ? Type.Prim.DATE : Type.Prim.TIME;
             }
-            case Unit _, Constructed _, Absent _, Sequence _, Mapping _, Unknown _, Truncated _ ->
-                    null;
+            case Unit _, Constructed _, Absent _, Present _, Tuple _, Sequence _, Mapping _,
+                 Unknown _, Truncated _ -> null;
         };
     }
 

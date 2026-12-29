@@ -11,10 +11,7 @@ import souther.compiler.check.DefaultBoundOperationFacts;
 import souther.compiler.semantics.PieceOfAnElement;
 import souther.compiler.check.SumCases;
 import souther.compiler.check.Symbols;
-import souther.compiler.cst.CstLexer;
 import souther.compiler.cst.SyntaxKind;
-import souther.compiler.numeric.DateTimes;
-import souther.compiler.numeric.Times;
 import souther.compiler.core.IntNegation;
 import souther.compiler.core.Kernel;
 import souther.compiler.observe.AnswerChange;
@@ -45,6 +42,7 @@ import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 import souther.runtime.Sets;
+import souther.runtime.Tuple;
 
 import net.unit8.raoh.Err;
 import net.unit8.raoh.Issues;
@@ -53,7 +51,6 @@ import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
 import net.unit8.raoh.decode.ObjectDecoders;
 import net.unit8.raoh.decode.map.MapDecoders;
-import net.unit8.raoh.encode.Encoder;
 
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
@@ -83,8 +80,8 @@ import java.util.function.Supplier;
  * row evaluation ({@link ExampleVerifier}) and the reading of a module's written statements each say
  * what a failure means where they are, and they say different things about the same one.
  *
- * <p>Showing a value is here too, though it is not reading one. It needs the generated encoders, the
- * loader and the built value, and both readers above need it — left in either, the other would grow
+ * <p>Showing a value is here too, though it is not reading one. It needs what this reader knows of
+ * the module's declarations, and both readers above need it — left in either, the other would grow
  * a second copy.
  *
  * <p>Public for one thing only: {@link BoundaryValues}, which the adequacy report asks to find out
@@ -113,11 +110,22 @@ public final class FixtureReader {
     private final NeutralForm neutral;
     /** The same answer as the places a comparison reads a value's parts at. */
     private final ValueTypes types;
+    /** What an optional holding a value is, on both sides of a comparison this makes. */
+    private final ObservedValues.Optionals optionals;
 
     FixtureReader(souther.compiler.check.Prepared.ForExamples module, Symbols symbols,
                   SumCases sums, DeclarationKinds kinds,
                   FieldTypes fields, Map<String, Hir.FnDef> values,
                   MemoryClassLoader loader) {
+        this(module, symbols, sums, kinds, fields, values, loader,
+                ObservedValues.Optionals.READ_THROUGH);
+    }
+
+    FixtureReader(souther.compiler.check.Prepared.ForExamples module, Symbols symbols,
+                  SumCases sums, DeclarationKinds kinds,
+                  FieldTypes fields, Map<String, Hir.FnDef> values,
+                  MemoryClassLoader loader, ObservedValues.Optionals optionals) {
+        this.optionals = optionals;
         this.module = module;
         this.symbols = symbols;
         this.sums = sums;
@@ -195,6 +203,18 @@ public final class FixtureReader {
     private static FixtureException noValue(InvocationFailure ended, String what) {
         return new FixtureException(what + " did not produce a value: "
                 + ended.getCause().getMessage());
+    }
+
+    /**
+     * What the helper a row is about answers with, applied to what the row writes by the method
+     * emitted under {@code emittedAs}.
+     *
+     * @throws InvocationFailure where it did not answer. Raised as it is and not as a value that
+     *                           could not be built: what ended is what the row is about, and what
+     *                           that means is the row's to say
+     */
+    Object applied(String emittedAs) {
+        return operands.run(emittedAs);
     }
 
     /** {@link #ran(String, String)}, for a row's own operand. */
@@ -339,22 +359,23 @@ public final class FixtureReader {
     }
 
     /**
-     * Whether some value {@code position} holds is of the case {@code name}, read the way
-     * {@link #holds} reads a value there: a scalar is its own case, a name is any of the leaves it
-     * holds, an optional is what it holds, a collection is no case, and a position that says none of
-     * those may hold anything.
+     * Whether an answer of the type {@code answers} can be of the case {@code name}: a scalar is its
+     * own case, a name is any of the leaves it holds, and what is put together from other values is no
+     * case.
      *
-     * <p>The same reading as the value's, arm for arm, so that a row stating a case and a row stating
-     * a value are held to one account of what stands at a position.
+     * <p>An optional among those. What it holds may be of a case and the optional is not, so a row
+     * about a helper that answers {@code Option<Colour>} writes {@code Some(Red)}. Unlike
+     * {@link #holds}, which is of a position a value is given at, where one written on its own is
+     * wrapped.
      */
-    boolean holdsACaseOf(TypeSymbol name, Type position) {
-        return switch (position) {
-            case Type.OptionOf o -> holdsACaseOf(name, o.element());
+    boolean holdsACaseOf(TypeSymbol name, Type answers) {
+        return switch (answers) {
             case Type.Prim p -> name.equals(TypeSymbol.primitive(p));
             case Type.Ref r when r.name().isPrimitive() -> name.equals(r.name());
             case Type.Ref _, Type.Union _ ->
-                    AtomSpace.subjectAtoms(position, kinds, sums).contains(name);
-            case Type.ListOf _, Type.SetOf _, Type.MapOf _ -> false;
+                    AtomSpace.subjectAtoms(answers, kinds, sums).contains(name);
+            case Type.ListOf _, Type.SetOf _, Type.MapOf _, Type.OptionOf _, Type.TupleOf _,
+                 Type.FnOf _ -> false;
             case null, default -> true;
         };
     }
@@ -505,7 +526,7 @@ public final class FixtureReader {
      * is what keeps {@code Amount("x")} a fixture that cannot be built while leaving
      * {@code Receipt { total = 1 }} a value of its own to disagree with what came out.
      */
-    ExpectedValue assertedExpected(Hir.Expr expected, BoundaryOutput out) {
+    ExpectedValue assertedExpected(Hir.Expr expected) {
         // The value the row wrote, computed by the module's own code: the emitted method runs and
         // what it answers is read as what the row stated, exactly as a helper's answer for the
         // whole expectation is. Which collection a sequence is comes from the value — the position
@@ -568,8 +589,16 @@ public final class FixtureReader {
         if (name.equals("Option$None")) {
             return new Asserted.Value(new ObservedValue.Absent());
         }
-        if (name.equals("Option$Some")) {
-            return assertedLive(ObservedValues.readOrNull(live, "value", ownership));
+        if (ObservedValues.isPresent(live)) {
+            Asserted held = assertedLive(ObservedValues.readOrNull(live, "value", ownership));
+            return optionals == ObservedValues.Optionals.KEPT ? new Asserted.Present(held) : held;
+        }
+        if (live instanceof Tuple tuple) {
+            List<Asserted> parts = new ArrayList<>();
+            for (int i = 0; i < tuple.size(); i++) {
+                parts.add(assertedLive(tuple.get(i)));
+            }
+            return new Asserted.Tuple(parts);
         }
         if (live instanceof Map<?, ?> entries) {
             List<Asserted.Entry> out = new ArrayList<>();
@@ -708,135 +737,6 @@ public final class FixtureReader {
             }
             case null, default -> null;
         };
-    }
-
-    /** What actually came out, in the same notation: the case name plus the value the derived encoder
-     * writes, so the two sides of a mismatch can be read against each other. A value with no encoder
-     * (or one that fails to encode) falls back to its case name alone. */
-    String describeActual(Object result) {
-        // What is written below goes over the value through its encoder, and the boundary library
-        // walks its collections passing no checkpoint, so every node is paid for before it is made.
-        PaidForBeforeItIsWalked.payFor(result, ownership);
-        String name = NeutralForm.simpleName(result);
-        if (name.isEmpty()) {
-            return String.valueOf(result);
-        }
-        if (result instanceof Iterable<?> || result instanceof Map<?, ?>) {
-            return showAny(result);
-        }
-        Object encoded = encodedOrNull(result, typeOf(result));
-        if (encoded != null) {
-            return show(name, encoded);
-        }
-        return NeutralForm.isScalar(result) ? showValue(result) : name;
-    }
-
-    /** A live value in the notation a fixture is written in, at any depth: a collection element by
-     * element, a data as its case name with fields, a scalar as written. Both sides of a collection
-     * mismatch go through this, so they can be read against each other — and neither shows the JDK
-     * class that happened to carry the collection. */
-    private String showAny(Object v) {
-        if (v == null || NeutralForm.isScalar(v)) {
-            return showValue(v);
-        }
-        if (v instanceof Map<?, ?> m) {
-            List<String> entries = new ArrayList<>();
-            for (Map.Entry<?, ?> e : m.entrySet()) {
-                entries.add("(" + showAny(e.getKey()) + ", " + showAny(e.getValue()) + ")");
-            }
-            return entries.isEmpty() ? "[]" : "[ " + String.join(", ", entries) + " ]";
-        }
-        if (v instanceof Iterable<?> it) {
-            List<String> elements = new ArrayList<>();
-            for (Object e : it) {
-                elements.add(showAny(e));
-            }
-            return elements.isEmpty() ? "[]" : "[ " + String.join(", ", elements) + " ]";
-        }
-        String name = NeutralForm.simpleName(v);
-        Object encoded = encodedOrNull(v, typeOf(v));
-        return encoded != null ? show(name, encoded) : name;
-    }
-
-    /** {@code result} through the derived {@code encoder()} of the type it is, or null where the type
-     * is not one a module declares and so has no derived codec to reach. The type names the class
-     * whether or not the reader spells it the way its module does. */
-    private Object encodedOrNull(Object result, TypeSymbol type) {
-        return type == null ? null : encoded(result, new GeneratedClass.Value(type));
-    }
-
-    @SuppressWarnings("unchecked")
-    private Object encoded(Object result, GeneratedClass.Value of) {
-        Encoder<Object, ?> encoder =
-                (Encoder<Object, ?>) codec(of, SoutherJvmAbi.CodecFactory.ENCODER);
-        try {
-            return ownership.read(result, () -> encoder.encode(result));
-        } catch (ValueOwnership.NotRead _) {
-            // The value may be of another build's classes, which this compile's encoder does not take.
-            return null;
-        }
-    }
-
-    /** A case name with its neutral value: a record's fields in braces, a newtype's value in parens,
-     * a unit case as the bare name. */
-    private String show(String name, Object neutral) {
-        if (neutral instanceof Map<?, ?> fields) {
-            if (fields.isEmpty()) {
-                return name;
-            }
-            StringBuilder sb = new StringBuilder(name).append(" { ");
-            boolean first = true;
-            for (Map.Entry<?, ?> e : fields.entrySet()) {
-                if (!first) {
-                    sb.append(", ");
-                }
-                first = false;
-                sb.append(e.getKey()).append(" = ").append(showValue(e.getValue()));
-            }
-            return sb.append(" }").toString();
-        }
-        return name + "(" + showValue(neutral) + ")";
-    }
-
-    /** A neutral value in the notation a fixture is written in: a quoted string, a list in brackets,
-     * a map as its list of pairs, a date as {@code Date("...")}. */
-    private String showValue(Object v) {
-        if (v == null) {
-            return "None";
-        }
-        if (v instanceof String s) {
-            return CstLexer.literalOf(s);
-        }
-        // Written by whatever writes the value everywhere else, and not by `toString`. A time of
-        // day and a date-time drop their seconds at zero that way, so what came back was shown
-        // `Time("16:00")` beside a line the same value named `Time("16:00:00")` — one value in two
-        // spellings, in the one report where a reader holds them up against each other.
-        String temporal = switch (v) {
-            case java.time.LocalDate at -> "Date(" + CstLexer.literalOf(at.toString()) + ")";
-            case java.time.LocalTime at -> "Time(" + CstLexer.literalOf(Times.written(at)) + ")";
-            case java.time.LocalDateTime at ->
-                    "DateTime(" + CstLexer.literalOf(DateTimes.written(at)) + ")";
-            case java.time.Instant at -> "Instant(" + CstLexer.literalOf(at.toString()) + ")";
-            default -> null;
-        };
-        if (temporal != null) {
-            return temporal;
-        }
-        if (v instanceof Map<?, ?> m) {
-            List<String> entries = new ArrayList<>();
-            for (Map.Entry<?, ?> e : m.entrySet()) {
-                entries.add("(" + showValue(e.getKey()) + ", " + showValue(e.getValue()) + ")");
-            }
-            return entries.isEmpty() ? "[]" : "[ " + String.join(", ", entries) + " ]";
-        }
-        if (v instanceof Iterable<?> it) {
-            List<String> elements = new ArrayList<>();
-            for (Object e : it) {
-                elements.add(showValue(e));
-            }
-            return elements.isEmpty() ? "[]" : "[ " + String.join(", ", elements) + " ]";
-        }
-        return String.valueOf(v);
     }
 
     // --- raw evaluation of a fixture expression -----------------------------------------------
@@ -1638,8 +1538,7 @@ public final class FixtureReader {
             // is refused before it: handed on, it would fail inside, where it cannot be told from
             // the decoder being wrong. The same bridge a derived decoder puts at a field.
             case FixtureShape.Nominal n -> {
-                Object decoder = codec(new GeneratedClass.Value(n.name()),
-                        SoutherJvmAbi.CodecFactory.DECODER);
+                Object decoder = derivedDecoder(new GeneratedClass.Value(n.name()));
                 yield neutral.readsAnObject(n.name())
                         ? MapDecoders.nested((Decoder<Map<String, Object>, Object>) decoder)
                         : (Decoder<Object, ?>) decoder;
@@ -1654,11 +1553,12 @@ public final class FixtureReader {
         };
     }
 
-    /** The codec {@code which} this compile derived for {@code of}. */
-    private Object codec(GeneratedClass.Value of, SoutherJvmAbi.CodecFactory which) {
+    /** The decoder this compile derived for {@code of}. */
+    private Object derivedDecoder(GeneratedClass.Value of) {
+        SoutherJvmAbi.CodecFactory decoder = SoutherJvmAbi.CodecFactory.DECODER;
         return InvocationFailure.calling(
-                SoutherJvmAbi.nameOf(of).binaryName() + "." + which.method(),
-                () -> GeneratedClasses.codec(loader, of, which));
+                SoutherJvmAbi.nameOf(of).binaryName() + "." + decoder.method(),
+                () -> GeneratedClasses.codec(loader, of, decoder));
     }
 
     /** The leaf decoder for a scalar. A fixture hands over the value it wrote — a temporal arrives
@@ -1746,7 +1646,7 @@ public final class FixtureReader {
             Integer.MAX_VALUE);
 
     ObservedValue structured(Object value) {
-        return ObservedValues.of(value, symbols, neutral, WHOLE);
+        return ObservedValues.of(value, symbols, neutral, WHOLE, optionals);
     }
 
     /**
@@ -1792,18 +1692,25 @@ public final class FixtureReader {
      * <p>Asked of the statement, which is what owns the comparison: whether the row wrote a value or
      * named a case decides what being the same answer means, and a caller that told the two apart
      * itself would be a second place that decided it.
+     *
+     * @param answered what came back, read whole ({@link #structured}). Taken as read, because
+     *                 whoever tells of the verdict writes the same value: a reading is counted
+     *                 against the evaluation it is made in, and a second one could end the
+     *                 evaluation after it had been decided
      */
-    Verdict holds(Expectation.Asserts stated, Object result, Type position) {
-        return souther.compiler.observe.Comparisons.verdict(stated, structured(result), types,
+    Verdict holds(Expectation.Asserts stated, ObservedValue answered, Type position) {
+        return souther.compiler.observe.Comparisons.verdict(stated, answered, types,
                 Position.at(position));
     }
 
     /** What a row stated at a position that answers {@code position}, as it stated it: the value it
-     *  wrote, the case it named, or the mark that says its answer is owed. */
-    String shown(Expectation stated, Type position) {
+     *  wrote, the case it named, or the mark that says its answer is owed. {@code names} is of the
+     *  report this is shown in, as it is everywhere below that takes one. */
+    String shown(Expectation stated, Type position, NamesInAReport names) {
         return switch (stated) {
-            case Expectation.TheValue(Asserted value) -> shown(value, position);
-            case Expectation.TheCase(TypeSymbol name) -> name.name();
+            case Expectation.TheValue(Asserted value) ->
+                    new ValueRendering(neutral, names).show(value, position);
+            case Expectation.TheCase(TypeSymbol name) -> names.of(name);
             // As the row writes it. A reader shown a phrase about the row instead would be shown
             // this compiler's words where the row's own characters are what they are looking for.
             case Expectation.Owed _ -> SyntaxKind.UNANSWERED.fixedSpelling().orElseThrow();
@@ -1811,17 +1718,18 @@ public final class FixtureReader {
     }
 
     /** Where inside a value two of them differ. */
-    String shown(List<PathElement> path) {
-        return new ValueRendering(neutral).shown(path);
+    String shown(List<PathElement> path, NamesInAReport names) {
+        return new ValueRendering(neutral, names).shown(path);
     }
 
-    /** A value in the notation a fixture is written in — what a row wrote, or what came out. */
-    String shown(Asserted a, Type position) {
-        return new ValueRendering(neutral).show(a, position);
-    }
-
+    /** What came out, in the notation a fixture is written in, where it is shown on its own. */
     String shown(ObservedValue v, Type position) {
-        return new ValueRendering(neutral).show(v, position);
+        return shown(v, position, NamesInAReport.NONE.and(v));
+    }
+
+    /** The same, in a report that names more than what came out. */
+    String shown(ObservedValue v, Type position, NamesInAReport names) {
+        return new ValueRendering(neutral, names).show(v, position);
     }
 
     /**
@@ -1832,24 +1740,20 @@ public final class FixtureReader {
      * elements without an order, and a second way of finding them is a second answer to what being
      * the same value means.
      */
-    String shown(ObservedValue v, Type position, Asserted stated) {
-        return new ValueRendering(neutral).show(v, position,
+    String shown(ObservedValue v, Type position, Asserted stated, NamesInAReport names) {
+        return new ValueRendering(neutral, names).show(v, position,
                 souther.compiler.observe.Comparisons.alignment(stated, v, types,
                         souther.compiler.observe.Position.at(position)));
     }
 
     /** What a value is, named as the language names it. */
-    String typeShown(Asserted a) {
-        return new ValueRendering(neutral).typeShown(a);
-    }
-
-    String typeShown(ObservedValue v, Position position) {
-        return new ValueRendering(neutral).typeShown(v, position);
+    String typeShown(ObservedValue v, Position position, NamesInAReport names) {
+        return new ValueRendering(neutral, names).typeShown(v, position);
     }
 
     /** What a row stated, named as the language names it. */
-    String typeShown(Expectation.Asserts stated) {
-        return new ValueRendering(neutral).typeShown(stated);
+    String typeShown(Expectation.Asserts stated, NamesInAReport names) {
+        return new ValueRendering(neutral, names).typeShown(stated);
     }
 
     BoundaryValues.Built building(BoundaryInput at, Hir.Expr fixture) {

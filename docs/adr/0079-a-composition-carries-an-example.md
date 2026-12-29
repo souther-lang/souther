@@ -1,6 +1,6 @@
 # ADR-0079: A composition carries an example
 
-Status: Accepted. Takes up the scope note ADR-0046 left open for `>->`; ADR-0048 already took up the
+Status: Accepted. Revised by ADR-0133 on a helper `let`, which carries an example too. Takes up the scope note ADR-0046 left open for `>->`; ADR-0048 already took up the
 one for a dependency-taking target.
 
 ## Context

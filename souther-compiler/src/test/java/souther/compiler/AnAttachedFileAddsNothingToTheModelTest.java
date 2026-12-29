@@ -189,25 +189,25 @@ class AnAttachedFileAddsNothingToTheModelTest {
     }
 
     /**
-     * Rows written of a name that is no behavior are refused, and are nobody's rows.
+     * Rows written of a name that is a value are refused, and are nobody's rows.
      *
      * <p>Asked of what a report reads and not of the compile alone: the refusal leaves the rows with
      * nothing come back for them, and a reader that filed them would hold rows of a behavior the
      * module does not have.
      */
     @Test
-    void rowsOfAHelperAreRefusedAndAreNoBehaviorsRows() {
+    void rowsOfAValueAreRefusedAndAreNoBehaviorsRows() {
         Compilation c = ACompiledModel.refusedWith(List.of("E1902", "E1902"), reported(MODEL + """
 
-                let inc (n: Int): Int = n + 1
+                let one = 1
 
-                example inc
-                    | "one" : (1) -> 2
+                example one
+                    | "one" : () -> 1
                 """, """
                 examples for beside.rows
 
-                example inc
-                    | "two" : (2) -> 3
+                example one
+                    | "again" : () -> 1
                 """));
         Output.RowsRead.Of read = c.db().ask(new Output.RowsRead("beside.rows")).value();
         assertEquals(Set.of("now", "echo"), read.byBehavior().keySet());

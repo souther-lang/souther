@@ -269,7 +269,7 @@ class AWayAProofLeftUndecidedIsSaidWithItsFigureTest {
             }
             modules.add(new AdequacyReport.ModuleReport(module.module(), module.declaredIn(),
                     behaviors, module.declarations(), module.owedByDeclarations(),
-                    module.apart()));
+                    module.apart(), module.helpers()));
         }
         return new AdequacyReport(own.schemaVersion(), own.compilerVersion(), own.weakenedBy(),
                 modules);

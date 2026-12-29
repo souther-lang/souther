@@ -22,8 +22,9 @@ public final class WrittenValues {
      *
      * <p>Null is "no value is written for this" and not "it is unlike everything". A moment, a
      * sequence and a mapping are observations of positions whose values are told apart another way,
-     * a construction is told apart by which declaration it is and not by a value, and an observation
-     * that stopped short has no value yet.
+     * a construction is told apart by which declaration it is and not by a value, a rational, a tuple
+     * and an optional kept as one stand at no position a row writes, and an observation that stopped
+     * short has no value yet.
      *
      * <p>A number comes back as the number and not as the writing of it, which {@link Value.Number}
      * holds: {@code 1} read as an {@code Int} and {@code 1.00} read as a {@code Decimal} are one
@@ -37,7 +38,8 @@ public final class WrittenValues {
             case ObservedValue.Decimal it -> Value.number(it.value());
             case ObservedValue.Unit it -> Value.of(it.type());
             case ObservedValue.Temporal _, ObservedValue.Constructed _, ObservedValue.Sequence _,
-                 ObservedValue.Mapping _, ObservedValue.Absent _, ObservedValue.Unknown _,
+                 ObservedValue.Mapping _, ObservedValue.Ratio _, ObservedValue.Tuple _,
+                 ObservedValue.Present _, ObservedValue.Absent _, ObservedValue.Unknown _,
                  ObservedValue.Truncated _ -> null;
         };
     }

@@ -8,11 +8,13 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The equality two structured values are compared by.
@@ -273,6 +275,13 @@ class ValueMatchTest {
         assertEquals(Mismatch.Reason.ABSENCE,
                 differs(new ObservedValue.Absent(), n(1), Type.option(INT)).reason());
         holds(new ObservedValue.Absent(), new ObservedValue.Absent(), Type.option(INT));
+    }
+
+    @Test
+    void aRatioIsItsRecordHoweverItsFourNumbersWereWritten() {
+        ObservedValue half = new ObservedValue.Ratio(BigInteger.ONE, BigInteger.TWO, 0, 0);
+        assertEquals(half, new ObservedValue.Ratio(BigInteger.ONE, BigInteger.ONE, -1, 0));
+        assertTrue(half.isSameWhereEqual());
     }
 
     @Test

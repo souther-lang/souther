@@ -77,6 +77,14 @@ public sealed interface ReportMessage extends Message {
 
     record RowsNotRead() implements ReportMessage, Prose {}
 
+    record AHelper() implements ReportMessage, Prose {}
+
+    record HelperRowsHolding(int holding, int rows) implements ReportMessage, Prose {}
+
+    record HelperRowsNotDecided(int count) implements ReportMessage, Prose {}
+
+    record HelperRowsOwingAnAnswer(int count) implements ReportMessage, Prose {}
+
     record Tally(Message behaviors, Message waiting) implements ReportMessage, Prose {}
 
     record OneBehaviorTallied(int implemented, int unimplemented, int injected)

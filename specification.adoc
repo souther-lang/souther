@@ -3430,7 +3430,7 @@ Accumulation (applicative) is inside the decode boundary; case propagation is be
 include::syntax/grammar.ebnf[tag=examples]
 ----
 
-An `+example+` attaches compile-time-checked test rows to a behavior. It is evaluated as part of compilation: a row that does not hold is a compile error (<<e1905>>), so a stale example cannot survive a build. An `+example+` is not exposed and produces no run-time class.
+An `+example+` attaches compile-time-checked test rows to a behavior or to a helper `+let+` (<<example-of-a-helper>>). It is evaluated as part of compilation: a row that does not hold is a compile error (<<e1905>>), so a stale example cannot survive a build. An `+example+` is not exposed and produces no run-time class.
 
 [,souther]
 ----
@@ -3445,7 +3445,7 @@ example submitTravelRequest
 
 What a row is held to, and what holding a build to it requires:
 
-* [[example-target-is-a-behavior]]the target MUST be a behavior of the module the example is attached to;
+* [[example-target-is-declared-here]]the target MUST be a behavior or a helper `+let+` that the module the example is attached to declares, or a helper an attached file of it declares (<<example-placement>>). A name an import brings in is neither;
 * [[example-holds]]an evaluated row's result MUST match what it expects;
 * [[example-does-not-reach-unreachable]]a row's evaluation MUST NOT reach an `+unreachable+` (<<unreachable>>): either the row states a combination the model rules out, or the reason written there does not hold;
 * [[example-evaluation-stays-within-budget]]a row's evaluation MUST come to a value within the counted budget it is held to — the points it may pass and the depth a recursion may go to;
@@ -3453,14 +3453,14 @@ What a row is held to, and what holding a build to it requires:
 * [[example-evaluation-has-room]]and it MUST have the room the platform supplies for every answer it works out (<<jvm-abort>>). A row short of it is undecided and not failed: the answer is a value the language defines, and nothing about the model was found out;
 * [[example-evaluation-answers]]the work around the counted evaluation — loading a class, decoding a value, comparing two of them — MUST answer within the wait the policy allows. Unlike the two above, this says nothing about the model.
 
-An `+example+` names a target behavior, then lists one or more `+|+`-led rows. A row is an optional name (a string, followed by `+:+`), an input argument tuple, `+->+`, and an expected result — or `+<?>+`, which says the answer is owed and has not been written (<<example-answer-owed>>). `+example+`, `+examples+`, and `+for+` are contextual keywords, not reserved words, so they do not collide with an identifier or the `+example.*+` namespace.
+An `+example+` names its target, then lists one or more `+|+`-led rows. A row is an optional name (a string, followed by `+:+`), an input argument tuple, `+->+`, and an expected result — or `+<?>+`, which says the answer is owed and has not been written (<<example-answer-owed>>). `+example+`, `+examples+`, and `+for+` are contextual keywords, not reserved words, so they do not collide with an identifier or the `+example.*+` namespace.
 
 [#example-row-name]
 === A row's name
 
 The string a row is written with is its name, and a name is what says which row is meant from somewhere the row is not written: a report line two runs are compared on, a test that prepares what one row needs.
 
-[[a-row-name-is-unique-within-its-behavior]]A name written on a row MUST be carried by no other row of that behavior, over the module's own source and every `+examples for+` file attached to it (<<example-placement>>). Every row carrying a name more than one row carries is reported, each in the file it is written in (<<e1925>>). Which of them is the one to write differently is not decided here: two rows of one behavior are what they are whichever order a compile was handed its files in.
+[[a-row-name-is-unique-within-its-behavior]]A name written on a row MUST be carried by no other row of that behavior, or of that helper, over the module's own source and every `+examples for+` file attached to it (<<example-placement>>). Every row carrying a name more than one row carries is reported, each in the file it is written in (<<e1925>>). Which of them is the one to write differently is not decided here: two rows of one behavior are what they are whichever order a compile was handed its files in.
 
 A string with nothing in it, or nothing but String whitespace (<<string-whitespace>>), is not a name, and a row written with one is refused where it is written (<<e2304>>). A row written without a name is held to none of this. It can be shown — as which of its behavior's rows in that file it is — and it cannot be named from outside, which is the whole of what writing no name means.
 
@@ -3471,7 +3471,7 @@ Editing a name renames the row. What was written elsewhere against the old name 
 
 The expected side asserts at one of two granularities.
 
-[[example-expected-arm-is-an-output-case]]Where a row expects an arm, that arm MUST be one of the target behavior's output cases.
+[[example-expected-arm-is-an-output-case]]Where a row expects an arm, that arm MUST be one of the target behavior's output cases, or a case of what the helper answers with.
 
 * A bare type name (`+-> Submitted+`) asserts only the *arm* — which case of the output sum the result is — and ignores its fields.
 * A construction (`+-> Rejected { reason = "high_cost" }+`), a newtype application (`+-> Amount(0)+`), or a literal asserts the *whole value* by structural equality.
@@ -3502,7 +3502,7 @@ Such a row runs like any other and asserts nothing. Its inputs are built, its st
 
 A module whose rows are still owed answers goes on compiling. `+souther examples --generate+` writes the rows it composes with `+<?>+` in this position, so a block is pasted whole and answered a row at a time rather than held out of the file until the last of it is written.
 
-[[every-row-has-its-answer-written]]Every row MUST have its answer written (<<e1934>>). The row is written down and its answer is not, so this is read off the source and nothing about how far a run got bears on it — a behavior with no arms at all owes it, and so does a row at an arm another row already covers.
+[[every-row-has-its-answer-written]]Every row of a behavior MUST have its answer written (<<e1934>>). The row is written down and its answer is not, so this is read off the source and nothing about how far a run got bears on it — a behavior with no arms at all owes it, and so does a row at an arm another row already covers.
 
 What such a row does not do is cover. An arm whose only rows are owed answers is an arm nothing states the behavior's answer at, so it is reported too, and under the same rule rather than as an arm no row goes through (<<e1918>>): a row does go through it. Nothing composes a second row for such an arm — the question is already written down, and what is left is an answer no search can supply.
 
@@ -3510,7 +3510,11 @@ What such a row does not do is cover. An arm whose only rows are owed answers is
 === What can carry an example
 
 [#example-target-is-evaluable]
-The target MUST be something this module can run: a behavior with a `+let+` implementation, or a `+>->+` composition of them. A helper `+let+` is not one.
+The target MUST be something a row's inputs can be handed to: a behavior, or a helper `+let+` written with a parameter list. A `+let+` written without one is a value (<<fn-declaration>>) and takes nothing, so no row can be written about it (<<e1902>>).
+
+[[a-row-that-is-not-run-is-told-why]]A row that cannot be run MUST be reported for the reason it cannot: its target is a value or names nothing, or it writes another number of inputs than the target takes (<<e1903>>). A value written in such a row stands at no position, so a type error inside one is not reported, and the rows that can be run are run. What its inputs and its answer name is still read, as the names a module writes are: one that resolves to nothing is reported where it stands (<<e1023>>), and no row of a module holding one is evaluated, so what else is wrong with the row is told once every name resolves. The same goes for a row of a `+fake+` table that writes another number of inputs, and for a table whose target names no behavior.
+
+A row of a behavior is evaluated where the module can run the behavior: one with a `+let+` implementation, or a `+>->+` composition of them. A row of a behavior that has no body yet is recorded (<<example-pending>>).
 
 [[example-fixtures-are-buildable]]Every fixture a row writes MUST build at the position it supplies. An input builds against its parameter type: a row's operand is compiled as one of this module's own definitions and run in the program the behavior is applied in, so what holds it to that type is the language's own typing, and its invariant is read where its construction runs. The expected result builds as the value the row wrote, which may be a case the behavior does not answer with — that is a disagreement the row reports (<<e1904>>) rather than a fixture that cannot be built. A `+with+` value or a `+fake+` output MUST be a value of the type the dependency answers with (<<example-fakes>>): it *is* that dependency's answer while the row runs, so there is nothing about it for the row to disagree with. The expectation is built before the behavior is applied.
 
@@ -3532,7 +3536,7 @@ An *expected* value is not one the model is given and is not held to this rule. 
 
 What a row wrote is more than the names in it. The form states which collection it is where it says so — `+Set.fromList([ 1 ])+`, `+Set.empty+`, and a helper answering with a `+Set+` state a set, while `+[ 1 ]+` and `+[ ]+` state neither and take the answer's — that a map's keys are distinct, and that a record has a value for every field it has. A row writing a set where a list came out has written a value of another type (<<e1905>>); a construction with no value for a field that is not optional is refused as it is in a body (<<e1005>>), and two entries under one key are `+Map.fromList+`'s to resolve there as anywhere, so the map the row states is the one it resolves to. Leaving a field out states `+None+` and states only that (<<optional>>).
 
-A behavior with a `+let+` implementation is evaluated (<<fn>>), and so is a `+>->+` composition (<<composition>>). A behavior with no `+let+` has nothing to run, so its rows are *recorded* rather than evaluated (<<example-pending>>) — whether Java is to supply the body (<<injected-behavior>>) or Souther is and nobody has (<<unwritten-behavior>>). A target that is not a behavior at all — a helper `+let+` of that name — is <<e1902>>. A behavior's `+depends on+` dependencies are supplied by fakes at the example (<<example-fakes>>).
+A behavior with a `+let+` implementation is evaluated (<<fn>>), and so is a `+>->+` composition (<<composition>>). A behavior with no `+let+` has nothing to run, so its rows are *recorded* rather than evaluated (<<example-pending>>) — whether Java is to supply the body (<<injected-behavior>>) or Souther is and nobody has (<<unwritten-behavior>>). A behavior's `+depends on+` dependencies are supplied by fakes at the example (<<example-fakes>>).
 
 A composition's row is written like any other. Its arguments are the first stage's (<<sequential-composition>>), and its expected result is any case of the composition's output — including one that departed the main line at an earlier stage (<<type-routing>>), which is the part no stage's own example can state, because the routing is not any stage's rule.
 
@@ -3730,6 +3734,38 @@ A table with a refused row answers nothing wherever else it is read. Nothing sta
 
 Where a bare case name does not determine a value on its own, what the row states is the case and nothing under it, and the declaration is asked what that alone decides. A rule reading only the inputs is decided: its arm names the answer, and the row has said which case that is. A rule reading `+value+` is not, and stays undecided rather than being decided against a value nobody wrote — it is held where the behavior answers, as everything nothing wrote a value for is. Which rules a case decides is worked out where the declaration's check is emitted, so an arm naming a sum decides for each of the cases it has, and nothing here reads a clause to find out.
 
+[#example-of-a-helper]
+=== A row about a helper
+
+A helper `+let+` that holds a rule can be given rows of its own, so the rule is pinned down where it is written and not only through the behaviors that call it.
+
+[,souther]
+----
+let shipsFree (total: Int) = total >= 5000
+
+example shipsFree
+    | "at the line"  : (5000) -> true
+    | "one below it" : (4999) -> false
+----
+
+[[a-helpers-row-is-the-helper-applied]]A row about a helper is evaluated as the helper applied to the row's inputs: the expression `+shipsFree(5000)+`, read and run as a body of this module would read and run it. So an input that does not have the type the helper takes is refused as an argument is (<<e1317>>), and a helper whose parameter leaves a type open is given that type by each row on its own: `+let count (xs) = List.length(xs)+` may have one row over a list of numbers and another over a list of strings. What the row expects is held to the type that application answers with and takes no part in settling it.
+
+A helper may answer with what crosses no boundary, and the row writes that value: a tuple as `+(1, 2)+`, a rational as `+1 / 2+`. An optional is written `+Some(3)+` or `+None+`. A row's expected result is no position that wraps a value (<<where-a-value-is-wrapped>>), so `+3+` states an `+Int+` and does not match `+Some(3)+` (<<e1905>>).
+
+[[a-helpers-row-tells-empty-values-by-their-types]]A value that holds nothing does not show what it would have held, so a row about a helper is held to the types as well. An optional holding nothing, an empty list, an empty set or an empty map that the row states does not match the one the helper answers with where no value could be of both types (<<e1905>>). With `+text(0)+` answering an `+Option<String>+`, `+text(0)+` does not match the `+None+` of a helper that answers with an `+Option<Int>+`. A `+None+` or a `+[ ]+` written out has no type of its own and takes the answer's.
+
+[[a-helper-with-rows-answers-no-function]]What the helper answers a row with MUST NOT be a function or hold one (<<e1943>>). Two functions are not compared (<<equality>>), so there is nothing the row could be held to.
+
+[[a-helpers-row-takes-its-number-of-inputs]]A row MUST write one input for each parameter of the helper (<<e1903>>). An input whose own evaluation ends without a value ends the application, and the row does not hold (<<e1905>>).
+
+[[a-row-of-a-helper-supplies-no-stand-in]]A row about a helper MUST NOT have a `+with+` (<<e1942>>). A `+with+` stands in for what a behavior depends on, and a helper calls no behavior (<<a-helper-does-not-call-a-behavior>>). Neither the name nor the value written in it is read, so nothing else is reported about them. A `+fake+` table does not bear on such a row for the same reason.
+
+A `+partial+` helper may be a target. Nothing says it ends, and nothing needs to: a row's evaluation is held to the same budget whatever it applies (<<example-evaluation-stays-within-budget>>), so an application that does not end is reported at its own row (<<e1910>>) and the rows after it are evaluated.
+
+[[a-row-of-a-helper-is-no-evidence-of-a-behavior]]What a row about a helper came to MUST NOT be counted in what any behavior's rows cover, or in the adequacy of the module (<<example-adequacy>>). A helper is owed no rows: which inputs matter is asked of a behavior, whose rows reach the helper's code through the call. So a helper with a few rows has no gaps reported about it, writing them changes no gap reported about a behavior, and a row written `+<?>+` (<<example-answer-owed>>) is run and reported as having no answer without that being a gap (<<e1934>>). `+souther examples+` says how many rows each helper has, how many hold, and which do not.
+
+[[a-row-of-a-helper-adds-nothing-to-the-module]]A row about a helper adds nothing to what the module provides, as a row about a behavior does not: the helper is published where the module publishes it and nowhere else. What the module declares, the methods its classes have, what they do and what they record of the modules they copied from are the same with the row and without it. A class also records the line each definition is written on, so a row written above a definition moves those lines. Where the row moves no definition, the class files are the same.
+
 [#example-placement]
 === Inline or an attached file
 
@@ -3746,7 +3782,7 @@ include::syntax/grammar.ebnf[tag=example-placement]
 
 The base form is written inline, in the same source as the behavior. To keep fixtures out of the model source, examples may instead be written in an attached file that begins with `+examples for <module>+`. It holds the rows, the `+fake+` tables they run against, and the `+let+`​s they use; data, behaviors and imports go in the module itself, and writing one there is <<e1906>>. The compiler merges an attached file into its target module; it is not a module of its own and needs no `+import+` (it sees the target module's names directly). Its `+let+`​s join the module the rows join, so a name the module already declares is <<e1906>> too — the rows would use that declaration and the one written here would never be used. An attached file that names a module not being compiled is <<e1907>>.
 
-A helper written there is a helper as one in the module is (<<fn-declaration>>): it is typed, and held to ending, by the same rules. What builds a fixture with one field varied is therefore written beside the rows it is for.
+A helper written there is a helper as one in the module is (<<fn-declaration>>): it is typed, and held to ending, by the same rules. What builds a fixture with one field varied is therefore written beside the rows it is for. Rows may be written about it there too (<<example-of-a-helper>>).
 
 [,text]
 ----
@@ -5551,7 +5587,7 @@ This is a separate limit from the one above, and neither implies the other. Nest
 
 The limit is a property of the language, not of a compiler's internal representation. What a compiler builds from a definition, and how deep that is, is its own choice; what a definition may say is this.
 
-A compiler states the runtime it holds this bound on. Every phase descends what it builds by recursion, so what a definition may say and what it takes to walk one are the same question asked from two sides, and a stack left to whatever a platform defaults to would make a source compile in one place and not another. This compiler is supported on a 4 MB thread stack, against a source at the bound needing about a megabyte. The `+souther+` binary sets it for itself and this compiler's tests run with it; a host that launches the language server, or the compiler as a library, is the one that gives it that stack, and this is what it has to give. The number is this implementation's and moves with it; the bound above does not.
+A compiler states the runtime on which it supports this bound. This implementation descends what it builds by recursion, and the stack that takes depends on the shape of the source and on how the runtime has compiled the compiler, not on the complexity alone. It is supported on a 4 MB thread stack: one left to whatever a platform defaults to would make a source compile in one place and not another. The `+souther+` binary sets it for itself and this compiler's tests run with it; a host that launches the language server, or the compiler as a library, is the one that gives it that stack, and this is what it has to give. The number is this implementation's and moves with it; the bound above does not.
 
 [[running-out-of-room-is-reported]]A compiler that runs out of room MUST report it rather than fail. Every phase descends what it builds by recursion, and running out of stack is not a diagnostic, so left alone it reaches the author as a trace and takes an editor's session with it. No position is claimed: where the stack ended is not a fact about the source.
 
@@ -7025,26 +7061,26 @@ Hint: A helper `let` cannot call a behavior, and a `>->` composition is composed
 Reported at the call (<<a-helper-does-not-call-a-behavior>>). A helper is expanded into whatever calls it and travels to an importing module as source, so what it may name is what travels with it; a `+>->+` composition is composed with a behavior rather than calling one. Not <<e1023>>, which is a name that resolves to nothing; this one resolves, to a behavior.
 
 [#e1901]
-=== Example target is not a behavior
+=== Example target is not declared here
 
 [,text]
 ----
-`noSuchThing` is not a behavior in this module, so this example has no target.
+`noSuchThing` is not a behavior or a helper `let` this module declares, so this example has no target.
 ----
 
-Emitted when an `+example+` names a target that is not a behavior of the module (<<examples>>).
+Emitted when an `+example+` names a target that is neither a behavior nor a helper of the module (<<example-target-is-declared-here>>). A helper another module declares is examined where it is declared, so naming one that an import brings in is reported here too.
 
 [#e1902]
 === Example target is not evaluable
 
 [,text]
 ----
-`taxIncluded` cannot be evaluated as an example.
-Hint: An example runs a behavior with a `let` body, or a `>->` composition of them. This is
-a helper `let`, and this module declares no behavior of that name.
+`standardRate` cannot be evaluated as an example.
+Hint: An example runs a behavior, or a helper `let` with parameters. This `let` has none, so
+a row's inputs have nowhere to go.
 ----
 
-Emitted when an `+example+` names something this module declares that is not a behavior — a helper `+let+` (<<fn-declaration>>). Being injected is not a reason: an injected behavior is a behavior, and its rows are recorded (<<example-pending>>). Neither is a `+depends on+` dependency, which is supplied by a fake (<<example-fakes>>), nor a `+>->+` composition, which is evaluated by running its stages.
+Emitted when an `+example+` names a `+let+` written without a parameter list, which is a value and takes nothing (<<example-target-is-evaluable>>). Being injected is not a reason: an injected behavior is a behavior, and its rows are recorded (<<example-pending>>). Neither is a `+depends on+` dependency, which is supplied by a fake (<<example-fakes>>), nor a `+>->+` composition, which is evaluated by running its stages.
 
 [#e1903]
 === Example input cannot be built
@@ -7065,7 +7101,7 @@ Emitted when a fixture of the row itself did not produce a value when it ran: a 
 Hint: Expected one of: Submitted, AwaitingPreApproval
 ----
 
-Emitted when a row's expected arm is not one of the target behavior's output cases (<<example-expected>>), whether or not anything answers the behavior. A number or a list is made of no case, so any case a row names where one is answered is not one of them. An expectation whose case is not written — a helper's answer — has no arm to hold against them and is compared as the value it is; a row expecting the wrong case is then <<e1905>>.
+Emitted when a row's expected arm is not one of the target behavior's output cases, or not a case of what the helper answers with (<<example-expected>>), whether or not anything answers the behavior. A number or a list is made of no case, so any case a row names where one is answered is not one of them. An expectation whose case is not written — a helper's answer — has no arm to hold against them and is compared as the value it is; a row expecting the wrong case is then <<e1905>>.
 
 [#e1905]
 === Example does not hold
@@ -7073,11 +7109,13 @@ Emitted when a row's expected arm is not one of the target behavior's output cas
 [,text]
 ----
 This example does not hold.
-found:    Submitted { submittedAt = "2026-07-20T09:00" }
-expected: AwaitingPreApproval { submittedAt = "2026-07-20T09:00" }
+found:    Submitted { submittedAt = DateTime("2026-07-20T09:00:00") }
+expected: AwaitingPreApproval { submittedAt = DateTime("2026-07-20T09:00:00") }
 ----
 
-Emitted when a row's evaluated result does not match the expected arm or value, and for a recorded row whose stated value is no value of what the behavior answers with (<<a-recorded-row-states-a-value-an-answer-can-be>>), which is told so in place of a result. Every failing row of a build is reported. Both sides are shown as values, encoded through the data's derived Encoder (<<encoder>>) — the arm name alone does not say what went wrong when a row fails inside one arm. A row that asserts only the arm (a bare case name, <<example-expected>>) shows just that name.
+Emitted when a row's evaluated result does not match the expected arm or value, and for a recorded row whose stated value is no value of what the behavior answers with (<<a-recorded-row-states-a-value-an-answer-can-be>>), which is told so in place of a result. Every failing row of a build is reported. Where the report names two types of one name, declared by two modules, each is written with its module. Both sides are shown as values, in the notation a row writes one in (<<fixture-is-written-not-carried>>) — the arm name alone does not say what went wrong when a row fails inside one arm. A row that asserts only the arm (a bare case name, <<example-expected>>) states just that name, and the result beside it is still the whole value.
+
+[[telling-of-a-row-is-not-counted-against-it]]Telling that a row does not hold is no part of evaluating it. A row found not to hold MUST NOT become one its budget stopped (<<e1910>>) because of what it takes to report it.
 
 [#e1906]
 === An examples file contains non-example declarations
@@ -7238,7 +7276,7 @@ What the way through is called comes from the construct as well as from the way.
 [,text]
 ----
 This row and the `fake findMember` row state different answers for the same input.
-Hint: The row says Found { id = "m-1" }; the fake says Missing { why = "no such member" }.
+Hint: The row says Found { id = MemberId("m-1") }; the fake says Missing { why = "no such member" }.
 ----
 
 A warning, and not one the adequacy dial turns on (<<example-adequacy>>): nothing is counted and no behavior is applied, and what it costs is building the fixtures on both sides and comparing them. Emitted when a `+fake+` row, or a `+with+` for a dependency that takes no input, answers an input for which an `+example+` row records a different answer (<<example-pending>>). Which of the two the model is to be held to is not readable from the text, so neither is named as the right one.
@@ -7317,7 +7355,7 @@ recursion so it loops instead of adding frames.
 Emitted when the JVM stack runs out before the counted recursion-depth limit is reached. Not <<e1910>> either: how many frames a stack holds depends on how large they are, which is decided by the helper and by whether the JVM has compiled it — so this says nothing about whether the recursion terminates. The depth limit and the stack an evaluation is given are set so the counted limit is reached first; this says they are set wrong for this model.
 
 [#e1925]
-=== A name is on more than one row of one behavior
+=== A name is on more than one row of one target
 
 [,text]
 ----
@@ -7325,7 +7363,7 @@ Emitted when the JVM stack runs out before the counted recursion-depth limit is 
 refer to one of them from outside this file.
 ----
 
-Emitted at every row of one behavior carrying a name another of its rows carries, in the file that row is written in (<<a-row-name-is-unique-within-its-behavior>>). Read over the module's own source and the `+examples for+` files attached to it together, since a behavior's rows may be written across them (<<example-placement>>).
+Emitted at every row of one behavior, or of one helper, carrying a name another of its rows carries, in the file that row is written in (<<a-row-name-is-unique-within-its-behavior>>). Read over the module's own source and the `+examples for+` files attached to it together, since a behavior's rows may be written across them (<<example-placement>>).
 
 Both rows are reported and neither is named as the duplicate. Which source a row is in comes from the order a compile was handed its files, which a build and a command line decide differently; a rule naming one of the two would say different things about one model depending on how it was compiled.
 
@@ -7470,7 +7508,7 @@ Row `over the ceiling` of `submit` has no expected result written yet.
 Hint: Replace the row's `<?>` with what the system returns for those inputs.
 ----
 
-Emitted at every row written `+<?>+` (<<example-answer-owed>>), and at every arm whose only rows are those. A warning, at an obligation the account derives from the source itself: the row is written down and its answer is not, so nothing about how much of the model could be measured bears on it.
+Emitted at every row of a behavior written `+<?>+` (<<example-answer-owed>>), and at every arm whose only rows are those. A row about a helper written that way is not reported here (<<a-row-of-a-helper-is-no-evidence-of-a-behavior>>). A warning, at an obligation the account derives from the source itself: the row is written down and its answer is not, so nothing about how much of the model could be measured bears on it.
 
 Read off the source rather than off what a run came to. A row's answer is owed whether or not the behavior has arms, whether or not another row covers the arm this one goes through, and whether or not anything could be measured about the rows at all — so none of those can take the finding away.
 
@@ -7628,6 +7666,30 @@ number before it grows that far.
 ----
 
 Emitted when a row's evaluation is short of the room the platform supplies for an answer the language defines — a `+Decimal+` past the scales a `+BigDecimal+` keeps, a `+Rational+` past the width of its exponents (<<a-decimal-is-any-finite-decimal>>, <<jvm-abort>>). The row is undecided and not failed (<<example-evaluation-has-room>>): the answer is a value, a platform with more room writes it, and nothing about the model was found out. Not <<e1910>> either, which is a counted budget and the same on every machine.
+
+[#e1942]
+=== A row about a helper has a `with`
+
+[,text]
+----
+`shipsFree` is a helper `let`, so its rows cannot have a `with`.
+Hint: A `with` stands in for a behavior the target depends on, and a helper depends on no
+behavior. Remove the `with`.
+----
+
+Emitted at the first `+with+` of a row about a helper (<<a-row-of-a-helper-supplies-no-stand-in>>). The row is not evaluated.
+
+[#e1943]
+=== A helper with an example answers with a function
+
+[,text]
+----
+The result of `adder` is a function or contains one, so it cannot have an example.
+Hint: A row compares the result with the value you write, and functions cannot be compared.
+Write the example for a helper or a behavior that calls the function.
+----
+
+Emitted at each row about a helper that answers the row with a function, or with a value that holds one (<<a-helper-with-rows-answers-no-function>>). A row written `+<?>+` is refused as well: no answer could be written in its place.
 
 [#e2001]
 === A helper does not carry the termination guarantee it claims

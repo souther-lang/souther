@@ -30,9 +30,12 @@ import java.util.function.Function;
 final class ValueRendering {
 
     private final NeutralForm neutral;
+    /** How the report this writes a value for writes the types it names. */
+    private final NamesInAReport types;
 
-    ValueRendering(NeutralForm neutral) {
+    ValueRendering(NeutralForm neutral, NamesInAReport types) {
         this.neutral = neutral;
+        this.types = types;
     }
 
     /**
@@ -54,15 +57,15 @@ final class ValueRendering {
                 List<String> names = new ArrayList<>(built.fields().keySet());
                 names.sort(String::compareTo);
                 if (names.equals(List.of("value")) && neutral.isNewtype(built.type())) {
-                    yield built.type().name() + "("
+                    yield types.of(built.type()) + "("
                             + show(built.fields().get("value"), declared.get("value")) + ")";
                 }
                 List<String> out = new ArrayList<>();
                 for (String name : names) {
                     out.add(name + " = " + show(built.fields().get(name), declared.get(name)));
                 }
-                yield out.isEmpty() ? built.type().name()
-                        : built.type().name() + " { " + String.join(", ", out) + " }";
+                yield out.isEmpty() ? types.of(built.type())
+                        : types.of(built.type()) + " { " + String.join(", ", out) + " }";
             }
             case Asserted.Elements elements -> {
                 Type element = elementOf(position);
@@ -85,7 +88,29 @@ final class ValueRendering {
                         e -> pair(e, key, value)));
                 yield entries.stated() ? "Map.fromList(" + written + ")" : written;
             }
+            case Asserted.Tuple(List<Asserted> parts) -> {
+                List<String> out = new ArrayList<>();
+                for (int i = 0; i < parts.size(); i++) {
+                    out.add(show(parts.get(i), partOf(position, i)));
+                }
+                yield "(" + String.join(", ", out) + ")";
+            }
+            case Asserted.Present(Asserted held) -> "Some(" + show(held, heldAt(position)) + ")";
         };
+    }
+
+    /** What the {@code i}th part of a tuple at {@code position} is, or null where nothing says. */
+    private static Type partOf(Type position, int i) {
+        if (position != null && NeutralForm.open(position) instanceof Type.TupleOf t
+                && i < t.elements().size()) {
+            return t.elements().get(i);
+        }
+        return null;
+    }
+
+    /** What an optional at {@code position} holds, or null where nothing says. */
+    private static Type heldAt(Type position) {
+        return position instanceof Type.OptionOf o ? o.element() : position;
     }
 
     /** One pair a row wrote. */
@@ -121,13 +146,15 @@ final class ValueRendering {
     String typeShown(Asserted a) {
         return switch (a) {
             case Asserted.Value(ObservedValue v) -> typeShown(v);
-            case Asserted.Built built -> built.type().name();
+            case Asserted.Built built -> types.of(built.type());
             case Asserted.Elements elements -> switch (elements.stated()) {
                 case SET -> "a set";
                 case LIST -> "a list";
                 case UNSTATED -> "a collection";
             };
             case Asserted.Entries _ -> "a map";
+            case Asserted.Tuple _ -> "a tuple";
+            case Asserted.Present _ -> "an optional";
         };
     }
 
@@ -266,7 +293,7 @@ final class ValueRendering {
         if (inner != null && neutral.isNewtype(c.type()) && c.fields().size() == 1) {
             Alignment under = fields.get("value");
             Type held = declared.get("value");
-            return c.type().name() + "("
+            return types.of(c.type()) + "("
                     + (under == null ? canonical(inner, held) : against(inner, under, held)) + ")";
         }
         List<String> names = new ArrayList<>(c.fields().keySet());
@@ -278,8 +305,8 @@ final class ValueRendering {
             out.add(name + " = " + (under == null ? canonical(c.fields().get(name), held)
                     : against(c.fields().get(name), under, held)));
         }
-        return out.isEmpty() ? c.type().name()
-                : c.type().name() + " { " + String.join(", ", out) + " }";
+        return out.isEmpty() ? types.of(c.type())
+                : types.of(c.type()) + " { " + String.join(", ", out) + " }";
     }
 
     /**
@@ -322,7 +349,7 @@ final class ValueRendering {
                 Map<String, Type> declared = neutral.fieldTypes(c.type());
                 ObservedValue inner = c.field("value");
                 if (inner != null && neutral.isNewtype(c.type()) && c.fields().size() == 1) {
-                    yield c.type().name() + "(" + canonical(inner, declared.get("value")) + ")";
+                    yield types.of(c.type()) + "(" + canonical(inner, declared.get("value")) + ")";
                 }
                 List<String> names = new ArrayList<>(c.fields().keySet());
                 names.sort(String::compareTo);
@@ -330,9 +357,19 @@ final class ValueRendering {
                 for (String name : names) {
                     out.add(name + " = " + canonical(c.fields().get(name), declared.get(name)));
                 }
-                yield out.isEmpty() ? c.type().name()
-                        : c.type().name() + " { " + String.join(", ", out) + " }";
+                yield out.isEmpty() ? types.of(c.type())
+                        : types.of(c.type()) + " { " + String.join(", ", out) + " }";
             }
+            // Each part says which collection it is, as what the row wrote beside it does.
+            case ObservedValue.Tuple(List<ObservedValue> parts) -> {
+                List<String> out = new ArrayList<>();
+                for (int i = 0; i < parts.size(); i++) {
+                    out.add(show(parts.get(i), partOf(position, i)));
+                }
+                yield "(" + String.join(", ", out) + ")";
+            }
+            case ObservedValue.Present(ObservedValue held) ->
+                    "Some(" + show(held, heldAt(position)) + ")";
             default -> show(v);
         };
     }
@@ -366,7 +403,7 @@ final class ValueRendering {
     String typeShown(Expectation.Asserts stated) {
         return switch (stated) {
             case Expectation.TheValue(Asserted value) -> typeShown(value);
-            case Expectation.TheCase(TypeSymbol name) -> name.name();
+            case Expectation.TheCase(TypeSymbol name) -> types.of(name);
         };
     }
 
@@ -382,8 +419,12 @@ final class ValueRendering {
             // Never as the text that spells it, which is the difference a row writing a date as a
             // string is told about.
             case ObservedValue.Temporal t -> t.written();
-            case ObservedValue.Unit u -> u.type().name();
+            case ObservedValue.Unit u -> types.of(u.type());
+            case ObservedValue.Ratio r -> r.written();
             case ObservedValue.Absent _ -> "None";
+            case ObservedValue.Present(ObservedValue held) -> "Some(" + show(held) + ")";
+            case ObservedValue.Tuple(List<ObservedValue> parts) ->
+                    "(" + String.join(", ", parts.stream().map(this::show).toList()) + ")";
             case ObservedValue.Constructed c -> constructed(c);
             case ObservedValue.Sequence s -> {
                 List<String> out = new ArrayList<>();
@@ -407,7 +448,7 @@ final class ValueRendering {
     private String constructed(ObservedValue.Constructed c) {
         ObservedValue inner = c.field("value");
         if (inner != null && neutral.isNewtype(c.type()) && c.fields().size() == 1) {
-            return c.type().name() + "(" + show(inner) + ")";
+            return types.of(c.type()) + "(" + show(inner) + ")";
         }
         // A structured value holds its fields by name and not in an order, so the writer puts them in
         // one: two renderings of one value have to read alike, and two runs have to agree. Lexical,
@@ -420,8 +461,8 @@ final class ValueRendering {
         for (String name : names) {
             out.add(name + " = " + show(c.fields().get(name)));
         }
-        return out.isEmpty() ? c.type().name()
-                : c.type().name() + " { " + String.join(", ", out) + " }";
+        return out.isEmpty() ? types.of(c.type())
+                : types.of(c.type()) + " { " + String.join(", ", out) + " }";
     }
 
     /**
@@ -455,11 +496,13 @@ final class ValueRendering {
             return primitive.shown();   // the one table a primitive is spelled from
         }
         return switch (v) {
-            case ObservedValue.Unit u -> u.type().name();
-            case ObservedValue.Constructed c -> c.type().name();
+            case ObservedValue.Unit u -> types.of(u.type());
+            case ObservedValue.Constructed c -> types.of(c.type());
             case ObservedValue.Absent _ -> "None";
             case ObservedValue.Sequence _ -> "a collection";
             case ObservedValue.Mapping _ -> "a map";
+            case ObservedValue.Tuple _ -> "a tuple";
+            case ObservedValue.Present _ -> "an optional";
             default -> "unread";
         };
     }

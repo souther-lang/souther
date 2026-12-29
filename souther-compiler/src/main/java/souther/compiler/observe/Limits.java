@@ -159,6 +159,17 @@ public record Limits(int maxDepth, int maxNodes, int maxElements, int maxText) {
                     }
                     yield stopped;
                 }
+                case Asserted.Tuple(List<Asserted> parts) -> {
+                    Incompleteness.Cause stopped = room(depth);
+                    for (Asserted part : parts) {
+                        stopped = stopped != null ? stopped : holds(part, depth + 1);
+                    }
+                    yield stopped;
+                }
+                case Asserted.Present(Asserted value) -> {
+                    Incompleteness.Cause stopped = room(depth);
+                    yield stopped != null ? stopped : holds(value, depth + 1);
+                }
             };
         }
 
@@ -201,9 +212,17 @@ public record Limits(int maxDepth, int maxNodes, int maxElements, int maxText) {
                     }
                     yield met;
                 }
+                case ObservedValue.Tuple(List<ObservedValue> parts) -> {
+                    Incompleteness.Cause met = null;
+                    for (ObservedValue part : parts) {
+                        met = met != null ? met : holds(part, depth + 1);
+                    }
+                    yield met;
+                }
+                case ObservedValue.Present(ObservedValue held) -> holds(held, depth + 1);
                 // A value with no parts, which the room above already accounted for.
                 case ObservedValue.Bool _, ObservedValue.Integer _, ObservedValue.Decimal _,
-                     ObservedValue.Temporal _, ObservedValue.Unit _, ObservedValue.Absent _ -> null;
+                     ObservedValue.Ratio _, ObservedValue.Temporal _, ObservedValue.Unit _, ObservedValue.Absent _ -> null;
                 // Neither is a value: `cause` above answers for both, and this arm is what says
                 // that a case added beside them has to be considered here rather than admitted.
                 case ObservedValue.Truncated _, ObservedValue.Unknown _ ->

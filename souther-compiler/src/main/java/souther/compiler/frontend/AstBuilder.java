@@ -1812,7 +1812,8 @@ public final class AstBuilder {
                 withs.add(new Ast.With(behaviorNameIn(b), expr(b.firstExpressionChild()), pos(b)));
             }
         });
-        return new Ast.ExampleRow(identity, inputs, withs, expected(n), pos(n));
+        return new Ast.ExampleRow(identity, inputs, withs, expected(n),
+                construct(SourceConstruct.CALL), pos(n));
     }
 
     /**

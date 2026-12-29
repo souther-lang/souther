@@ -146,6 +146,7 @@ import souther.compiler.observe.MeasureReason;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.ConditionsStoppedAtAFigure;
 import souther.compiler.query.FindingSubject;
+import souther.compiler.query.HelperRows;
 import souther.compiler.query.HelpersReadOnApplicationsAroundThem;
 import souther.compiler.meaning.AHelperReadOnApplicationsAroundIt;
 import souther.compiler.query.InputCaseEvidence;
@@ -215,6 +216,7 @@ import souther.compiler.publish.PublicationOrders;
 import souther.compiler.publish.PlaceProse;
 import souther.compiler.publish.PublishedAt;
 import souther.compiler.publish.PublishedIncompleteness;
+import souther.compiler.observe.HelperRowOutcome;
 import souther.compiler.observe.RowIdentity;
 import souther.compiler.observe.RowOutcome;
 import souther.compiler.observe.RowRef;
@@ -501,12 +503,15 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
      *                           whose lines nobody could read holds no debts anybody found, and read
      *                           as a list that is the same answer as a module whose declarations owe
      *                           nothing
+     * @param helpers            the helpers rows are written about and how those rows ended. No
+     *                           part of what the module is measured by: a helper is owed nothing
      */
     public record ModuleReport(String module, SourceId declaredIn,
                                List<BehaviorReport> behaviors,
                                List<ReportedFinding> declarations,
                                DeclarationsShown owedByDeclarations,
-                               WhereTheReadingsDiffer apart) {
+                               WhereTheReadingsDiffer apart,
+                               List<HelperRows> helpers) {
 
         /**
          * What the module is short of that is not any behavior's.
@@ -522,6 +527,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         public ModuleReport {
             behaviors = List.copyOf(behaviors);
             declarations = List.copyOf(declarations);
+            helpers = List.copyOf(helpers);
         }
 
         /** The debts themselves, for a reader walking them. Empty where nobody could be asked,
@@ -1415,7 +1421,8 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                                 List.of(), List.of(), null),
                         rulePlaces(compilation, citedByDeclarations(declared, owed)),
                         rowPlaces),
-                Adequacy.ToldApart.of(compilation.db(), name));
+                Adequacy.ToldApart.of(compilation.db(), name),
+                HelperRows.of(compilation.db(), name));
     }
 
     /** The lines a module's declarations were read at, which is where the block about them looks
@@ -2749,7 +2756,10 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                             m.owedByDeclarations().conditionPlaces(),
                             m.owedByDeclarations().rulePlaces(),
                             m.owedByDeclarations().rowPlaces()),
-                    m.apart());
+                    m.apart(),
+                    // A row about a helper is a row of no behavior, so a reader who named one is
+                    // shown none of them.
+                    behavior == null ? m.helpers() : List.of());
             kept.add(one);
             overall = overall.union(one.weakenedBy());
         }
@@ -2795,6 +2805,13 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
     public List<RowOutcome> rowsThatDoNotHold() {
         return modules.stream().flatMap(m -> m.behaviors().stream())
                 .flatMap(b -> b.rowsThatDoNotHold().stream()).toList();
+    }
+
+    /** The rows about helpers that do not hold, across everything reported. Beside {@link
+     *  #rowsThatDoNotHold}, which is of the rows a behavior's measures read. */
+    public List<HelperRowOutcome> helperRowsThatDoNotHold() {
+        return modules.stream().flatMap(m -> m.helpers().stream())
+                .flatMap(helper -> helper.ended(HelperRowOutcome.Ended.FAILED).stream()).toList();
     }
 
     /** The findings a build is entitled to refuse: a measure came to an answer and the answer was
@@ -3557,6 +3574,9 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                                 .map(behavior.name()::equals).orElse(false))
                         .toList(), page);
             }
+            for (HelperRows helper : module.helpers()) {
+                helper(out, helper, page);
+            }
             declared(out, module, page, module.owedByDeclarations().rulePlace(), marks);
             said(out, module.incompleteness().written().stream()
                     .filter(gap -> gap.fact().behavior().isEmpty()).toList(), page);
@@ -3654,15 +3674,23 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
         // last lines are what a terminal or a build log leaves in front of a reader, and a report
         // ending on `satisfied` over a row that does not hold reads as examples that pass.
         List<RowOutcome> notHolding = rowsThatDoNotHold();
-        if (!notHolding.isEmpty()) {
-            out.append(page.say(notHolding.size() == 1 ? new ReportMessage.OneRowDoesNotHold()
-                    : new ReportMessage.RowsDoNotHold(notHolding.size()))).append(NEW_LINE);
+        List<HelperRowOutcome> ofHelpers = helperRowsThatDoNotHold();
+        int notHoldingAtAll = notHolding.size() + ofHelpers.size();
+        if (notHoldingAtAll > 0) {
+            out.append(page.say(notHoldingAtAll == 1 ? new ReportMessage.OneRowDoesNotHold()
+                    : new ReportMessage.RowsDoNotHold(notHoldingAtAll))).append(NEW_LINE);
             // With where each stopped. Not every one of them is a wrong answer: a row whose input
             // could not be built never applied the behavior, and is fixed somewhere else.
             for (RowOutcome row : notHolding) {
                 WhereARowIs.Shown shown = WhereARowIs.Shown.of(row);
                 out.append("  ").append(aRowSaid(RowRef.of(row), shown.at(), page, null))
                         .append(": ").append(page.say(shown.failed().said())).append(NEW_LINE);
+            }
+            for (HelperRowOutcome row : ofHelpers) {
+                Citation at = Citation.of(row.at());
+                out.append("  ").append(aRowSaid(
+                        RowRef.of(row.helper(), row.at(), row.identity()), at, page, null))
+                        .append(NEW_LINE);
             }
         }
         // Counted here as well as marked where each is, for a report narrowed to a behavior whose
@@ -3677,6 +3705,25 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                     .append(NEW_LINE);
         }
         return out.toString();
+    }
+
+    /** One helper rows are written about: how many there are and how they ended. Nothing of what
+     *  they cover, a helper being owed no row. */
+    private static void helper(StringBuilder out, HelperRows helper, Page page) {
+        List<String> ended = new ArrayList<>();
+        ended.add(page.say(new ReportMessage.HelperRowsHolding(
+                helper.ended(HelperRowOutcome.Ended.HELD).size(), helper.rows().size())));
+        int undecided = helper.ended(HelperRowOutcome.Ended.NOT_DECIDED).size();
+        if (undecided > 0) {
+            ended.add(page.say(new ReportMessage.HelperRowsNotDecided(undecided)));
+        }
+        int owing = helper.ended(HelperRowOutcome.Ended.STATES_NO_ANSWER).size();
+        if (owing > 0) {
+            ended.add(page.say(new ReportMessage.HelperRowsOwingAnAnswer(owing)));
+        }
+        out.append("  ").append(DisplayColumns.padRight(helper.helper(), 24)).append(' ')
+                .append(DisplayColumns.padRight(page.say(new ReportMessage.AHelper()), 13))
+                .append(' ').append(listed(page, ended)).append(NEW_LINE);
     }
 
     /** The end of a line of the page, as the page has always ended one. */
@@ -9429,6 +9476,11 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
                     module.declaredLines(), module.declaredExclusions(), sources,
                     module.owedByDeclarations().rulePlace(),
                     module.owedByDeclarations().rowPlace());
+            // Left out where no row is written about a helper, so a document of a module with none
+            // says nothing new.
+            if (!module.helpers().isEmpty()) {
+                helpers(m.putArray("helpers"), module.helpers(), sources);
+            }
             ArrayNode behaviors = m.putArray("behaviors");
             for (BehaviorReport behavior : module.behaviors()) {
                 ObjectNode b = behaviors.addObject();
@@ -9692,6 +9744,36 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             // an answer that is owed is written here, and one already written is read here.
             at(one, Citation.of(each.at()), sources);
             one.put("disposition", wire(each.disposition()));
+        }
+    }
+
+    /** Each helper rows are written about, with how many there are and which of them say something
+     *  other than that they hold. */
+    private static void helpers(ArrayNode into, List<HelperRows> helpers,
+                                DocumentSources sources) {
+        for (HelperRows helper : helpers) {
+            ObjectNode one = into.addObject();
+            one.put("name", helper.helper());
+            one.put("rows", helper.rows().size());
+            one.put("rowsThatHold", helper.ended(HelperRowOutcome.Ended.HELD).size());
+            helperRows(one.putArray("rowsThatDoNotHold"),
+                    helper.ended(HelperRowOutcome.Ended.FAILED), sources);
+            helperRows(one.putArray("rowsNotDecided"),
+                    helper.ended(HelperRowOutcome.Ended.NOT_DECIDED), sources);
+            helperRows(one.putArray("rowsOwingAnAnswer"),
+                    helper.ended(HelperRowOutcome.Ended.STATES_NO_ANSWER), sources);
+        }
+    }
+
+    private static void helperRows(ArrayNode into, List<HelperRowOutcome> rows,
+                                   DocumentSources sources) {
+        for (HelperRowOutcome row : rows) {
+            ObjectNode one = into.addObject();
+            switch (row.identity()) {
+                case RowIdentity.Named named -> one.put("name", named.name());
+                case RowIdentity.Unnamed(int ordinal) -> one.put("ordinal", ordinal);
+            }
+            at(one, Citation.of(row.at()), sources);
         }
     }
 

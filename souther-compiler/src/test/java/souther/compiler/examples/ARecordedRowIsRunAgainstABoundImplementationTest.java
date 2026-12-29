@@ -451,7 +451,7 @@ class ARecordedRowIsRunAgainstABoundImplementationTest {
                         // here is that binding: this drives the seam under it, so it says outright
                         // that the application does not cross anywhere.
                         CallerApplication.Application::call),
-                ExampleExecutions.of(c.db(), name).ensured());
+                ExampleExecutions.of(c.db(), name).ensured(), Map.of());
     }
 
     /** What the module's rows are written for, as this compile emitted it. */

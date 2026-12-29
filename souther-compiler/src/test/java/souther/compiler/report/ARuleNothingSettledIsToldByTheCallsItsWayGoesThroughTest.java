@@ -324,7 +324,7 @@ class ARuleNothingSettledIsToldByTheCallsItsWayGoesThroughTest {
             }
             modules.add(new AdequacyReport.ModuleReport(module.module(), module.declaredIn(),
                     behaviors, module.declarations(), module.owedByDeclarations(),
-                    module.apart()));
+                    module.apart(), module.helpers()));
         }
         return new AdequacyReport(real.schemaVersion(), real.compilerVersion(), real.weakenedBy(),
                 modules);

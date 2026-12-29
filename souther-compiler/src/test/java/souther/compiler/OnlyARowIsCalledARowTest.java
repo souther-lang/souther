@@ -73,6 +73,7 @@ class OnlyARowIsCalledARowTest {
             "souther/compiler/ast/Hir$ExampleRow",
             "souther/compiler/ast/Hir$FakeRow",
             "souther/compiler/examples/RecordedRow",
+            "souther/compiler/observe/HelperRowOutcome",
             "souther/compiler/observe/RowOutcome",
             "souther/compiler/partition/Generator$GeneratedRow",
             "souther/compiler/program/CheckedRow",

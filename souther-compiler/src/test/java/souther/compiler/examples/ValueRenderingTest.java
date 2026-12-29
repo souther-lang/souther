@@ -36,7 +36,7 @@ class ValueRenderingTest {
         return new ValueRendering(new NeutralForm(symbols, ScopedDeclarations.sumsOf(symbols),
                 ScopedDeclarations.kindsOf(symbols),
                 FieldTypes.over(new CheckedDeclarations(_ -> null, _ -> null)),
-                ValueOwnership.none()));
+                ValueOwnership.none()), NamesInAReport.NONE);
     }
 
     private static String show(ObservedValue v) {

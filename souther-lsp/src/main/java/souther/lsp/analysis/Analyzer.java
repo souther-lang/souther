@@ -9,6 +9,7 @@ import souther.compiler.CompilationSources;
 import souther.compiler.Compiler;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.check.BehaviorRequirement;
+import souther.compiler.check.Desugared;
 import souther.compiler.check.Prepared;
 import souther.compiler.check.Requirements;
 import souther.compiler.check.DeclaredSig;
@@ -19,6 +20,7 @@ import souther.compiler.check.SpecImplementation;
 import souther.compiler.examples.ExampleProvisioning;
 import souther.compiler.CompileTerms;
 import souther.compiler.execute.EvaluationPolicy;
+import souther.compiler.observe.HelperRowOutcome;
 import souther.compiler.query.Abandonment;
 import souther.compiler.query.Adequacy;
 import souther.compiler.query.ArmSummary;
@@ -27,6 +29,7 @@ import souther.compiler.query.Measurement;
 import souther.compiler.query.Bodies;
 import souther.compiler.query.Compilation;
 import souther.compiler.query.Front;
+import souther.compiler.query.HelperRows;
 import souther.compiler.query.Names;
 import souther.compiler.query.ObligationAssessment;
 import souther.compiler.query.RowWork;
@@ -933,6 +936,8 @@ public final class Analyzer {
      * is not enough to answer from: a behavior's rows are written across its module's own source and
      * any number of attached files, and reading one file would report what another covers as
      * uncovered — which is worse than saying nothing, being wrong rather than absent.
+     *
+     * <p>And above each helper rows are written about, how many of them it holds.
      */
     public List<CodeLens> codeLenses(String uri, ModuleGraph graph) {
         if (!measure.level().readsRows()) {
@@ -963,7 +968,26 @@ public final class Analyzer {
                 out.add(new CodeLens(lensAnchorRange(texts, behavior.pos()), title));
             }
         }
+        Map<String, HelperRows> exampled = new LinkedHashMap<>();
+        for (HelperRows helper : HelperRows.of(compilation.db(), module)) {
+            exampled.put(helper.helper(), helper);
+        }
+        for (Desugared.Fn fn : written.fns()) {
+            HelperRows rows = exampled.get(fn.name());
+            if (rows != null && uri.equals(documentOf(fn.read().pos(), null, graph))) {
+                out.add(new CodeLens(lensAnchorRange(texts, fn.read().pos()),
+                        helperLensTitle(rows)));
+            }
+        }
         return Collections.unmodifiableList(out);
+    }
+
+    /** One helper's line: how many rows are written about it and how many it answers as they
+     *  state. No measure beside them, a helper being owed no row. */
+    private static String helperLensTitle(HelperRows helper) {
+        int rows = helper.rows().size();
+        return rows + (rows == 1 ? " row" : " rows") + " · holding "
+                + helper.ended(HelperRowOutcome.Ended.HELD).size() + "/" + rows;
     }
 
     /**

@@ -87,14 +87,14 @@ class CompileExampleTest {
         assertDoesNotThrow(() -> Compiler.compile(model));
     }
 
-    /** What E1902 is left for: a target that is not a behavior at all. */
+    /** What E1902 is left for: a declaration there is nothing to apply of. */
     @Test
-    void aPureHelperTargetIsE1902() {
+    void aValueTargetIsE1902() {
         String model = BASE + """
-                let 倍 (n: Int) = n * 2
+                let 上限 = 金額(2)
 
-                example 倍
-                  | (2) -> 4
+                example 上限
+                  | () -> 金額(2)
                 """;
         assertEquals("E1902", err(model).diagnostic().code());
     }

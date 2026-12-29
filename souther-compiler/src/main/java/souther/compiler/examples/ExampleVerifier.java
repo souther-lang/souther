@@ -3,6 +3,7 @@ package souther.compiler.examples;
 import souther.compiler.execute.DeclaredEnsures;
 import souther.compiler.execute.EvaluationPolicy;
 import souther.compiler.observe.Figure;
+import souther.compiler.observe.HelperRowOutcome;
 import souther.compiler.observe.Observations;
 import souther.compiler.observe.WaitShown;
 import souther.compiler.observe.WorkFigure;
@@ -99,8 +100,11 @@ import java.util.function.Supplier;
  * applies, read by the one reading a run has.
  *
  * <p>A row whose behavior this run has something applying is evaluated, and one whose behavior
- * nothing applies is recorded (spec {@code example-pending}). What is refused is a target that is
- * not a behavior at all — a helper {@code let} of that name ({@code E1902}).
+ * nothing applies is recorded (spec {@code example-pending}). A row about a helper is that helper
+ * applied to what the row writes, under the same budget and compared the same way, and what it comes
+ * to is evidence about no behavior ({@link HelperRowOutcome}). What is refused is a target there is
+ * nothing to apply of: a {@code let} that takes nothing ({@code E1902}), and a name that reaches no
+ * declaration of this module ({@code E1901}).
  * A {@code depends on} dependency is satisfied by a fake supplied at the example: a
  * {@code with dep = value} on the row (a constant/value dependency) or a {@code fake dep | table}
  * declaration (an input-keyed function dependency). What the fake answers is read here; making it
@@ -165,6 +169,11 @@ public final class ExampleVerifier {
      * from the classes: a check that will not load is a compile that did not emit what it said it
      * would, and reading the loader for this would take that for a behavior with nothing to say.
      *
+     * <p>{@code helperRowTypes} is what the two sides of each row about a helper answer with, by the
+     * method each was emitted as: the application the row is and the value it states. A helper may
+     * answer with a type its application settles, so it is the check's answer about that application
+     * and nothing the helper's declaration says.
+     *
      * @throws IllegalArgumentException where the artifact is of another module
      */
     public static Observations check(souther.compiler.check.Prepared.ForExamples module,
@@ -178,7 +187,8 @@ public final class ExampleVerifier {
                                      MemoryClassLoader loader, Map<String, Hir.FnDef> values,
                                      Deadline deadline, EvaluationPolicy policy,
                                      Answering answering,
-                                     DeclaredEnsures ensured) {
+                                     DeclaredEnsures ensured,
+                                     Map<String, Type> helperRowTypes) {
         if (!artifact.implementations().module().equals(module.name())) {
             throw new IllegalArgumentException("the rows are `" + module.name()
                     + "`'s and the artifact is `" + artifact.implementations().module()
@@ -189,14 +199,36 @@ public final class ExampleVerifier {
         }
         ExampleVerifier v = evaluating(module, symbols, sums, kinds, fields, sigs, artifact,
                 declared,
-                requirements, loader, values, deadline, policy, answering, ensured);
+                requirements, loader, values, deadline, policy, answering, ensured, helperRowTypes);
         List<Diagnostic> failures = new ArrayList<>();
         List<RowOutcome> rows = new ArrayList<>();
+        List<HelperRowOutcome> helperRows = new ArrayList<>();
         List<Incompleteness> incompleteness = new ArrayList<>();
         for (souther.compiler.check.Prepared.Example block : module.examples()) {
             Hir.Example ex = block.read();
+            ValueName.Behavior behavior;
+            switch (ex.subject()) {
+                case Hir.ExampleSubject.OfABehavior(ValueName.Behavior named) -> behavior = named;
+                case Hir.ExampleSubject.OfAHelper helper -> {
+                    v.checkRowsOfAHelper(ex, helper, failures, helperRows);
+                    continue;
+                }
+                case Hir.ExampleSubject.OfAValue(ValueName.Helper value) -> {
+                    failures.add(Diagnostic.at(ex.pos())
+                            .say(new ExampleMessage.TheTargetCannotBeEvaluated(value.name()))
+                            .hint(new ExampleMessage.AValueTakesNoInputs())
+                            .build());
+                    continue;
+                }
+                case Hir.ExampleSubject.NamesNothing _ -> {
+                    failures.add(Diagnostic.at(ex.pos())
+                            .say(new ExampleMessage.NothingOfThatNameToExample(ex.named()))
+                            .build());
+                    continue;
+                }
+            }
             try {
-                v.checkExample(ex, failures, rows);
+                v.checkExample(ex, behavior, failures, rows);
             } catch (LinkageError e) {
                 // The runtime is off the classpath (it is `provided`, like CTFE), so nothing could
                 // be evaluated here, and the build-time pass still checks this example. Any other
@@ -217,7 +249,7 @@ public final class ExampleVerifier {
                         Incompleteness.ofRow(v.leftUndecidedBy(outcome.failurePhase()), outcome));
             }
         }
-        return new Observations(failures, rows, incompleteness);
+        return new Observations(failures, rows, helperRows, incompleteness);
     }
 
     /**
@@ -240,12 +272,13 @@ public final class ExampleVerifier {
                                       MemoryClassLoader loader, Map<String, Hir.FnDef> values,
                                       Deadline deadline, EvaluationPolicy policy,
                                       Answering answering,
-                                      DeclaredEnsures ensured) {
+                                      DeclaredEnsures ensured,
+                                      Map<String, Type> helperRowTypes) {
         return new ExampleVerifier(module, symbols, sums, kinds, fields, sigs, requirements,
                 loader,
                 values,
                 deadline, policy, answering.over(artifact.implementations(), loader), declared,
-                ensured, artifact.probes());
+                ensured, helperRowTypes, artifact.probes());
     }
 
     /**
@@ -373,11 +406,11 @@ public final class ExampleVerifier {
         ValueName.Behavior stated = module.targeted(behavior);
         for (souther.compiler.check.Prepared.Example block : module.examples()) {
             Hir.Example written = block.read();
-            if (!stated.equals(written.exampled())) {
+            if (!written.isOf(stated)) {
                 continue;
             }
             for (Hir.ExampleRow row : written.rows()) {
-                if (row.inputs().size() != sig.ins().size()) {
+                if (!row.handsOver(sig.ins().size())) {
                     continue;
                 }
                 Object[] args = new Object[sig.ins().size()];
@@ -615,7 +648,7 @@ public final class ExampleVerifier {
                 args[i] = fixtures.built(entry.written().names().get(i), sig.ins().get(i));
             }
             stated = new Expectation.TheValue(fixtures.assertedExpected(
-                    entry.written().row().output(), sig.out()).asserted());
+                    entry.written().row().output()).asserted());
         } catch (FixtureException fe) {
             return new StandinObservation.Unobserved(
                     new StandinObservation.Reason.TheEntryWasNotRead(
@@ -638,10 +671,12 @@ public final class ExampleVerifier {
                     new StandinObservation.Reason.AValueCouldNotCross(
                             String.valueOf(fe.getMessage())));
         }
-        return fixtures.holds(stated, answered, sig.outputType())
+        ObservedValue whole = fixtures.structured(answered);
+        return fixtures.holds(stated, whole, sig.outputType())
                 instanceof Verdict.NotHeld(Mismatch differs)
                 ? new StandinObservation.OtherThanStated(entry.stated(),
-                        fixtures.observed(answered), fixtures.shown(differs.path()))
+                        fixtures.observed(answered), fixtures.shown(differs.path(),
+                                NamesInAReport.NONE.and(stated).and(whole)))
                 : new StandinObservation.AsStated();
     }
 
@@ -759,6 +794,9 @@ public final class ExampleVerifier {
      * where it can be quoted, and a reader of the other source would otherwise be shown rows that
      * stopped with nothing saying why. */
     private final Set<String> said = new LinkedHashSet<>();
+    /** What the application of each row about a helper, and the value the row states, answer with, by
+     *  the method each runs as. */
+    private final Map<String, Type> helperRowTypes;
     /** What holds a row's values to what the behavior declares of what it answers. */
     private final EnsuresChecks ensures;
     /** What a stand-in's answer is handed back as, for a dependency answering a union. */
@@ -774,8 +812,10 @@ public final class ExampleVerifier {
                             Deadline deadline, EvaluationPolicy policy, Answerer answerer,
                             Supplier<PublishedClasses> declared,
                             DeclaredEnsures ensured,
+                            Map<String, Type> helperRowTypes,
                             ProbeImage probes) {
         this.probes = probes;
+        this.helperRowTypes = helperRowTypes;
         this.ensures = new EnsuresChecks(loader, ensured);
         this.members = new UnionMembers(loader, kinds, sums);
         this.module = module;
@@ -806,14 +846,21 @@ public final class ExampleVerifier {
         return new FixtureReader(module, symbols, sums, kinds, fields, values, loader);
     }
 
+    /** {@link #newFixtureReader()}, for one row about a helper, whose answer crosses no boundary: an
+     *  optional it answers with is compared as the optional it is. */
+    private FixtureReader newReaderOfAHelpersRow() {
+        return new FixtureReader(module, symbols, sums, kinds, fields, values, loader,
+                ObservedValues.Optionals.KEPT);
+    }
+
     // --- one example (a target and its rows) --------------------------------------------------
 
-    private void checkExample(Hir.Example ex, List<Diagnostic> out, List<RowOutcome> rows) {
-        ValueName.Behavior exampled = ex.exampled();
-        ExampleTarget target = exampled == null ? null : targetOf(exampled.name());
+    private void checkExample(Hir.Example ex, ValueName.Behavior behavior, List<Diagnostic> out,
+                              List<RowOutcome> rows) {
+        ExampleTarget target = targetOf(behavior.name());
         if (target == null) {
-            out.add(notRunnable(ex));
-            return;
+            throw new IllegalStateException("the rows at " + ex.pos() + " are about `"
+                    + behavior.name() + "`, which `" + module.name() + "` declares no behavior as");
         }
         // Said once for the behavior in this source: not once for each of its rows, and not once for
         // each block they are written in. One answer and one module disagreeing is one fact, and a
@@ -903,8 +950,7 @@ public final class ExampleVerifier {
      * value that breaks an invariant is found the day it is written — and evaluation begins by itself
      * the moment something applies the behavior.
      *
-     * <p>Null when this module declares no behavior of that name; what to say about that is
-     * {@link #notRunnable}'s.
+     * <p>Null when this module declares no behavior of that name.
      *
      * <p>A composition is run by applying the class its module emits, the same class normal execution
      * applies. Its stages with a body are constructed by it and handed the fields they need, so what
@@ -1172,23 +1218,186 @@ public final class ExampleVerifier {
         return null;
     }
 
+    // --- a row about a helper -----------------------------------------------------------------
+
     /**
-     * The diagnostic for a target this module declares no behavior for: a name it does not know
-     * ({@code E1901}), or a helper {@code let} of that name ({@code E1902}).
+     * The rows of one block about a helper, each run and held to what it states.
      *
-     * <p>Only reached where the target resolved to no behavior of this module, so being injected is
-     * not one of the reasons: an injected behavior is a behavior, and its rows are recorded. What is
-     * left for {@code E1902} is a target that is not a behavior at all.
+     * <p>A row is refused before it is run where it writes what no application of the helper can
+     * take: another number of inputs than the helper takes, or a stand-in, which stands in for
+     * something a behavior depends on.
      */
-    private Diagnostic notRunnable(Hir.Example ex) {
-        String name = ex.named();
-        boolean isHelper = module.fns().stream().anyMatch(f -> f.name().equals(name));
-        if (!isHelper) {
-            return Diagnostic.at(ex.pos()).say(new ExampleMessage.NoBehaviorOfThatName(name)).build();
+    private void checkRowsOfAHelper(Hir.Example ex, Hir.ExampleSubject.OfAHelper subject,
+                                    List<Diagnostic> out, List<HelperRowOutcome> rows) {
+        String helper = subject.helper().name();
+        for (Hir.ExampleRow row : ex.rows()) {
+            boolean applies = true;
+            if (!row.handsOver(subject.takes())) {
+                out.add(anotherNumberOfInputs(row, helper, subject.takes()));
+                applies = false;
+            }
+            if (!row.withsNotTaken().isEmpty()) {
+                out.add(Diagnostic.at(row.withsNotTaken().getFirst())
+                        .say(new ExampleMessage.AHelpersRowSuppliesAStandIn(helper))
+                        .hint(new ExampleMessage.AHelperDependsOnNothing())
+                        .build());
+                applies = false;
+            }
+            rows.add(new HelperRowOutcome(row.pos(), helper, row.identity(),
+                    applies ? ranOfAHelper(helper, row, out) : HelperRowOutcome.Ended.FAILED));
         }
-        return Diagnostic.at(ex.pos())
-                .say(new ExampleMessage.TheTargetCannotBeEvaluated(name))
-                .hint(new ExampleMessage.WhatAnExampleRuns())
+    }
+
+    /**
+     * How one row about {@code helper} ended, applied within the budget a row of a behavior has.
+     *
+     * <p>Where the runtime is not there nothing was evaluated, and the row says that of itself: it
+     * is short of evidence about no behavior, so there is no measure for the absence to be told to.
+     */
+    private HelperRowOutcome.Ended ranOfAHelper(String helper, Hir.ExampleRow row,
+                                                List<Diagnostic> out) {
+        HelperRowWork evaluation = new HelperRowWork(this, helper, row);
+        try {
+            return switch (deadline.given(
+                    new Deadline.Work.WholeRow(helper, row.pos(), row.identity()), evaluation)) {
+                case Deadline.Outcome.Finished(List<Diagnostic> found) -> {
+                    out.addAll(found);
+                    yield endedAs(evaluation.state.disposition);
+                }
+                case Deadline.Outcome.Overran(Runnable abandon) -> {
+                    abandon.run();
+                    out.add(didNotAnswer(row));
+                    yield HelperRowOutcome.Ended.NOT_DECIDED;
+                }
+                case Deadline.Outcome.CameShort(RanShort how) -> {
+                    out.add(cameShort(row, how));
+                    yield HelperRowOutcome.Ended.NOT_DECIDED;
+                }
+            };
+        } catch (LinkageError e) {
+            EvaluationContext.rethrowUnlessTheRuntimeIsAbsent(e);
+            return HelperRowOutcome.Ended.NOT_DECIDED;
+        }
+    }
+
+    /** What the comparison left, in the words a row about a helper ends in. */
+    private static HelperRowOutcome.Ended endedAs(Disposition left) {
+        return switch (left) {
+            case HELD -> HelperRowOutcome.Ended.HELD;
+            case FAILED -> HelperRowOutcome.Ended.FAILED;
+            case NOTHING_TO_HOLD -> HelperRowOutcome.Ended.STATES_NO_ANSWER;
+            case INCOMPLETE -> HelperRowOutcome.Ended.NOT_DECIDED;
+            case PENDING -> throw new IllegalStateException(
+                    "a row about a helper was left waiting for a body, and a helper has one");
+        };
+    }
+
+    /**
+     * One row about a helper, evaluated under its own budget with a reader and a state of its own,
+     * as {@link RowWork} is of a row about a behavior.
+     *
+     * <p>Nothing records what it goes through. What a recording says is which arms of a behavior's
+     * body a row reached, and this row reaches no behavior.
+     */
+    private static final class HelperRowWork implements Callable<List<Diagnostic>> {
+
+        private final ExampleVerifier verifier;
+        private final String helper;
+        private final Hir.ExampleRow row;
+        private final RowState state = new RowState();
+
+        HelperRowWork(ExampleVerifier verifier, String helper, Hir.ExampleRow row) {
+            this.verifier = verifier;
+            this.helper = helper;
+            this.row = row;
+        }
+
+        @Override
+        public List<Diagnostic> call() {
+            List<Diagnostic> mine = new ArrayList<>();
+            EvaluationContext.begin(verifier.policy.stepLimit(),
+                    verifier.policy.recursionDepthLimit());
+            try {
+                verifier.checkHelperRowNow(verifier.newReaderOfAHelpersRow(), helper, row, mine,
+                        state);
+            } finally {
+                EvaluationContext.end();
+            }
+            return mine;
+        }
+    }
+
+    /**
+     * The helper applied to what the row writes, and what it answers held to what the row states.
+     *
+     * <p>The application is one definition the module emitted, with the row's inputs written in it as
+     * arguments, so there are no inputs here to build first. One that cannot be built stops the
+     * application, and is told as the application stopping.
+     */
+    private void checkHelperRowNow(FixtureReader fixtures, String helper, Hir.ExampleRow row,
+                                   List<Diagnostic> out, RowState state) {
+        String application = module.helperApplications().get(row.pos());
+        if (application == null) {
+            throw new IllegalStateException("the row at " + row.pos() + " applies `" + helper
+                    + "` and nothing was emitted that does");
+        }
+        Type answers = typeInAHelpersRow(application, row);
+        ReadExpectation read = readExpectation(fixtures, helper, answers, row, out, state);
+        if (read == null) {
+            return;
+        }
+        Object result;
+        try {
+            result = fixtures.applied(application);
+        } catch (InvocationFailure f) {
+            applicationFailed(fixtures, row, read.stated(), answers, f.getCause(), out, state);
+            return;
+        }
+        ObservedValue answered =
+                heldToWhatTheRowStates(fixtures, row, read.stated(), result, answers, out, state);
+        if (answered == null) {
+            return;
+        }
+        if (read.stated() instanceof Expectation.TheValue stated) {
+            EmptyValueTypes.Apart apart = new EmptyValueTypes(kinds, sums)
+                    .apart(stated.value(), typeStatedInAHelpersRow(row), answers);
+            if (apart != null) {
+                NamesInAReport names = NamesInAReport.NONE.and(stated).and(answered)
+                        .and(apart.stated()).and(apart.answered());
+                out.add(mismatch(row, fixtures.shown(stated, answers, names),
+                        answerShown(fixtures, stated, answered, answers, names),
+                        new TypesApart(fixtures.shown(apart.path(), names),
+                                names.of(apart.stated()), names.of(apart.answered()))));
+                state.failed(FailurePhase.COMPARISON);
+                return;
+            }
+        }
+        state.held();
+    }
+
+    /** What the definition emitted as {@code method} for {@code row} answers with. */
+    private Type typeInAHelpersRow(String method, Hir.ExampleRow row) {
+        Type type = helperRowTypes.get(method);
+        if (type == null) {
+            throw new IllegalStateException("nothing says what `" + method + "` answers with, which"
+                    + " the row at " + row.pos() + " runs");
+        }
+        return type;
+    }
+
+    /** The type of the expression that writes the value a row about a helper states. */
+    private Type typeStatedInAHelpersRow(Hir.ExampleRow row) {
+        if (!(row.expected() instanceof Hir.Expected.Asserted(Hir.Expr answer))) {
+            throw new IllegalStateException("the row at " + row.pos()
+                    + " states a value and writes none");
+        }
+        return typeInAHelpersRow(module.operandMethods().get(answer), row);
+    }
+
+    private static Diagnostic anotherNumberOfInputs(Hir.ExampleRow row, String target, int takes) {
+        return Diagnostic.at(row.pos())
+                .say(new ExampleMessage.TheRowHandsOverAnotherNumberOfInputs(target,
+                        String.valueOf(takes), String.valueOf(row.inputs().size())))
                 .build();
     }
 
@@ -1370,6 +1579,12 @@ public final class ExampleVerifier {
         void failed(FailurePhase phase) {
             this.disposition = Disposition.FAILED;
             this.failurePhase = phase;
+        }
+
+        /** Records that what was answered is what the row states of it. */
+        void held() {
+            this.disposition = Disposition.HELD;
+            this.failurePhase = FailurePhase.NONE;
         }
 
         /** Records that the row could not be decided — an absence of evidence, not a failure. */
@@ -1654,15 +1869,7 @@ public final class ExampleVerifier {
                 // the behavior comes with it because the two are one reading.
                 Reached reached = evaluation.state.reached;
                 abandon.run();
-                // Not E1910. What did not come back was not shown to go round more than an example
-                // may — it was not counted at all, which is what the compiler's own work around the
-                // counted points looks like. Saying the model does not terminate here would
-                // put a diagnostic on a model that may be right, and send its author to make
-                // something structural that already is.
-                out.add(Diagnostic.at(row.pos())
-                        .say(new ExampleMessage.TheEvaluationDidNotAnswer(
-                                within(deadline)))
-                        .hint(new ExampleMessage.NotAnsweringIsNotNotTerminating()).build());
+                out.add(didNotAnswer(row));
                 // No spend is read: the worker is still writing to its state, and a count taken
                 // while it runs would be some of what it spent rather than what it spent. That is
                 // what the row says — not zero, which is what a row that passed no counted point
@@ -1698,6 +1905,20 @@ public final class ExampleVerifier {
                 rows.add(outcomeOf(target, row, state, untold));
             }
         }
+    }
+
+    /**
+     * The evaluation did not come back in the time this compile gives one.
+     *
+     * <p>Not E1910. What did not come back was not shown to go round more than an example may — it
+     * was not counted at all, which is what the compiler's own work around the counted points looks
+     * like. Saying the model does not terminate here would put a diagnostic on a model that may be
+     * right, and send its author to make something structural that already is.
+     */
+    private Diagnostic didNotAnswer(Hir.ExampleRow row) {
+        return Diagnostic.at(row.pos())
+                .say(new ExampleMessage.TheEvaluationDidNotAnswer(within(deadline)))
+                .hint(new ExampleMessage.NotAnsweringIsNotNotTerminating()).build();
     }
 
     /**
@@ -1740,11 +1961,8 @@ public final class ExampleVerifier {
     private void checkRowNow(FixtureReader fixtures, ExampleTarget target, Sig sig,
                              Hir.ExampleRow row, List<Diagnostic> out, RowState state) {
         List<BoundaryInput> ins = sig.ins();
-        if (row.inputs().size() != ins.size()) {
-            out.add(Diagnostic.at(row.pos())
-                    .say(new ExampleMessage.TheRowHandsOverAnotherNumberOfInputs(target.name(),
-                            String.valueOf(ins.size()), String.valueOf(row.inputs().size())))
-                    .build());
+        if (!row.handsOver(ins.size())) {
+            out.add(anotherNumberOfInputs(row, target.name(), ins.size()));
             state.failed(FailurePhase.INPUT_FIXTURE);
             return;
         }
@@ -1763,81 +1981,22 @@ public final class ExampleVerifier {
             state.inputCases.add(caseWritten(fixtures, row.inputs().get(i), ins.get(i).type()));
             state.inputs.add(fixtures.observed(args[i]));
         }
-        // What the row states of the answer, and what a clause is held to it by. A row whose answer
-        // is owed states neither: there is nothing to build, no arm to hold against the target's,
-        // and nothing for a declaration to be decided from until the behavior has answered.
-        Expectation stated;
-        Evidence evidence;
-        // The value the row states, as its expectation computed it; null where the row names a case
-        // and nothing under it, or owes the answer.
-        FixtureReader.ExpectedValue statedValue = null;
-        switch (row.expected()) {
-            case Hir.Expected.Asserted(Hir.Expr answer) -> {
-                // validate the expected arm/value against the output cases before running. Which case
-                // the row asserts is read through what it names, so a row may name a value where it may
-                // name a case. Only where that answers is there an arm to hold against the target's: a
-                // helper answers with a case nothing here can read off the text, and reporting that as
-                // an arm the target cannot produce refused a row whose expectation was right.
-                //
-                // Asked of every row and of whatever the answer's type is. A case is one an answer
-                // can be by the reading a value at the position is admitted by, so a number or a
-                // list, which is made of no case, is no case a row can name — and a row naming one
-                // there is told so here, before its expectation is built or anything is applied.
-                TypeSymbol named = fixtures.constructedCase(answer);
-                state.expectedArm = named;
-                if (named != null && !fixtures.holdsACaseOf(named, sig.outputType())) {
-                    String expectedArm = fixtures.expectedArm(answer);
-                    out.add(withTheCasesOf(sig.outputType(), Diagnostic.at(row.pos())
-                            .say(new ExampleMessage.NotOneOfTheResultCases(
-                                    expectedArm != null ? expectedArm : named.name(), target.name())))
-                            .build());
-                    state.failed(FailurePhase.EXPECTED_FIXTURE);
-                    return;
-                }
-                // Build the expected value before running: a row whose expectation cannot be built
-                // states no expectation, and comparing a result against a value nothing built reported
-                // a mismatch against an empty expected value — a wrong answer for a row that was right.
-                //
-                // At the grain the row states it — the value it wrote, or the case it named and
-                // nothing under it — and read once. What a declaration is held to is read from that
-                // grain below rather than worked out beside it: two readings of which grain a row
-                // wrote can disagree, and then a row is compared as one thing and held to a clause as
-                // another.
-                try {
-                    TypeSymbol only = fixtures.caseOnly(answer);
-                    FixtureReader.ExpectedValue expected =
-                            only != null ? null : fixtures.assertedExpected(answer, sig.out());
-                    stated = only != null ? new Expectation.TheCase(only)
-                            : new Expectation.TheValue(expected.asserted());
-                    evidence = evidenceOf(fixtures, stated, expected, answer, sig);
-                    statedValue = expected;
-                    // A value the text writes as no construction — a date, a number, a call — is
-                    // still a value of one case, and the expectation built above is that value.
-                    // Read off it as built, not off what the behavior answered: an answer standing
-                    // in for the expectation would count a wrong answer as the case expected.
-                    if (named == null && expected != null) {
-                        state.expectedArm = fixtures.caseOfValue(expected.live(), sig.outputType());
-                    }
-                } catch (FixtureException fe) {
-                    out.add(Diagnostic.at(row.pos())
-                            .say(new ExampleMessage.TheExpectedValueCouldNotBeBuilt(target.name(),
-                                    fe.getMessage()))
-                            .build());
-                    state.failed(FailurePhase.EXPECTED_FIXTURE);
-                    return;
-                }
-            }
-            case Hir.Expected.Unanswered _ -> {
-                stated = new Expectation.Owed();
-                // Read only where the row states an answer, which is what the statement beside it
-                // says. What such a row answers is held to the declaration below, on the answer.
-                evidence = null;
-            }
-            case Hir.Expected.Unwritten _ -> {
-                // The row's answer did not parse, and the parse said so where it is written. There
-                // is nothing here to run and nothing to add: a second sentence about the same
-                // characters would send the author to look at the row twice.
-                state.failed(FailurePhase.EXPECTED_FIXTURE);
+        ReadExpectation read = readExpectation(fixtures, target.name(), sig.outputType(), row, out,
+                state);
+        if (read == null) {
+            return;
+        }
+        Expectation stated = read.stated();
+        FixtureReader.ExpectedValue statedValue = read.value();
+        // What a clause is held to the row's answer by. Read only where the row states an answer:
+        // one whose answer is owed leaves nothing for a declaration to be decided from until the
+        // behavior has answered, and what it answers is held to the declaration below.
+        Evidence evidence = null;
+        if (row.expected() instanceof Hir.Expected.Asserted(Hir.Expr answer)) {
+            try {
+                evidence = evidenceOf(fixtures, stated, statedValue, answer, sig);
+            } catch (FixtureException fe) {
+                expectationNotBuilt(target.name(), row, fe, out, state);
                 return;
             }
         }
@@ -1886,11 +2045,13 @@ public final class ExampleVerifier {
                 // was refused for every row above, where the arm the row names is read.
                 if (statedValue != null && !fixtures.holds(
                         statedValue.live(), sig.outputType())) {
+                    Expectation.TheValue value = new Expectation.TheValue(statedValue.asserted());
+                    NamesInAReport names = NamesInAReport.NONE.and(value).and(sig.outputType());
                     out.add(Diagnostic.at(row.expected().pos())
                             .say(new ExampleMessage.TheRowDoesNotHold())
                             .hint(new ExampleMessage.NoAnswerIsWhatTheRowStates(
-                                    fixtures.typeShown(statedValue.asserted()),
-                                    Type.show(sig.outputType())))
+                                    fixtures.typeShown(value, names),
+                                    names.of(sig.outputType())))
                             .build());
                     state.failed(FailurePhase.EXPECTED_FIXTURE);
                     return;
@@ -1982,31 +2143,156 @@ public final class ExampleVerifier {
                 declared, out, state)) {
             return;
         }
+        if (heldToWhatTheRowStates(fixtures, row, stated, result, sig.outputType(), out, state)
+                != null) {
+            state.held();
+        }
+    }
+
+    /**
+     * What a row states of the answer.
+     *
+     * @param value the value the row states, as its expectation computed it, or null where the row
+     *              names a case and nothing under it, or owes the answer
+     */
+    private record ReadExpectation(Expectation stated, FixtureReader.ExpectedValue value) {}
+
+    /**
+     * What {@code row} states of what {@code target} answers, which answers with {@code answers};
+     * null with the refusal reported where it states nothing a run could be held to.
+     *
+     * <p>One reading whatever the row is about. What a row may write where its answer goes, and what
+     * it says by writing it, turns on the type the target answers with and on nothing else of it.
+     */
+    private ReadExpectation readExpectation(FixtureReader fixtures, String target, Type answers,
+                                            Hir.ExampleRow row, List<Diagnostic> out,
+                                            RowState state) {
+        return switch (row.expected()) {
+            case Hir.Expected.Asserted(Hir.Expr answer) -> {
+                // validate the expected arm/value against the output cases before running. Which case
+                // the row asserts is read through what it names, so a row may name a value where it may
+                // name a case. Only where that answers is there an arm to hold against the target's: a
+                // helper answers with a case nothing here can read off the text, and reporting that as
+                // an arm the target cannot produce refused a row whose expectation was right.
+                //
+                // Asked of every row and of whatever the answer's type is. A case is one an answer
+                // can be by the reading a value at the position is admitted by, so a number or a
+                // list, which is made of no case, is no case a row can name — and a row naming one
+                // there is told so here, before its expectation is built or anything is applied.
+                TypeSymbol named = fixtures.constructedCase(answer);
+                state.expectedArm = named;
+                if (named != null && !fixtures.holdsACaseOf(named, answers)) {
+                    String expectedArm = fixtures.expectedArm(answer);
+                    out.add(withTheCasesOf(answers, named, Diagnostic.at(row.pos())
+                            .say(new ExampleMessage.NotOneOfTheResultCases(
+                                    expectedArm != null ? expectedArm : named.name(), target)))
+                            .build());
+                    state.failed(FailurePhase.EXPECTED_FIXTURE);
+                    yield null;
+                }
+                // Build the expected value before running: a row whose expectation cannot be built
+                // states no expectation, and comparing a result against a value nothing built reported
+                // a mismatch against an empty expected value — a wrong answer for a row that was right.
+                //
+                // At the grain the row states it — the value it wrote, or the case it named and
+                // nothing under it — and read once. What a declaration is held to is read from that
+                // grain rather than worked out beside it: two readings of which grain a row wrote can
+                // disagree, and then a row is compared as one thing and held to a clause as another.
+                TypeSymbol only = fixtures.caseOnly(answer);
+                if (only != null) {
+                    yield new ReadExpectation(new Expectation.TheCase(only), null);
+                }
+                try {
+                    FixtureReader.ExpectedValue expected = fixtures.assertedExpected(answer);
+                    // A value the text writes as no construction — a date, a number, a call — is
+                    // still a value of one case, and the expectation built above is that value.
+                    // Read off it as built, not off what the target answered: an answer standing
+                    // in for the expectation would count a wrong answer as the case expected.
+                    if (named == null) {
+                        state.expectedArm = fixtures.caseOfValue(expected.live(), answers);
+                    }
+                    yield new ReadExpectation(new Expectation.TheValue(expected.asserted()),
+                            expected);
+                } catch (FixtureException fe) {
+                    expectationNotBuilt(target, row, fe, out, state);
+                    yield null;
+                }
+            }
+            // There is nothing to build and no arm to hold against the target's.
+            case Hir.Expected.Unanswered _ -> new ReadExpectation(new Expectation.Owed(), null);
+            case Hir.Expected.Unwritten _ -> {
+                // The row's answer did not parse, and the parse said so where it is written. There
+                // is nothing here to run and nothing to add: a second sentence about the same
+                // characters would send the author to look at the row twice.
+                state.failed(FailurePhase.EXPECTED_FIXTURE);
+                yield null;
+            }
+        };
+    }
+
+    /** What the row states of the answer could not be built, so it states nothing. */
+    private static void expectationNotBuilt(String target, Hir.ExampleRow row, FixtureException why,
+                                            List<Diagnostic> out, RowState state) {
+        out.add(Diagnostic.at(row.pos())
+                .say(new ExampleMessage.TheExpectedValueCouldNotBeBuilt(target, why.getMessage()))
+                .build());
+        state.failed(FailurePhase.EXPECTED_FIXTURE);
+    }
+
+    /**
+     * What was answered, read whole, where it is what the row states of it. Null where it is not, and
+     * where the row states nothing to hold it to, with the row ended here.
+     *
+     * <p>This is the one place a row's own evaluation reads its answer, and what tells of the row
+     * takes what was read here. Reading is counted, so a reading made to tell of a verdict would be
+     * paid for out of what is left after it: a row found not to hold could spend its last step on
+     * saying so and be reported as one that was never decided.
+     */
+    private ObservedValue heldToWhatTheRowStates(FixtureReader fixtures, Hir.ExampleRow row,
+                                                 Expectation stated, Object result, Type answers,
+                                                 List<Diagnostic> out, RowState state) {
         // Compared where the row states something to compare against. A row whose answer is owed
-        // ends here: it was applied, it answered, and what it answered keeps what the behavior
-        // declares of it; there is nothing further to hold the answer to, and the answer nobody
-        // wrote is reported as the row's own work rather than found here.
+        // ends here: it was applied and it answered, there is nothing further to hold the answer
+        // to, and the answer nobody wrote is the row's own work rather than found here.
         if (!(stated instanceof Expectation.Asserts asserts)) {
             state.disposition = Disposition.NOTHING_TO_HOLD;
             state.failurePhase = FailurePhase.NONE;
-            return;
+            return null;
         }
         state.got(Stage.COMPARED);
+        ObservedValue answered = fixtures.structured(result);
         // Asked of what the row stated, which is what decides what being the same answer means: a
         // row that wrote a value is held to the value, and one that named a case is held to the
         // case and nothing under it.
-        if (fixtures.holds(asserts, result, sig.outputType())
+        if (fixtures.holds(asserts, answered, answers)
                 instanceof Verdict.NotHeld(Mismatch differs)) {
             // The whole of each side, so the two can be read against each other, and then where they
             // part: a row that wrote a name the answer does not wear differs at one position by its
             // type, which reading two whole values does not say on its own.
-            out.add(mismatch(fixtures, row, fixtures.shown(stated, sig.outputType()),
-                    answerShown(fixtures, stated, result, sig.outputType()), differs));
+            NamesInAReport names = NamesInAReport.NONE.and(stated).and(answered);
+            out.add(mismatch(row, fixtures.shown(stated, answers, names),
+                    answerShown(fixtures, asserts, answered, answers, names),
+                    typesApart(fixtures, differs, names)));
             state.failed(FailurePhase.COMPARISON);
-            return;
+            return null;
         }
-        state.disposition = Disposition.HELD;
-        state.failurePhase = FailurePhase.NONE;
+        return answered;
+    }
+
+    /**
+     * Where the two sides of a row are of different types, and which, as a report writes the three.
+     * The values alone do not say so: a newtype and the base it wraps are written the same way by an
+     * encoder, and so are two lists with nothing in them.
+     */
+    private record TypesApart(String at, String stated, String answered) {}
+
+    /** The types of {@code differs}, or null where the two differ by something else. */
+    private static TypesApart typesApart(FixtureReader fixtures, Mismatch differs,
+                                         NamesInAReport names) {
+        return differs.reason() != Mismatch.Reason.TYPE ? null
+                : new TypesApart(fixtures.shown(differs.path(), names),
+                        fixtures.typeShown(differs.expected(), names),
+                        fixtures.typeShown(differs.observed(), differs.position(), names));
     }
 
     /**
@@ -2451,30 +2737,32 @@ public final class ExampleVerifier {
     /**
      * The answer, written beside what the row stated of it.
      *
-     * <p>Rendering and not a second comparison: what a reader is shown of the answer is as much of
-     * it as the row said anything about, so a row that named a case is shown the answer named and a
-     * row that wrote a value is shown the value written out. A switch, so a grain added later is
-     * shown deliberately rather than however the arm it falls into happens to read.
+     * <p>Rendering and not a second comparison, nor a second reading: it is written from the value the
+     * comparison was made of. A switch, so a grain added later is shown deliberately rather than
+     * however the arm it falls into happens to read.
      */
-    private static String answerShown(FixtureReader fixtures, Expectation stated, Object result,
-                                      Type answers) {
+    private static String answerShown(FixtureReader fixtures, Expectation.Asserts stated,
+                                      ObservedValue answered, Type answers, NamesInAReport names) {
         return switch (stated) {
-            case Expectation.TheCase _ -> fixtures.describeActual(result);
+            // The whole answer, and not its case alone: what the wrong case holds is what says how
+            // the answer came to be it. The row states nothing under the case it names, so nothing
+            // is written beside it to put its parts anywhere.
+            case Expectation.TheCase _ -> fixtures.shown(answered, answers, names);
             // Beside what the row stated, which is what tells the two writings which of their parts
             // go together. Neither of them states an order — both went through a table — so where
             // each part is written is settled where they are written out.
             case Expectation.TheValue(Asserted written) ->
-                    fixtures.shown(fixtures.structured(result), answers, written);
-            // The whole answer where the row said nothing about it either. A row whose answer is
-            // owed is shown what came back, which is what an author about to write the answer down
-            // is reading the report for; shown a case instead, they would be handed less than the
-            // row is short of. Nothing is written beside it, so nothing puts its pairs anywhere.
-            case Expectation.Owed _ -> fixtures.shown(fixtures.structured(result), answers);
+                    fixtures.shown(answered, answers, written, names);
         };
     }
 
-    private Diagnostic mismatch(FixtureReader fixtures, Hir.ExampleRow row, String expected,
-                                String actual, Mismatch differs) {
+    /**
+     * The report of a row that does not hold, with what it expected beside what came of it.
+     *
+     * @param apart the types the two sides are of, or null where that is not how they differ
+     */
+    private static Diagnostic mismatch(Hir.ExampleRow row, String expected, String actual,
+                                       TypesApart apart) {
         // Underline the expected result (the part the row asserts), not the whole row, so the marker
         // lands on something meaningful rather than a single column at the row's start.
         SourcePos pos = row.expected().pos();
@@ -2482,13 +2770,9 @@ public final class ExampleVerifier {
         Diagnostic.Builder b = Diagnostic.at(pos, width)
                 .say(new ExampleMessage.TheRowDoesNotHold())
                 .diff(actual, expected);
-        // Where the two are of different types, the values alone do not say so — a newtype and the
-        // base it wraps are written the same way by an encoder, and were reported as a mismatch
-        // between two identical renderings. So the position and the two names are said.
-        if (differs != null && differs.reason() == Mismatch.Reason.TYPE) {
-            b.hint(new ExampleMessage.TheTwoAreOfDifferentTypes(fixtures.shown(differs.path()),
-                    fixtures.typeShown(differs.expected()),
-                    fixtures.typeShown(differs.observed(), differs.position())));
+        if (apart != null) {
+            b.hint(new ExampleMessage.TheTwoAreOfDifferentTypes(apart.at(), apart.stated(),
+                    apart.answered()));
         }
         // The row's own words, where it has any. An unnamed row's ordinal is not words about the
         // row, and the position the report is already anchored at says which row it is.
@@ -2501,18 +2785,17 @@ public final class ExampleVerifier {
     /**
      * {@code said}, told which cases a row could have named: the cases {@code out} is made of, or
      * that it is made of none — a number or a list is not a case list, and an empty one written out
-     * would say nothing.
+     * would say nothing. {@code named} is the case the row did name, which one of these may share its
+     * name with.
      */
-    private Diagnostic.Builder withTheCasesOf(Type out, Diagnostic.Builder said) {
+    private Diagnostic.Builder withTheCasesOf(Type out, TypeSymbol named, Diagnostic.Builder said) {
         Set<TypeSymbol> cases = TypeOps.outputCases(out, kinds, sums);
+        NamesInAReport names = NamesInAReport.NONE.and(Set.of(named)).and(cases);
         if (cases.isEmpty()) {
-            return said.hint(new ExampleMessage.ItAnswersWithNoCase(Type.show(out)));
+            return said.hint(new ExampleMessage.ItAnswersWithNoCase(names.and(out).of(out)));
         }
-        List<String> names = new ArrayList<>();
-        for (TypeSymbol c : cases) {
-            names.add(c.name());
-        }
-        return said.hint(new ExampleMessage.TheResultCasesAre(String.join(", ", names)));
+        return said.hint(new ExampleMessage.TheResultCasesAre(
+                String.join(", ", cases.stream().map(names::of).toList())));
     }
 
     // --- what a row hands over, and what it makes of a failure ---------------------------------
@@ -2578,7 +2861,8 @@ public final class ExampleVerifier {
      * ended with. Reported against what the row said it would answer, so the two can be read together. */
     private void aborted(FixtureReader fixtures, Hir.ExampleRow row, Expectation stated,
                          Type answers, String why, List<Diagnostic> out, RowState state) {
-        out.add(mismatch(fixtures, row, fixtures.shown(stated, answers), "aborted: " + why, null));
+        out.add(mismatch(row, fixtures.shown(stated, answers, NamesInAReport.NONE.and(stated)),
+                "aborted: " + why, null));
         state.failed(FailurePhase.INVOCATION);
     }
 }

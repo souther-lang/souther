@@ -70,14 +70,17 @@ public final class HelperNames {
             for (Hir.Expr in : row.inputs()) {
                 inputs.add(qualifyForeign(in, self));
             }
-            List<Hir.With> withs = new ArrayList<>();
-            for (Hir.With w : row.withs()) {
-                withs.add(new Hir.With(w.dep(), qualifyForeign(w.value(), self), w.pos()));
-            }
-            rows.add(new Hir.ExampleRow(row.identity(), inputs, withs,
-                    row.expected().map(e -> qualifyForeign(e, self)), row.pos()));
+            Hir.StandIns standIns = switch (row.standIns()) {
+                case Hir.StandIns.Supplied(List<Hir.With> withs) ->
+                        new Hir.StandIns.Supplied(withs.stream().map(w -> new Hir.With(w.dep(),
+                                qualifyForeign(w.value(), self), w.pos())).toList());
+                case Hir.StandIns.NotTaken none -> none;
+            };
+            rows.add(new Hir.ExampleRow(row.identity(), inputs, standIns,
+                    row.expected().map(e -> qualifyForeign(e, self)), row.application(),
+                    row.pos()));
         }
-        return new Hir.Example(ex.target(), rows, ex.pos());
+        return new Hir.Example(ex.target(), ex.subject(), rows, ex.pos());
     }
 
     /** The same of one fake table: what each row matches on and what it answers with. */

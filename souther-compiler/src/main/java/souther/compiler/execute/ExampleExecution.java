@@ -8,6 +8,7 @@ import souther.compiler.check.SumCases;
 import souther.compiler.check.Symbols;
 import souther.compiler.observe.FieldTypes;
 import souther.compiler.source.SourceId;
+import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
 
 import java.util.List;
@@ -50,6 +51,7 @@ public final class ExampleExecution {
     private final Map<String, List<BehaviorRequirement>> requirements;
     private final Map<String, Hir.FnDef> definitions;
     private final DeclaredEnsures ensured;
+    private final Map<String, Type> helperRowTypes;
     private final EvaluationPolicy policy;
     private final Map<String, ExampleExecution> declaring;
 
@@ -61,6 +63,7 @@ public final class ExampleExecution {
                             Map<String, List<BehaviorRequirement>> requirements,
                             Map<String, Hir.FnDef> definitions,
                             DeclaredEnsures ensured,
+                            Map<String, Type> helperRowTypes,
                             EvaluationPolicy policy,
                             Map<String, ExampleExecution> declaring) {
         this.prepared = prepared;
@@ -77,6 +80,7 @@ public final class ExampleExecution {
         this.requirements = requirements;
         this.definitions = definitions;
         this.ensured = ensured;
+        this.helperRowTypes = helperRowTypes;
         this.policy = policy;
     }
 
@@ -170,6 +174,18 @@ public final class ExampleExecution {
      *  something, and where this module checks each of its own, which says what a stand-in owes. */
     public DeclaredEnsures ensured() {
         return ensured;
+    }
+
+    /**
+     * What each definition emitted for a row about a helper answers with, by the name it was emitted
+     * under: the application the row is ({@link Prepared#helperApplications}), and the value the row
+     * states ({@link Prepared#operandMethods}).
+     *
+     * <p>By the application and not by the helper: a helper may answer with a type each application
+     * of it settles, and then two rows of one helper answer with two types.
+     */
+    public Map<String, Type> helperRowTypes() {
+        return helperRowTypes;
     }
 
     /**

@@ -60,8 +60,9 @@ public final class BoundExamples {
         }
         List<RecordedRow> found = new ArrayList<>();
         for (Prepared.Example block : forExamples.examples()) {
-            ValueName.Behavior exampled = block.exampled();
-            if (exampled == null || !behaviors.contains(exampled)) {
+            if (!(block.subject()
+                    instanceof Hir.ExampleSubject.OfABehavior(ValueName.Behavior exampled))
+                    || !behaviors.contains(exampled)) {
                 continue;
             }
             for (Hir.ExampleRow row : block.read().rows()) {
