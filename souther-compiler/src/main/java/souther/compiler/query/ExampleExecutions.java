@@ -61,8 +61,15 @@ public final class ExampleExecutions {
     private ExampleExecutions() {}
 
     /** The environment {@code module}'s examples are evaluated in, or null where this compile has
-     *  not settled it. */
+     *  not settled it or is not the one that makes the module. */
     public static ExampleExecution of(Db db, String module) {
+        // A module read off the path is checked and declares its behaviors as one compiled here
+        // does, and its rows are not published: they were run where it was compiled. So every
+        // question below has an answer for it, and there is no row of it to evaluate and no class
+        // of this compile to evaluate one on.
+        if (!Front.declaredHere(db, module)) {
+            return null;
+        }
         Answer<Prepared> prepared = db.ask(new Shapes.Prepared(module));
         Answer<DerivedSymbols> scope = Names.derivedSymbols(db, module);
         // Every behavior the rows may name, keyed by the declaration it is. A row targets one of
@@ -211,8 +218,9 @@ public final class ExampleExecutions {
      * is written here would pass over every behavior a row supplies without one. The module's own is
      * not among them: its rows are what the reading already has.
      *
-     * <p>A module whose reading this compile has not settled is left out. Nothing was compared, and
-     * saying so by absence is what every other unsettled reading here says.
+     * <p>A module with no reading here is left out, and only that module: one this compile has not
+     * settled, and one read off the path, whose rows it does not have. Nothing was compared with
+     * it, and what is written about every other module's behaviors is compared all the same.
      */
     static Map<String, ExampleExecution> declaring(Db db, ExampleExecution asked) {
         Map<String, ExampleExecution> out = new LinkedHashMap<>();

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.classfile.ClassFile;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,12 +65,13 @@ class AFixtureOnlyEntryIsRunAgainstAndNotShippedTest {
         // becomes on the method table is the backend's helper name for it.
         String entry = Backend.helperMethod(FixtureValueEntries.methodFor("demo.baseline"));
 
-        assertTrue(methodNamesOf(runs.rowClasses().get(rows)).contains(entry),
+        assertTrue(methodNamesOf(runs.classes().get(rows)).contains(entry),
                 "the fixture entry runs where a row's own operand does: "
-                        + methodNamesOf(runs.rowClasses().get(rows)));
+                        + methodNamesOf(runs.classes().get(rows)));
         assertFalse(methodNamesOf(ships.get(fns)).contains(entry),
                 "and does not ship, the same as a row's own operand does not: "
                         + methodNamesOf(ships.get(fns)));
+        assertEquals(Set.of(rows), runs.forTheRows(), "which is the class only the rows are run by");
         assertNull(ships.get(rows), "nor does the class the rows are run by");
     }
 

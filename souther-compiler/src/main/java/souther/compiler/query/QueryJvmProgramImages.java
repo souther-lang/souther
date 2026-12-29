@@ -10,6 +10,7 @@ import souther.compiler.observe.ArmObservation;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -83,21 +84,30 @@ final class QueryJvmProgramImages implements JvmProgramImages {
     }
 
     @Override
-    public MemoryClassLoader besideTheRowsOf(String module, Set<String> declaring) {
+    public RowsBeside besideTheRowsOf(String module, Set<String> declaring) {
         JvmProgramImage image = evaluating(module);
-        if (image == null || declaring.isEmpty()) {
-            return image == null ? null : image.loader();
+        if (image == null) {
+            return null;
         }
-        Map<String, ClassFileImage> classes = new LinkedHashMap<>(image.program().classes());
+        // Each as its own rows are evaluated, which is what holds everything they name: a module
+        // only they reach is in no program but that one.
+        Map<String, ClassFileImage> classes = new LinkedHashMap<>();
+        Set<String> of = new LinkedHashSet<>();
         for (String each : declaring) {
             EvaluationArtifact theirs =
-                    db.ask(new Output.Evaluated(each, ArmObservation.OMIT)).value();
-            if (theirs == null) {
-                return null;
+                    db.ask(new Output.EvaluationLinked(each, ArmObservation.OMIT)).value();
+            if (theirs != null) {
+                classes.putAll(theirs.classes());
+                of.add(each);
             }
-            classes.putAll(theirs.rowClasses());
         }
-        return new MemoryClassLoader(Collections.unmodifiableMap(classes),
-                Output.evaluationLoader(db));
+        if (of.isEmpty()) {
+            return new RowsBeside(image.loader(), of);
+        }
+        // This module's own last, so that what records its arms is what stands. A model two of
+        // these hold is one answer in both.
+        classes.putAll(image.program().classes());
+        return new RowsBeside(new MemoryClassLoader(Collections.unmodifiableMap(classes),
+                Output.evaluationLoader(db)), of);
     }
 }

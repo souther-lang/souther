@@ -131,6 +131,10 @@ public final class Emissions {
      */
     void theModelIsWhole() {
         stillOpen("saying the model is whole");
+        if (forTheRows != null) {
+            throw new IllegalStateException("the model of " + module + " is already whole, and "
+                    + forTheRows + " were emitted for its rows since");
+        }
         forTheRows = new LinkedHashSet<>();
     }
 

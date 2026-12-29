@@ -19,7 +19,6 @@ import souther.compiler.examples.RowTrial;
 import souther.compiler.execute.BoundaryValues;
 import souther.compiler.execute.ExampleExecution;
 import souther.compiler.execute.RowTrials;
-import souther.compiler.generated.MemoryClassLoader;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.observe.Observations;
@@ -125,18 +124,22 @@ public final class JvmProgramExecution implements ProgramExecution {
                                        Map<String, ExampleExecution> declaring) {
         // One loader for the values of both sides, so the two sides of a comparison are of one
         // execution and the equality that decides it is the language's own.
-        MemoryClassLoader loader = images.besideTheRowsOf(asked.module(), declaring.keySet());
-        if (loader == null) {
+        JvmProgramImages.RowsBeside beside =
+                images.besideTheRowsOf(asked.module(), declaring.keySet());
+        if (beside == null) {
             return new StatementReading.NotReadHere();
         }
         Map<String, ExampleStatements.Declaring> theirs = new LinkedHashMap<>();
-        declaring.forEach((name, reading) -> theirs.put(name,
-                new ExampleStatements.Declaring(reading.forExamples(), reading.symbols(),
-                        reading.sums(), reading.kinds(), reading.fieldTypes(),
-                        reading.definitions())));
+        declaring.forEach((name, reading) -> {
+            if (beside.of().contains(name)) {
+                theirs.put(name, new ExampleStatements.Declaring(reading.forExamples(),
+                        reading.symbols(), reading.sums(), reading.kinds(), reading.fieldTypes(),
+                        reading.definitions()));
+            }
+        });
         return new StatementReading.Read(ExampleStatements.disagreements(asked.forExamples(),
                 asked.symbols(), asked.sums(), asked.kinds(), asked.fieldTypes(),
-                asked.signatures(), loader,
+                asked.signatures(), beside.loader(),
                 asked.definitions(), keeping(asked), asked.policy(), asked.ensured(),
                 theirs));
     }

@@ -1638,7 +1638,7 @@ public final class Resolve {
 
     /** The name a chain of field reads is rooted at, or null where it is rooted at anything else —
      *  a call's result, a parenthesised expression — which no qualified name can be. */
-    private static Ast.Var rootName(Ast.Expr e) {
+    static Ast.Var rootName(Ast.Expr e) {
         return switch (e) {
             case Ast.Var v -> v;
             case Ast.FieldAccess fa -> rootName(fa.target());
@@ -1647,7 +1647,7 @@ public final class Resolve {
     }
 
     /** The dotted spelling of a chain of names, or null where it is not one. */
-    private static WrittenName dottedName(Ast.Expr e) {
+    static WrittenName dottedName(Ast.Expr e) {
         return switch (e) {
             case Ast.Var v -> v.written();
             case Ast.FieldAccess fa -> {

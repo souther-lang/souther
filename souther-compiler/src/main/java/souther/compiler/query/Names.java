@@ -19,6 +19,7 @@ import souther.compiler.check.ResolvedSymbols;
 import souther.compiler.check.Denoting;
 import souther.compiler.check.DeclaredNames;
 import souther.compiler.check.ModuleUniverse;
+import souther.compiler.check.NamedModules;
 import souther.compiler.check.Scoping;
 import souther.compiler.check.SpecImplementation;
 import souther.compiler.check.Registry;
@@ -2112,8 +2113,9 @@ public final class Names {
 
     /**
      * Which modules take part in an import cycle, and the error to report at each. A cycle is
-     * followed through imports and through qualified type references alike: a qualified reference
-     * needs no import line, so reading only the import lines would let a cycle through unseen.
+     * followed through everything the model of a module names another by ({@link NamedModules}): a
+     * qualified reference needs no import line, so reading only the import lines would let a cycle
+     * through unseen. What only the rows name closes none, since a module does not depend on it.
      */
     public record Cycles() implements Key<Cycles.Of> {
 
@@ -2133,12 +2135,11 @@ public final class Names {
             if (declared == null) {
                 return Answer.of(new Of(Map.of(), Set.of()));
             }
-            Set<String> modules = db.ask(new Front.ModuleNames()).value();
-            Map<String, List<Dependency>> deps = new LinkedHashMap<>();
+            Map<String, List<NamedModules.Reference>> deps = new LinkedHashMap<>();
             for (String name : declared) {
                 Ast.Module m = db.ask(new Front.Available(name)).value();
                 if (m != null) {
-                    deps.put(name, dependencies(m, modules));
+                    deps.put(name, Front.namingAModule(db, NamedModules.byTheModel(m)));
                 }
             }
             Map<String, Report> found = new LinkedHashMap<>();
@@ -2151,13 +2152,14 @@ public final class Names {
             return Answer.of(new Of(Ordered.map(found), Ordered.set(members)));
         }
 
-        private void visit(String name, Map<String, List<Dependency>> deps, Set<String> done,
-                           List<String> stack, Map<String, Report> found, Set<String> members) {
+        private void visit(String name, Map<String, List<NamedModules.Reference>> deps,
+                           Set<String> done, List<String> stack, Map<String, Report> found,
+                           Set<String> members) {
             if (done.contains(name) || !deps.containsKey(name)) {
                 return;
             }
             stack.add(name);
-            for (Dependency dep : deps.get(name)) {
+            for (NamedModules.Reference dep : deps.get(name)) {
                 int closes = stack.indexOf(dep.module());
                 if (closes >= 0) {
                     // The reference that closes the cycle is written here, so this is the file to
@@ -2180,63 +2182,7 @@ public final class Names {
         return cycles != null && cycles.members().contains(name);
     }
 
-    /** One module reaching another, and where it does so. */
-    private record Dependency(String module, SourcePos pos) {}
-
-    private static List<Dependency> dependencies(Ast.Module m, Set<String> modules) {
-        List<Dependency> deps = new ArrayList<>();
-        Map<String, String> qualifiers = Scoping.qualifiersWritten(m);
-        for (Ast.Import imp : m.imports()) {
-            deps.add(new Dependency(imp.module(), imp.pos()));
-        }
-        for (Ast.TypeRef ref : typeRefs(m)) {
-            int dot = ref.name().lastIndexOf('.');
-            if (dot < 0) {
-                continue;
-            }
-            String qualifier = ref.name().substring(0, dot);
-            String target = qualifiers.getOrDefault(qualifier, qualifier);
-            if (modules.contains(target) && !target.equals(m.name())) {
-                deps.add(new Dependency(target, ref.pos()));
-            }
-        }
-        for (Ast.Var ref : Scoping.qualifiedBehaviorRefs(m)) {
-            String target = Scoping.moduleNamedBy(ref.name(), qualifiers);
-            if (modules.contains(target) && !target.equals(m.name())) {
-                deps.add(new Dependency(target, ref.pos()));
-            }
-        }
-        return deps;
-    }
-
-    /**
-     * The imports a module has: the ones it wrote, and the ones a qualified reference in its header
-     * asked for.
-     *
-     * <p>What a reader wanting "which modules does this reach, and which of their names" asks. The
-     * second kind carries no import line, and a reader that read only the lines would miss the
-     * borrowed signature it has to hold.
-     *
-     * <p>Answered by {@link Scoping}, which is where the scope those imports fill is assembled. A
-     * reader here and the scope disagreeing about which imports a module has is a reader holding a
-     * signature the scope never brought a name in for.
-     *
-     * <p>The module's own lines are read off what it wrote, so a module nothing may be built on
-     * still has the imports it wrote. The ones a qualified reference asks for are not: which
-     * behaviors another module declares is a question about that module, and a universe that will
-     * not let it be built on does not answer it. Nothing is synthesized then — what the reference
-     * names is answered where the reference is written, and an import invented for it would say it
-     * a second time against a line nobody wrote.
-     *
-     * <p>Not what a cycle is found by. That is walked off the spellings a module writes
-     * ({@link Cycles}), which is why a cycle written with no import line at all is still found.
-     */
-    public static List<Ast.Import> importsOf(Db db, String name) {
-        Ast.Module m = db.ask(new Front.Available(name)).value();
-        return m == null ? List.of() : Scoping.importsOf(CompilationUniverse.over(db), m);
-    }
-
-    /** The same, of a module resolution has been over. */
+    /** The names of the behaviors {@code m} declares. */
     static Set<String> behaviorNames(Hir.Module m) {
         Set<String> names = new LinkedHashSet<>();
         for (Hir.BehaviorDef b : m.behaviors()) {
@@ -2257,65 +2203,4 @@ public final class Names {
                         : b.hint(new ModuleMessage.ImportAtMostOneAndQualifyTheOther(name, imp.module()))).say(new ModuleMessage.TheNameIsImportedFromTwoModules(name, earlier.module(), imp.module())).build());
     }
 
-    /** Every type written in {@code m}: its data's fields, and its behaviors' and fns' signatures. */
-    static List<Ast.TypeRef> typeRefs(Ast.Module m) {
-        List<Ast.TypeRef> refs = new ArrayList<>();
-        for (Ast.Def def : m.defs()) {
-            if (def instanceof Ast.Data d) {
-                for (Ast.Field f : d.fields()) {
-                    collectTypeRefs(f.type(), refs);
-                }
-            }
-        }
-        for (Ast.BehaviorDef b : m.behaviors()) {
-            if (b instanceof Ast.SpecBehavior spec) {
-                for (Ast.Param p : spec.params()) {
-                    collectRetType(p.type(), refs);
-                }
-                collectRetType(spec.ret(), refs);
-            } else if (b instanceof Ast.PipeBehavior pipe) {
-                switch (pipe.composition()) {
-                    case Ast.Composition.Stages written ->
-                            collectRetType(written.declaredOut(), refs);
-                    case Ast.Composition.Elsewhere elsewhere -> {
-                        for (Ast.RetType takes : elsewhere.takes()) {
-                            collectRetType(takes, refs);
-                        }
-                        collectRetType(elsewhere.answers(), refs);
-                    }
-                }
-            }
-        }
-        for (Ast.FnDef fn : m.fns()) {
-            for (Ast.FnParam p : fn.params()) {
-                collectRetType(p.type(), refs);
-            }
-            collectRetType(fn.declaredReturn(), refs);
-        }
-        return refs;
-    }
-
-    private static void collectRetType(Ast.RetType ret, List<Ast.TypeRef> refs) {
-        if (ret != null) {
-            ret.cases().forEach(c -> collectTypeRefs(c, refs));
-        }
-    }
-
-    private static void collectTypeRefs(Ast.TypeTerm term, List<Ast.TypeRef> refs) {
-        if (term instanceof Ast.FnType fn) {
-            fn.params().forEach(p -> collectRetType(p, refs));
-            collectRetType(fn.result(), refs);
-            return;
-        }
-        if (!(term instanceof Ast.TypeRef ref)) {
-            return;
-        }
-        if (ref.name() != null) {
-            refs.add(ref);
-        }
-        collectTypeRefs(ref.arg(), refs);
-        if (ref.tupleElems() != null) {
-            ref.tupleElems().forEach(e -> collectTypeRefs(e, refs));
-        }
-    }
 }

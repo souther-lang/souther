@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Predicate;
 
 /**
  * What an example run is given to run against: the classes it loads, and what the compile that
@@ -57,18 +56,9 @@ public record EvaluationArtifact(Map<String, ClassFileImage> classes,
 
     /** The classes there are without the rows. */
     public Map<String, ClassFileImage> model() {
-        return holding(name -> !forTheRows.contains(name));
-    }
-
-    /** The classes only the rows are run by. */
-    public Map<String, ClassFileImage> rowClasses() {
-        return holding(forTheRows::contains);
-    }
-
-    private Map<String, ClassFileImage> holding(Predicate<String> wanted) {
         Map<String, ClassFileImage> out = new LinkedHashMap<>();
         classes.forEach((name, image) -> {
-            if (wanted.test(name)) {
+            if (!forTheRows.contains(name)) {
                 out.put(name, image);
             }
         });

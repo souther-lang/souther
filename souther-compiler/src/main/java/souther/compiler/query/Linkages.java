@@ -9,6 +9,7 @@ import souther.compiler.check.CheckedEnsures;
 import souther.compiler.check.DeclarationKinds;
 import souther.compiler.check.Derived;
 import souther.compiler.check.EnumerationListings;
+import souther.compiler.check.NamedModules;
 import souther.compiler.check.NewtypeInners;
 import souther.compiler.check.Ordering;
 import souther.compiler.check.Preserved;
@@ -81,10 +82,12 @@ public final class Linkages {
     }
 
     /**
-     * The modules one module names: what it imports or writes as a qualifier, and, for a module
-     * off the path, what it carries beside its text as reaching.
+     * The modules one module depends on: what its model imports or writes as a qualifier, and, for
+     * a module off the path, what it carries beside its text as reaching.
      *
-     * <p>Its own question so a module's text is walked for these once, whichever module asks.
+     * <p>Its own question so a module's text is walked for these once, whichever module asks, and
+     * so that what asks is behind which modules those are and not behind the text: they are the
+     * same after almost every edit.
      */
     public record Named(String name) implements Key<List<String>> {
         @Override
@@ -99,9 +102,35 @@ public final class Linkages {
                 return Answer.of(onThePath.reaches());
             }
             Ast.Module written = db.ask(new Front.Available(name)).value();
-            return written == null ? Answer.of(List.of())
-                    : Answer.of(List.copyOf(Front.reaches(written).keySet()));
+            return Answer.of(written == null ? List.of()
+                    : modulesOf(db, name, NamedModules.byTheModel(written)));
         }
+    }
+
+    /**
+     * The modules the rows of one module name. No part of what the module depends on: a module is
+     * the same module with its rows and without (spec §example-placement), so this is read where
+     * its rows are run and by nothing asking about it from another module.
+     */
+    public record NamedByTheRows(String name) implements Key<List<String>> {
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<List<String>> compute(Db db) {
+            Ast.Module written = db.ask(new Front.Available(name)).value();
+            return Answer.of(written == null ? List.of()
+                    : modulesOf(db, name, NamedModules.byTheRows(written)));
+        }
+    }
+
+    private static List<String> modulesOf(Db db, String name,
+                                          List<NamedModules.Reference> written) {
+        return Front.namingAModule(db, written).stream()
+                .map(NamedModules.Reference::module)
+                .filter(module -> !module.equals(name)).distinct().toList();
     }
 
     /**
@@ -126,7 +155,16 @@ public final class Linkages {
      * ({@link #reading}).
      */
     static boolean everyModuleInSightOffers(Db db, String name) {
-        for (String module : db.ask(new Named(name)).value()) {
+        return everyOneOffers(db, name, db.ask(new Named(name)).value());
+    }
+
+    /** The same of the modules its rows name, which what runs them is built against as well. */
+    static boolean everyModuleTheRowsNameOffers(Db db, String name) {
+        return everyOneOffers(db, name, db.ask(new NamedByTheRows(name)).value());
+    }
+
+    private static boolean everyOneOffers(Db db, String name, List<String> modules) {
+        for (String module : modules) {
             if (!module.equals(name) && !Reserved.isNamespace(module) && held(db, module)
                     && !db.ask(new Offers(module)).present()) {
                 return false;

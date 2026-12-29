@@ -6,6 +6,7 @@ import souther.compiler.copied.CopyContract;
 import souther.compiler.generated.ProbeImage;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbols;
 
@@ -58,6 +59,17 @@ class WhatIsSealedIsNoLongerWrittenTest {
         assertEquals(Map.of(Emitted.value("demo", "Quote"), ClassFileImage.of(
                         WhatItRunsOn.checkedBeforeItRuns(EmittedBytes.of(QUOTE, "rewritten")))),
                 out.seal());
+    }
+
+    /** Said twice, the classes emitted for the rows in between would be taken for the model's. */
+    @Test
+    void theModelIsWholeOnce() {
+        Emissions out = written();
+        out.theModelIsWhole();
+        out.put(LAMBDA, EmittedBytes.of(LAMBDA));
+
+        assertThrows(IllegalStateException.class, out::theModelIsWhole);
+        assertEquals(Set.of(SoutherJvmAbi.nameOf(LAMBDA).binaryName()), out.forTheRows());
     }
 
     /**

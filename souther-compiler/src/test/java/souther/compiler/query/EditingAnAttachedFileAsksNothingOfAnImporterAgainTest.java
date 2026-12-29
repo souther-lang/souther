@@ -125,6 +125,31 @@ class EditingAnAttachedFileAsksNothingOfAnImporterAgainTest {
         assertTrue(ofTheModel.contains("reads Examples"), ofTheModel.toString());
     }
 
+    /** What the rows name is loaded to run them, and is nothing an importer reaches by the import. */
+    @Test
+    void norOneWhoseRowsComeToNameAnotherModule() {
+        String elsewhere = """
+                module elsewhere exposing ( Other )
+
+                data Other = Int
+                """;
+        Map<String, String> before = sources(LIB, ROWS);
+        before.put("elsewhere.sou", elsewhere);
+        Compilation c = Compilation.ofDocuments(before, Set.of(), ModulePath.EMPTY)
+                .writtenOn(TestDay.DATE);
+        ACompiledModel.compiles(c);
+
+        Map<String, String> after = sources(LIB,
+                ROWS.replace("Id(1)", "Id(elsewhere.Other(1).value)"));
+        after.put("elsewhere.sou", elsewhere);
+        Set<String> again = workedOutAgain(c, after);
+        again.removeIf(each -> each.startsWith("elsewhere "));
+
+        assertEquals(Set.of("stands.in Disagreements"), again,
+                "read again, and no other than it was");
+        assertEquals(1, disagreements(c), "the row is read with the classes it names");
+    }
+
     private static long disagreements(Compilation c) {
         return c.warnings().stream()
                 .filter(each -> each.diagnostic().code().equals("E1919")).count();

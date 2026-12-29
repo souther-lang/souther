@@ -7,7 +7,6 @@ import souther.compiler.Reserved;
 import souther.compiler.source.SourceId;
 
 import souther.compiler.ast.Ast;
-import souther.compiler.ast.WrittenName;
 import souther.compiler.types.TypeKey;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
@@ -22,6 +21,7 @@ import souther.compiler.diag.msg.ImportMessage;
 import souther.compiler.diag.SourcePos;
 import souther.compiler.check.Exposing;
 import souther.compiler.check.BehaviorImplementation;
+import souther.compiler.check.NamedModules;
 import souther.compiler.check.Scoping;
 import souther.compiler.frontend.CstFrontend;
 import souther.compiler.jvm.LinkageRecord;
@@ -40,7 +40,6 @@ import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -576,8 +575,9 @@ public final class Front {
          *        author editing either has to be told — an editor marking one file leaves the other
          *        looking clean while the build fails. Empty only where nothing this compile can
          *        quote reached it.
-         * @param reaches the modules it reaches ({@link #reaches(ReadableModule)}), as the path was
-         *        walked by them. Worked out from the module alone, and kept all the same: the walk
+         * @param reaches the modules it reaches
+         *        ({@link #reaches(ReadableModule, PublishedClasses)}), as the path was walked by
+         *        them. Worked out from the module and the path, and kept all the same: the walk
          *        has to have it, and every question after the walk that wants it would otherwise
          *        walk the module's declarations again.
          */
@@ -692,7 +692,11 @@ public final class Front {
             for (String declared : layout.idOfModule().keySet()) {
                 Ast.Module m = db.ask(new Exposed(declared)).value();
                 if (m != null) {
-                    reaches(m).forEach((reach, where) -> {
+                    // What the rows name as well: they are run by the compile this is.
+                    List<NamedModules.Reference> written =
+                            new ArrayList<>(NamedModules.byTheModel(m));
+                    written.addAll(NamedModules.byTheRows(m));
+                    named(declared, written, classes).forEach((reach, where) -> {
                         if (where != null) {
                             named.computeIfAbsent(reach, k -> new ArrayList<>()).add(where);
                         }
@@ -735,7 +739,7 @@ public final class Front {
                 }
                 ReadableModule module = ((Readback.Ready<ReadableModule>) readback).value();
                 read.put(name, module);
-                SequencedSet<String> reaches = reaches(module);
+                SequencedSet<String> reaches = reaches(module, classes);
                 edges.put(name, List.copyOf(reaches));
                 pending.addAll(reaches);
             }
@@ -799,32 +803,6 @@ public final class Front {
             }
             FromPath.OnThePath fromPath = onThePath(db, name);
             return fromPath == null ? Answer.absent() : Answer.of(fromPath.module());
-        }
-    }
-
-    /**
-     * The modules a module imports, named once each, in the order it names them.
-     *
-     * <p>Its own question for the same reason {@link PublishedNames} is: what reads this wants the shape of
-     * the workspace around a module, and that shape survives almost every edit to the module itself.
-     * Reading the module here would put every body on the far side of an answer about its header.
-     */
-    public record ImportedModules(String name) implements Key<List<String>> {
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<List<String>> compute(Db db) {
-            if (db.ask(new Available(name)).value() == null) {
-                return Answer.of(List.of());
-            }
-            Set<String> imported = new LinkedHashSet<>();
-            for (Ast.Import imp : Names.importsOf(db, name)) {
-                imported.add(imp.module());
-            }
-            return Answer.of(List.copyOf(imported));
         }
     }
 
@@ -1407,8 +1385,8 @@ public final class Front {
      * name the check resolves to a module compiled here is one the running module never finds.
      *
      * <p>What it reaches is {@link Linkages.Named}, which for a module on the path is
-     * {@link #reaches(ReadableModule)}, so what its bodies link against counts as much as what its
-     * declarations name; asked there so the module is walked once whichever question wants it. Only
+     * {@link #reaches(ReadableModule, PublishedClasses)}, so what its bodies link against counts as
+     * much as what its declarations name; asked there so the module is walked once whichever question wants it. Only
      * what it reaches itself: a module beyond it that reaches one compiled here is said about that
      * module.
      */
@@ -1505,61 +1483,43 @@ public final class Front {
     }
 
     /**
-     * Every module name {@code m} names: the ones it imports, the qualifier of every type it writes
-     * with one, and the qualifier of every behavior it names that way. Neither kind of qualified
-     * reference needs an import line, so reading only the import lines would leave a module it
-     * reaches unread.
+     * The modules {@code written} names that {@code classes} may be asked for, each with the first
+     * place it is named.
      *
-     * <p>Public because a second set of published classes is read the same way
-     * ({@link souther.compiler.meta.PublishedUniverse}): which modules a module's declarations name
-     * is one question, and a reader that answered it a second time would answer it differently the
-     * day a new way of naming one arrives.
+     * <p>Not the module itself, which is not read for itself however it is named.
+     *
+     * <p>A name that is a field read as well names a module only where there is one, so it is here
+     * where the classes carry a module of that name. Every other one names a module whatever the
+     * classes carry, and one that is not there is something to be told.
      */
-    public static Map<String, SourcePos> reaches(Ast.Module m) {
+    private static Map<String, SourcePos> named(String own,
+                                                List<NamedModules.Reference> written,
+                                                PublishedClasses classes) {
         Map<String, SourcePos> names = new LinkedHashMap<>();
-        Map<String, String> aliases = new HashMap<>();
-        for (Ast.Import imp : m.imports()) {
-            names.putIfAbsent(imp.module(), imp.pos());
-            if (imp.alias() != null) {
-                aliases.put(imp.alias(), imp.module());
+        for (NamedModules.Reference each : written) {
+            if (!each.module().equals(own) && !names.containsKey(each.module())
+                    && (!each.field() || ModuleReadback.carry(each.module(), classes))) {
+                names.put(each.module(), each.pos());
             }
         }
-        // A type reference a pass wrote before resolution names nothing written anywhere, and has
-        // no name to read a qualifier off. A `>->` stage and a `depends on` have one whatever wrote
-        // them: `Ast.Var`'s constructor reads its name, so there is no such thing as one without —
-        // the two are asked differently because the two answer differently, not by oversight.
-        List<WrittenName> written = new ArrayList<>();
-        for (Ast.TypeRef ref : Names.typeRefs(m)) {
-            if (ref.written() != null) {
-                written.add(ref.written());
-            }
-        }
-        for (Ast.BehaviorDef b : m.behaviors()) {
-            List<Ast.Var> named = switch (b) {
-                case Ast.PipeBehavior pipe -> switch (pipe.composition()) {
-                    case Ast.Composition.Stages stages -> stages.stages();
-                    case Ast.Composition.Elsewhere _ -> List.of();
-                };
-                case Ast.SpecBehavior spec -> spec.dependsOn();
-            };
-            for (Ast.Var ref : named) {
-                written.add(ref.written());
-            }
-        }
-        for (WrittenName ref : written) {
-            int dot = ref.canonical().lastIndexOf('.');
-            if (dot > 0) {
-                String qualifier = ref.canonical().substring(0, dot);
-                names.putIfAbsent(aliases.getOrDefault(qualifier, qualifier), ref.pos());
-            }
-        }
-        names.remove(m.name());
-        return names;
+        return Collections.unmodifiableMap(names);
+    }
+
+    /**
+     * The references of {@code written} that name a module of this compilation, whether or not they
+     * are field reads as well: one that is names a module where that module publishes the name.
+     */
+    static List<NamedModules.Reference> namingAModule(Db db,
+                                                      List<NamedModules.Reference> written) {
+        return written.stream()
+                .filter(each -> !each.field() || db.ask(new PublishedNames(each.module())).value()
+                        .contains(each.member()))
+                .toList();
     }
 
     /**
      * Every module a module read off the path reaches: what its declarations name
-     * ({@link #reaches(Ast.Module)}), every module a dependency one of its behaviors is constructed
+     * ({@link NamedModules}), every module a dependency one of its behaviors is constructed
      * with is declared in, and every module a declaration its classes link against is declared in.
      *
      * <p>The last two are not in the text, and are carried beside it. A composition's stages are not
@@ -1568,12 +1528,19 @@ public final class Front {
      * published either and the import that named it goes with them. A reader building the
      * composition is handed that dependency and types it from its module; a reader holding the module
      * to what its classes were built against asks each of those modules what it offers; a reader
-     * comparing two builds follows it there. One answer for both sets of published classes, for the
-     * reason the one above is one.
+     * comparing two builds follows it there.
+     *
+     * <p>Public because a second set of published classes is read the same way
+     * ({@link souther.compiler.meta.PublishedUniverse}): which modules a module reaches is one
+     * question, and a reader that answered it a second time would answer it differently the day a
+     * new way of naming one arrives.
+     *
+     * @param classes the classes {@code read} was read from
      */
-    public static SequencedSet<String> reaches(ReadableModule read) {
+    public static SequencedSet<String> reaches(ReadableModule read, PublishedClasses classes) {
         String own = read.module().name();
-        SequencedSet<String> names = new LinkedHashSet<>(reaches(read.module()).keySet());
+        SequencedSet<String> names = new LinkedHashSet<>(
+                named(own, NamedModules.byTheModel(read.module()), classes).keySet());
         List<String> named = new ArrayList<>();
         for (List<ValueName.Behavior> required : read.behaviorRequirements().values()) {
             for (ValueName.Behavior each : required) {

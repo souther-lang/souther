@@ -278,7 +278,7 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
             }
 
             @Override
-            public MemoryClassLoader besideTheRowsOf(String module, Set<String> declaring) {
+            public RowsBeside besideTheRowsOf(String module, Set<String> declaring) {
                 throw new IllegalStateException("the check of a constant reads no rows");
             }
         };

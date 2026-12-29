@@ -141,7 +141,7 @@ public final class PublishedUniverse {
             // Which modules a module reaches, answered where the compiler answers it: an import line
             // names one, and so does a type or a behavior written with a qualifier, which needs no
             // import at all, and so does a dependency one of its behaviors is constructed with.
-            for (String reaches : Front.reaches(readable)) {
+            for (String reaches : Front.reaches(readable, classes)) {
                 if (tried.add(reaches)) {
                     toRead.addLast(reaches);
                 }
