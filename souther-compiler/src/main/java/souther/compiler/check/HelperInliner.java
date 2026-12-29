@@ -3196,7 +3196,14 @@ public final class HelperInliner {
         // Built here from its body rather than called where it is declared.
         copiesValue(named.reachesADeclaration());
         MaterialisationSite where = site.get();
-        Hir.Expr calls = insideThisBuild(named.denotes(), where, () -> inline(body));
+        // What the body binds is this build's own, as it is a copy's: two builds sharing it would be
+        // two places binding one name.
+        Copy copy = new Copy(body,
+                new Hir.Binders(buildOf(named.denotes(), where)), supplied,
+                writing.scopedLambdas()::containsKey);
+        provenance.carriedAcross(copy.renaming());
+        Hir.Expr calls = insideThisBuild(named.denotes(), where,
+                () -> inline(rename(body, new Renaming(Map.of(), copy, null, null))));
         for (Hir.Var.Denoting each : List.copyOf(demandedHere(calls).values())) {
             materialise(each, here, built, site);
         }
@@ -3584,8 +3591,12 @@ public final class HelperInliner {
      */
     private Hir.Expr insideThisBuild(ValueName value, MaterialisationSite where,
                                      Supplier<Hir.Expr> work) {
-        BindingOwner build = new BindingOwner.Build(writing.enclosing(), value, where);
-        return insideThisCopy(build, writing.lineage(), Map.of(), work);
+        return insideThisCopy(buildOf(value, where), writing.lineage(), Map.of(), work);
+    }
+
+    /** The build of {@code value} for {@code where}, inside what is being written. */
+    private BindingOwner buildOf(ValueName value, MaterialisationSite where) {
+        return new BindingOwner.Build(writing.enclosing(), value, where);
     }
 
     /**

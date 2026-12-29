@@ -66,6 +66,30 @@ class TwoBuildsOfOneValueExpandItsCallsUnderTwoOwnersTest {
     }
 
     /**
+     * What a value's own body binds is each build's own, as what its calls bind is.
+     *
+     * <p>The two arms name two values and not one, so each arm builds {@code base} again. Both arms
+     * come to the same, which is what has the coverage ask where every binding of the body stands.
+     */
+    @Test
+    void whatAValuesBodyBindsInTwoArmsThatReachItThroughTwoValues() {
+        accepted("""
+                let base = {
+                    let q = {
+                        let r = 1
+                        r + 1
+                    }
+                    q + 1
+                }
+                let low = base
+                let high = base
+
+                behavior f : (b: Bool) -> Int
+                let f (b) = if b then low else high
+                """);
+    }
+
+    /**
      * A build made inside a helper's expansion, which is itself expanded twice: the expansion is
      * inside a build and the build is inside an expansion.
      *

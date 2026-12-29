@@ -238,7 +238,7 @@ public sealed interface BindingOwner extends SettledAnswer {
 
     /**
      * One build of {@code value}, made for the region {@code site} names, inside {@code within}: what
-     * the calls in the value's body are expanded under.
+     * the calls in the value's body are expanded under, and what the names it binds belong to.
      *
      * <p>A value named on paths that share no region is built once per region, and each build is a
      * copy of one written body. A call in it is one site and one expansion per build, so the
