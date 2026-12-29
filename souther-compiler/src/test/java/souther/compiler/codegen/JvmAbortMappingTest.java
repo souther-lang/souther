@@ -21,7 +21,9 @@ import souther.runtime.Strings;
 import souther.runtime.Temporals;
 import souther.runtime.UnreachableReached;
 
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.function.Executable;
 
 import java.lang.reflect.InvocationTargetException;
@@ -43,6 +45,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 /**
  * {@link JvmAbortMapping} is exhaustive, and {@code souther-runtime} actually raises the class it
@@ -64,10 +67,11 @@ class JvmAbortMappingTest {
             Kernel.STRING_APPEND, Kernel.STRING_REVERSE, Kernel.STRING_LOWERCASE,
             Kernel.STRING_UPPERCASE, Kernel.MAP_INSERT, Kernel.SET_INSERT, Kernel.SET_UNION);
 
-    /** What each kernel was raised for in this test. */
+    /** What each kernel was raised for, by the tests {@link #everyReasonAContractNamesIsRaised}
+     *  makes: they share one instance and run in order. */
     private final Map<Kernel, Set<AbortKind>> raised = new EnumMap<>(Kernel.class);
 
-    /** The kinds read back off what was thrown in this test. */
+    /** The kinds read back off what was thrown, by the same tests. */
     private final Set<AbortKind> read = EnumSet.noneOf(AbortKind.class);
 
     @Test
@@ -80,8 +84,7 @@ class JvmAbortMappingTest {
     }
 
     /** {@code Int}'s three checked operators, each on the pair that overflows {@code long}. */
-    @Test
-    void intArithmeticOverflowsAsAnswerHasNoPlace() {
+    private void intArithmeticOverflowsAsAnswerHasNoPlace() {
         assertKernelAborts(Kernel.INT_ADD, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
                 () -> IntMath.addExact(Long.MAX_VALUE, 1));
         assertKernelAborts(Kernel.INT_SUBTRACT, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
@@ -92,15 +95,13 @@ class JvmAbortMappingTest {
 
     /** {@code truncatingDivide} answers a zero divisor as a case; its abort is the one pair whose
      *  quotient no {@code Int} holds. */
-    @Test
-    void truncatingDivideAbortsOnlyWhereTheQuotientHasNoPlace() {
+    private void truncatingDivideAbortsOnlyWhereTheQuotientHasNoPlace() {
         assertKernelAborts(Kernel.INT_TRUNCATING_DIVIDE, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
                 () -> IntMath.divideExact(Long.MIN_VALUE, -1));
     }
 
     /** {@code floorMod} aborts on a zero divisor like {@code /} does, and never overflows. */
-    @Test
-    void floorModAbortsOnAZeroDivisor() {
+    private void floorModAbortsOnAZeroDivisor() {
         assertKernelAborts(Kernel.INT_FLOOR_MOD, AbortKind.DIVISION_BY_ZERO,
                 () -> IntMath.floorMod(7, 0));
     }
@@ -121,8 +122,7 @@ class JvmAbortMappingTest {
     /** {@code Decimal.round} at a scale a {@code BigDecimal} does not take is short of room, and
      *  {@code Decimal.toInt} of a value past every {@code Int} is refused as the language refuses
      *  one. */
-    @Test
-    void decimalRoundIsShortOfRoomAndToIntRefusesWhatNoIntHolds() {
+    private void decimalRoundIsShortOfRoomAndToIntRefusesWhatNoIntHolds() {
         assertShortOfRoom(Kernel.DECIMAL_ROUND, Type.DECIMAL,
                 () -> DecimalMath.round(Long.MAX_VALUE, HALF_UP.INSTANCE, BigDecimal.ONE));
         assertKernelAborts(Kernel.DECIMAL_TO_INT, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
@@ -178,8 +178,7 @@ class JvmAbortMappingTest {
      * a length counts, so a build that were not measured first would be refused by the host with
      * {@code OutOfMemoryError} at once, rather than built and then found too long.
      */
-    @Test
-    void aTextNoStringHoldsAbortsWhereverItIsBuilt() {
+    private void aTextNoStringHoldsAbortsWhereverItIsBuilt() {
         String kilo = "x".repeat(40_000);
         List<String> many = Collections.nCopies(60_000, kilo);
         assertKernelAborts(Kernel.STRING_REPEAT, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
@@ -201,8 +200,7 @@ class JvmAbortMappingTest {
 
     /** {@code String.slice}'s bounds may name nothing to slice at all — a different reason than an
      *  answer with no place. */
-    @Test
-    void stringSliceAbortsOnInvalidBounds() {
+    private void stringSliceAbortsOnInvalidBounds() {
         assertKernelAborts(Kernel.STRING_SLICE, AbortKind.INVALID_BOUNDS,
                 () -> Strings.slice("abc", 0, 9));
         assertKernelAborts(Kernel.STRING_SLICE, AbortKind.INVALID_BOUNDS,
@@ -211,16 +209,14 @@ class JvmAbortMappingTest {
 
     /** {@code List.rangeInclusive}'s span longer than a {@code List} can hold — the same law an
      *  {@code Int} overflow answers to (spec §stdlib-list). */
-    @Test
-    void listRangeInclusiveAbortsWhereTheSpanHasNoPlace() {
+    private void listRangeInclusiveAbortsWhereTheSpanHasNoPlace() {
         assertKernelAborts(Kernel.LIST_RANGE_INCLUSIVE, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
                 () -> Lists.rangeInclusive(0, Long.MAX_VALUE));
     }
 
     /** {@code List.sum} and {@code List.product} reach {@code Int} overflow through their {@code
      *  Int} instantiation — a fact the kernel signature does not distinguish by element type. */
-    @Test
-    void listSumAndProductOverflowThroughTheirIntInstantiation() {
+    private void listSumAndProductOverflowThroughTheirIntInstantiation() {
         assertKernelAborts(Kernel.LIST_SUM, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
                 () -> Lists.sumInt(List.of(Long.MAX_VALUE, 1L)));
         assertKernelAborts(Kernel.LIST_PRODUCT, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
@@ -242,8 +238,7 @@ class JvmAbortMappingTest {
     /** {@code fromDecimal}: a value a few bytes wide whose plain notation no {@code String} holds —
      *  at the floor of the scale range, where {@code toPlainString} overflows, and one step above
      *  it and at the ceiling, where it runs out of room. */
-    @Test
-    void fromDecimalAbortsWhereTheTextHasNoPlace() {
+    private void fromDecimalAbortsWhereTheTextHasNoPlace() {
         for (int scale : new int[] {Integer.MIN_VALUE, Integer.MIN_VALUE + 1, Integer.MAX_VALUE}) {
             BigDecimal d = new BigDecimal(BigInteger.ONE, scale);
             assertKernelAborts(Kernel.STRING_FROM_DECIMAL, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
@@ -252,8 +247,7 @@ class JvmAbortMappingTest {
     }
 
     /** Every calendar shift, run off the end of what its temporal holds. */
-    @Test
-    void everyCalendarShiftAbortsWhereTheResultHasNoPlace() {
+    private void everyCalendarShiftAbortsWhereTheResultHasNoPlace() {
         LocalDate late = LocalDate.of(999999999, 12, 31);
         assertKernelAborts(Kernel.DATE_ADD_DAYS, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
                 () -> Temporals.addDays(late, Long.MAX_VALUE));
@@ -271,8 +265,7 @@ class JvmAbortMappingTest {
     }
 
     /** {@code Rational}'s two narrowings to an {@code Int}, of a whole number past every one. */
-    @Test
-    void rationalNarrowingToAnIntRefusesWhatNoIntHolds() {
+    private void rationalNarrowingToAnIntRefusesWhatNoIntHolds() {
         Rational wide = RationalMath.fromDecimal(BigDecimal.valueOf(Long.MAX_VALUE).add(BigDecimal.ONE));
         assertKernelAborts(Kernel.RATIONAL_TO_WHOLE_NUMBER, AbortKind.REQUIRED_FORM_HAS_NO_PLACE,
                 () -> RationalMath.toWholeNumber(wide));
@@ -280,8 +273,7 @@ class JvmAbortMappingTest {
                 () -> RationalMath.toInt(HALF_UP.INSTANCE, wide));
     }
 
-    @Test
-    void unreachableAbortsAsTheClassJvmAbortMappingNames() {
+    private void unreachableAbortsAsTheClassJvmAbortMappingNames() {
         assertAborts(AbortKind.UNREACHABLE_REACHED,
                 () -> UnreachableReached.reached("never", "m", 1, 1));
     }
@@ -294,8 +286,7 @@ class JvmAbortMappingTest {
      * the same reason the kernel assertions above call {@code souther-runtime} directly, rather than
      * compiling and running a Souther program to reach the one line that does).
      */
-    @Test
-    void invariantNotHeldAbortsAsTheClassJvmAbortMappingNames() {
+    private void invariantNotHeldAbortsAsTheClassJvmAbortMappingNames() {
         InvariantFailure failure = InvariantFailure.unnamed("demo", "Positive", "demo", "Positive",
                 0);
 
@@ -309,8 +300,7 @@ class JvmAbortMappingTest {
      * {@link souther.compiler.core.EnsuresEnforcement.AtEachCrossing} builds and throws through the
      * same {@code ConstraintViolation.notHeld}.
      */
-    @Test
-    void ensuresNotHeldAbortsAsTheClassJvmAbortMappingNames() {
+    private void ensuresNotHeldAbortsAsTheClassJvmAbortMappingNames() {
         EnsuresFailure failure = new EnsuresFailure("demo", "halve", null, null, null);
 
         assertAborts(AbortKind.ENSURES_NOT_HELD,
@@ -343,26 +333,46 @@ class JvmAbortMappingTest {
     /**
      * Every kind is read back off something thrown for it, and every kernel is raised for every kind
      * its contract names, but for the ones whose input is too large to build. So a kernel or a kind
-     * added without a call here fails.
+     * added without a call here fails: the last of these compares what the ones before it raised.
      */
-    @Test
-    void everyReasonAContractNamesIsRaisedHere() {
-        intArithmeticOverflowsAsAnswerHasNoPlace();
-        truncatingDivideAbortsOnlyWhereTheQuotientHasNoPlace();
-        floorModAbortsOnAZeroDivisor();
-        decimalRoundIsShortOfRoomAndToIntRefusesWhatNoIntHolds();
-        aTextNoStringHoldsAbortsWhereverItIsBuilt();
-        stringSliceAbortsOnInvalidBounds();
-        listRangeInclusiveAbortsWhereTheSpanHasNoPlace();
-        listSumAndProductOverflowThroughTheirIntInstantiation();
-        fromDecimalAbortsWhereTheTextHasNoPlace();
-        everyCalendarShiftAbortsWhereTheResultHasNoPlace();
-        rationalNarrowingToAnIntRefusesWhatNoIntHolds();
-        anExactDivisionAbortsOnAZeroDivisor();
-        unreachableAbortsAsTheClassJvmAbortMappingNames();
-        invariantNotHeldAbortsAsTheClassJvmAbortMappingNames();
-        ensuresNotHeldAbortsAsTheClassJvmAbortMappingNames();
+    @TestFactory
+    List<DynamicTest> everyReasonAContractNamesIsRaised() {
+        return List.of(
+                dynamicTest("intArithmeticOverflowsAsAnswerHasNoPlace",
+                        this::intArithmeticOverflowsAsAnswerHasNoPlace),
+                dynamicTest("truncatingDivideAbortsOnlyWhereTheQuotientHasNoPlace",
+                        this::truncatingDivideAbortsOnlyWhereTheQuotientHasNoPlace),
+                dynamicTest("floorModAbortsOnAZeroDivisor",
+                        this::floorModAbortsOnAZeroDivisor),
+                dynamicTest("decimalRoundIsShortOfRoomAndToIntRefusesWhatNoIntHolds",
+                        this::decimalRoundIsShortOfRoomAndToIntRefusesWhatNoIntHolds),
+                dynamicTest("aTextNoStringHoldsAbortsWhereverItIsBuilt",
+                        this::aTextNoStringHoldsAbortsWhereverItIsBuilt),
+                dynamicTest("stringSliceAbortsOnInvalidBounds",
+                        this::stringSliceAbortsOnInvalidBounds),
+                dynamicTest("listRangeInclusiveAbortsWhereTheSpanHasNoPlace",
+                        this::listRangeInclusiveAbortsWhereTheSpanHasNoPlace),
+                dynamicTest("listSumAndProductOverflowThroughTheirIntInstantiation",
+                        this::listSumAndProductOverflowThroughTheirIntInstantiation),
+                dynamicTest("fromDecimalAbortsWhereTheTextHasNoPlace",
+                        this::fromDecimalAbortsWhereTheTextHasNoPlace),
+                dynamicTest("everyCalendarShiftAbortsWhereTheResultHasNoPlace",
+                        this::everyCalendarShiftAbortsWhereTheResultHasNoPlace),
+                dynamicTest("rationalNarrowingToAnIntRefusesWhatNoIntHolds",
+                        this::rationalNarrowingToAnIntRefusesWhatNoIntHolds),
+                dynamicTest("anExactDivisionAbortsOnAZeroDivisor",
+                        this::anExactDivisionAbortsOnAZeroDivisor),
+                dynamicTest("unreachableAbortsAsTheClassJvmAbortMappingNames",
+                        this::unreachableAbortsAsTheClassJvmAbortMappingNames),
+                dynamicTest("invariantNotHeldAbortsAsTheClassJvmAbortMappingNames",
+                        this::invariantNotHeldAbortsAsTheClassJvmAbortMappingNames),
+                dynamicTest("ensuresNotHeldAbortsAsTheClassJvmAbortMappingNames",
+                        this::ensuresNotHeldAbortsAsTheClassJvmAbortMappingNames),
+                dynamicTest("nothingAContractNamesIsLeftOut",
+                        this::nothingAContractNamesIsLeftOut));
+    }
 
+    private void nothingAContractNamesIsLeftOut() {
         Map<Kernel, Set<AbortKind>> named = new EnumMap<>(Kernel.class);
         for (Kernel kernel : Kernel.values()) {
             Set<AbortKind> kinds = EnumSet.noneOf(AbortKind.class);
@@ -398,8 +408,7 @@ class JvmAbortMappingTest {
 
     /** The two forms the exact {@code /} takes: over {@code Rational}, which is a kernel, and over
      *  two {@code Int}s, which is none. */
-    @Test
-    void anExactDivisionAbortsOnAZeroDivisor() {
+    private void anExactDivisionAbortsOnAZeroDivisor() {
         assertAborts(AbortKind.DIVISION_BY_ZERO, () -> RationalMath.divideWholeNumbers(1, 0));
         assertKernelAborts(Kernel.RATIONAL_DIVIDE, AbortKind.DIVISION_BY_ZERO,
                 () -> RationalMath.divide(Rational.of(1), Rational.of(0)));
