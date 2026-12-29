@@ -2598,8 +2598,7 @@ final class Terms {
             return false;
         }
         for (int i = 0; i < a.size(); i++) {
-            if (a.get(i).rel() != b.get(i).rel()
-                    || !AffineForms.sameForm(a.get(i).form(), b.get(i).form())) {
+            if (!SAME_NUMBERS.relations(a.get(i), b.get(i))) {
                 return false;
             }
         }
