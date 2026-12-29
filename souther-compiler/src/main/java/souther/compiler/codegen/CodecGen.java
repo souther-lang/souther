@@ -15,11 +15,13 @@ import souther.compiler.diag.Diagnostic;
 import net.unit8.notation199x.pattern.PatternMeaning;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.MapKeyRepresentation;
+import souther.compiler.types.MapRule;
 import souther.compiler.types.CaseShape;
 import souther.compiler.types.LeafScalar;
 import souther.compiler.types.TemporalRule;
 import net.unit8.raoh.ErrorCodes;
 import souther.runtime.BoundaryScalars;
+import souther.runtime.EntryAdmission;
 import souther.temporal.TemporalForms;
 import souther.compiler.types.Type;
 import souther.compiler.jvm.SoutherJvmAbi;
@@ -69,7 +71,7 @@ final class CodecGen {
     private final CodegenContext ctx;
     private final DerivedSymbols symbols;
     /** The $Dec class currently being generated — the owner of the {@code __rekey} helpers a
-     * newtype-keyed map decoder references. Set per {@link #generateDecoderClass}. */
+     * map decoder references and of the {@code __refusedEntry} they call. Set per {@link #generateDecoderClass}. */
     private ClassDesc decoderClass;
 
     /** The decoder class whose body is being written, while one is: the owner of the {@code __text}
@@ -810,6 +812,9 @@ final class CodecGen {
             for (MapKeyRepresentation key : keyTypes.values()) {
                 emitRekeyHelper(cb, key);
             }
+            if (!keyTypes.isEmpty()) {
+                emitRefusedEntryHelper(cb);
+            }
             emitSharedInstance(cb, cdDec);
             if (invariants.stream().anyMatch(c -> !c.projection().complete())) {
                 emitInvariantFailureHelper(cb, data.name());
@@ -893,8 +898,9 @@ final class CodecGen {
      * Emits {@code static Result __rekey$K(Map src, Path path)}: it remaps a decoded
      * {@code Map<String, V>}'s keys into the key type {@code K}, running {@code K}'s own decoder
      * (which applies K's invariant, and that of anything K wraps) on each key. Key issues accumulate
-     * across the whole map (spec §case-propagation) and a failure lands at the key's path; on
-     * success it returns the map as the runtime holds one. Materialised as a {@code BiFunction} for
+     * across the map (spec §case-propagation) and a failure lands at the key's path. More keys than a
+     * {@code Map} holds are a failure at the map, and the reading ends there. On success it returns
+     * the map as the runtime holds one. Materialised as a {@code BiFunction} for
      * {@code Decoder.flatMapWithPath}.
      *
      * <p>Built in the runtime's builder, which asks whether a key is one it holds by the language's
@@ -904,7 +910,8 @@ final class CodecGen {
     private void emitRekeyHelper(ClassBuilder cb, MapKeyRepresentation key) {
         cb.withMethodBody(rekeyMethod(key), MTD_rekey, ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
                 code -> {
-            // locals: src=0, path=1, keyDec=2, out=3, issues=4, it=5, entry=6, key=7, kr=8, decoded=9
+            // locals: src=0, path=1, keyDec=2, out=3, issues=4, it=5, entry=6, key=7, kr=8, decoded=9,
+            // admission=10
             emitKeyDecoder(code, key);
             code.astore(2);                                              // keyDec = K's decoder
             ctx.callRuntime(code, CD_Maps, "builder", MethodTypeDesc.of(CD_Map), Work.CHECKPOINTED);
@@ -960,32 +967,37 @@ final class CodecGen {
             // two ways into one text, and a newtype key's invariant can map two spellings together.
             // A Set may collapse them — equivalent text is one element — but a map would lose the
             // first key's value to the second with nothing said, so it is a failure at the key.
-            // Maps.added(out, decoded, entry.getValue()) writes the entry where the key is new.
+            // Maps.admission(out, decoded, entry.getValue()) writes the entry where the key is new
+            // and there is a place for it.
             code.aload(3);
             code.aload(9);
             code.aload(6);
             code.invokeinterface(CD_MapEntry, "getValue", MTD_getKeyValue);
-            code.invokestatic(CD_Maps, "added",
-                    MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_Map, CD_Object, CD_Object));
-            Label fresh = code.newLabel();
-            code.ifne(fresh);
+            code.invokestatic(CD_Maps, "admission", MTD_entryAdmission);
+            code.astore(10);                                           // admission
+            Label refused = code.newLabel();
+            code.aload(10);
+            code.getstatic(CD_EntryAdmission, EntryAdmission.ADMITTED.name(), CD_EntryAdmission);
+            code.if_acmpne(refused);
+            ctx.countOneStep(code);
+            code.goto_(loop);
+            code.labelBinding(refused);
+            // issues = issues.merge(__refusedEntry(admission, path, path.append((String) key)))
             code.aload(4);
+            code.aload(10);
+            code.aload(1);
             code.aload(1);
             code.aload(7);
             code.checkcast(CD_String);
             code.invokevirtual(CD_RPath, "append", MTD_Path_append);
-            code.loadConstant("duplicate_key");
-            code.loadConstant("two keys are the same key once decoded");
-            code.invokestatic(CD_RResult, "fail", MTD_Rfail, true);
-            code.checkcast(CD_RErr);
-            code.invokevirtual(CD_RErr, "issues", MTD_Err_issues);
+            code.invokestatic(decoderClass, REFUSED_ENTRY, MTD_refusedEntry);
             code.invokevirtual(CD_RIssues, "merge", MTD_Issues_merge);
             code.astore(4);
             ctx.countOneStep(code);
-            code.goto_(loop);
-            code.labelBinding(fresh);
-            ctx.countOneStep(code);
-            code.goto_(loop);
+            // A map with no place for one more has none for the keys after it either.
+            code.aload(10);
+            code.getstatic(CD_EntryAdmission, EntryAdmission.NO_PLACE.name(), CD_EntryAdmission);
+            code.if_acmpne(loop);
 
             code.labelBinding(done);
             code.aload(4);
@@ -999,6 +1011,49 @@ final class CodecGen {
             code.labelBinding(fail);
             code.aload(4);
             code.invokestatic(CD_RResult, "err", MTD_Rerr, true);    // Result.err(issues)
+            code.areturn();
+        });
+    }
+
+    /** The name of the step below. */
+    private static final String REFUSED_ENTRY = "__refusedEntry";
+
+    /**
+     * {@code static Issues __refusedEntry(EntryAdmission admission, Path map, Path key)}: what an
+     * entry a map being filled did not take is reported as ({@link MapRule}) — at the key where the
+     * map holds it already, at the map where it has no place for one more — and no issue where it
+     * was taken. A step of its own, as {@code __text} is, and in the class that reads the map, since
+     * the runtime stops at the admission.
+     */
+    private void emitRefusedEntryHelper(ClassBuilder cb) {
+        cb.withMethodBody(REFUSED_ENTRY, MTD_refusedEntry,
+                ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+            Label refused = code.newLabel();
+            Label noPlace = code.newLabel();
+            code.aload(0);
+            code.getstatic(CD_EntryAdmission, EntryAdmission.ADMITTED.name(), CD_EntryAdmission);
+            code.if_acmpne(refused);
+            code.getstatic(CD_RIssues, "EMPTY", CD_RIssues);
+            code.areturn();
+            code.labelBinding(refused);
+            code.aload(0);
+            code.getstatic(CD_EntryAdmission, EntryAdmission.NO_PLACE.name(), CD_EntryAdmission);
+            code.if_acmpeq(noPlace);
+            code.aload(2);
+            code.loadConstant(MapRule.DUPLICATE_KEY);
+            code.loadConstant(MapRule.DUPLICATE_KEY_MESSAGE);
+            code.invokestatic(CD_RResult, "fail", MTD_Rfail, true);
+            code.checkcast(CD_RErr);
+            code.invokevirtual(CD_RErr, "issues", MTD_Err_issues);
+            code.areturn();
+            code.labelBinding(noPlace);
+            code.aload(1);
+            code.loadConstant(MapRule.REFUSED);
+            code.loadConstant(MapRule.NO_PLACE);
+            code.invokestatic(CD_Map, "of", MTD_mapOfNone, true);
+            code.invokestatic(CD_RResult, "failCustom", MTD_Rfail4, true);
+            code.checkcast(CD_RErr);
+            code.invokevirtual(CD_RErr, "issues", MTD_Err_issues);
             code.areturn();
         });
     }

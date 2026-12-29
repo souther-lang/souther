@@ -351,7 +351,7 @@ public final class Representations {
     }
 
     private static List<String> sortedKeys(Map<?, ?> members, WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<String> keys = new PersistentVector.Builder<>();
+        PersistentVector.Builder<String> keys = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (Object key : members.keySet()) {
             checkpoint.pass();
             keys.add(requireKey(key));

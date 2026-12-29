@@ -7,6 +7,13 @@ package souther.runtime;
  *
  * <p>It is what the run met, not what it might have: which reasons a program can end for is the
  * compiler's to say, and says nothing about which of them one run ended for.
+ *
+ * <p>Each names the rule of the language the run could not keep, and letting a host's value in is a
+ * rule beside those of the operations. Whose it is to correct follows from which rule it was and is
+ * not said apart. So the reason is given by the operation or the crossing that has the rule, and
+ * never by a part the two share: a collection found full or a text found too long is a fact, and
+ * means one thing as an answer and another as what a host handed over ({@link Filling},
+ * {@link TextAdmission}).
  */
 public enum ViolationReason {
 

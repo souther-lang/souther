@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * What a collection holds is a number of the language (spec §what-a-collection-holds), and a
  * collection one element past it aborts rather than wrapping its size negative. Asked of
- * {@link Capacity} directly: a collection that full is two billion elements, which is not
+ * {@link Filling} and {@link Capacity} directly: a collection that full is two billion elements, which is not
  * something a test builds, and a test that builds a list to ask a bound says what the heap holds.
  */
 class ACollectionHoldsAsManyAsItsSizeCountsTest {
@@ -21,9 +21,10 @@ class ACollectionHoldsAsManyAsItsSizeCountsTest {
 
     @Test
     void theLastElementHasAPlaceAndTheOneAfterItDoesNot() {
-        assertDoesNotThrow(() -> Capacity.oneMore((int) MOST - 1, "List"));
+        assertDoesNotThrow(() -> Filling.AN_ANSWER.oneMore((int) MOST - 1, "List"));
         assertEquals(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE, assertThrows(
-                ConstraintViolation.class, () -> Capacity.oneMore((int) MOST, "List")).reason());
+                ConstraintViolation.class,
+                () -> Filling.AN_ANSWER.oneMore((int) MOST, "List")).reason());
     }
 
     /** What the JVM has to be able to do for the bound to be the language's: count a size in an

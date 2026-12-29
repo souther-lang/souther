@@ -52,9 +52,9 @@ class WhoMayHoldElementsInOneArrayTest {
      * copies, and the tail {@code PersistentVector.Builder.build} copies. As long as a chunk or the
      * count of them: {@code Sorting.Slots}. As long as the terms a caller writes:
      * {@code ExactOrder.allWrittenOut}. As long as an enumeration: the switch maps
-     * {@code ExactRounding} and {@code TemporalForms} are compiled with. As long as a host list the members of an external form
-     * already arrived in, which may hold {@code null} that no {@code List} of the language holds:
-     * {@code Representations.sortedMembers}.
+     * {@code ExactRounding}, {@code Admissions} and {@code TemporalForms} are compiled with. As long
+     * as a host list the members of an external form already arrived in, which may hold {@code null}
+     * that no {@code List} of the language holds: {@code Representations.sortedMembers}.
      *
      * <p>The text rules the run time is built on — normalization, case conversion, the machine a
      * pattern runs as — are a library's and are not walked here. What the run time asks of them is
@@ -63,6 +63,7 @@ class WhoMayHoldElementsInOneArrayTest {
     private static final List<String> MAY_HOLD_ONE_ARRAY = List.of(
             "souther/exact/ExactOrder#allWrittenOut new java/math/BigInteger[]",
             "souther/exact/ExactRounding$1#<clinit> new I[]",
+            "souther/runtime/Admissions$1#<clinit> new I[]",
             "souther/runtime/PersistentHashMap$BitmapIndexedNode#copyAndInsertValue new java/lang/Object[]",
             "souther/runtime/PersistentHashMap$BitmapIndexedNode#copyAndMigrateInlineToNode"
                     + " new java/lang/Object[]",

@@ -317,7 +317,7 @@ public final class Strings {
         if (sep.isEmpty()) {
             return List.of(s);
         }
-        PersistentVector.Builder<String> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<String> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         int from = 0;
         while (true) {
             checkpoint.pass();
@@ -489,7 +489,7 @@ public final class Strings {
 
     /** {@link #words(String)}, passing {@code checkpoint} before each code point. */
     public static List<String> words(String s, WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<String> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<String> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         StringBuilder word = new StringBuilder();
         for (int at = 0; at < s.length(); ) {
             checkpoint.pass();
@@ -519,7 +519,7 @@ public final class Strings {
 
     /** {@link #characters(String)}, passing {@code checkpoint} before each code point. */
     public static List<String> characters(String s, WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<String> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<String> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (int at = 0; at < s.length(); ) {
             checkpoint.pass();
             int cp = s.codePointAt(at);
@@ -538,7 +538,7 @@ public final class Strings {
 
     /** {@link #codePoints(String)}, passing {@code checkpoint} before each code point. */
     public static List<Long> codePoints(String s, WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<Long> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<Long> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (int at = 0; at < s.length(); ) {
             checkpoint.pass();
             int cp = s.codePointAt(at);

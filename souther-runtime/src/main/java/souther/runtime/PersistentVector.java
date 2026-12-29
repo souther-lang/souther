@@ -180,7 +180,7 @@ public final class PersistentVector<E> extends AbstractList<E>
         if (src.isEmpty()) {
             return empty();
         }
-        Builder<E> b = new Builder<>();
+        Builder<E> b = new Builder<>(Filling.AN_ANSWER);
         for (E e : src) {
             checkpoint.pass();
             b.add(e);
@@ -229,7 +229,7 @@ public final class PersistentVector<E> extends AbstractList<E>
     /** This vector with {@code val} appended (Clojure {@code conj}); O(1) amortized, sharing the
      *  unchanged structure with {@code this}. */
     public PersistentVector<E> append(E val) {
-        Capacity.oneMore(cnt, "List");
+        Filling.AN_ANSWER.oneMore(cnt, "List");
         int used = cnt - tailoff();
         if (used == WIDTH) {
             return appendSpilling(val);
@@ -448,13 +448,18 @@ public final class PersistentVector<E> extends AbstractList<E>
          *  unlikely — the compiler's own analysis is what stops a walk from keeping its builder, and a
          *  guarantee about a value should not rest on an analysis somewhere else. */
         private boolean built;
+        private final Filling filling;
+
+        Builder(Filling filling) {
+            this.filling = filling;
+        }
 
         @Override
         public boolean add(E val) {
             if (built) {
                 throw new IllegalStateException("this builder has already been built");
             }
-            Capacity.oneMore(cnt, "List");
+            filling.oneMore(cnt, "List");
             modCount++;
             if (tailLen == WIDTH) {
                 spillTail();

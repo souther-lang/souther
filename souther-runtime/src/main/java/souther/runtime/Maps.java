@@ -50,14 +50,14 @@ public final class Maps {
     /** An empty builder to walk with, as the accumulator a fold that only grows a map starts from.
      *  The walk is emitted at the call site, for the reason {@link Lists#builder} gives. */
     public static Map<Object, Object> builder() {
-        return new PersistentHashMap.Builder<>();
+        return builder(WorkCheckpoint.NONE);
     }
 
     /** {@link #builder()}, comparing what is written into it under {@code checkpoint}: the walk
      *  that fills it is the operation the checkpoint was asked for, and the builder is sealed when
      *  the walk ends. */
     public static Map<Object, Object> builder(WorkCheckpoint checkpoint) {
-        return new PersistentHashMap.Builder<>(checkpoint);
+        return new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
     }
 
     /** The map a walk built, handed over: nothing may be written to the builder after this. */
@@ -85,7 +85,7 @@ public final class Maps {
      *  comparing what is written under it. */
     @SuppressWarnings("unchecked")
     public static <K, V> Map<K, V> build(Fn step, List<?> xs, long from, WorkCheckpoint checkpoint) {
-        PersistentHashMap.Builder<K, V> builder = new PersistentHashMap.Builder<>(checkpoint);
+        PersistentHashMap.Builder<K, V> builder = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
         Object acc = builder;
         int n = xs.size();
         for (long i = from; i >= 0 && i < n; i++) {
@@ -104,12 +104,12 @@ public final class Maps {
 
     /**
      * Writes {@code key} and {@code value} into the builder {@code acc} unless it holds the key
-     * already, and answers whether it wrote them. A key the language calls the same as one the
-     * builder holds is not one more entry, and which of the two is kept is not this method's to
-     * decide, so it keeps the first and says it did not write the second.
+     * already or has no place for one more, and answers which it was. A key the language calls the
+     * same as one the builder holds is not one more entry, and which of the two is kept is not this
+     * method's to decide, so it keeps the first and says it did not write the second.
      */
-    public static <K, V> boolean added(Map<K, V> acc, K key, V value) {
-        return ((PersistentHashMap.Builder<K, V>) acc).add(key, value);
+    public static <K, V> EntryAdmission admission(Map<K, V> acc, K key, V value) {
+        return ((PersistentHashMap.Builder<K, V>) acc).admit(key, value);
     }
 
     /** {@code m} without {@code key}; {@code m} itself when the key is absent, which the
@@ -142,7 +142,7 @@ public final class Maps {
 
     /** {@link #toList(Map)}, passing {@code checkpoint} once for each entry. */
     public static <K, V> List<Tuple> toList(Map<K, V> m, WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<Tuple> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<Tuple> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (Map.Entry<K, V> e : m.entrySet()) {
             checkpoint.pass();
             out.add(Tuple.of(e.getKey(), e.getValue()));
@@ -160,7 +160,7 @@ public final class Maps {
      *  under it. */
     @SuppressWarnings("unchecked")
     public static <K, V> Map<K, V> fromList(List<Tuple> entries, WorkCheckpoint checkpoint) {
-        PersistentHashMap.Builder<K, V> out = new PersistentHashMap.Builder<>(checkpoint);
+        PersistentHashMap.Builder<K, V> out = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
         for (Tuple e : entries) {
             checkpoint.pass();
             out.set((K) e.get(0), (V) e.get(1));
@@ -262,7 +262,7 @@ public final class Maps {
      *  entry and comparing the rendered keys under it. */
     public static <K, V> Map<String, V> mapKeys(Map<K, V> m, Function<K, ?> keyFn,
                                                 WorkCheckpoint checkpoint) {
-        PersistentHashMap.Builder<String, V> out = new PersistentHashMap.Builder<>(checkpoint);
+        PersistentHashMap.Builder<String, V> out = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
         for (Map.Entry<K, V> e : m.entrySet()) {
             checkpoint.pass();
             out.set((String) keyFn.apply(e.getKey()), e.getValue());

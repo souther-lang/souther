@@ -1,7 +1,6 @@
 package souther.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -18,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /**
  * {@link Admissions}: a value a host hands over enters as the runtime represents its type — in the
@@ -42,10 +42,13 @@ class AValueAHostHandsOverIsLetInAsTheRuntimeHoldsItsTypeTest {
 
     @Test
     void aBuilderAddsAKeyOnlyWhereTheLanguageHoldsNoneEqualToIt() {
-        PersistentHashMap.Builder<Object, Object> b = new PersistentHashMap.Builder<>();
-        assertTrue(b.add(new BigDecimal("1.0"), "first"));
-        assertFalse(b.add(new BigDecimal("1.00"), "second"));
-        assertTrue(b.add(new BigDecimal("2"), "third"));
+        PersistentHashMap.Builder<Object, Object> b =
+                new PersistentHashMap.Builder<>(Filling.whatAHostHandedOver(2), WorkCheckpoint.NONE);
+        assertEquals(EntryAdmission.ADMITTED, b.admit(new BigDecimal("1.0"), "first"));
+        assertEquals(EntryAdmission.SAME_KEY, b.admit(new BigDecimal("1.00"), "second"));
+        assertEquals(EntryAdmission.ADMITTED, b.admit(new BigDecimal("2"), "third"));
+        assertEquals(EntryAdmission.SAME_KEY, b.admit(new BigDecimal("2.0"), "fourth"));
+        assertEquals(EntryAdmission.NO_PLACE, b.admit(new BigDecimal("3"), "fifth"));
         PersistentHashMap<Object, Object> m = b.build();
         assertEquals(2, m.size());
         assertEquals("first", m.get(BigDecimal.ONE));
@@ -83,6 +86,28 @@ class AValueAHostHandsOverIsLetInAsTheRuntimeHoldsItsTypeTest {
         host.clear();
         assertInstanceOf(PersistentVector.class, admitted);
         assertEquals(List.of(1L, 2L), admitted);
+    }
+
+    /** A host's collection holding more than one of its kind does is refused as any value that is
+     *  none of its type is, and not said to be an answer with no place. What is counted is what is
+     *  let in: two elements the language calls one are one. */
+    @Test
+    void aCollectionHoldingMoreThanItsKindDoesIsRefusedAsWhatTheHostHandedOver() {
+        List<Object> two = List.of(1L, 2L);
+        List<Object> three = List.of(1L, 2L, 3L);
+        assertEquals(two, Admissions.list(A_WHOLE_NUMBER, two, WorkCheckpoint.NONE, 2));
+        assertEquals(1, ((Set<?>) Admissions.set(A_DECIMAL,
+                new HashSet<>(List.of(new BigDecimal("1.0"), new BigDecimal("1.00"))),
+                WorkCheckpoint.NONE, 1)).size());
+
+        for (Executable refused : List.<Executable>of(
+                () -> Admissions.list(A_WHOLE_NUMBER, three, WorkCheckpoint.NONE, 2),
+                () -> Admissions.set(A_WHOLE_NUMBER, Set.copyOf(three), WorkCheckpoint.NONE, 2),
+                () -> Admissions.map(A_WHOLE_NUMBER, A_TEXT, Map.of(1L, "a", 2L, "b", 3L, "c"),
+                        WorkCheckpoint.NONE, 2))) {
+            assertEquals(ViolationReason.NOT_ADMITTED,
+                    assertThrows(ConstraintViolation.class, refused).reason());
+        }
     }
 
     @Test

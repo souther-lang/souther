@@ -108,7 +108,15 @@ public final class Admissions {
     /** {@link #list(Function, Object)}, passing {@code checkpoint} once for each element. */
     public static Object list(Function<Object, Object> element, @Nullable Object value,
                               WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<Object> out = new PersistentVector.Builder<>();
+        return list(element, value, checkpoint, Capacity.MOST_ELEMENTS);
+    }
+
+    /** {@link #list(Function, Object)} for a {@code List} of {@code most} elements at most: this is
+     *  what a test that cannot build one that full asks of it. */
+    static Object list(Function<Object, Object> element, @Nullable Object value,
+                       WorkCheckpoint checkpoint, long most) {
+        PersistentVector.Builder<Object> out =
+                new PersistentVector.Builder<>(Filling.whatAHostHandedOver(most));
         for (Object each : (Collection<?>) rebuiltFrom(List.class, value)) {
             checkpoint.pass();
             out.add(element.apply(each));
@@ -127,7 +135,15 @@ public final class Admissions {
      *  elements are compared. */
     public static Object set(Function<Object, Object> element, @Nullable Object value,
                              WorkCheckpoint checkpoint) {
-        PersistentHashMap.Builder<Object, Object> out = new PersistentHashMap.Builder<>(checkpoint);
+        return set(element, value, checkpoint, Capacity.MOST_ELEMENTS);
+    }
+
+    /** {@link #set(Function, Object)} for a {@code Set} of {@code most} elements at most, for the
+     *  reason {@link #list(Function, Object, WorkCheckpoint, long)} is. */
+    static Object set(Function<Object, Object> element, @Nullable Object value,
+                      WorkCheckpoint checkpoint, long most) {
+        PersistentHashMap.Builder<Object, Object> out =
+                new PersistentHashMap.Builder<>(Filling.whatAHostHandedOver(most), checkpoint);
         for (Object each : (Set<?>) rebuiltFrom(Set.class, value)) {
             checkpoint.pass();
             out.set(element.apply(each), PersistentHashSet.PRESENT);
@@ -151,13 +167,24 @@ public final class Admissions {
      *  as keys are compared. */
     public static Object map(Function<Object, Object> key, Function<Object, Object> value,
                              @Nullable Object map, WorkCheckpoint checkpoint) {
-        PersistentHashMap.Builder<Object, Object> out = new PersistentHashMap.Builder<>(checkpoint);
+        return map(key, value, map, checkpoint, Capacity.MOST_ELEMENTS);
+    }
+
+    /** {@link #map(Function, Function, Object)} for a {@code Map} of {@code most} entries at most,
+     *  for the reason {@link #list(Function, Object, WorkCheckpoint, long)} is. */
+    static Object map(Function<Object, Object> key, Function<Object, Object> value,
+                      @Nullable Object map, WorkCheckpoint checkpoint, long most) {
+        PersistentHashMap.Builder<Object, Object> out =
+                new PersistentHashMap.Builder<>(Filling.whatAHostHandedOver(most), checkpoint);
         for (Map.Entry<?, ?> entry : ((Map<?, ?>) rebuiltFrom(Map.class, map)).entrySet()) {
             checkpoint.pass();
             Object admitted = key.apply(entry.getKey());
-            if (!out.add(admitted, value.apply(entry.getValue()))) {
-                throw notAdmitted("two keys of a map crossing into the domain are one"
-                        + " key: " + admitted);
+            switch (out.admit(admitted, value.apply(entry.getValue()))) {
+                case ADMITTED -> { }
+                case SAME_KEY -> throw notAdmitted("two keys of a map crossing into the domain are"
+                        + " one key: " + admitted);
+                case NO_PLACE -> throw notAdmitted("a map crossing into the domain has more keys"
+                        + " than the " + most + " a Map holds");
             }
         }
         return out.build();

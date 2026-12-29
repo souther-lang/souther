@@ -286,7 +286,7 @@ class PersistentVectorTest {
         // through the trie it has already spilled into as well as through the tail it is filling.
         for (int n : SIZES) {
             List<Integer> oracle = new ArrayList<>();
-            PersistentVector.Builder<Integer> builder = new PersistentVector.Builder<>();
+            PersistentVector.Builder<Integer> builder = new PersistentVector.Builder<>(Filling.AN_ANSWER);
             for (int i = 0; i < n; i++) {
                 oracle.add(i);
                 builder.add(i);
@@ -314,7 +314,7 @@ class PersistentVectorTest {
      *  write into a value that is supposed to be immutable. */
     @Test
     void aBuilderRefusesToAddAfterItHasBuilt() {
-        PersistentVector.Builder<Integer> builder = new PersistentVector.Builder<>();
+        PersistentVector.Builder<Integer> builder = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         builder.add(1);
         PersistentVector<Integer> built = builder.build();
         assertThrows(IllegalStateException.class, () -> builder.add(2));

@@ -202,7 +202,11 @@ public sealed interface ExampleMessage extends Message {
     record AnImplementationDoesNotKeepWhatTheBehaviorStates(String target, String why)
             implements ExampleMessage, Reported {}
 
-    /** Working out the {@code ensures} for what a row states ended, so nothing was decided of it. */
+    /**
+     * Working out the {@code ensures} for what a row states ended, so nothing was decided of it.
+     * One code with a clause found broken, since what is refused is the same row at the same place;
+     * a message of its own, since saying the row breaks the clause would be a finding nobody made.
+     */
     @Code(DiagnosticCode.E1928)
     record AnEnsuresWasNotDecidedForARow(String target, String why)
             implements ExampleMessage, Reported {}

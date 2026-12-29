@@ -85,7 +85,7 @@ public final class PersistentHashSet<E> extends AbstractSet<E> implements ValueS
      *  element. Every set operation that produces a fresh set goes through here. */
     private static <E> PersistentHashSet<E> build(Iterator<? extends E> elements,
                                                   WorkCheckpoint checkpoint) {
-        PersistentHashMap.Builder<E, Object> b = new PersistentHashMap.Builder<>(checkpoint);
+        PersistentHashMap.Builder<E, Object> b = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
         while (elements.hasNext()) {
             checkpoint.pass();
             b.set(elements.next(), PRESENT);
@@ -207,7 +207,7 @@ public final class PersistentHashSet<E> extends AbstractSet<E> implements ValueS
         if (smaller.isEmpty()) {
             return from(larger, checkpoint);
         }
-        PersistentHashMap.Builder<E, Object> out = new PersistentHashMap.Builder<>(checkpoint);
+        PersistentHashMap.Builder<E, Object> out = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
         for (E e : larger) {
             checkpoint.pass();
             out.set(e, PRESENT);
@@ -229,7 +229,7 @@ public final class PersistentHashSet<E> extends AbstractSet<E> implements ValueS
                                                      WorkCheckpoint checkpoint) {
         Set<?> larger = a.size() >= b.size() ? a : b;
         Set<? extends E> smaller = a.size() >= b.size() ? b : a;
-        PersistentHashMap.Builder<E, Object> kept = new PersistentHashMap.Builder<>(checkpoint);
+        PersistentHashMap.Builder<E, Object> kept = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
         for (E e : smaller) {
             checkpoint.pass();
             if (holds(larger, e, checkpoint)) {
@@ -250,7 +250,7 @@ public final class PersistentHashSet<E> extends AbstractSet<E> implements ValueS
         if (b.isEmpty()) {
             return from(a, checkpoint);
         }
-        PersistentHashMap.Builder<E, Object> kept = new PersistentHashMap.Builder<>(checkpoint);
+        PersistentHashMap.Builder<E, Object> kept = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
         for (E e : a) {
             checkpoint.pass();
             if (!holds(b, e, checkpoint)) {

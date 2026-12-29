@@ -460,6 +460,13 @@ final class Descriptors {
     static final ClassDesc CD_Iterator = ClassDesc.of("java.util.Iterator");
     static final ClassDesc CD_MapEntry = CD_Map.nested("Entry");
     static final MethodTypeDesc MTD_flatMapWithPath = MethodTypeDesc.of(CD_RDecoder, CD_BiFunction);
+    /** What putting an entry into the map being filled answers ({@code Maps.admission}), and a
+     *  generated decoder's {@code __refusedEntry(EntryAdmission, Path, Path)}: the issues it is. */
+    static final ClassDesc CD_EntryAdmission = ClassDesc.of("souther.runtime.EntryAdmission");
+    static final MethodTypeDesc MTD_entryAdmission =
+            MethodTypeDesc.of(CD_EntryAdmission, CD_Map, CD_Object, CD_Object);
+    static final MethodTypeDesc MTD_refusedEntry =
+            MethodTypeDesc.of(CD_RIssues, CD_EntryAdmission, CD_RPath, CD_RPath);
     static final MethodTypeDesc MTD_rekey = MethodTypeDesc.of(CD_RResult, CD_Map, CD_RPath);
     static final MethodTypeDesc MTD_fromName = MethodTypeDesc.of(CD_RResult, CD_String, CD_RPath);
     /** The synthetic {@code static String __tag(Object)} an enumeration's sealed interface carries:

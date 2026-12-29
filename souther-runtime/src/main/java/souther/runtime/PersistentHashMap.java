@@ -86,7 +86,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         if (m instanceof PersistentHashMap<?, ?> phm) {
             return (PersistentHashMap<K, V>) phm;
         }
-        Builder<K, V> b = new Builder<>(checkpoint);
+        Builder<K, V> b = new Builder<>(Filling.AN_ANSWER, checkpoint);
         for (Map.Entry<? extends K, ? extends V> e : m.entrySet()) {
             checkpoint.pass();
             b.set(e.getKey(), e.getValue());
@@ -224,7 +224,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
             return this;   // key present with an equal value: unchanged
         }
         if (added.value) {
-            Capacity.oneMore(size, "Map or Set");
+            Filling.AN_ANSWER.oneMore(size, "Map or Set");
         }
         return new PersistentHashMap<>(newRoot, added.value ? size + 1 : size);
     }
@@ -723,7 +723,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         /** {@code xs} with the element at {@code at} replaced by {@code value}. */
         private static PersistentVector<Object> replaced(PersistentVector<Object> xs, int at, Object value,
                                                          WorkCheckpoint checkpoint) {
-            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>();
+            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
             int i = 0;
             for (Object x : xs) {
                 checkpoint.pass();
@@ -735,7 +735,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         /** {@code xs} without the element at {@code at}. */
         private static PersistentVector<Object> without(PersistentVector<Object> xs, int at,
                                                         WorkCheckpoint checkpoint) {
-            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>();
+            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
             int i = 0;
             for (Object x : xs) {
                 checkpoint.pass();
@@ -860,14 +860,13 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         private final WorkCheckpoint checkpoint;
         private Node root = BitmapIndexedNode.EMPTY;
         private int size;
+        private final Filling filling;
 
-        Builder() {
-            this(WorkCheckpoint.NONE);
-        }
-
-        Builder(WorkCheckpoint checkpoint) {
+        Builder(Filling filling, WorkCheckpoint checkpoint) {
+            this.filling = filling;
             this.checkpoint = checkpoint;
         }
+
         /** Whether {@link #build} has handed the trie over. A builder is single-use: the map it built
          *  shares the nodes it filled, so a later write would reach into a value that is supposed to be
          *  immutable. Refusing here is what keeps that from being possible rather than merely unlikely
@@ -901,25 +900,28 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         }
 
         /**
-         * Adds {@code key} with {@code val} where no key equal to it is held, and answers whether it
-         * did. A key already held keeps its value. Equal is the language's equality, the one the map
-         * is indexed by, so a caller that refuses a key given twice asks the index it is filling
-         * rather than an index of its own.
+         * Adds {@code key} with {@code val} where no key equal to it is held and there is a place for
+         * it, and answers which of the two it was where it did not. A key already held keeps its
+         * value. Equal is the language's equality, the one the map is indexed by, so a caller that
+         * refuses a key given twice asks the index it is filling rather than an index of its own.
          */
-        boolean add(K key, V val) {
+        EntryAdmission admit(K key, V val) {
             if (built) {
                 throw new IllegalStateException("this builder has already been built");
             }
             probe.holder = null;
             probe.key = null;
-            return putting(key, val, false);
+            if (filling.isFull(size)) {
+                return containsKey(key) ? EntryAdmission.SAME_KEY : EntryAdmission.NO_PLACE;
+            }
+            return putting(key, val, false) ? EntryAdmission.ADMITTED : EntryAdmission.SAME_KEY;
         }
 
         private boolean putting(K key, V val, boolean replacing) {
             added.value = false;
             root = root.put(key, hashOf(key, checkpoint), val, 0, added, true, replacing, checkpoint);
             if (added.value) {
-                Capacity.oneMore(size, "Map or Set");
+                filling.oneMore(size, "Map or Set");
                 size++;
             }
             return added.value;
