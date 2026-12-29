@@ -11,7 +11,6 @@ import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.types.MapRule;
 import souther.runtime.Admissions;
 import souther.runtime.Capacity;
-import souther.runtime.ConstraintViolation;
 import souther.runtime.Lists;
 import souther.runtime.Maps;
 import souther.runtime.Sets;
@@ -19,17 +18,8 @@ import souther.runtime.ViolationReason;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassTransform;
-import java.lang.classfile.CodeTransform;
-import java.lang.classfile.instruction.ConstantInstruction;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,7 +29,6 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -48,16 +37,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * where a decoder was reading a map (spec §what-a-collection-holds) — whatever the elements are, and
  * so whichever way the runtime holds them.
  *
- * <p>No test fills a collection of two billion, so the runtime asked here is the one this repository
- * builds with its bound written as {@link #MOST}, loaded apart. Every part of it sees that bound, as
- * every part of the runtime sees its own: a bound given to one call would leave out the parts that
- * read it for themselves. The bound is found by its number, so what else the runtime holds to the
- * same number is shortened too: how many bits a host's whole number is built with. Nothing asked
- * here does arithmetic.
+ * <p>No test fills a collection of two billion, so what is asked here is a {@link ShortRuntime},
+ * whose collections hold two. How many bits a host's whole number is built with is the same number
+ * and is shortened with it; nothing asked here does arithmetic.
  */
 class WhatAFullCollectionMeansIsItsDoorsToSayTest {
-
-    private static final long MOST = 2;
 
     /** Three texts of one hash, which a map keeps in one bucket, and three of three. */
     private static final List<Object> COLLIDING = List.of("AaAa", "BBBB", "AaBB");
@@ -65,81 +49,8 @@ class WhatAFullCollectionMeansIsItsDoorsToSayTest {
 
     private static final Function<Object, Object> AS_IT_IS = Function.identity();
 
-    /** This repository's classes, the runtime's bound rewritten, and {@code generated} beside them. */
-    private static final class ShortRuntime extends ClassLoader {
-
-        private final Map<String, ClassFileImage> generated;
-
-        ShortRuntime(Map<String, ClassFileImage> generated) {
-            super(WhatAFullCollectionMeansIsItsDoorsToSayTest.class.getClassLoader());
-            this.generated = generated;
-        }
-
-        @Override
-        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            synchronized (getClassLoadingLock(name)) {
-                Class<?> loaded = findLoadedClass(name);
-                if (loaded != null) {
-                    return loaded;
-                }
-                if (generated.containsKey(name)) {
-                    byte[] bytes = generated.get(name).bytes();
-                    return defineClass(name, bytes, 0, bytes.length);
-                }
-                return name.startsWith("souther.") ? again(name) : super.loadClass(name, resolve);
-            }
-        }
-
-        /** The class of that name defined here too, from the artifact it is in, whose version is
-         *  what generated code asks of the runtime it is on. */
-        private Class<?> again(String name) throws ClassNotFoundException {
-            Class<?> theirs = getParent().loadClass(name);
-            try (InputStream in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
-                if (in == null) {
-                    throw new ClassNotFoundException(name);
-                }
-                byte[] bytes = in.readAllBytes();
-                if (name.startsWith("souther.runtime.")) {
-                    bytes = shortened(bytes);
-                }
-                return defineClass(name, bytes, 0, bytes.length, theirs.getProtectionDomain());
-            } catch (IOException e) {
-                throw new ClassNotFoundException(name, e);
-            }
-        }
-
-        private static byte[] shortened(byte[] bytes) {
-            ClassFile files = ClassFile.of();
-            CodeTransform bound = (code, element) -> {
-                if (element instanceof ConstantInstruction constant
-                        && constant.constantValue().equals(Capacity.MOST_ELEMENTS)) {
-                    code.loadConstant(MOST);
-                } else {
-                    code.with(element);
-                }
-            };
-            return files.transformClass(files.parse(bytes), ClassTransform.transformingMethodBodies(bound));
-        }
-
-        /** What the runtime's static {@code method} of {@code owner} taking so many arguments
-         *  answers. */
-        Object call(Class<?> owner, String method, Object... arguments) throws Exception {
-            Method found = Arrays.stream(loadClass(owner.getName()).getMethods())
-                    .filter(m -> m.getName().equals(method) && Modifier.isStatic(m.getModifiers())
-                            && m.getParameterCount() == arguments.length)
-                    .findFirst().orElseThrow();
-            return found.invoke(null, arguments);
-        }
-
-        /** The name of the reason that call ends the run for. */
-        String reason(Class<?> owner, String method, Object... arguments) throws Exception {
-            Throwable thrown = assertThrows(InvocationTargetException.class,
-                    () -> call(owner, method, arguments), owner.getSimpleName() + "." + method)
-                    .getCause();
-            assertEquals(ConstraintViolation.class.getName(), thrown.getClass().getName(),
-                    thrown::toString);
-            return thrown.getClass().getMethod("reason").invoke(thrown).toString();
-        }
+    private static ShortRuntime runtime(Map<String, ClassFileImage> generated) {
+        return new ShortRuntime(Capacity.MOST_ELEMENTS, generated);
     }
 
     private static Map<Object, Object> each(List<Object> keys) {
@@ -150,7 +61,7 @@ class WhatAFullCollectionMeansIsItsDoorsToSayTest {
 
     @Test
     void aHostsCollectionPastTheBoundIsNoValueOfItsType() throws Exception {
-        ShortRuntime runtime = new ShortRuntime(Map.of());
+        ShortRuntime runtime = runtime(Map.of());
         String refused = ViolationReason.NOT_ADMITTED.name();
         for (List<Object> three : List.of(APART, COLLIDING)) {
             assertEquals(refused, runtime.reason(Admissions.class, "list", AS_IT_IS, three));
@@ -164,7 +75,7 @@ class WhatAFullCollectionMeansIsItsDoorsToSayTest {
     /** What is counted is what is let in: two elements the language calls one are one. */
     @Test
     void aHostsSetIsCountedAsTheLanguageHoldsIt() throws Exception {
-        ShortRuntime runtime = new ShortRuntime(Map.of());
+        ShortRuntime runtime = runtime(Map.of());
         Set<Object> host = new HashSet<>(List.of(
                 new BigDecimal("1.0"), new BigDecimal("1.00"), new BigDecimal("2"),
                 new BigDecimal("2.0")));
@@ -174,7 +85,7 @@ class WhatAFullCollectionMeansIsItsDoorsToSayTest {
 
     @Test
     void anOperationsAnswerPastTheBoundHasNoPlace() throws Exception {
-        ShortRuntime runtime = new ShortRuntime(Map.of());
+        ShortRuntime runtime = runtime(Map.of());
         String noPlace = ViolationReason.REQUIRED_FORM_HAS_NO_PLACE.name();
         for (List<Object> three : List.of(APART, COLLIDING)) {
             List<Object> two = three.subList(0, 2);
@@ -202,7 +113,7 @@ class WhatAFullCollectionMeansIsItsDoorsToSayTest {
     /** A map being filled is as it was where it refused a key: it asks before it changes. */
     @Test
     void aMapThatRefusedAKeyDoesNotHoldIt() throws Exception {
-        ShortRuntime runtime = new ShortRuntime(Map.of());
+        ShortRuntime runtime = runtime(Map.of());
         for (List<Object> three : List.of(APART, COLLIDING)) {
             Object filling = runtime.call(Maps.class, "builder");
             runtime.call(Maps.class, "put", filling, three.get(0), 1L);
@@ -246,7 +157,7 @@ class WhatAFullCollectionMeansIsItsDoorsToSayTest {
 
     @Test
     void aGeneratedDecoderReportsAMapPastTheBoundAtTheMap() throws Exception {
-        ShortRuntime runtime = new ShortRuntime(Compiler.compile("""
+        ShortRuntime runtime = runtime(Compiler.compile("""
                 module demo
 
                 data V = { m: Map<String, Int> }
@@ -257,7 +168,7 @@ class WhatAFullCollectionMeansIsItsDoorsToSayTest {
 
     @Test
     void theRunnersReadingReportsItTheSameWay() throws Exception {
-        ShortRuntime runtime = new ShortRuntime(Map.of());
+        ShortRuntime runtime = runtime(Map.of());
         Class<?> boundary = runtime.loadClass(JsonBoundary.class.getName());
         Method text = boundary.getDeclaredMethod("text");
         Method rekey = boundary.getDeclaredMethod("rekey", Decoder.class, Map.class, Path.class);

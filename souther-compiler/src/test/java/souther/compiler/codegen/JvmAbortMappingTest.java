@@ -1,11 +1,13 @@
 package souther.compiler.codegen;
 
 import souther.compiler.DefaultStdlib;
+import souther.compiler.ShortRuntime;
 import souther.compiler.abort.AbortKind;
 import souther.compiler.core.Kernel;
 import souther.compiler.core.KernelContracts;
 import souther.compiler.types.Type;
 import souther.runtime.Admissions;
+import souther.runtime.Capacity;
 import souther.runtime.ConstraintFailure;
 import souther.runtime.ConstraintViolation;
 import souther.runtime.DecimalMath;
@@ -14,9 +16,11 @@ import souther.runtime.HALF_UP;
 import souther.runtime.IntMath;
 import souther.runtime.InvariantFailure;
 import souther.runtime.Lists;
+import souther.runtime.Maps;
 import souther.runtime.OutOfRoom;
 import souther.runtime.Rational;
 import souther.runtime.RationalMath;
+import souther.runtime.Sets;
 import souther.runtime.Strings;
 import souther.runtime.Temporals;
 import souther.runtime.UnreachableReached;
@@ -53,7 +57,8 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
  * names, saying the very {@link AbortKind} the kernel's contract does — so an operation whose
  * runtime ends for one kind and says another fails here, though the two are one class.
  *
- * <p>The calls are declared, in {@link #OF_A_KERNEL} and {@link #OF_NO_KERNEL}. Whether each ends as
+ * <p>The calls are declared, in {@link #OF_A_KERNEL}, {@link #ON_A_SHORT_RUNTIME} and
+ * {@link #OF_NO_KERNEL}, and no reason is left out of them for a test elsewhere. Whether each ends as
  * it is declared to is one question, asked of each by a test of its own; whether they reach
  * everything a contract names is another, read off the declarations alone.
  */
@@ -81,6 +86,22 @@ class JvmAbortMappingTest {
 
     private static KernelCall badBounds(Kernel kernel, String input, Executable raises) {
         return new KernelCall(new Reason(kernel, AbortKind.INVALID_BOUNDS), input, raises);
+    }
+
+    /** A call of {@code reason}'s kernel, the runtime's {@code method} of {@code owner}, that ends
+     *  for its kind where the runtime's {@code bound} is a short one. */
+    private record ShortCall(Reason reason, long bound, Class<?> owner, String method,
+                             List<Object> arguments) {}
+
+    private static ShortCall ofText(Kernel kernel, String method, Object... arguments) {
+        return new ShortCall(new Reason(kernel, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
+                Strings.LONGEST_TEXT, Strings.class, method, List.of(arguments));
+    }
+
+    private static ShortCall ofACollection(Kernel kernel, Class<?> owner, String method,
+                                           Object... arguments) {
+        return new ShortCall(new Reason(kernel, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
+                Capacity.MOST_ELEMENTS, owner, method, List.of(arguments));
     }
 
     private static final LocalDate LATE = LocalDate.of(999999999, 12, 31);
@@ -180,19 +201,19 @@ class JvmAbortMappingTest {
                     () -> Temporals.addDateTimeDays(LATEST, 1)));
 
     /**
-     * The reasons met only by an input of some two billion code points or elements, which is why no
-     * call above is of them. The text ones are held to theirs by the runtime's own tests, of what
-     * {@code Strings} measures a built text with, and the others by
-     * {@code WhatAFullCollectionMeansIsItsDoorsToSayTest}, on a runtime whose collections hold less.
+     * The calls of a reason met only by an input too large to build here: each is made on a
+     * {@link ShortRuntime}, of an answer one past the two that runtime holds, and
+     * {@link JvmAbortMapping} is asked there too. Every argument is within the two: it is the answer
+     * that is past them.
      */
-    private static final Set<Reason> TOO_LARGE_TO_BUILD = Set.of(
-            new Reason(Kernel.STRING_APPEND, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
-            new Reason(Kernel.STRING_REVERSE, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
-            new Reason(Kernel.STRING_LOWERCASE, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
-            new Reason(Kernel.STRING_UPPERCASE, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
-            new Reason(Kernel.MAP_INSERT, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
-            new Reason(Kernel.SET_INSERT, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
-            new Reason(Kernel.SET_UNION, AbortKind.REQUIRED_FORM_HAS_NO_PLACE));
+    private static final List<ShortCall> ON_A_SHORT_RUNTIME = List.of(
+            ofText(Kernel.STRING_APPEND, "append", "aa", "b"),
+            ofText(Kernel.STRING_REVERSE, "reverse", "\u0323\u01d6"),
+            ofText(Kernel.STRING_LOWERCASE, "lowercase", "\u0130\u0130"),
+            ofText(Kernel.STRING_UPPERCASE, "uppercase", "\u00df\u00df"),
+            ofACollection(Kernel.MAP_INSERT, Maps.class, "insert", "c", 1L, Map.of("a", 1L, "b", 1L)),
+            ofACollection(Kernel.SET_INSERT, Sets.class, "insert", "c", Set.of("a", "b")),
+            ofACollection(Kernel.SET_UNION, Sets.class, "union", Set.of("a", "b"), Set.of("c")));
 
     /**
      * The ends that are of no kernel. {@code InvariantFailure} is what {@code __construct} answers
@@ -236,6 +257,22 @@ class JvmAbortMappingTest {
                         () -> assertAborts(end.kind(), end.raises()))));
     }
 
+    @Test
+    void everyCallOnAShortRuntimeEndsForTheKindItIsDeclaredWith() throws Exception {
+        Map<Long, ShortRuntime> runtimes = Map.of(
+                Strings.LONGEST_TEXT, new ShortRuntime(Strings.LONGEST_TEXT, Map.of()),
+                Capacity.MOST_ELEMENTS, new ShortRuntime(Capacity.MOST_ELEMENTS, Map.of()));
+        for (ShortCall call : ON_A_SHORT_RUNTIME) {
+            ShortRuntime runtime = runtimes.get(call.bound());
+            Throwable thrown = runtime.violation(call.owner(), call.method(),
+                    call.arguments().toArray());
+            // the kind is that loader's own, so it is told by its name
+            assertEquals(Optional.of(call.reason().kind()).toString(),
+                    runtime.call(JvmAbortMapping.class, "kindOf", thrown).toString(),
+                    () -> call.reason().kernel().toString());
+        }
+    }
+
     /** A kernel whose contract comes to name a reason, or stops naming one, fails here until a call
      *  is declared for it or taken away. */
     @Test
@@ -251,13 +288,8 @@ class JvmAbortMappingTest {
         Set<Reason> called = new HashSet<>();
         OF_A_KERNEL.forEach(call -> called.add(call.reason()));
 
-        Set<Reason> both = new HashSet<>(called);
-        both.retainAll(TOO_LARGE_TO_BUILD);
-        assertEquals(Set.of(), both, "declared, and said to be too large to build");
-
-        Set<Reason> accounted = new HashSet<>(called);
-        accounted.addAll(TOO_LARGE_TO_BUILD);
-        assertEquals(named, accounted);
+        ON_A_SHORT_RUNTIME.forEach(call -> called.add(call.reason()));
+        assertEquals(named, called);
     }
 
     @Test
