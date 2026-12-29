@@ -225,6 +225,28 @@ class AdequacyLensTest {
         assertEquals("2 rows · out 2/2 · boundary 2/4 · branch 2/2", lenses.get(0).title());
     }
 
+    /** A helper is owed no row, so what is drawn over it is how its rows ended and no measure. The
+     *  behavior beside it reads as it does without them. */
+    @Test
+    void aHelpersRowsAreDrawnOverTheHelper() {
+        String model = TRIP + """
+
+                let inc (x: Int) = x + 1
+
+                example inc
+                    | (0) -> 1
+                    | (0) -> 2
+                """;
+        List<CodeLens> lenses = measuring(Adequacy.Level.ALL)
+                .codeLenses(MODULE, graphOf(Map.of(MODULE, model)));
+
+        assertEquals(List.of("1 row · out 1/2 · boundary 1/4 · branch 1/2",
+                "2 rows · holding 1/2"), lenses.stream().map(CodeLens::title).toList());
+        int line = lineOf(model, "let inc");
+        assertEquals(new Range(new Position(line, 0), new Position(line, 0)),
+                lenses.get(1).range());
+    }
+
     /** Nothing has been claimed about a behavior no row names, so there is nothing to draw over it. */
     @Test
     void aBehaviorNoRowNamesGetsNoLine() {

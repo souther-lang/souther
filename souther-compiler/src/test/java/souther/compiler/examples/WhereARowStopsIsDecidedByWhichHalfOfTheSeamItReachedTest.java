@@ -325,6 +325,6 @@ class WhereARowStopsIsDecidedByWhichHalfOfTheSeamItReachedTest {
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,
                 (generated, compiled) -> answerer,
-                ExampleExecutions.of(c.db(), name).ensured());
+                ExampleExecutions.of(c.db(), name).ensured(), Map.of());
     }
 }

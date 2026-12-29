@@ -2,6 +2,7 @@ package souther.compiler.report;
 
 import org.junit.jupiter.api.Test;
 
+import souther.compiler.numeric.ExactRatio;
 import souther.compiler.numeric.UnheldNumber;
 import souther.compiler.observe.Figure;
 import souther.compiler.observe.Incompleteness;
@@ -179,6 +180,9 @@ class EveryReasonAReadingMetIsSaidInItsOwnSentenceTest {
             case "Bool" -> new ObservedValue.Bool(true);
             case "Integer" -> new ObservedValue.Integer(1);
             case "Decimal" -> new ObservedValue.Decimal(java.math.BigDecimal.ONE);
+            case "Ratio" -> new ObservedValue.Ratio(ExactRatio.ONE);
+            case "Tuple" -> new ObservedValue.Tuple(List.of());
+            case "Present" -> new ObservedValue.Present(new ObservedValue.Bool(true));
             case "Text" -> new ObservedValue.Text("x");
             case "Temporal" -> new ObservedValue.Temporal("2026-01-01");
             case "Unit" -> new ObservedValue.Unit(null);

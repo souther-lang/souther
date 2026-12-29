@@ -159,7 +159,7 @@ public enum DiagnosticCode {
     E1818("a-helper-does-not-call-a-behavior", "check.notcallable.title"),
 
     // --- examples ---
-    E1901("example-target-is-a-behavior", "check.example.title"),
+    E1901("example-target-is-declared-here", "check.example.title"),
     E1902("example-target-is-evaluable", "check.example.title"),
     E1903("example-fixtures-are-buildable", "check.example.title"),
     E1904("example-expected-arm-is-an-output-case", "check.example.title"),
@@ -198,6 +198,8 @@ public enum DiagnosticCode {
     E1939("every-rewrite-of-a-body-is-told-apart", "check.example.title"),
     E1940("every-position-of-a-derived-value-has-its-weight-fixed", "check.example.title"),
     E1941("example-evaluation-has-room", "check.example.title"),
+    E1942("a-row-of-a-helper-supplies-no-stand-in", "check.example.title"),
+    E1943("a-helper-with-rows-answers-no-function", "check.example.title"),
 
     // --- totality, invariant discharge, attempted construction ---
     E2001("helper-carries-its-termination-guarantee", "check.totality.title"),

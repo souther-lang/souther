@@ -8,6 +8,7 @@ import souther.compiler.check.RuleReadingSource;
 import souther.compiler.check.StandingSignature;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.DefinitionName;
+import souther.compiler.ast.DefinitionRole;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.ARecursion;
 import souther.compiler.check.AnalysisBody;
@@ -2556,8 +2557,8 @@ public final class Bodies {
      * every rule keyed on what the module holds had a synthetic method among its subjects.
      *
      * <p>Read from the one walk that built them, which built the correspondence beside them
-     * ({@link RowMethods}) — a second reading would be a second numbering, and a row would run the
-     * operand beside the one it wrote.
+     * ({@link CheckSurface#operandMethods}) — a second reading would be a second numbering, and a
+     * row would run the operand beside the one it wrote.
      */
     public record MintedDefs(String name) implements Key<Map<String, Hir.FnDef>> {
         @Override
@@ -2576,36 +2577,6 @@ public final class Bodies {
                 out.put(def.name(), def);
             }
             return Answer.of(Ordered.map(out));
-        }
-    }
-
-    /**
-     * The methods a module emits for its rows: one per operand, answering with the value that
-     * operand is.
-     *
-     * <p>The names come from the correspondence the preparation constructed, not from a count of the
-     * settled module's rows: a second count is a second numbering, and a row would run the operand
-     * beside the one it wrote.
-     *
-     * <p>Nothing else is here. A helper a row names is expanded into the operand's own definition,
-     * the way it is expanded into any body, so it needs no method of its own; a recursive one it
-     * reaches is a method already, for the reason every recursion is.
-     */
-    public record RowMethods(String name) implements Key<Set<String>> {
-        @Override
-        public String module() {
-            return name;
-        }
-
-        @Override
-        public Answer<Set<String>> compute(Db db) {
-            // The assembly decided these, so this asks the assembly. Asked of the state built on it,
-            // a module one of whose declarations did not come out would have no row methods rather
-            // than the ones its rows were given, and every reading below would stop there.
-            Answer<CheckSurface> surface = db.ask(new Shapes.CheckSurface(name));
-            return surface.present()
-                    ? Answer.of(new LinkedHashSet<>(surface.value().operandMethods().values()))
-                    : Answer.absent();
         }
     }
 
@@ -2963,8 +2934,7 @@ public final class Bodies {
         public Answer<Lower.Lowered> compute(Db db) {
             Answer<Hir.Module> settled = db.ask(new Settled(name));
             Answer<List<ReachName.Declaration>> recursive = db.ask(new RequiredRecursiveDefs(name));
-            Answer<Set<String>> rowMethods = db.ask(new RowMethods(name));
-            if (!settled.present() || !recursive.present() || !rowMethods.present()) {
+            if (!settled.present() || !recursive.present()) {
                 return Answer.absent();
             }
             Set<String> behaviors = Names.behaviorNames(settled.value());
@@ -3035,9 +3005,6 @@ public final class Bodies {
                 }
                 roles.put(fn.name(), role.value());
             }
-            // What the methods below carry of other modules' declarations: what each expansion
-            // copied, and each method that is another module's helper taken on whole.
-            Set<CopyTarget> copied = new LinkedHashSet<>();
             // Both, and each stays where it was: what becomes a method is one question and what this
             // module declared is another, and the backend reads the first while every rule about the
             // declaring module reads the second.
@@ -3049,7 +3016,6 @@ public final class Bodies {
                     // survives beside the behaviors is a recursion, which cannot be inlined, and a
                     // method a row's operand is, which is the row's value and has no call site.
                     if (!behaviors.contains(fn.name()) && !recursiveAt.contains(fn.name())
-                            && !rowMethods.value().contains(fn.name())
                             && !minted.value().containsKey(fn.name())) {
                         continue;
                     }
@@ -3070,20 +3036,87 @@ public final class Bodies {
                     }
                     fns.add(body.value().value().definition());
                     carried.putAll(body.value().value().carried());
-                    copied.addAll(body.value().copied());
-                    if (roles.get(fn.name()) instanceof LoweringRole.Helper helper) {
-                        ValueName.Helper takenOn =
-                                CopyTarget.declaredElsewhere(helper.declaration(), name);
-                        if (takenOn != null) {
-                            copied.add(new CopyTarget.Helper(takenOn));
-                        }
-                    }
                 }
                 lowered.add(fns);
             }
             return Answer.of(new Lower.Lowered(settled.value(),
-                    Lower.lowered(settled.value(), lowered.get(0), lowered.get(1)), carried, roles,
-                    new TreeSet<>(copied)));
+                    Lower.lowered(settled.value(), lowered.get(0), lowered.get(1)), carried,
+                    roles));
+        }
+    }
+
+    /**
+     * The methods of a module its classes ship, and what those carry of other modules'
+     * declarations.
+     *
+     * <p>Fewer than {@link Lowering} carries. What a row is run by is emitted beside the module's
+     * own — the definitions minted for the rows and the fakes, what an attached file declares for
+     * them, and every recursion only one of those reaches — and none of it is the model. A module
+     * is the same module with its rows and without (spec §example-placement), so what ships is
+     * what the model itself needs a method for, worked out from the model alone: subtracting the
+     * rows' own methods from the whole would leave the recursions they brought in.
+     */
+    public record ShippedMethods(String name) implements Key<ShippedMethods.Of> {
+
+        /**
+         * @param names  the name each method is emitted under
+         * @param copied every declaration of another module one of them carries a copy of: what the
+         *               expansions of those methods copied, and each method that is itself another
+         *               module's recursive helper taken on here
+         */
+        public record Of(Set<String> names, SortedSet<CopyTarget> copied) {
+
+            public Of {
+                names = Collections.unmodifiableSet(new LinkedHashSet<>(names));
+                copied = Collections.unmodifiableSortedSet(new TreeSet<>(copied));
+            }
+        }
+
+        @Override
+        public String module() {
+            return name;
+        }
+
+        @Override
+        public Answer<Of> compute(Db db) {
+            Answer<Hir.Module> settled = db.ask(new Settled(name));
+            Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name));
+            List<ReachName.Declaration> recursive =
+                    RequiredRecursiveDefs.of(db, name, DefinitionRole::isShipped);
+            if (!settled.present() || !minted.present() || recursive == null) {
+                return Answer.absent();
+            }
+            Set<String> names = new LinkedHashSet<>(Names.behaviorNames(settled.value()));
+            names.retainAll(settled.value().fns().stream().map(Hir.FnDef::name).toList());
+            recursive.forEach(each -> names.add(DefinitionName.of(each).text()));
+            for (Hir.FnDef def : minted.value().values()) {
+                if (def.role().isShipped()) {
+                    names.add(def.name());
+                }
+            }
+            Set<CopyTarget> copied = new LinkedHashSet<>();
+            for (String method : names) {
+                Answer<Expansion<LoweredDefinition>> body =
+                        db.ask(new LoweredBody(name, new DefinitionName(method)));
+                Answer<LoweringRole> role = db.ask(new LoweringRoleOf(name, method));
+                if (!body.present() || !role.present()) {
+                    // Why is the body's to say, and a behavior whose body did not come out leaves
+                    // the others to be read, as it leaves them to be lowered.
+                    if (Names.behaviorNames(settled.value()).contains(method)) {
+                        continue;
+                    }
+                    return Answer.absent();
+                }
+                copied.addAll(body.value().copied());
+                if (role.value() instanceof LoweringRole.Helper helper) {
+                    ValueName.Helper takenOn =
+                            CopyTarget.declaredElsewhere(helper.declaration(), name);
+                    if (takenOn != null) {
+                        copied.add(new CopyTarget.Helper(takenOn));
+                    }
+                }
+            }
+            return Answer.of(new Of(names, new TreeSet<>(copied)));
         }
     }
 
@@ -3175,15 +3208,28 @@ public final class Bodies {
 
         @Override
         public Answer<List<ReachName.Declaration>> compute(Db db) {
+            List<ReachName.Declaration> required = of(db, name, _ -> true);
+            return required == null ? Answer.absent() : Answer.of(required);
+        }
+
+        /**
+         * Those required by the definitions {@code counted} admits and by the module's clauses, or
+         * null where something they are read from did not come out.
+         *
+         * <p>One walk for everything the module emits and for the part of it that ships. The
+         * second is not the first less the definitions left out of it: what only those reach would
+         * still be there.
+         */
+        static List<ReachName.Declaration> of(Db db, String name,
+                                              Predicate<DefinitionRole> counted) {
             Answer<Expanding.Of> against = db.ask(new Expanding(name, InliningPolicy.FULL));
             Answer<Hir.Module> settled = db.ask(new Settled(name));
             Answer<InvariantSettled> settling = db.ask(new Shapes.Settling(name));
             Answer<Map<TypeSymbol.AtModule, List<GoverningInvariant>>> governing =
                     db.ask(new Shapes.SettledInvariantsGoverning(name));
-            Answer<Set<String>> rows = db.ask(new RowMethods(name));
             if (!against.present() || !settled.present() || !settling.present()
-                    || !governing.present() || !rows.present()) {
-                return Answer.absent();
+                    || !governing.present()) {
+                return null;
             }
             HelperGraph graph = against.value().graph();
             HelperTable table = against.value().table();
@@ -3195,7 +3241,8 @@ public final class Bodies {
             // its source is this module's to check and to publish, which is not a question about
             // use. Its body still goes through the walk below — being required is not being read.
             for (HelperEntry declared : against.value().table().declarations().values()) {
-                if (graph.recurses(declared.reachedAs())) {
+                if (counted.test(declared.definition().role())
+                        && graph.recurses(declared.reachedAs())) {
                     require(db, name, graph, required, pending, declared.reachedAs());
                 }
             }
@@ -3220,14 +3267,20 @@ public final class Bodies {
                 require(db, name, graph, required, pending, standing);
             }
             Set<String> behaviors = Names.behaviorNames(settled.value());
-            Set<String> roots = new LinkedHashSet<>(rows.value());
-            // A value published for other modules to read is run from outside this one, so what its
-            // entry leaves standing is required whether or not anything here names it.
+            Set<String> roots = new LinkedHashSet<>();
+            // What this compilation minted is run from where it was minted for: a row's operand by
+            // the row, and the entry of a value published for other modules to read from outside
+            // this one. So what each leaves standing is required whether or not anything here names
+            // it.
             Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name));
             if (!minted.present()) {
-                return Answer.absent();
+                return null;
             }
-            roots.addAll(minted.value().keySet());
+            minted.value().forEach((method, def) -> {
+                if (counted.test(def.role())) {
+                    roots.add(method);
+                }
+            });
             for (Hir.FnDef fn : settled.value().fns()) {
                 if (behaviors.contains(fn.name())) {
                     roots.add(fn.name());
@@ -3242,7 +3295,7 @@ public final class Bodies {
                     if (behaviors.contains(root)) {
                         continue;
                     }
-                    return Answer.absent();
+                    return null;
                 }
                 for (ReachName.Declaration standing :body.value().standing()) {
                     require(db, name, graph, required, pending, standing);
@@ -3265,7 +3318,7 @@ public final class Bodies {
                 Answer<Expansion<LoweredDefinition>> body =
                         db.ask(new LoweredBody(name, DefinitionName.of(next)));
                 if (!body.present()) {
-                    return Answer.absent();
+                    return null;
                 }
                 for (ReachName.Declaration standing :body.value().standing()) {
                     require(db, name, graph, required, pending, standing);
@@ -3282,15 +3335,13 @@ public final class Bodies {
             }
             // What is required without being on a cycle — a value emitted as a method — follows, in
             // the table's declaration order too, and not in the order the walk above happened to
-            // meet it: the walk's work list is seeded from roots read off an IdentityHashMap
-            // (RowFixtures.Emitted#methods), whose iteration order is the roots' identity hashes and
-            // is not the same from one compile of the same source to the next.
+            // meet it: that order is the walk's, and says nothing about the module.
             for (ReachName.Declaration reachable : table.reachable().keySet()) {
                 if (required.contains(reachable)) {
                     ordered.add(reachable);
                 }
             }
-            return Answer.of(List.copyOf(ordered));
+            return List.copyOf(ordered);
         }
 
         /** Takes {@code standing} on, and queues its body to be expanded the first time. */

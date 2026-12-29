@@ -3,6 +3,7 @@ package souther.compiler.check;
 import souther.compiler.source.SourceId;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.diag.SourcePos;
 import souther.compiler.types.ValueName;
 
 import java.util.ArrayList;
@@ -207,6 +208,12 @@ public final class Prepared {
         return surface.operandMethods();
     }
 
+    /** Which method applies the helper a row is about to what the row writes, by where the row is
+     *  written. A row handing its helper another number of inputs than it takes has none. */
+    public Map<SourcePos, String> helperApplications() {
+        return surface.helperApplications();
+    }
+
     /** Which method every value a fixture may call by name runs as, by the value's own declaration —
      *  {@link FixtureValueEntries#emitted}'s correspondence, mint and reuse alike. */
     public Map<ValueName.Helper, String> fixtureValueMethods() {
@@ -262,9 +269,14 @@ public final class Prepared {
             this.block = block;
         }
 
-        /** The behavior the rows are about, or null where the target named none. */
-        public ValueName.Behavior exampled() {
-            return block.exampled();
+        /** What the rows are about. */
+        public Hir.ExampleSubject subject() {
+            return block.subject();
+        }
+
+        /** Whether the rows are about {@code behavior}. */
+        public boolean isOf(ValueName.Behavior behavior) {
+            return block.isOf(behavior);
         }
 
         /**
@@ -396,6 +408,12 @@ public final class Prepared {
          * emission constructed rather than numbering its own subset from zero. */
         public Map<Hir.Expr, String> operandMethods() {
             return module.operandMethods();
+        }
+
+        /** Which method applies the helper a row is about to what the row writes, whole-module like
+         *  {@link #operandMethods}. */
+        public Map<SourcePos, String> helperApplications() {
+            return module.helperApplications();
         }
 
         /** Which method every value a fixture may call by name runs as, by the value's own

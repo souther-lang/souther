@@ -63,6 +63,6 @@ public final class JvmExampleRuns {
                 asked.signatures(),
                 image.program(), image.published(), asked.requirements(), image.loader(),
                 asked.definitions(), deadline, asked.policy(), answering,
-                asked.ensured());
+                asked.ensured(), asked.helperAnswers());
     }
 }

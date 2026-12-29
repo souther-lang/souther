@@ -980,7 +980,9 @@ public final class KeyOrderCandidates {
                     gather(entry.key());
                     gather(entry.value());
                 });
-                case ObservedValue.Bool _, ObservedValue.Unit _, ObservedValue.Absent _,
+                case ObservedValue.Tuple tuple -> tuple.parts().forEach(this::gather);
+                case ObservedValue.Present present -> gather(present.value());
+                case ObservedValue.Bool _, ObservedValue.Ratio _, ObservedValue.Unit _, ObservedValue.Absent _,
                      ObservedValue.Unknown _, ObservedValue.Truncated _ -> { }
             }
         }

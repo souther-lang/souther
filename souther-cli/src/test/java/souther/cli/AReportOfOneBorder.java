@@ -334,7 +334,7 @@ final class AReportOfOneBorder {
                                 new Adequacy.DeclaredBoundaries(List.of(), List.of(), List.of(),
                                         Map.of()),
                                 AdequacyReport.ConditionsShown.NONE, Map.of(), Map.of()),
-                        WhereTheReadingsDiffer.NONE)))
+                        WhereTheReadingsDiffer.NONE, List.of())))
                 .adequacy();
     }
 

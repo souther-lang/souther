@@ -177,7 +177,7 @@ class WhatWasObservedDecidesWhatAReportMayNameTest {
     private static AdequacyReport.ModuleReport moduleOf(String name) {
         return new AdequacyReport.ModuleReport(name, new SourceId("m.sou"),
                 List.of(reported()), List.of(), AdequacyReport.DeclarationsShown.NONE,
-                WhereTheReadingsDiffer.NONE);
+                WhereTheReadingsDiffer.NONE, List.of());
     }
 
     /** And a document names them in an order that does not depend on the order they were met in. */

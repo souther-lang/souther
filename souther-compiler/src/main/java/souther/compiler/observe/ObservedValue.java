@@ -1,6 +1,7 @@
 package souther.compiler.observe;
 
 import souther.compiler.cst.CstLexer;
+import souther.compiler.numeric.ExactRatio;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
@@ -51,7 +52,10 @@ public sealed interface ObservedValue {
             case Bool _, Integer _, Text _, Unit _ -> true;
             case Constructed constructed -> constructed.fields().values().stream()
                     .allMatch(ObservedValue::isSameWhereEqual);
-            case Decimal _, Temporal _, Sequence _, Mapping _, Absent _, Unknown _,
+            case Present(ObservedValue held) -> held.isSameWhereEqual();
+            case Tuple(List<ObservedValue> parts) -> parts.stream()
+                    .allMatch(ObservedValue::isSameWhereEqual);
+            case Decimal _, Ratio _, Temporal _, Sequence _, Mapping _, Absent _, Unknown _,
                  Truncated _ -> false;
         };
     }
@@ -62,6 +66,10 @@ public sealed interface ObservedValue {
     record Integer(long value) implements ObservedValue {}
 
     record Decimal(BigDecimal value) implements ObservedValue {}
+
+    /** A {@code Rational}. It crosses no boundary, so no behavior is handed one or answers with
+     *  one: this is what a computation inside the model came to. */
+    record Ratio(ExactRatio value) implements ObservedValue {}
 
     record Text(String value) implements ObservedValue {}
 
@@ -118,8 +126,26 @@ public sealed interface ObservedValue {
 
     record Entry(ObservedValue key, ObservedValue value) {}
 
-    /** An optional that holds nothing. A present optional is the value it holds, as a fixture writes it. */
+    /** Several values carried together, in their order. Like a {@link Ratio}, no value a boundary
+     *  carries. */
+    record Tuple(List<ObservedValue> parts) implements ObservedValue {
+        public Tuple {
+            parts = List.copyOf(parts);
+        }
+    }
+
+    /** An optional that holds nothing. */
     record Absent() implements ObservedValue {}
+
+    /**
+     * An optional that holds {@code value}, where the reading keeps the optional.
+     *
+     * <p>Most do not. An optional a boundary carries stands at a {@code ?} field, where a value
+     * written on its own is wrapped, so an observation of what crossed one is the value held there
+     * and this is not in it. What a computation inside the model answers with is another matter:
+     * {@code Some(3)} and {@code 3} are two values there, and of two types.
+     */
+    record Present(ObservedValue value) implements ObservedValue {}
 
     /** A value that could not be read back. Carries why, so a measure can say it could not decide
      * rather than reporting a gap it did not see. */
@@ -285,6 +311,7 @@ public sealed interface ObservedValue {
             case Bool _ -> Type.Prim.BOOL;
             case Integer _ -> Type.Prim.INT;
             case Decimal _ -> Type.Prim.DECIMAL;
+            case Ratio _ -> Type.Prim.RATIONAL;
             case Text _ -> Type.Prim.STRING;
             case Temporal t -> {
                 String iso = t.iso();
@@ -294,8 +321,8 @@ public sealed interface ObservedValue {
                 yield iso.contains("T") ? Type.Prim.DATETIME
                         : iso.contains("-") ? Type.Prim.DATE : Type.Prim.TIME;
             }
-            case Unit _, Constructed _, Absent _, Sequence _, Mapping _, Unknown _, Truncated _ ->
-                    null;
+            case Unit _, Constructed _, Absent _, Present _, Tuple _, Sequence _, Mapping _,
+                 Unknown _, Truncated _ -> null;
         };
     }
 

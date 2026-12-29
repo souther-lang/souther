@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.diag.SourcePos;
 import souther.compiler.stdlib.Stdlib;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.Type;
@@ -61,6 +62,9 @@ public final class CheckSurface implements Assembly {
      */
     private final List<Desugared.Fn> desugaredFrom;
     private final Map<Hir.Expr, String> operandMethods;
+    /** Which method applies the helper a row is about to what the row writes, by where the row is
+     *  written ({@link RowFixtures.Emitted#applications}). */
+    private final Map<SourcePos, String> helperApplications;
     /** Which method every value a fixture may call by name runs as, by the value's own declaration —
      *  {@link FixtureValueEntries#emitted}'s correspondence, mint and reuse alike. */
     private final Map<ValueName.Helper, String> fixtureValueMethods;
@@ -79,6 +83,7 @@ public final class CheckSurface implements Assembly {
                          List<Desugared.Fn> fns, List<Desugared.Fn> desugaredFrom,
                          List<Hir.Example> examples, FakeTables fakes,
                          List<Hir.FnDef> mintedDefs, Map<Hir.Expr, String> operandMethods,
+                         Map<SourcePos, String> helperApplications,
                          Map<ValueName.Helper, String> fixtureValueMethods,
                          Map<Type, List<ReachName.Declaration>> typedFixtureValues,
                          BehaviorBodies bodies) {
@@ -90,6 +95,7 @@ public final class CheckSurface implements Assembly {
         this.fakes = fakes;
         this.mintedDefs = List.copyOf(mintedDefs);
         this.operandMethods = operandMethods;
+        this.helperApplications = helperApplications;
         this.fixtureValueMethods = fixtureValueMethods;
         this.typedFixtureValues = typedFixtureValues;
         this.bodies = bodies;
@@ -211,7 +217,7 @@ public final class CheckSurface implements Assembly {
         // read, and writing a name out does not touch either.
         FakeTables fakes = FakeTables.namesWrittenOut(declared, self);
         CheckSurface written = new CheckSurface(settling, declarations, fns, desugaredFrom, examples, fakes,
-                List.of(), Map.of(), Map.of(), Map.of(), bodies);
+                List.of(), Map.of(), Map.of(), Map.of(), Map.of(), bodies);
         // Every value this module reaches whose body states a type, discovered before any row or
         // fake names one: a search offering one as a baseline reads the same candidates
         // FixtureValueEntries mints entries for below, rather than finding one only later and
@@ -248,7 +254,8 @@ public final class CheckSurface implements Assembly {
         minted.addAll(entries.values());
         minted.addAll(fixtureEntries.defs().values());
         return new CheckSurface(settling, declarations, fns, desugaredFrom, examples, fakes,
-                minted, rows.methods(), fixtureEntries.methods(), typedFixtureValues, bodies);
+                minted, rows.methods(), rows.applications(), fixtureEntries.methods(),
+                typedFixtureValues, bodies);
     }
 
     /** What the module is called. */
@@ -330,6 +337,12 @@ public final class CheckSurface implements Assembly {
         return operandMethods;
     }
 
+    /** Which method applies the helper a row is about to what the row writes, by where the row is
+     *  written. A row handing its helper another number of inputs than it takes has none. */
+    public Map<SourcePos, String> helperApplications() {
+        return helperApplications;
+    }
+
     /** Which method every value a fixture may call by name runs as, by the value's own declaration. */
     public Map<ValueName.Helper, String> fixtureValueMethods() {
         return fixtureValueMethods;
@@ -393,6 +406,7 @@ public final class CheckSurface implements Assembly {
         return o instanceof CheckSurface other && module().equals(other.module())
                 && mintedDefs.equals(other.mintedDefs) && desugaredFrom.equals(other.desugaredFrom)
                 && bodies.equals(other.bodies)
+                && helperApplications.equals(other.helperApplications)
                 && typedFixtureValues.equals(other.typedFixtureValues);
     }
 

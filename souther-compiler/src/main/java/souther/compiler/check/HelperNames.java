@@ -75,9 +75,10 @@ public final class HelperNames {
                 withs.add(new Hir.With(w.dep(), qualifyForeign(w.value(), self), w.pos()));
             }
             rows.add(new Hir.ExampleRow(row.identity(), inputs, withs,
-                    row.expected().map(e -> qualifyForeign(e, self)), row.pos()));
+                    row.expected().map(e -> qualifyForeign(e, self)), row.application(),
+                    row.pos()));
         }
-        return new Hir.Example(ex.target(), rows, ex.pos());
+        return new Hir.Example(ex.target(), ex.subject(), rows, ex.pos());
     }
 
     /** The same of one fake table: what each row matches on and what it answers with. */

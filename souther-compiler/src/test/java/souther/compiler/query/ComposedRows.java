@@ -58,7 +58,7 @@ public final class ComposedRows {
         Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
         ValueName.Behavior target = new ValueName.Behavior(module, behavior);
         Hir.ExampleRow row = prepared.examples().stream()
-                .filter(block -> target.equals(block.exampled()))
+                .filter(block -> block.isOf(target))
                 .map(Prepared.Example::read)
                 .flatMap(block -> block.rows().stream())
                 .filter(each -> each.identity().shown().equals(name))

@@ -7825,7 +7825,7 @@ public final class Adequacy {
             ValueName.Behavior behavior =
                     new ValueName.Behavior(prepared.module().name(), spec.name());
             for (Hir.Example block : prepared.examples()) {
-                if (!behavior.equals(block.exampled())) {
+                if (!block.isOf(behavior)) {
                     continue;
                 }
                 for (Hir.ExampleRow row : block.rows()) {
@@ -9994,11 +9994,14 @@ public final class Adequacy {
                 owed.put(behavior.name(), new ArrayList<>());
             }
             for (Hir.Example example : prepared.value().module().examples()) {
-                // A block whose target named no behavior of this module is reported where the rows
-                // are run. The account is of the behaviors there are, by what each block's target
-                // resolved to.
-                ValueName.Behavior exampled = example.exampled();
-                List<RowObligation> of = exampled == null ? null : owed.get(exampled.name());
+                // The account is of the behaviors there are, by what each block's target resolved
+                // to. A helper's rows are owed by no behavior, and a block nothing can run is
+                // reported where the rows are run.
+                if (!(example.subject()
+                        instanceof Hir.ExampleSubject.OfABehavior(ValueName.Behavior exampled))) {
+                    continue;
+                }
+                List<RowObligation> of = owed.get(exampled.name());
                 if (of == null) {
                     continue;
                 }

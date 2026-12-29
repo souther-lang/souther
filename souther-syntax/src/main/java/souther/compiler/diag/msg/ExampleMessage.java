@@ -8,16 +8,30 @@ public sealed interface ExampleMessage extends Message {
 
     // --- the target ---
 
-    /** The example names something this module does not declare as a behavior. */
+    /** The example names something this module declares neither as a behavior nor as a helper. */
     @Code(DiagnosticCode.E1901)
-    record NoBehaviorOfThatName(String target) implements ExampleMessage, Reported {}
+    record NothingOfThatNameToExample(String target) implements ExampleMessage, Reported {}
 
-    /** The target is a behavior nothing can evaluate. */
+    /** The target is a declaration of this module that nothing can be applied to. */
     @Code(DiagnosticCode.E1902)
     record TheTargetCannotBeEvaluated(String target) implements ExampleMessage, Reported {}
 
-    /** What an example can run, and that a helper of the name is not one of them. */
-    record WhatAnExampleRuns() implements ExampleMessage, Supporting {}
+    /** That a `let` taking nothing is what the target is, and what an example does run. */
+    record AValueTakesNoInputs() implements ExampleMessage, Supporting {}
+
+    /** A row about a helper writes a `with`. */
+    @Code(DiagnosticCode.E1942)
+    record AHelpersRowSuppliesAStandIn(String helper) implements ExampleMessage, Reported {}
+
+    /** Why there is nothing for the `with` to stand in for, and what to do with it. */
+    record AHelperDependsOnNothing() implements ExampleMessage, Supporting {}
+
+    /** What the helper answers a row with is a function, or a value with one in it. */
+    @Code(DiagnosticCode.E1943)
+    record AHelpersAnswerHoldsAFunction(String helper) implements ExampleMessage, Reported {}
+
+    /** Why no row can be written about it, and what a row can be about instead. */
+    record FunctionsAreNotCompared() implements ExampleMessage, Supporting {}
 
     /** `examples for` names a module that is not being compiled. */
     @Code(DiagnosticCode.E1907)
@@ -25,7 +39,7 @@ public sealed interface ExampleMessage extends Message {
 
     // --- the row ---
 
-    /** The row hands over a different number of inputs than the behavior takes. */
+    /** The row hands over a different number of inputs than its target takes. */
     @Code(DiagnosticCode.E1903)
     record TheRowHandsOverAnotherNumberOfInputs(String target, String takes, String given)
             implements ExampleMessage, Reported {}
@@ -38,7 +52,7 @@ public sealed interface ExampleMessage extends Message {
     @Code(DiagnosticCode.E1903)
     record TheExpectedValueCouldNotBeBuilt(String target, String why) implements ExampleMessage, Reported {}
 
-    /** The row expects a case the behavior does not answer with. */
+    /** The row expects a case its target does not answer with. */
     @Code(DiagnosticCode.E1904)
     record NotOneOfTheResultCases(String expected, String target) implements ExampleMessage, Reported {}
 

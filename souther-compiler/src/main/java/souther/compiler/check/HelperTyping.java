@@ -7,6 +7,7 @@ import souther.compiler.core.CompleteSignature;
 import souther.compiler.core.Core;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
+import souther.compiler.diag.msg.ExampleMessage;
 import souther.compiler.diag.msg.NameMessage;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.msg.InvariantMessage;
@@ -249,7 +250,9 @@ public final class HelperTyping {
             }
             // push a declared return type into the body so an empty-collection body (Map.empty, [])
             // takes the declared element/value type rather than a bottom
-            Type declaredReturn = h.declaredReturn() == null ? null : TypeOps.successType(h.declaredReturn());
+            Type declaredReturn = standsAt instanceof RowPosition.AssertsTheAnswerOf(String application)
+                    ? answerOf(application, h)
+                    : h.declaredReturn() == null ? null : TypeOps.successType(h.declaredReturn());
             // Only one that declares nothing: a declaration is a claim about the body, so a body
             // that produces a function is elaborated against it and refused as a block is anywhere
             // it escapes — skipped, the claim would go unheld and the backend would be left a
@@ -281,6 +284,13 @@ public final class HelperTyping {
                 return;
             }
 
+            // Told of the row, before the function is typed: what it takes may be said by whoever
+            // applies it, and a row applies nothing to what the helper answers with.
+            if (standsAt instanceof RowPosition.AppliesAHelper(String helper)
+                    && (Elaborator.producesFunction(body)
+                            || FunctionsAnswered.answersAnUntypedLambda(body))) {
+                throw answersWithAFunction(h, helper);
+            }
             if (recursive) {
                 // a recursive helper is pure: it is a static method with no injected fields, so it
                 // cannot reach an injected behavior — put the effect in the behavior that calls it.
@@ -288,6 +298,10 @@ public final class HelperTyping {
             }
             Core elaboratedBody = Elaborator.elaborateWhole(body, env, typing, declaredReturn);
             Type bodyType = elaboratedBody.type();
+            if (standsAt instanceof RowPosition.AppliesAHelper(String helper)
+                    && Type.holdsAFunction(bodyType)) {
+                throw answersWithAFunction(h, helper);
+            }
             // A definition standing at a row's position computes what the row writes there, and a
             // position holds a value. One that answers none — `unreachable` on its own — is refused
             // here, where the check fails the compile: the backend refuses the same shape when it
@@ -355,6 +369,29 @@ public final class HelperTyping {
                 elaborated.helpers.put(h.name(), new EmittedDefinition(definition, takes,
                         LoweringRole.emitted(role, h.name(), inliner.moduleName())));
             }
+        }
+
+        /** The refusal of {@code application}, a row about {@code helper}, whose answer is a function
+         *  or holds one: nothing a row states could be compared with it. */
+        private static CompileException answersWithAFunction(Hir.FnDef application, String helper) {
+            return CompileException.of(Diagnostic.at(application.pos())
+                    .say(new ExampleMessage.AHelpersAnswerHoldsAFunction(helper))
+                    .hint(new ExampleMessage.FunctionsAreNotCompared()).build());
+        }
+
+        /** What the helper applied under {@code application} answers with, which is what
+         *  {@code expectation} is read against. Unanswerable where the application itself was
+         *  refused: what is wrong is said there, and nothing is known of what it answers. */
+        private Type answerOf(String application, Hir.FnDef expectation) {
+            Type answers = elaborated.definitionTypes.get(application);
+            if (answers != null) {
+                return answers;
+            }
+            if (givenUp.contains(application)) {
+                throw new Unanswerable(expectation.pos());
+            }
+            throw new IllegalStateException("`" + expectation.name() + "` states what `" + application
+                    + "` answers with, which was not checked before it");
         }
     }
 
@@ -437,7 +474,8 @@ public final class HelperTyping {
         return ordered;
     }
 
-    /** Those of {@code held} that the body of each of them calls or reads. */
+    /** Those of {@code held} that have to be checked before each of them: what its body calls or
+     *  reads, and for what a row expects of a helper, the application it is read against. */
     private static Map<String, Set<String>> namesOfEach(
             HelperInliner inliner, Stdlib stdlib, Map<String, Hir.FnDef> held) {
         // The walk below finds edges by what a name reaches and records them at the addresses the
@@ -458,6 +496,10 @@ public final class HelperTyping {
                 }
             });
             ValueCycles.valuesRead(written.expr(), held, inliner::heldAt, here);
+            if (e.getValue().standsAt()
+                    instanceof RowPosition.AssertsTheAnswerOf(String application)) {
+                here.add(application);
+            }
             here.retainAll(held.keySet());
             names.put(e.getKey(), here);
         }

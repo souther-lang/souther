@@ -232,7 +232,7 @@ class ARunIsToldWhichModuleAnAnswersClassesAreShortOfTest {
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,
                 answering,
-                ExampleExecutions.of(c.db(), name).ensured());
+                ExampleExecutions.of(c.db(), name).ensured(), Map.of());
     }
 
     /** The classes one build of these sources emits, read for what they were stamped with. */

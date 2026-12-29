@@ -74,7 +74,7 @@ class AComposedStandInIsHeldToWhatTheBehaviorDeclaresTest {
         Prepared prepared = compilation.db().ask(new Shapes.Prepared(module)).value();
         ValueName.Behavior target = new ValueName.Behavior(module, "top");
         Hir.ExampleRow row = prepared.examples().stream()
-                .filter(block -> target.equals(block.exampled()))
+                .filter(block -> block.isOf(target))
                 .map(Prepared.Example::read)
                 .flatMap(block -> block.rows().stream())
                 .findFirst().orElseThrow();

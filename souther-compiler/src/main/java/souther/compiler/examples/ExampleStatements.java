@@ -653,7 +653,7 @@ public final class ExampleStatements {
         }
         List<Hir.Example> blocks = new ArrayList<>();
         for (souther.compiler.check.Prepared.Example block : where.examples()) {
-            if (behavior.equals(block.exampled())) {
+            if (block.isOf(behavior)) {
                 blocks.add(block.read());
             }
         }
@@ -684,7 +684,12 @@ public final class ExampleStatements {
         module.fakes().unique().forEach((_, table) ->
                 againstFake(table, recorded, found, notRead));
         for (int i = 0; i < module.examples().size(); i++) {
-            againstWiths(module.examples().get(i).read(), recorded, found);
+            Hir.Example block = module.examples().get(i).read();
+            // A helper depends on nothing, so a `with` on a row of one supplies nothing: it is
+            // refused where the row is run and no value was emitted for it to be read by.
+            if (!(block.subject() instanceof Hir.ExampleSubject.OfAHelper)) {
+                againstWiths(block, recorded, found);
+            }
         }
         return new Readings(found, notRead);
     }

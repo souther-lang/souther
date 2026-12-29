@@ -355,6 +355,7 @@ public final class AuthoredSites {
         private void example(Hir.Example example) {
             expr(example.target());
             for (Hir.ExampleRow row : example.rows()) {
+                byApplication.putIfAbsent(row.application(), row.pos());
                 for (Hir.Expr input : row.inputs()) {
                     expr(input);
                 }

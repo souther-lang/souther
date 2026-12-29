@@ -20,7 +20,8 @@ import souther.compiler.types.Type;
 public sealed interface RowPosition {
 
     /** The type this position contributes to reading what is written at it, or null where it has
-     *  none to contribute. Never a constraint. */
+     *  none to contribute, or none until something else is typed ({@link AssertsTheAnswerOf}).
+     *  Never a constraint. */
     Type contextual();
 
     /** The type what is written here has to be, or null where it has to be nothing in particular. */
@@ -49,6 +50,58 @@ public sealed interface RowPosition {
         @Override
         public Type contextual() {
             return type;
+        }
+
+        @Override
+        public Type required() {
+            return null;
+        }
+    }
+
+    /**
+     * The helper a row is about, applied to what the row writes.
+     *
+     * <p>Nothing stands around the application, so there is no type to read it at and none it has to
+     * be. Each of the row's inputs stands at a parameter of the helper, as an argument written in a
+     * body does, and what the application answers with is what the row's expectation is read
+     * against ({@link AssertsTheAnswerOf}).
+     *
+     * @param helper what the row calls the helper
+     */
+    record AppliesAHelper(String helper) implements RowPosition {
+
+        @Override
+        public Type contextual() {
+            return null;
+        }
+
+        @Override
+        public Type required() {
+            return null;
+        }
+    }
+
+    /**
+     * What the row asserts a helper answers with, where the helper applied to the row's inputs is
+     * the definition emitted under {@code application}.
+     *
+     * <p>As {@link Asserts}, but for where the type comes from. A helper may answer with a type each
+     * application settles, so what one row's application answers with is known once that application
+     * is typed and not where the row's definitions are made. What this holds is which definition to
+     * ask, and the check that types both asks it: the application is typed first and from its
+     * arguments alone, and what the row expects never bears on it.
+     */
+    record AssertsTheAnswerOf(String application) implements RowPosition {
+
+        public AssertsTheAnswerOf {
+            if (application == null) {
+                throw new IllegalArgumentException("what is asserted is some application's answer");
+            }
+        }
+
+        @Override
+        public Type contextual() {
+            return null;
         }
 
         @Override

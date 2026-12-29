@@ -44,6 +44,7 @@ import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 import souther.runtime.Sets;
+import souther.runtime.Tuple;
 
 import net.unit8.raoh.Err;
 import net.unit8.raoh.Issues;
@@ -112,11 +113,22 @@ public final class FixtureReader {
     private final NeutralForm neutral;
     /** The same answer as the places a comparison reads a value's parts at. */
     private final ValueTypes types;
+    /** What an optional holding a value is, on both sides of a comparison this makes. */
+    private final ObservedValues.Optionals optionals;
 
     FixtureReader(souther.compiler.check.Prepared.ForExamples module, Symbols symbols,
                   SumCases sums, DeclarationKinds kinds,
                   FieldTypes fields, Map<String, Hir.FnDef> values,
                   MemoryClassLoader loader) {
+        this(module, symbols, sums, kinds, fields, values, loader,
+                ObservedValues.Optionals.READ_THROUGH);
+    }
+
+    FixtureReader(souther.compiler.check.Prepared.ForExamples module, Symbols symbols,
+                  SumCases sums, DeclarationKinds kinds,
+                  FieldTypes fields, Map<String, Hir.FnDef> values,
+                  MemoryClassLoader loader, ObservedValues.Optionals optionals) {
+        this.optionals = optionals;
         this.module = module;
         this.symbols = symbols;
         this.sums = sums;
@@ -194,6 +206,18 @@ public final class FixtureReader {
     private static FixtureException noValue(InvocationFailure ended, String what) {
         return new FixtureException(what + " did not produce a value: "
                 + ended.getCause().getMessage());
+    }
+
+    /**
+     * What the helper a row is about answers with, applied to what the row writes by the method
+     * emitted under {@code emittedAs}.
+     *
+     * @throws InvocationFailure where it did not answer. Raised as it is and not as a value that
+     *                           could not be built: what ended is what the row is about, and what
+     *                           that means is the row's to say
+     */
+    Object applied(String emittedAs) {
+        return operands.run(emittedAs);
     }
 
     /** {@link #ran(String, String)}, for a row's own operand. */
@@ -338,22 +362,23 @@ public final class FixtureReader {
     }
 
     /**
-     * Whether some value {@code position} holds is of the case {@code name}, read the way
-     * {@link #holds} reads a value there: a scalar is its own case, a name is any of the leaves it
-     * holds, an optional is what it holds, a collection is no case, and a position that says none of
-     * those may hold anything.
+     * Whether an answer of the type {@code answers} can be of the case {@code name}: a scalar is its
+     * own case, a name is any of the leaves it holds, and what is put together from other values is no
+     * case.
      *
-     * <p>The same reading as the value's, arm for arm, so that a row stating a case and a row stating
-     * a value are held to one account of what stands at a position.
+     * <p>An optional among those. What it holds may be of a case and the optional is not, so a row
+     * about a helper that answers {@code Option<Colour>} writes {@code Some(Red)}. Unlike
+     * {@link #holds}, which is of a position a value is given at, where one written on its own is
+     * wrapped.
      */
-    boolean holdsACaseOf(TypeSymbol name, Type position) {
-        return switch (position) {
-            case Type.OptionOf o -> holdsACaseOf(name, o.element());
+    boolean holdsACaseOf(TypeSymbol name, Type answers) {
+        return switch (answers) {
             case Type.Prim p -> name.equals(TypeSymbol.primitive(p));
             case Type.Ref r when r.name().isPrimitive() -> name.equals(r.name());
             case Type.Ref _, Type.Union _ ->
-                    AtomSpace.subjectAtoms(position, kinds, sums).contains(name);
-            case Type.ListOf _, Type.SetOf _, Type.MapOf _ -> false;
+                    AtomSpace.subjectAtoms(answers, kinds, sums).contains(name);
+            case Type.ListOf _, Type.SetOf _, Type.MapOf _, Type.OptionOf _, Type.TupleOf _,
+                 Type.FnOf _ -> false;
             case null, default -> true;
         };
     }
@@ -504,7 +529,7 @@ public final class FixtureReader {
      * is what keeps {@code Amount("x")} a fixture that cannot be built while leaving
      * {@code Receipt { total = 1 }} a value of its own to disagree with what came out.
      */
-    ExpectedValue assertedExpected(Hir.Expr expected, BoundaryOutput out) {
+    ExpectedValue assertedExpected(Hir.Expr expected) {
         // The value the row wrote, computed by the module's own code: the emitted method runs and
         // what it answers is read as what the row stated, exactly as a helper's answer for the
         // whole expectation is. Which collection a sequence is comes from the value — the position
@@ -567,8 +592,16 @@ public final class FixtureReader {
         if (name.equals("Option$None")) {
             return new Asserted.Value(new ObservedValue.Absent());
         }
-        if (name.equals("Option$Some")) {
-            return assertedLive(ObservedValues.readOrNull(live, "value", ownership));
+        if (ObservedValues.isPresent(live)) {
+            Asserted held = assertedLive(ObservedValues.readOrNull(live, "value", ownership));
+            return optionals == ObservedValues.Optionals.KEPT ? new Asserted.Present(held) : held;
+        }
+        if (live instanceof Tuple tuple) {
+            List<Asserted> parts = new ArrayList<>();
+            for (int i = 0; i < tuple.size(); i++) {
+                parts.add(assertedLive(tuple.get(i)));
+            }
+            return new Asserted.Tuple(parts);
         }
         if (live instanceof Map<?, ?> entries) {
             List<Asserted.Entry> out = new ArrayList<>();
@@ -1745,7 +1778,7 @@ public final class FixtureReader {
             Integer.MAX_VALUE);
 
     ObservedValue structured(Object value) {
-        return ObservedValues.of(value, symbols, neutral, WHOLE);
+        return ObservedValues.of(value, symbols, neutral, WHOLE, optionals);
     }
 
     /**

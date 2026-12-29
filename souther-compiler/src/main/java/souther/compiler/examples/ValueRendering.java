@@ -85,7 +85,26 @@ final class ValueRendering {
                         e -> pair(e, key, value)));
                 yield entries.stated() ? "Map.fromList(" + written + ")" : written;
             }
+            case Asserted.Tuple(List<Asserted> parts) -> {
+                List<String> out = new ArrayList<>();
+                for (int i = 0; i < parts.size(); i++) {
+                    out.add(show(parts.get(i), partOf(position, i)));
+                }
+                yield "(" + String.join(", ", out) + ")";
+            }
+            case Asserted.Present(Asserted held) -> "Some(" + show(held, heldAt(position)) + ")";
         };
+    }
+
+    /** What the {@code i}th part of a tuple at {@code position} is, or null where nothing says. */
+    private static Type partOf(Type position, int i) {
+        return position != null && NeutralForm.open(position) instanceof Type.TupleOf t
+                && i < t.elements().size() ? t.elements().get(i) : null;
+    }
+
+    /** What an optional at {@code position} holds, or null where nothing says. */
+    private static Type heldAt(Type position) {
+        return position instanceof Type.OptionOf o ? o.element() : position;
     }
 
     /** One pair a row wrote. */
@@ -128,6 +147,8 @@ final class ValueRendering {
                 case UNSTATED -> "a collection";
             };
             case Asserted.Entries _ -> "a map";
+            case Asserted.Tuple _ -> "a tuple";
+            case Asserted.Present _ -> "an optional";
         };
     }
 
@@ -333,6 +354,16 @@ final class ValueRendering {
                 yield out.isEmpty() ? c.type().name()
                         : c.type().name() + " { " + String.join(", ", out) + " }";
             }
+            // Each part says which collection it is, as what the row wrote beside it does.
+            case ObservedValue.Tuple(List<ObservedValue> parts) -> {
+                List<String> out = new ArrayList<>();
+                for (int i = 0; i < parts.size(); i++) {
+                    out.add(show(parts.get(i), partOf(position, i)));
+                }
+                yield "(" + String.join(", ", out) + ")";
+            }
+            case ObservedValue.Present(ObservedValue held) ->
+                    "Some(" + show(held, heldAt(position)) + ")";
             default -> show(v);
         };
     }
@@ -383,7 +414,11 @@ final class ValueRendering {
             // string is told about.
             case ObservedValue.Temporal t -> t.written();
             case ObservedValue.Unit u -> u.type().name();
+            case ObservedValue.Ratio r -> r.value().spelledAsAQuotient();
             case ObservedValue.Absent _ -> "None";
+            case ObservedValue.Present(ObservedValue held) -> "Some(" + show(held) + ")";
+            case ObservedValue.Tuple(List<ObservedValue> parts) ->
+                    "(" + String.join(", ", parts.stream().map(this::show).toList()) + ")";
             case ObservedValue.Constructed c -> constructed(c);
             case ObservedValue.Sequence s -> {
                 List<String> out = new ArrayList<>();
@@ -460,6 +495,8 @@ final class ValueRendering {
             case ObservedValue.Absent _ -> "None";
             case ObservedValue.Sequence _ -> "a collection";
             case ObservedValue.Mapping _ -> "a map";
+            case ObservedValue.Tuple _ -> "a tuple";
+            case ObservedValue.Present _ -> "an optional";
             default -> "unread";
         };
     }

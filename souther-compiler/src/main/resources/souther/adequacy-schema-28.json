@@ -3721,6 +3721,14 @@
             "$ref": "#/$defs/behavior"
           }
         },
+        "helpers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The helpers of the module that rows are written about, and how those rows ended. Absent where no row is about one, and where the report was asked about one behavior. Nothing here is part of `status` or of `adequacy`: a row about a helper says whether the helper answers what the row states, and a helper is owed no row.",
+          "items": {
+            "$ref": "#/$defs/helper"
+          }
+        },
         "declarations": {
           "type": "array",
           "description": "What each of the module's own declarations is owed and is short of. A line an `invariant` drew is a fact about the type wherever the type is carried, so it is owed once and is not any behavior's: published under one of them it would be published under whichever a walk reached first. Grouped by who owes it, since a line two declarations took an end in together is owed to both.",
@@ -3919,6 +3927,89 @@
               }
             }
           }
+        }
+      }
+    },
+    "helper": {
+      "type": "object",
+      "required": [
+        "name",
+        "rows",
+        "rowsThatHold",
+        "rowsThatDoNotHold",
+        "rowsNotDecided",
+        "rowsOwingAnAnswer"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many example rows are written about this helper, across every source that writes one. Each is counted by `rowsThatHold` or listed in one of the three arrays beside it."
+        },
+        "rowsThatHold": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many of them the helper answered as they state."
+        },
+        "rowsThatDoNotHold": {
+          "type": "array",
+          "description": "The rows the helper did not answer as they state, or that could not be run as they are written. A diagnostic says which of the two each is.",
+          "items": {
+            "$ref": "#/$defs/helperRow"
+          }
+        },
+        "rowsNotDecided": {
+          "type": "array",
+          "description": "The rows whose run did not finish, or that nothing ran.",
+          "items": {
+            "$ref": "#/$defs/helperRow"
+          }
+        },
+        "rowsOwingAnAnswer": {
+          "type": "array",
+          "description": "The rows written `<?>`, which were run and state nothing to hold the answer to.",
+          "items": {
+            "$ref": "#/$defs/helperRow"
+          }
+        }
+      }
+    },
+    "helperRow": {
+      "type": "object",
+      "description": "One row about a helper, by its name or by which of the helper's rows in the source at `at` it is.",
+      "required": [
+        "at"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "name"
+          ]
+        },
+        {
+          "required": [
+            "ordinal"
+          ]
+        }
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The row's name, where it was written with one."
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Which of its helper's rows in that source it is, where it has no name."
+        },
+        "at": {
+          "$ref": "#/$defs/at",
+          "description": "Where the row is written."
         }
       }
     },

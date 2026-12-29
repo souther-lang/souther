@@ -327,8 +327,8 @@ class ABehaviorIsOneThingWhereverItIsNamedTest {
     }
 
     /**
-     * An {@code example} is about a behavior of its own module (spec
-     * §example-target-is-a-behavior), so a name an import brings in is no target. The compile says
+     * An {@code example} is about a declaration of its own module (spec
+     * §example-target-is-declared-here), so a name an import brings in is no target. The compile says
      * it names nothing here, and an editor that went to the imported declaration would be saying
      * the rows are about that one.
      */

@@ -95,8 +95,8 @@ final class ValueMatch {
     /**
      * What one side of a comparison is, as the walk reads it.
      *
-     * <p>Four shapes, which is what deciding whether two values are the same takes: a value with no
-     * parts, a construction, a sequence and a mapping. Not a value: nothing here is built to be
+     * <p>The shapes deciding whether two values are the same takes: a value with no parts, a
+     * construction, a sequence, a mapping, a tuple and an optional holding a value. Not a value: nothing here is built to be
      * held, passed on or compared against anything but the walk that made it, and what {@link #from}
      * carries is the value it was made from rather than a value of its own. Kept inside this class
      * for that reason — reachable from the package it would be a third vocabulary beside the two
@@ -122,6 +122,12 @@ final class ValueMatch {
 
     /** A mapping, as the pairs it holds in the order its side holds them. */
     private record Entries(List<Pair> entries, Origin from) implements Compared {}
+
+    /** A tuple, as the parts it holds in their order. */
+    private record Tuple(List<Compared> parts, Origin from) implements Compared {}
+
+    /** An optional holding a value, where the reading keeps the optional. */
+    private record Present(Compared value, Origin from) implements Compared {}
 
     /** One pair of a mapping. */
     private record Pair(Compared key, Compared value) {}
@@ -181,6 +187,9 @@ final class ValueMatch {
                 }
                 yield new Entries(pairs, from);
             }
+            case Asserted.Tuple(List<Asserted> parts) ->
+                    new Tuple(parts.stream().map(ValueMatch::stated).toList(), from);
+            case Asserted.Present(Asserted value) -> new Present(stated(value), from);
         };
     }
 
@@ -213,10 +222,13 @@ final class ValueMatch {
                 }
                 yield new Entries(pairs, from);
             }
+            case ObservedValue.Tuple(List<ObservedValue> parts) ->
+                    new Tuple(parts.stream().map(ValueMatch::observed).toList(), from);
+            case ObservedValue.Present(ObservedValue value) -> new Present(observed(value), from);
             // Said arm by arm rather than as what is left over, so that a value with a new shape is
             // read here rather than arriving as one with no parts.
             case ObservedValue.Bool _, ObservedValue.Integer _, ObservedValue.Decimal _,
-                 ObservedValue.Text _, ObservedValue.Temporal _, ObservedValue.Unit _,
+                 ObservedValue.Ratio _, ObservedValue.Text _, ObservedValue.Temporal _, ObservedValue.Unit _,
                  ObservedValue.Absent _, ObservedValue.Unknown _, ObservedValue.Truncated _ ->
                     new Leaf(observed, from);
         };
@@ -246,7 +258,42 @@ final class ValueMatch {
             case Built built -> constructed(path, built, right, position);
             case Elements elements -> sequence(path, elements, right, position);
             case Entries entries -> mapping(path, entries, right, position);
+            case Tuple tuple -> tuple(path, tuple, right, position);
+            case Present present -> present(path, present, right, position);
         };
+    }
+
+    /** Two tuples: part against part, each at what its own place declares. */
+    private Difference tuple(List<PathElement> path, Tuple left, ObservedValue right,
+                             Position position) {
+        if (!(right instanceof ObservedValue.Tuple(List<ObservedValue> ys))) {
+            return differs(path, Mismatch.Reason.TYPE, left, right, position);
+        }
+        if (left.parts().size() != ys.size()) {
+            return differs(path, Mismatch.Reason.SHAPE, left, right, position);
+        }
+        List<Position> places = position.parts(ys.size());
+        for (int i = 0; i < ys.size(); i++) {
+            Difference under = at(into(path, new PathElement.Index(i)), left.parts().get(i),
+                    ys.get(i), places.get(i));
+            if (under != null) {
+                return under;
+            }
+        }
+        return null;
+    }
+
+    /** An optional holding a value against what stood there. Only another one holding the same value
+     *  is the same: a value on its own is not of the optional's type, however it is written at a
+     *  place that wraps one. */
+    private Difference present(List<PathElement> path, Present left, ObservedValue right,
+                               Position position) {
+        if (right instanceof ObservedValue.Absent) {
+            return differs(path, Mismatch.Reason.ABSENCE, left, right, position);
+        }
+        return right instanceof ObservedValue.Present(ObservedValue held)
+                ? at(path, left.value(), held, position.held())
+                : differs(path, Mismatch.Reason.TYPE, left, right, position);
     }
 
     private static Difference differs(List<PathElement> path, Mismatch.Reason reason, Compared left,
@@ -294,6 +341,9 @@ final class ValueMatch {
             // — the rule `Values.equal` states for the run-time values.
             case ObservedValue.Decimal x -> differsUnless(path,
                     x.value().compareTo(((ObservedValue.Decimal) right).value()) == 0, left, right,
+                    position);
+            case ObservedValue.Ratio x -> differsUnless(path,
+                    x.value().compareTo(((ObservedValue.Ratio) right).value()) == 0, left, right,
                     position);
             case ObservedValue.Text x ->
                     differsUnless(path, x.value().equals(((ObservedValue.Text) right).value()), left,
@@ -461,8 +511,10 @@ final class ValueMatch {
             case Entries entries when right instanceof ObservedValue.Mapping m ->
                     aligned(entries, m, position);
             // Two shapes that do not line up. What stands under one of them stands under nothing of
-            // the other, which is what there is to say about it.
-            case Leaf _, Built _, Elements _, Entries _ -> new Alignment.Leaf();
+            // the other, which is what there is to say about it. A tuple and an optional are written
+            // whole, each by its own order, so nothing under them is put anywhere either.
+            case Leaf _, Built _, Elements _, Entries _, Tuple _, Present _ ->
+                    new Alignment.Leaf();
         };
     }
 

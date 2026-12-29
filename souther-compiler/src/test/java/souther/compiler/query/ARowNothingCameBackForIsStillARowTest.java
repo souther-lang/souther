@@ -198,7 +198,7 @@ class ARowNothingCameBackForIsStillARowTest {
         }
 
         Output.Examples.Of observationSaying(List<RowOutcome> rows, List<Incompleteness> gaps) {
-            return new Output.Examples.Of(rows, gaps);
+            return new Output.Examples.Of(rows, List.of(), gaps);
         }
     }
 

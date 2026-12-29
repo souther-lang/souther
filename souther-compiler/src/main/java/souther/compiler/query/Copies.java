@@ -7,7 +7,6 @@ import souther.compiler.check.DerivedSymbols;
 import souther.compiler.check.HelperInliner;
 import souther.compiler.check.InliningPolicy;
 import souther.compiler.check.InvariantSettled;
-import souther.compiler.check.Lower;
 import souther.compiler.check.TypeOps;
 import souther.compiler.check.ValueAtAReference;
 import souther.compiler.copied.CopiedIdentity;
@@ -259,8 +258,8 @@ public final class Copies {
      * What the classes of a module compiled here copied of other modules' declarations, and what
      * each was copied as.
      *
-     * <p>Gathered from where each copy was made: the expansions of every method the module emits
-     * ({@link Lower.Lowered#copied}), the expansion of its clauses ({@link
+     * <p>Gathered from where each copy was made: the expansions of every method the module ships
+     * ({@link Bodies.ShippedMethods}), the expansion of its clauses ({@link
      * InvariantSettled#copiedFromElsewhere}), and the declarations of other modules its types
      * include, whose clauses its constructions check. Then what each of those holds of further
      * declarations ({@link Absorbed}), and so on, since what a copy holds the classes carry as much
@@ -276,16 +275,16 @@ public final class Copies {
 
         @Override
         public Answer<SortedMap<CopyTarget, CopyRecord>> compute(Db db) {
-            Answer<Lower.Lowered> lowering = db.ask(new Bodies.Lowering(name));
+            Answer<Bodies.ShippedMethods.Of> shipped = db.ask(new Bodies.ShippedMethods(name));
             Answer<InvariantSettled> settling = db.ask(new Shapes.Settling(name));
             Answer<Hir.Module> settled = db.ask(new Bodies.Settled(name));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);
             Answer<Of> own = db.ask(new Provided(name));
-            if (!lowering.present() || !settling.present() || !settled.present()
+            if (!shipped.present() || !settling.present() || !settled.present()
                     || !scope.present() || !own.present()) {
                 return Answer.absent();
             }
-            Set<CopyTarget> copied = new LinkedHashSet<>(lowering.value().copied());
+            Set<CopyTarget> copied = new LinkedHashSet<>(shipped.value().copied());
             copied.addAll(settling.value().copiedFromElsewhere());
             for (Hir.Def def : settled.value().defs()) {
                 for (TypeSymbol.AtModule governing

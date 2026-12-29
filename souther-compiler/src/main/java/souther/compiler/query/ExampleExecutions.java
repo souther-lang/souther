@@ -5,6 +5,7 @@ import souther.compiler.check.BehaviorBodies;
 import souther.compiler.check.BehaviorRequirement;
 import souther.compiler.check.CheckedDeclarations;
 import souther.compiler.check.CheckedEnsures;
+import souther.compiler.check.EmittedDefinition;
 import souther.compiler.check.Prepared;
 import souther.compiler.check.Sig;
 import souther.compiler.check.DerivedSymbols;
@@ -19,9 +20,11 @@ import souther.compiler.observe.Limits;
 import souther.compiler.observe.Position;
 import souther.compiler.observe.ValueTypes;
 import souther.compiler.partition.BehaviorInputs;
+import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,7 +87,8 @@ public final class ExampleExecutions {
         // not come out has nothing to ship, and the rest of its bodies came out all the same — so
         // the condition here is that there is an image to run against, and which rows that image
         // can answer for is each row's own question, asked where the row is run.
-        if (!db.ask(new Bodies.Observable(module)).present()) {
+        Answer<Bodies.Elaborated> observable = db.ask(new Bodies.Observable(module));
+        if (!observable.present()) {
             return null;   // nothing of this module can be emitted, so nothing of it can be run
         }
         // Asked for as a readiness condition rather than as an input to reading them: a module
@@ -114,8 +118,28 @@ public final class ExampleExecutions {
                 checkedFieldTypes(db), sigs.value(),
                 requirements, values == null ? Map.of() : values,
                 ensured,
+                helperAnswers(prepared.value(), observable.value()),
                 Output.policyOf(db),
                 withDeclaring ? declaringOf(db, prepared.value()) : Map.of());
+    }
+
+    /**
+     * What each application of a helper a row is about answers with, as the check typed it.
+     *
+     * <p>Read off the definition the run applies, so what a row is compared at is the type of the
+     * value that comes back.
+     */
+    private static Map<String, Type> helperAnswers(Prepared prepared, Bodies.Elaborated checked) {
+        Map<String, Type> answers = new LinkedHashMap<>();
+        prepared.helperApplications().forEach((at, application) -> {
+            EmittedDefinition applied = checked.emittedDefinitions().get(application);
+            if (applied == null) {
+                throw new IllegalStateException("the application the row at " + at
+                        + " runs was emitted as `" + application + "` and checked as nothing");
+            }
+            answers.put(application, applied.body().type());
+        });
+        return Collections.unmodifiableMap(answers);
     }
 
     /**

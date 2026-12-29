@@ -5,6 +5,7 @@ import souther.compiler.CompileTerms;
 import souther.compiler.Compiler;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.Hir;
+import souther.compiler.ast.RowPosition;
 import souther.compiler.check.AtomSpace;
 import souther.compiler.check.BehaviorBodies;
 import souther.compiler.check.BehaviorImplementation;
@@ -1325,7 +1326,10 @@ final class CheckedProgramAssembler {
                                 emitted.body()));
                 // What the harness calls, under the name the module holds the method at, which no
                 // source declares and which is the only reference to it. A row names it by that
-                // name as what computes one of its inputs.
+                // name as what computes one of its inputs. The rows this program carries are its
+                // behaviors', so what a row about a helper is run by is reached from nothing here.
+                case LoweringRole.RowValue(RowPosition.AppliesAHelper _),
+                     LoweringRole.RowValue(RowPosition.AssertsTheAnswerOf _) -> { }
                 case LoweringRole.RowValue _ -> {
                     CheckedHelper helper = new CheckedHelper(
                             new ReachName.Own(new ValueName.Helper(module, name)),

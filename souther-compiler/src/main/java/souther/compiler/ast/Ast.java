@@ -330,8 +330,8 @@ public interface Ast {
      * module as an example-only contribution, not a module of its own.
      *
      * <p>The target is a name to be resolved, as a {@link Fake}'s is, and not a spelling to be
-     * looked up later. Which behavior it names is the module's to answer (spec
-     * §example-target-is-a-behavior).
+     * looked up later. Which declaration it names is the module's to answer (spec
+     * §example-target-is-declared-here).
      */
     record Example(Var target, List<ExampleRow> rows, SourcePos pos) implements Ast {}
 
@@ -369,9 +369,13 @@ public interface Ast {
      * One example row: what it names itself, the input argument expressions, and what stands where
      * its answer goes. A bare {@link Var} asserted asserts only the result arm (the case); a
      * {@link NewData}, a {@link Call} (a newtype constructor), or a literal asserts the whole value.
+     *
+     * <p>{@code application} is the row counted as the call it writes: the target applied to the
+     * inputs. Whether anything makes one of it is the target's to say, and which target this is, is
+     * not read here.
      */
     record ExampleRow(RowIdentity identity, List<Expr> inputs, List<With> withs, Expected expected,
-                      SourcePos pos) implements Ast {}
+                      SourceConstructOrigin application, SourcePos pos) implements Ast {}
 
     /**
      * {@code import a.b as B ( X, Y )} — an explicit, non-wildcard import (spec §modules).

@@ -79,6 +79,17 @@ public sealed interface Asserted {
 
     record Entry(Asserted key, Asserted value) {}
 
+    /** A tuple, with its parts in the order they were written. */
+    record Tuple(List<Asserted> parts) implements Asserted {
+
+        public Tuple {
+            parts = List.copyOf(parts);
+        }
+    }
+
+    /** {@code Some(value)}, where the reading keeps the optional ({@link ObservedValue.Present}). */
+    record Present(Asserted value) implements Asserted {}
+
     /** Which sequence was written, where the text says which. */
     enum Container {
         /** Written as `[ … ]`, which a list and a set share, so the position says which. */

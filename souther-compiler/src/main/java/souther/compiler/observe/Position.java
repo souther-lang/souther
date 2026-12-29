@@ -65,6 +65,13 @@ public sealed interface Position {
                 : this;
     }
 
+    /** Where what an optional holds stands, for a reader that took off one {@code Some}: one layer
+     *  opened and no more. */
+    default Position held() {
+        return this instanceof At(Type type) && type instanceof Type.OptionOf o
+                ? at(o.element()) : this;
+    }
+
     /** Where a written list's elements stand: a list's or a set's element, or a map's entry pair. */
     default Position element() {
         if (!(opened() instanceof At(Type type))) {
