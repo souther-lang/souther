@@ -53,7 +53,7 @@ import java.util.function.Supplier;
 final class PartsOfABody {
 
     /** What was said while something was read, in the order it was. */
-    private sealed interface Entry permits Gave, Said {}
+    sealed interface Entry permits Gave, Said {}
 
     private record Gave(OneTypeForABinding.Parameter parameter, Type given) implements Entry {}
 
