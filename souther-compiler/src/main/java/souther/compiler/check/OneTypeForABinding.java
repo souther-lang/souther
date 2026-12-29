@@ -13,6 +13,7 @@ import souther.compiler.types.ValueName;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
@@ -49,9 +50,6 @@ final class OneTypeForABinding {
 
     private final DeclarationKinds kinds;
     private final SumCases sums;
-    /** What was found that each of the sets of types asked of comes to. Every reading weighs all that
-     *  each function is given, most of it as the one before did. */
-    private final Map<Set<Type>, Optional<Type>> comeTo = new HashMap<>();
     /** What the readings before this one say each function takes, which it takes at least. It stays
      *  as it is until a reading has met every use, and holds no fewer cases then. */
     private final Map<BindingId, List<Type>> settled = new LinkedHashMap<>();
@@ -91,8 +89,7 @@ final class OneTypeForABinding {
     /** The names bound over a part this reading went on to with nothing saying their type, in the
      *  order it did. */
     private final Set<BindingId> unsaid = new LinkedHashSet<>();
-    /** The function having no one type over its uses that the body is refused for, or for what it is
-     *  given, or null. */
+    /** The function having no one type over its uses that the body is refused for, or null. */
     private BindingId refusedFor;
     private boolean anyLambda;
     private boolean goingOn;
@@ -128,14 +125,6 @@ final class OneTypeForABinding {
     private boolean settlesInTurn;
     /** What the rounds that read the body in parts settle, or null outside them. */
     private SettledInRounds settledInRounds;
-    /** What the body is being read at in turn for the parameters whose uses come to no type, or
-     *  null where it is not. */
-    private TakenInTurn takenInTurn;
-    /** What the functions took when that was last done and none of it came to anything. */
-    private Map<BindingId, List<Type>> takenInVain;
-    /** The parameters found so far to come to no type by that, which are asked again after the
-     *  rest. */
-    private final Set<Parameter> foundInVain = new HashSet<>();
 
     OneTypeForABinding(DeclarationKinds kinds, SumCases sums) {
         this.kinds = kinds;
@@ -177,10 +166,9 @@ final class OneTypeForABinding {
     private record Stated(Type wanted, SourcePos at) {}
 
     /** A use of what {@code function} binds, giving it {@code given}, which is said at {@code at}.
-     *  Where it is {@code read}, that is what the function was read as taking there. Where some of
-     *  what it is given is of no type for a part of that being {@code refused}, that may be anything. */
+     *  Where it is {@code read}, that is what the function was read as taking there. */
     private record Use(BindingId function, String name, List<Type> given, boolean read,
-                       boolean refused, SourcePos at) {}
+                       SourcePos at) {}
 
     /** The function {@code li} binds, standing as a value read taking {@code takes}: what
      *  {@code reader} answers its body comes to at given parameter types and expected to answer a
@@ -454,8 +442,8 @@ final class OneTypeForABinding {
 
     /**
      * What the function {@code binding} holds takes at {@code position}, now that a use gives it
-     * {@code given} there: what that comes to with what was settled of it by the readings before
-     * this one ({@link OneTypeForAVariable}), and {@code given} where the two do not go together.
+     * {@code given} there: what that and what was settled of it by the readings before this one
+     * {@linkplain #join join} to, and {@code given} where that is nothing.
      *
      * <p>What other uses in this reading give it is not said yet. It is what they were found to
      * give at what was settled before, and no more than that until all of them are met
@@ -481,21 +469,18 @@ final class OneTypeForABinding {
         if (!known(least) || TypeOps.assignable(given, least, kinds, sums)) {
             return known(least) ? least : given;
         }
-        Type with = known(given) ? comeTo(Set.of(given), least) : null;
+        Type with = known(given) ? join(List.of(least, given)) : null;
         return with == null ? given : with;
     }
 
     /**
-     * Has each parameter take what all that this reading gave it comes to, with what it took
-     * before, and answers whether that is more or another than it was read at.
+     * Has each parameter take all that this reading gave it, with what it took before, and answers
+     * whether that is more or another than it was read at.
      *
-     * <p>Where that comes to no type, it says none, and the parameter takes what it took. What a
-     * use gives may be what a function answered while it was read at less than it takes, and once
-     * that takes more it may be what takes all the rest. To take some of what is given until then
-     * is to have which ones the order the uses are written in, and what came of those would stand
-     * in for what all of them say. Where nothing moves and there is still no type, the parameter is
-     * read taking each of what it is given ({@link TakenInTurn}), and where that comes to none
-     * either, a use is refused ({@link #takesAsFarAsTheyAgree}).
+     * <p>Where none of what it is given takes the rest, it takes their {@linkplain #join join}.
+     * What takes all the rest may be given only once every function takes all it is given, so
+     * whether there is such a one is asked where nothing moves ({@link #usedAtTwoTypes}). The cases
+     * taken only grow until then, whichever use is written first.
      */
     private boolean settleByWhatWasGiven() {
         tookMore = new LinkedHashSet<>();
@@ -506,8 +491,7 @@ final class OneTypeForABinding {
                 more |= !TypeOps.assignable(each, least, kinds, sums)
                         || namesAnother(parameter, least, each);
             }
-            Type every = more ? comeTo(given, least) : least;
-            Type takes = every == null ? least : every;
+            Type takes = more ? takingAll(given, least) : least;
             if ((known(least) && losesItsName(least, takes)) || areOfNoName(given)) {
                 lost.add(parameter);
             }
@@ -519,32 +503,33 @@ final class OneTypeForABinding {
         return !tookMore.isEmpty();
     }
 
-    /** What the function {@code binding} holds takes: what it was settled to, but where what the uses
-     *  in this reading gave a parameter comes to no type with that, what those of it that go
-     *  together, from the first, come to. */
-    private List<Type> takesAsFarAsTheyAgree(BindingId binding) {
-        List<Type> takes = settled.getOrDefault(binding, List.of());
-        return IntStream.range(0, takes.size()).mapToObj(i -> {
-            Parameter parameter = new Parameter(binding, i);
-            return comesToNoType(parameter)
-                    ? whatGoesTogether(gave.get(parameter), takes.get(i)) : takes.get(i);
-        }).toList();
+    /** What takes all of {@code given} and {@code least}. Where nothing does, as an {@code Int} and
+     *  a {@code String}, it is {@code least}, or what of them goes together from the first where
+     *  that is not known. */
+    private Type takingAll(Set<Type> given, Type least) {
+        Set<Type> all = new LinkedHashSet<>(given);
+        if (known(least)) {
+            all.add(least);
+        }
+        Type join = join(List.copyOf(all));
+        return join != null ? join : known(least) ? least : whatGoesTogether(given);
     }
 
-    /** Whether what the uses in this reading gave {@code parameter} comes to no type with what was
-     *  settled of it. */
-    private boolean comesToNoType(Parameter parameter) {
-        Set<Type> given = gave.getOrDefault(parameter, Set.of());
-        return !given.isEmpty() && comeTo(given, settledOf(parameter)) == null;
-    }
-
-    /** Whether nothing said here says what {@code function} takes: it is not known, and that is not
-     *  for what its uses give it going with no type. */
-    private boolean isUnsaid(Standing function) {
-        BindingId binding = function.li().binder().id();
-        return IntStream.range(0, function.takes().size())
-                .anyMatch(i -> !known(function.takes().get(i))
-                        && !comesToNoType(new Parameter(binding, i)));
+    /** What {@code types} come to at each position, or where that is none, the union of the cases
+     *  they are of there, or null where they are not all of cases. Functions are asked whole first,
+     *  as one of them may stand as all the rest. */
+    private Type join(List<Type> types) {
+        List<Type> values = types.stream().filter(each -> !BottomInfer.answersNoValue(each)).toList();
+        boolean compound = !values.isEmpty() && values.getFirst() instanceof Type.Compound;
+        Type come = (compound && !(values.getFirst() instanceof Type.FnOf)) ? null : comeTo(types);
+        if (come != null) {
+            return come;
+        }
+        if (compound) {
+            return OneTypeForAVariable.atEachPosition(values, this::join);
+        }
+        return values.stream().allMatch(TypeOps::isDataLike)
+                ? byWhatTakesItAll(values.stream().reduce(TypeOps::join).orElseThrow()) : null;
     }
 
     /** Whether {@code given} name sums, and come to the cases of one under no name. Each use was read
@@ -554,15 +539,15 @@ final class OneTypeForABinding {
         return now != null && given.stream().anyMatch(each -> losesItsName(each, now));
     }
 
-    /** What those of {@code given} that go together, from the first, come to with {@code least}. */
-    private Type whatGoesTogether(Set<Type> given, Type least) {
+    /** What those of {@code given} that go together, from the first, come to. */
+    private Type whatGoesTogether(Set<Type> given) {
         Set<Type> together = new LinkedHashSet<>();
         for (Type each : given) {
-            if (together.add(each) && comeTo(together, least) == null) {
+            if (together.add(each) && comeTo(together) == null) {
                 together.remove(each);
             }
         }
-        return together.isEmpty() ? least : comeTo(together, least);
+        return comeTo(together);
     }
 
     /** Whether {@code now} holds the cases of a sum in {@code took} under no name. */
@@ -590,7 +575,7 @@ final class OneTypeForABinding {
         if (!isAnotherNameOf(given, least)) {
             return false;
         }
-        Type both = comeTo(Set.of(given), least);
+        Type both = comeTo(Set.of(given, least));
         Named named = new Named(parameter, least, given);
         return !given.equals(both) && !least.equals(both) && namedApart.add(named);
     }
@@ -657,24 +642,10 @@ final class OneTypeForABinding {
         return one;
     }
 
-    /** The same, of what was {@code given} and {@code least}, where that is known. */
-    private Type comeTo(Set<Type> given, Type least) {
-        Set<Type> with = new LinkedHashSet<>(given);
-        if (known(least)) {
-            with.add(least);
-        }
-        return comeTo(with);
-    }
-
     /** The one type values of all of {@code given} come to, or null where there is none. */
-    private Type comeTo(Set<Type> given) {
-        Optional<Type> known = comeTo.get(given);
-        if (known == null) {
-            Type come = OneTypeForAVariable.come(given, false, kinds, sums);
-            known = Optional.ofNullable(come).map(this::byWhatTakesItAll);
-            comeTo.put(Set.copyOf(given), known);
-        }
-        return known.orElse(null);
+    private Type comeTo(Collection<Type> given) {
+        Type come = OneTypeForAVariable.come(given, false, kinds, sums);
+        return come == null ? null : byWhatTakesItAll(come);
     }
 
     /** {@code type} with each union in it of one sum and what that sum takes, as branches answering
@@ -740,7 +711,7 @@ final class OneTypeForABinding {
         Hir.Binder binder = li.binder();
         stands(new Standing(li, takes, answers, new HashMap<>(), new HashMap<>(),
                 new HashMap<>()));
-        use(binder.id(), new Use(binder.id(), binder.name(), takes, true, false,
+        use(binder.id(), new Use(binder.id(), binder.name(), takes, true,
                 binder.pos()));
     }
 
@@ -924,7 +895,7 @@ final class OneTypeForABinding {
         }
         Hir.Binder binder = function.li().binder();
         List<Type> gives = given.stream().map(this::byWhatTakesItAll).toList();
-        use(new Object(), new Use(binder.id(), binder.name(), gives, false, false, at));
+        use(new Object(), new Use(binder.id(), binder.name(), gives, false, at));
         given(binder.id(), gives);
     }
 
@@ -934,14 +905,11 @@ final class OneTypeForABinding {
     private Type givenTo(Standing function, SourcePos written, Supplier<List<Type>> gives,
                          BiFunction<Integer, Integer, CompileException> anotherNumber) {
         asks(function.li().binder().id());
-        int before = refusals.size();
         List<Type> given = gives.get().stream().map(this::byWhatTakesItAll).toList();
-        boolean refused = refusals.size() > before
-                && !given.stream().allMatch(OneTypeForABinding::known);
         Hir.Binder binder = function.li().binder();
         boolean fits = given.size() == function.takes().size();
         use(new Object(), new Use(binder.id(), binder.name(),
-                fits ? given : function.takes(), false, refused, written));
+                fits ? given : function.takes(), false, written));
         if (!fits) {
             throw anotherNumber.apply(function.takes().size(), given.size());
         }
@@ -975,24 +943,14 @@ final class OneTypeForABinding {
     /**
      * Whether the body is to be read again, what its uses gave a function having it take another
      * type than this reading read it at. All that was read or chosen here went by that type, so it
-     * stands only where none has moved. Only then are the uses what they are, and one that what the
-     * function takes does not cover is refused: before that it may itself have been given what a
-     * function read at too little answered.
+     * stands only where none has moved. Only then are the uses what they are, and a function that
+     * none of them gives what takes the rest is refused: before that one may itself have been given
+     * what a function read at too little answered.
      */
     boolean toReadAgain() {
-        if (takenInTurn != null) {
-            return takenInTurn.toReadAgain();
-        }
-        if (moves()) {
-            return true;
-        }
-        if (!settled.equals(takenInVain)) {
-            Map<Parameter, List<Type>> each = eachGivenToWhatComesToNoType();
-            if (!each.isEmpty()) {
-                takenInTurn = new TakenInTurn(each);
-                takenInTurn.readsAtTheNext();
-                return true;
-            }
+        boolean moved = settleByWhatWasGiven();
+        if (settledByAnotherName() || moved || settledByWhatIsChosen()) {
+            return comesToAnEnd();
         }
         CompileException refused = usedAtTwoTypes(Set.of());
         if (refused != null) {
@@ -1001,186 +959,30 @@ final class OneTypeForABinding {
         return false;
     }
 
-    /** Whether what this reading gave a function has one take another type. */
-    private boolean moves() {
-        boolean moved = settleByWhatWasGiven();
-        return (settledByAnotherName() || moved || settledByWhatIsChosen()) && comesToAnEnd();
-    }
-
-    /** The refusal of the first use met that what the function takes does not cover, or null where
-     *  there is none, those of {@code but} left out. None is said of a function
-     *  {@linkplain #isGivenWhatIsRefused given what is refused}, though it has no one type either. */
+    /** The refusal of the first use giving a function what does not go with what it is given before
+     *  that, where none of what it is given takes all the rest, or null where there is none. Those
+     *  of {@code but} are left out. The functions are asked in the order they are bound in, so that
+     *  which is refused is not by the order of the uses. */
     private CompileException usedAtTwoTypes(Set<BindingId> but) {
-        for (Use use : uses.values()) {
-            List<Type> takes = takesAsFarAsTheyAgree(use.function());
-            if (but.contains(use.function()) || covers(takes, use.given())) {
+        Map<BindingId, List<Use>> used = uses.values().stream().filter(use -> !use.read())
+                .collect(Collectors.groupingBy(Use::function));
+        for (BindingId function : standing.keySet()) {
+            if (but.contains(function) || !used.containsKey(function)) {
                 continue;
             }
-            if (!isGivenWhatIsRefused(use.function())) {
-                return atTwoTypes(use, shown(takes), shown(use.given()));
+            List<Type> takes = settled.getOrDefault(function, List.of());
+            List<Type> agreed = IntStream.range(0, takes.size()).mapToObj(i -> {
+                Set<Type> given = gave.getOrDefault(new Parameter(function, i), Set.of());
+                return (given.isEmpty() || comeTo(given) != null) ? takes.get(i)
+                        : whatGoesTogether(given);
+            }).toList();
+            for (Use use : used.get(function)) {
+                if (!covers(agreed, use.given())) {
+                    return atTwoTypes(use, shown(agreed), shown(use.given()));
+                }
             }
-            refusedFor = use.function();
         }
         return null;
-    }
-
-    /** Whether {@code function} is given a part of the body that was refused. That may be what takes
-     *  all the rest, so what is wrong is that part, and not that the rest comes to no type. */
-    private boolean isGivenWhatIsRefused(BindingId function) {
-        return uses.values().stream()
-                .anyMatch(use -> use.refused() && use.function().equals(function));
-    }
-
-    /**
-     * The types given to each parameter that what it is given comes to no type for, but those
-     * another of them takes: what comes of taking one comes of taking what takes it. One that does
-     * not take what the parameter was settled to take is less than it takes.
-     *
-     * <p>In the order the functions are bound in, as one rests on those before it, and those
-     * {@linkplain #foundInVain found to come to none} last.
-     */
-    private Map<Parameter, List<Type>> eachGivenToWhatComesToNoType() {
-        List<BindingId> bound = List.copyOf(standing.keySet());
-        Map<BindingId, Integer> places = new HashMap<>();
-        IntStream.range(0, bound.size()).forEach(i -> places.put(bound.get(i), i));
-        Map<Parameter, List<Type>> each = new LinkedHashMap<>();
-        gave.keySet().stream().filter(this::comesToNoType)
-                .sorted(Comparator.comparing((Parameter one) -> foundInVain.contains(one))
-                        .thenComparingInt(one -> places.getOrDefault(one.function(), bound.size()))
-                        .thenComparingInt(Parameter::position))
-                .forEach(parameter -> each.put(parameter, theLargestGivenTo(parameter)));
-        each.values().removeIf(List::isEmpty);
-        return Collections.unmodifiableMap(each);
-    }
-
-    private List<Type> theLargestGivenTo(Parameter parameter) {
-        Set<Type> given = gave.get(parameter);
-        Type least = settledOf(parameter);
-        return given.stream()
-                .filter(one -> !known(least) || takesMore(one, least))
-                .filter(one -> given.stream().noneMatch(other -> takesMore(other, one)))
-                .toList();
-    }
-
-    /** Whether {@code one} takes all that {@code other} does, and more. */
-    private boolean takesMore(Type one, Type other) {
-        return TypeOps.assignable(other, one, kinds, sums)
-                && !TypeOps.assignable(one, other, kinds, sums);
-    }
-
-    /**
-     * The readings of a body in which nothing moves and what a parameter is given comes to no type,
-     * each at that parameter taking one of the types it is given.
-     *
-     * <p>It takes that one at least, so what it answers taking it is given wherever that is, and may
-     * take all the rest: {@code x -> if b then x else D} given an {@code S}, an {@code A} and what
-     * it answers for the {@code A} is given an {@code S | D} once it takes the {@code S}. Where the
-     * readings come to rest with all it is given come to a type, it takes that. {@code x -> x} given
-     * an {@code S} and a {@code C} answers no more than the one it is read taking, and is given
-     * nothing that takes both.
-     *
-     * <p>Each begins from what was settled before any of them, and what those of one parameter come
-     * to is weighed together: those the whole body reads at, or where it is refused at every one,
-     * those the parameter comes to a type at. Once one comes to a type the body goes on at that, and the others are
-     * asked again of what is given then: a function taking more has no other given less. So which is
-     * asked first says nothing of what they come to, and only of how soon.
-     */
-    private final class TakenInTurn {
-
-        private final Deque<Map.Entry<Parameter, List<Type>>> left;
-        private final Settled before = new Settled();
-        private final Deque<Type> given = new ArrayDeque<>();
-        private final Set<Type> found = new LinkedHashSet<>();
-        private final Set<Type> foundRefused = new LinkedHashSet<>();
-        private Parameter parameter;
-
-        private TakenInTurn(Map<Parameter, List<Type>> each) {
-            left = new ArrayDeque<>(each.entrySet());
-        }
-
-        private void readsAtTheNext() {
-            if (given.isEmpty()) {
-                Map.Entry<Parameter, List<Type>> next = left.removeFirst();
-                parameter = next.getKey();
-                given.addAll(next.getValue());
-            }
-            settle(parameter.function(), parameter.position(), given.removeFirst());
-        }
-
-        private boolean toReadAgain() {
-            try {
-                if (moves()) {
-                    return true;
-                }
-                Type takes = settledOf(parameter);
-                if (!comesToNoType(parameter) && known(takes)) {
-                    (goingOn ? foundRefused : found).add(takes);
-                }
-            } catch (CompileException _) {
-                // taking that, it is of no type
-            }
-            before.again();
-            if (!given.isEmpty()) {
-                readsAtTheNext();
-                return true;
-            }
-            Type least = settledOf(parameter);
-            Set<Type> all = found.isEmpty() ? foundRefused : found;
-            Type takes = all.isEmpty() ? null : comeTo(all, least);
-            if (takes != null && !takes.equals(least)) {
-                takenInTurn = null;
-                settle(parameter.function(), parameter.position(), takes);
-                return comesToAnEnd();
-            }
-            foundInVain.add(parameter);
-            found.clear();
-            foundRefused.clear();
-            if (left.isEmpty()) {
-                // Read once more at what it was, what is refused being what is given there.
-                takenInTurn = null;
-                takenInVain = Map.copyOf(settled);
-            } else {
-                readsAtTheNext();
-            }
-            return true;
-        }
-    }
-
-    /** What the readings so far settled, to be so again. */
-    private final class Settled {
-
-        private final Map<BindingId, List<Type>> takes = new LinkedHashMap<>(settled);
-        private final Map<Parameter, Type> cameThen = new LinkedHashMap<>(came);
-        private final Fillings fillingsThen = fillings;
-        private final Set<Parameter> lostThen = new HashSet<>(lost);
-        private final Set<Parameter> foundLostThen = new HashSet<>(foundLost);
-        private final boolean noneLeftOverThen = noneLeftOver;
-        private final Set<Again> settledAgainThen = new HashSet<>(settledAgain);
-        private final Set<Named> namedApartThen = new HashSet<>(namedApart);
-        private final BindingId refusedForThen = refusedFor;
-
-        private void again() {
-            hold(settled, takes);
-            hold(came, cameThen);
-            fillings = fillingsThen;
-            hold(lost, lostThen);
-            hold(foundLost, foundLostThen);
-            noneLeftOver = noneLeftOverThen;
-            hold(settledAgain, settledAgainThen);
-            hold(namedApart, namedApartThen);
-            refusedFor = refusedForThen;
-            tookMore = Set.of();
-        }
-
-        private static <K, V> void hold(Map<K, V> in, Map<K, V> then) {
-            in.clear();
-            in.putAll(then);
-        }
-
-        private static <T> void hold(Set<T> in, Set<T> then) {
-            in.clear();
-            in.addAll(then);
-        }
     }
 
     /** Settles further what the functions take by reading again the parts of the body that rest on
@@ -1221,10 +1023,7 @@ final class OneTypeForABinding {
             Set<Type> given = gave.apply(parameter);
             boolean more = (!known(least) && !given.isEmpty()) || given.stream()
                     .anyMatch(each -> !TypeOps.assignable(each, least, kinds, sums));
-            Type every = more ? comeTo(given, least) : least;
-            if (every == null) {
-                continue;   // it takes nothing new, as at the end of a whole reading
-            }
+            Type every = more ? takingAll(given, least) : least;
             if (namesAreInQuestion(given, least, every)) {
                 return null;
             }
@@ -1387,7 +1186,7 @@ final class OneTypeForABinding {
                 .build());
     }
 
-    /** Whether the body is refused, and a function it binds has no one type over its uses. */
+    /** Whether the body is refused for a function it binds having no one type over its uses. */
     boolean refusedOne() {
         return refusedFor != null;
     }
@@ -1425,7 +1224,7 @@ final class OneTypeForABinding {
      *  reader of it says is given to, or null where there is none. That nothing here says its type
      *  is no reason a reader would, so it is asked of what a reader says alone. */
     private CompileException saidByNoReader(LeftToReaders.Definition definition) {
-        List<Standing> unknown = standing.values().stream().filter(this::isUnsaid).toList();
+        List<Standing> unknown = standing.values().stream().filter(each -> !each.known()).toList();
         if (unknown.isEmpty()) {
             return null;
         }
@@ -1537,7 +1336,7 @@ final class OneTypeForABinding {
     /** The same, of the {@linkplain #unsaid names} only the first {@code names} being so. */
     private LeftToReaders leftToReaders(LeftToReaders.Definition definition, int names) {
         return leftToReaders(definition, Stream.concat(unsaid.stream().limit(names),
-                standing.entrySet().stream().filter(each -> isUnsaid(each.getValue()))
+                standing.entrySet().stream().filter(each -> !each.getValue().known())
                         .map(Map.Entry::getKey)).collect(Collectors.toSet()));
     }
 

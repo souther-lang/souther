@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -257,7 +258,7 @@ final class OneTypeForAVariable {
         // position that another of them holds a different name at.
         if (!(saying.getFirst() instanceof Type.FnOf)
                 && saying.getFirst() instanceof Type.Compound) {
-            return atEachPosition(saying, goes, kinds, sums);
+            return atEachPosition(saying, at -> common(at, goes, kinds, sums));
         }
         List<Type> takingAll = saying.stream()
                 .filter(as -> saying.stream().allMatch(is -> goes.test(is, as))).toList();
@@ -271,7 +272,7 @@ final class OneTypeForAVariable {
         }
         return takingAll.stream().allMatch(TypeOps::isDataLike)
                 ? ofOneCaseSet(takingAll, kinds, sums)
-                : atEachPosition(takingAll, goes, kinds, sums);
+                : atEachPosition(takingAll, at -> common(at, goes, kinds, sums));
     }
 
     /** The sums that {@code types}, each of which may stand as any other, name. Where none of them is
@@ -296,24 +297,23 @@ final class OneTypeForAVariable {
                         AtomSpace.subjectAtoms(types.getFirst(), kinds, sums)));
     }
 
-    /** {@code types} as one type, each position of it what they hold there come to, or null where
-     *  they are not of one shape or come to nothing at one of them. */
-    private static Type atEachPosition(List<Type> types, BiPredicate<Type, Type> goes,
-                                       DeclarationKinds kinds, SumCases sums) {
+    /** {@code types} as one type, each position of it what {@code come} answers of what they hold
+     *  there, or null where they are not of one shape or that answers null at one of them. */
+    static Type atEachPosition(List<Type> types, Function<List<Type>, Type> come) {
         Type first = types.getFirst();
         if (!types.stream().allMatch(each -> Type.ofOneShape(first, each))) {
             return null;
         }
         List<List<Type>> held = children(types);
-        List<Type> come = new ArrayList<>();
+        List<Type> each = new ArrayList<>();
         for (int i = 0; i < held.getFirst().size(); i++) {
-            Type at = common(at(held, i), goes, kinds, sums);
+            Type at = come.apply(at(held, i));
             if (at == null) {
                 return null;
             }
-            come.add(at);
+            each.add(at);
         }
-        var next = come.iterator();
+        var next = each.iterator();
         return Type.mapChildren(first, _ -> next.next());
     }
 

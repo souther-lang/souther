@@ -82,6 +82,17 @@ class TypingAChainOfFunctionsCostsWhatTheChainIsLongTest {
                         + ", g0(s) ])\n";
             }
         },
+        /** Nowhere: each is given what takes the rest by what it answers itself, and nothing of
+         *  another. */
+        EACH_BY_ITSELF {
+            @Override
+            String body(int functions) {
+                return each(functions, "    let g%d = x -> if flag then x else C\n"::formatted, "")
+                        + "    List.sum([ " + each(functions,
+                                i -> "pickU(g%1$d(g%1$d(A))), pickU(g%1$d(s))".formatted(i), ", ")
+                        + " ])\n";
+            }
+        },
         /** All in one body, which is itself applied as many times. No function is given what
          *  another answers here, and each application rests on all of them. */
         IN_ONE_BODY_APPLIED_BY_EACH {
@@ -112,13 +123,18 @@ class TypingAChainOfFunctionsCostsWhatTheChainIsLongTest {
         }
     }
 
+    /** The definition is not exposed: how much a class file may say of one that is has a limit. */
     private static void compile(Chain chain, int functions) {
         var _ = Compiler.compile("""
-                module demo
+                module demo exposing (one)
+                let one = 1
                 data A
                 data B
+                data C
                 data S = A | B
+                data U = A | B | C
                 let pick (u: S): Int = match u with | A -> 1 | B -> 2
+                let pickU (u: U): Int = match u with | A -> 1 | B -> 2 | C -> 3
                 let t (s: S, flag: Bool) = {
                 """ + chain.body(functions) + "}\n");
     }
