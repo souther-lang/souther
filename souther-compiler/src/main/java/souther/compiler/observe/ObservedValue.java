@@ -6,6 +6,7 @@ import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -67,9 +68,31 @@ public sealed interface ObservedValue {
 
     record Decimal(BigDecimal value) implements ObservedValue {}
 
-    /** A {@code Rational}. It crosses no boundary, so no behavior is handed one or answers with
-     *  one: this is what a computation inside the model came to. */
-    record Ratio(ExactRatio value) implements ObservedValue {}
+    /**
+     * A {@code Rational}: {@code numerator / denominator × 2^twos × 5^fives}. It crosses no
+     * boundary, so no behavior is handed one or answers with one: this is what a computation inside
+     * the model came to.
+     *
+     * <p>Four numbers, so that whatever ran the row says one without a type of this compiler's
+     * arithmetic. Put in one form per value however it was handed over, so two that are equal have
+     * the same four.
+     */
+    record Ratio(BigInteger numerator, BigInteger denominator, long twos, long fives)
+            implements ObservedValue {
+
+        public Ratio {
+            ExactRatio value = new ExactRatio(numerator, denominator, twos, fives);
+            numerator = value.numeratorWithoutUnits();
+            denominator = value.denominatorWithoutUnits();
+            twos = value.twos();
+            fives = value.fives();
+        }
+
+        /** As source writes it, one whole number over another. */
+        public String written() {
+            return new ExactRatio(numerator, denominator, twos, fives).spelledAsAQuotient();
+        }
+    }
 
     record Text(String value) implements ObservedValue {}
 

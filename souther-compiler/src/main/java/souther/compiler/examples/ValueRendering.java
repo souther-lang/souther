@@ -417,7 +417,7 @@ final class ValueRendering {
             // string is told about.
             case ObservedValue.Temporal t -> t.written();
             case ObservedValue.Unit u -> u.type().name();
-            case ObservedValue.Ratio r -> r.value().spelledAsAQuotient();
+            case ObservedValue.Ratio r -> r.written();
             case ObservedValue.Absent _ -> "None";
             case ObservedValue.Present(ObservedValue held) -> "Some(" + show(held) + ")";
             case ObservedValue.Tuple(List<ObservedValue> parts) ->

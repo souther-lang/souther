@@ -342,9 +342,8 @@ final class ValueMatch {
             case ObservedValue.Decimal x -> differsUnless(path,
                     x.value().compareTo(((ObservedValue.Decimal) right).value()) == 0, left, right,
                     position);
-            case ObservedValue.Ratio x -> differsUnless(path,
-                    x.value().compareTo(((ObservedValue.Ratio) right).value()) == 0, left, right,
-                    position);
+            case ObservedValue.Ratio x ->
+                    differsUnless(path, x.equals(right), left, right, position);
             case ObservedValue.Text x ->
                     differsUnless(path, x.value().equals(((ObservedValue.Text) right).value()), left,
                             right, position);

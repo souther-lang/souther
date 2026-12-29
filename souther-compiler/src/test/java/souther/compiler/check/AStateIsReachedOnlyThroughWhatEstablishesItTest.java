@@ -766,7 +766,7 @@ class AStateIsReachedOnlyThroughWhatEstablishesItTest {
                                 + " Stdlib, Symbols, SumCases, DeclarationKinds,"
                                 + " NewtypeInners)",
                         "CheckSurface.<init>(InvariantSettled, List, List, List, List, FakeTables,"
-                                + " List, Map, Map, Map, BehaviorBodies)",
+                                + " List, Map, Map, Map, Map, BehaviorBodies)",
                         "CheckSurface.settling"),
                 handling,
                 "a class here that is handed a state can reach its projection, and taking a part "

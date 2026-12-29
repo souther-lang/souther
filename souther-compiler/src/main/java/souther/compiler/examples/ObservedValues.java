@@ -4,7 +4,6 @@ import souther.compiler.ast.Hir;
 import souther.compiler.check.Symbols;
 import souther.compiler.evaluate.EvaluationContext;
 import souther.compiler.jvm.GeneratedClasses;
-import souther.compiler.numeric.ExactRatio;
 import souther.compiler.observe.Limits;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.TypeSymbol;
@@ -110,8 +109,8 @@ final class ObservedValues {
             case java.time.LocalDateTime d ->
                     new ObservedValue.Temporal(souther.compiler.numeric.DateTimes.written(d));
             case java.time.Instant i -> new ObservedValue.Temporal(i.toString());
-            case Rational r -> new ObservedValue.Ratio(new ExactRatio(r.numerator(),
-                    r.denominator(), r.twos(), r.fives()));
+            case Rational r -> new ObservedValue.Ratio(r.numerator(), r.denominator(), r.twos(),
+                    r.fives());
             case Tuple t -> tuple(t, depth);
             case Map<?, ?> m -> mapping(m, depth);
             case Iterable<?> it -> sequence(it, depth);
