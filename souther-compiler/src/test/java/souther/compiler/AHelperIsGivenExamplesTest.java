@@ -356,6 +356,48 @@ class AHelperIsGivenExamplesTest {
                 """));
     }
 
+    /** A row that is not run is refused for that. What it writes stands at no position, so nothing is
+     *  said of a type it could not be given, and the rows that are run say what they came to. */
+    @Test
+    void aRowThatIsNotRunIsToldWhyAndNotOfTheTypesInIt() {
+        refused(List.of("E1902", "E1901", "E1903", "E1905"), read("""
+                module demo exposing ( B )
+
+                behavior B : (n: Int) -> Int
+                let B (n) = n
+                let three: Int = 3
+
+                example three
+                    | () -> unreachable "no"
+                example nothing
+                    | (unreachable "no") -> 1
+                example B
+                    | (1, unreachable "no") -> 1
+                    | (1) -> 2
+                """));
+    }
+
+    /** The same of a table that stands in for a behavior: the row of another number of inputs is what
+     *  is wrong with it. */
+    @Test
+    void aRowOfATableOfAnotherNumberOfInputsIsToldThatAndNotOfTheTypesInIt() {
+        List<Diagnostic> said = ACompiledModel.diagnosticsOf(read("""
+                module demo exposing ( B )
+
+                behavior D : (n: Int) -> Int
+                behavior B : (n: Int) -> Int
+                    depends on D
+                let B (n, D) = D(n)
+
+                fake D
+                    | (1, unreachable "no") -> 1
+
+                example B
+                    | (1) -> 1
+                """));
+        assertInstanceOf(ExampleMessage.TheFakeCouldNotBeBuilt.class, said.getFirst().said());
+    }
+
     @Test
     void aRowWhoseAnswerIsOwedIsRunAndHeldToNothing() {
         Compilation c = ACompiledModel.compiles(read(INC + """

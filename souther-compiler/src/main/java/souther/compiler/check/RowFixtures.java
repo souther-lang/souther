@@ -82,6 +82,11 @@ public final class RowFixtures {
      * they come from here together: {@link #emitted} pairs each operand with its method as it goes,
      * so nothing downstream counts the rows a second time. Two counts would be two orders, and a row
      * would run the value beside the one it wrote.
+     *
+     * <p>Of the rows that are run, and of no other. A row handing over another number of inputs, or
+     * about something that cannot be run, is refused for that where the rows are read. What it writes
+     * has no position to be typed at, and a type found wrong there would be said in place of what is
+     * wrong with the row, and would stop the rows beside it.
      */
     public static List<Placed> placed(CheckSurface surface,
                                       Map<ValueName.Behavior, Sig> signatures) {
@@ -96,50 +101,59 @@ public final class RowFixtures {
                         placeRows(ex, sigOf(signatures, behavior), signatures, out);
                 case Hir.ExampleSubject.OfAHelper(ValueName.Helper _, int takes) ->
                         placeRowsOfAHelper(ex, takes, out);
-                // Neither can be run, and what its rows write still stands where it is written.
-                case Hir.ExampleSubject.OfAValue _, Hir.ExampleSubject.NamesNothing _ ->
-                        placeRows(ex, null, signatures, out);
+                // Neither can be run, which is what is said of the block. A type found wrong inside
+                // one of its rows would be said in place of that.
+                case Hir.ExampleSubject.OfAValue _, Hir.ExampleSubject.NamesNothing _ -> { }
             }
         }
-        // Every block written, whether or not its target reached a behavior: an operand stands
-        // where it is written, and a block nothing resolved still writes values. What it stands in
-        // for is what the classification answered, never read off the block again.
+        // What a block stands in for is what the classification answered, never read off the block
+        // again. One whose target reached no behavior stands in for nothing, so nothing runs it.
         for (FakeTables.Occurrence occurrence : surface.fakes().written()) {
             Sig sig = occurrence instanceof FakeTables.Occurrence.Resolved resolved
                     ? sigOf(signatures, resolved.behavior()) : null;
+            if (sig == null) {
+                continue;
+            }
             for (Hir.FakeRow row : occurrence.read().rows()) {
                 switch (row.matched()) {
                     case Hir.Matched.Arguments(List<Hir.Expr> inputs) -> {
-                        for (int i = 0; i < inputs.size(); i++) {
-                            out.add(new Placed(inputs.get(i), supplies(sig, i)));
+                        if (inputs.size() != sig.inputTypes().size()) {
+                            continue;
                         }
+                        placeInputs(inputs, sig, out);
                     }
                     // A row that answers for anything names no argument, so there is no position
                     // for one to be supplied at.
                     case Hir.Matched.Anything _ -> { }
                 }
-                out.add(new Placed(row.output(), new RowPosition.Supplies(answersWith(sig))));
+                out.add(new Placed(row.output(), new RowPosition.Supplies(sig.outputType())));
             }
         }
         return out;
     }
 
-    /** What each row of {@code ex} writes, standing at what {@code sig} takes and answers with, or
-     *  at positions that say nothing where it is null. */
+    /** What each row of {@code ex} writes, standing at what {@code sig} takes and answers with.
+     *  Nothing where the behavior has no shape to read them at. */
     private static void placeRows(Hir.Example ex, Sig sig,
                                   Map<ValueName.Behavior, Sig> signatures, List<Placed> out) {
+        if (sig == null) {
+            return;
+        }
         for (Hir.ExampleRow row : ex.rows()) {
-            for (int i = 0; i < row.inputs().size(); i++) {
-                out.add(new Placed(row.inputs().get(i), supplies(sig, i)));
+            if (row.inputs().size() != sig.inputTypes().size()) {
+                continue;
             }
+            placeInputs(row.inputs(), sig, out);
             for (Hir.With w : row.withs()) {
-                out.add(new Placed(w.value(),
-                        new RowPosition.Supplies(answersWith(sigOf(signatures,
-                                w.standsInFor())))));
+                Sig stoodInFor = sigOf(signatures, w.standsInFor());
+                if (stoodInFor != null) {
+                    out.add(new Placed(w.value(),
+                            new RowPosition.Supplies(stoodInFor.outputType())));
+                }
             }
             switch (row.expected()) {
                 case Hir.Expected.Asserted(Hir.Expr answer) ->
-                        out.add(new Placed(answer, new RowPosition.Asserts(answersWith(sig))));
+                        out.add(new Placed(answer, new RowPosition.Asserts(sig.outputType())));
                 // A row whose answer is owed writes no operand at the position, and neither
                 // does one whose answer did not parse. An operand made up here would be a value
                 // nobody wrote, emitted under a name and run.
@@ -184,21 +198,18 @@ public final class RowFixtures {
     }
 
     /** The shape of the behavior a stand-in names, or null where the name denoted none. Asked here
-     *  so that a target nothing resolved is one position with nothing to say rather than a lookup
-     *  under a key of the wrong kind, which answers null for every stand-in there is. */
+     *  so that a name nothing resolved is told apart from a lookup under a key of the wrong kind,
+     *  which answers null for every stand-in there is. */
     private static Sig sigOf(Map<ValueName.Behavior, Sig> signatures, ValueName.Behavior named) {
         return named == null ? null : signatures.get(named);
     }
 
-    /** What a behavior takes at its {@code i}th input, or null where nothing says. */
-    private static RowPosition supplies(Sig sig, int i) {
-        return new RowPosition.Supplies(sig == null || i >= sig.inputTypes().size() ? null
-                : sig.inputTypes().get(i));
-    }
-
-    /** What a behavior answers with, as a type, or null where nothing says. */
-    private static Type answersWith(Sig sig) {
-        return sig == null ? null : sig.outputType();
+    /** What a row hands over, each at the input it is for. Asked of a row handing over as many as
+     *  {@code sig} takes. */
+    private static void placeInputs(List<Hir.Expr> inputs, Sig sig, List<Placed> out) {
+        for (int i = 0; i < inputs.size(); i++) {
+            out.add(new Placed(inputs.get(i), new RowPosition.Supplies(sig.inputTypes().get(i))));
+        }
     }
 
     /**

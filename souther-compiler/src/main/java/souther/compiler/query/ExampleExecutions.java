@@ -3,7 +3,6 @@ package souther.compiler.query;
 import souther.compiler.ast.DefinitionRole;
 import souther.compiler.ast.Hir;
 import souther.compiler.ast.RowPosition;
-import souther.compiler.check.AtomSpace;
 import souther.compiler.check.BehaviorBodies;
 import souther.compiler.check.BehaviorRequirement;
 import souther.compiler.check.CheckedDeclarations;
@@ -198,12 +197,6 @@ public final class ExampleExecutions {
         }));
     }
 
-    /** What comparing two values reads of this compile's declarations. */
-    static ValueTypes checkedValueTypes(Db db) {
-        return ValueTypes.over(checkedFieldTypes(db),
-                AtomSpace.leafCases(Shapes.declarationKinds(db), Shapes.sumCases(db)));
-    }
-
     /**
      * Whether two values of a type are the same value, as the language says and not as the values
      * are written or held: a decimal is the amount it stands for whatever scale it was written at,
@@ -214,7 +207,7 @@ public final class ExampleExecutions {
      * value is not settled twice.
      */
     static BehaviorInputs.SameValue sameValue(Db db) {
-        ValueTypes types = checkedValueTypes(db);
+        ValueTypes types = ValueTypes.over(checkedFieldTypes(db));
         return (found, expected, type) -> Limits.UNBOUNDED.stoppedBy(found) == null
                 && Limits.UNBOUNDED.stoppedBy(expected) == null
                 && Comparisons.same(found, expected, types, Position.at(type));

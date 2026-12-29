@@ -63,12 +63,19 @@ wrapped, and two things as a helper's answer. A helper that answers with a funct
 since functions are not compared.
 
 **Values that hold nothing are told apart by their types.** The `None` of an `Option<String>` and the
-`None` of an `Option<Int>` are the same to look at, and the program would refuse to compare the two. A
-row about a helper carries the type of the expression that wrote its value and the type its application
-answers with, and where both sides hold nothing those two decide. They match where some value could be
-of both, so an empty list of a case matches an empty list of its sum. A row about a behavior carries no
-such type: a backend that runs the behavior in its own host holds the row there, by an equality of the
-two values, and an empty list is the empty list to that equality.
+`None` of an `Option<Int>` are the same to look at, and the program would refuse to compare the two. So
+once a helper's answer is the value its row states, the row is asked a second question: whether each
+part that holds nothing is of one type on both sides, by the type of the expression that wrote the value
+and the type the application answers with. It is where some value could be of both, so an empty list of
+a case matches an empty list of its sum. The question is apart from the comparison of values, which
+every row shares, and a row about a behavior is not asked it: a backend that runs the behavior in its
+own host holds the row there, by an equality of the two values, and an empty list is the empty list to
+that equality.
+
+**A row that is not run is refused for that alone.** Its target may be a value or name nothing, or it
+may write another number of inputs than the target takes. What it writes stands at no position, so
+nothing of it is typed. Typed anyway, an expression that needs its position to say its type was reported
+in place of what is wrong with the row, and stopped the rows beside it.
 
 **What a module ships is worked out from the model.** The classes, and the record of what they copied
 from other modules, start from the behaviors, the module's own definitions, its clauses and the entries

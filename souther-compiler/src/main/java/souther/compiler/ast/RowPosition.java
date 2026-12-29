@@ -31,6 +31,12 @@ public sealed interface RowPosition {
      *  output. It is that value, so it is of that type. */
     record Supplies(Type type) implements RowPosition {
 
+        public Supplies {
+            if (type == null) {
+                throw new IllegalArgumentException("what a row hands over is of a type");
+            }
+        }
+
         @Override
         public Type contextual() {
             return type;
@@ -46,6 +52,12 @@ public sealed interface RowPosition {
      *  not say and for nothing else: a row writing a value of another type has written the
      *  disagreement it exists to report. */
     record Asserts(Type type) implements RowPosition {
+
+        public Asserts {
+            if (type == null) {
+                throw new IllegalArgumentException("what a behavior answers with is of a type");
+            }
+        }
 
         @Override
         public Type contextual() {

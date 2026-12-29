@@ -1240,8 +1240,8 @@ public final class Output {
              * constructed — never counted out again.
              *
              * @param inputDefinitions the name of the definition computing each input, in order;
-             *     empty where the source's declarations were not read, so no written row was in
-             *     hand to read it off
+             *     empty where the row states no values, and where the source's declarations were not
+             *     read, so no written row was in hand to read it off
              * @param standInDefinitions what computes each value the row states a dependency
              *     answers, by the dependency; empty where the row states no stand-in, and where the
              *     source's declarations were not read
@@ -1524,7 +1524,7 @@ public final class Output {
                     souther.compiler.observe.RowOutcome came = observed == null ? null
                             : among(observed.rows(), written.named(), row);
                     if (came != null) {
-                        mine.add(new ReadRow.Ran(came, inputDefinitions(prepared, row),
+                        mine.add(new ReadRow.Ran(came, inputDefinitions(prepared, row, came),
                                 standInDefinitions(prepared, row, came),
                                 expectedDefinition(prepared, row, came)));
                         continue;
@@ -1551,11 +1551,17 @@ public final class Output {
          * which the preparation emitted as a definition of its own answering as the parameter it is
          * handed to. An input the preparation emitted nothing for is an operand its walk over the
          * rows did not reach, which is that walk and this reading having come apart.
+         *
+         * <p>None for a row that states no values, as for its expectation and what stands in for its
+         * dependencies: a row handing over another number of inputs has nothing emitted for it.
          */
-        private static List<String> inputDefinitions(souther.compiler.check.Prepared prepared,
-                                                     souther.compiler.ast.Hir.ExampleRow row) {
+        private static List<String> inputDefinitions(Prepared prepared, Hir.ExampleRow row,
+                                                     RowOutcome came) {
+            if (!(came.statement() instanceof RowStatement.Stated)) {
+                return List.of();
+            }
             List<String> names = new ArrayList<>();
-            for (souther.compiler.ast.Hir.Expr input : row.inputs()) {
+            for (Hir.Expr input : row.inputs()) {
                 names.add(emittedFor(prepared, input, "an input of the row at " + row.pos()));
             }
             return names;

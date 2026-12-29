@@ -24,7 +24,6 @@ import souther.compiler.observe.Comparisons;
 import souther.compiler.observe.Expectation;
 import souther.compiler.observe.FieldTypes;
 import souther.compiler.observe.Limits;
-import souther.compiler.observe.Mismatch;
 import souther.compiler.observe.PathElement;
 import souther.compiler.observe.Position;
 import souther.compiler.observe.Verdict;
@@ -143,7 +142,7 @@ public final class FixtureReader {
         // by it, and is not held beside them: a reader here asks one of those, and one that asked
         // the declarations itself would be a third answer about what a value's parts are.
         this.neutral = new NeutralForm(symbols, sums, kinds, fields, ownership);
-        this.types = ValueTypes.over(fields, AtomSpace.leafCases(kinds, sums));
+        this.types = ValueTypes.over(fields);
     }
 
     /** A way to build values against this module's generated classes, without any rows to run. */
@@ -1836,7 +1835,7 @@ public final class FixtureReader {
      *  wrote, the case it named, or the mark that says its answer is owed. */
     String shown(Expectation stated, Type position) {
         return switch (stated) {
-            case Expectation.TheValue whole -> shown(whole.value(), position);
+            case Expectation.TheValue(Asserted value) -> shown(value, position);
             case Expectation.TheCase(TypeSymbol name) -> name.name();
             // As the row writes it. A reader shown a phrase about the row instead would be shown
             // this compiler's words where the row's own characters are what they are looking for.
@@ -1866,7 +1865,7 @@ public final class FixtureReader {
      * elements without an order, and a second way of finding them is a second answer to what being
      * the same value means.
      */
-    String shown(ObservedValue v, Type position, Expectation.TheValue stated) {
+    String shown(ObservedValue v, Type position, Asserted stated) {
         return new ValueRendering(neutral).show(v, position,
                 souther.compiler.observe.Comparisons.alignment(stated, v, types,
                         souther.compiler.observe.Position.at(position)));
@@ -1877,9 +1876,13 @@ public final class FixtureReader {
         return new ValueRendering(neutral).typeShown(a);
     }
 
-    /** What each side of a difference is, where the two differ by their type. */
-    ValueRendering.TypesShown typesShown(Mismatch differs) {
-        return new ValueRendering(neutral).typesShown(differs);
+    String typeShown(ObservedValue v, Position position) {
+        return new ValueRendering(neutral).typeShown(v, position);
+    }
+
+    /** What a row stated, named as the language names it. */
+    String typeShown(Expectation.Asserts stated) {
+        return new ValueRendering(neutral).typeShown(stated);
     }
 
     BoundaryValues.Built building(BoundaryInput at, Hir.Expr fixture) {

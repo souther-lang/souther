@@ -54,8 +54,8 @@ final class ValueMatch {
      */
     Verdict verdict(Expectation.Asserts stated, ObservedValue answered, Position answers) {
         return switch (stated) {
-            case Expectation.TheValue whole -> {
-                Mismatch differs = compare(whole, answered, answers);
+            case Expectation.TheValue(Asserted value) -> {
+                Mismatch differs = compare(value, answered, answers);
                 yield differs == null ? Verdict.HELD : new Verdict.NotHeld(differs);
             }
             // The case, and nothing under it: there is no value under a case to compare, and
@@ -75,8 +75,8 @@ final class ValueMatch {
     }
 
     /** Null where the two are the same value. */
-    Mismatch compare(Expectation.TheValue stated, ObservedValue observed, Position position) {
-        Difference differs = at(List.of(), stated(stated.value(), stated.of()), observed, position);
+    Mismatch compare(Asserted stated, ObservedValue observed, Position position) {
+        Difference differs = at(List.of(), stated(stated), observed, position);
         return differs == null ? null : mismatch(differs);
     }
 
@@ -89,7 +89,7 @@ final class ValueMatch {
      * one of them as what was expected.
      */
     boolean same(ObservedValue left, ObservedValue right, Position position) {
-        return at(List.of(), observed(left, position), right, position) == null;
+        return at(List.of(), observed(left), right, position) == null;
     }
 
     /**
@@ -105,33 +105,30 @@ final class ValueMatch {
      */
     private sealed interface Compared {
 
-        /** Where its own side says it stands, which is what says the type of one holding nothing. */
-        Position of();
-
         /** The value this was projected from, which a report about a difference quotes. */
         Origin from();
     }
 
     /** A value with no parts, as the value it is. */
-    private record Leaf(ObservedValue value, Position of, Origin from) implements Compared {}
+    private record Leaf(ObservedValue value, Origin from) implements Compared {}
 
     /** A construction, under the name it is of and with the parts it holds. */
-    private record Built(TypeSymbol type, Map<String, Compared> fields, Position of,
+    private record Built(TypeSymbol type, Map<String, Compared> fields,
                          Origin from) implements Compared {}
 
     /** A sequence, and which sequence its side said it was: a text may say, an observation does
      *  not. */
-    private record Elements(Asserted.Container container, List<Compared> elements, Position of,
+    private record Elements(Asserted.Container container, List<Compared> elements,
                             Origin from) implements Compared {}
 
     /** A mapping, as the pairs it holds in the order its side holds them. */
-    private record Entries(List<Pair> entries, Position of, Origin from) implements Compared {}
+    private record Entries(List<Pair> entries, Origin from) implements Compared {}
 
     /** A tuple, as the parts it holds in their order. */
-    private record Tuple(List<Compared> parts, Position of, Origin from) implements Compared {}
+    private record Tuple(List<Compared> parts, Origin from) implements Compared {}
 
     /** An optional holding a value, where the reading keeps the optional. */
-    private record Present(Compared value, Position of, Origin from) implements Compared {}
+    private record Present(Compared value, Origin from) implements Compared {}
 
     /** One pair of a mapping. */
     private record Pair(Compared key, Compared value) {}
@@ -167,93 +164,74 @@ final class ValueMatch {
         return c.from() instanceof Origin.Stated(Asserted value) ? value : null;
     }
 
-    /** What a text stated at {@code of}, as the walk reads it. What stands inside a construction
-     *  stands where the construction's own type declares it. */
-    private Compared stated(Asserted stated, Position of) {
+    /** What a text stated, as the walk reads it. */
+    private static Compared stated(Asserted stated) {
         Origin from = new Origin.Stated(stated);
         return switch (stated) {
-            case Asserted.Value(ObservedValue value) -> new Leaf(value, of, from);
+            case Asserted.Value(ObservedValue value) -> new Leaf(value, from);
             case Asserted.Built built -> {
                 Map<String, Compared> fields = new LinkedHashMap<>();
-                built.fields().forEach((name, field) ->
-                        fields.put(name, stated(field, types.field(built.type(), name))));
-                yield new Built(built.type(), fields, of, from);
+                built.fields().forEach((name, field) -> fields.put(name, stated(field)));
+                yield new Built(built.type(), fields, from);
             }
             case Asserted.Elements elements -> {
                 List<Compared> parts = new ArrayList<>();
                 for (Asserted element : elements.elements()) {
-                    parts.add(stated(element, of.element()));
+                    parts.add(stated(element));
                 }
-                yield new Elements(elements.stated(), parts, of, from);
+                yield new Elements(elements.stated(), parts, from);
             }
             case Asserted.Entries entries -> {
                 List<Pair> pairs = new ArrayList<>();
                 for (Asserted.Entry entry : entries.entries()) {
-                    pairs.add(new Pair(stated(entry.key(), of.key()),
-                            stated(entry.value(), of.value())));
+                    pairs.add(new Pair(stated(entry.key()), stated(entry.value())));
                 }
-                yield new Entries(pairs, of, from);
+                yield new Entries(pairs, from);
             }
-            case Asserted.Tuple(List<Asserted> parts) -> {
-                List<Position> places = of.parts(parts.size());
-                List<Compared> out = new ArrayList<>();
-                for (int i = 0; i < parts.size(); i++) {
-                    out.add(stated(parts.get(i), places.get(i)));
-                }
-                yield new Tuple(out, of, from);
-            }
-            case Asserted.Present(Asserted value) ->
-                    new Present(stated(value, of.held()), of, from);
+            case Asserted.Tuple(List<Asserted> parts) ->
+                    new Tuple(parts.stream().map(ValueMatch::stated).toList(), from);
+            case Asserted.Present(Asserted value) -> new Present(stated(value), from);
         };
     }
 
     /**
-     * What an execution turned out to hold at {@code of}, as the walk reads it.
+     * What an execution turned out to hold, as the walk reads it.
      *
      * <p>A sequence states no container. Which one it is is what the declaration reading it says,
      * and an observation that answered for it would be answering with the type that produced it —
      * which is the reading the position is here to make.
      */
-    private Compared observed(ObservedValue observed, Position of) {
+    private static Compared observed(ObservedValue observed) {
         Origin from = new Origin.Observed(observed);
         return switch (observed) {
             case ObservedValue.Constructed constructed -> {
                 Map<String, Compared> fields = new LinkedHashMap<>();
-                constructed.fields().forEach((name, field) ->
-                        fields.put(name, observed(field, types.field(constructed.type(), name))));
-                yield new Built(constructed.type(), fields, of, from);
+                constructed.fields().forEach((name, field) -> fields.put(name, observed(field)));
+                yield new Built(constructed.type(), fields, from);
             }
             case ObservedValue.Sequence sequence -> {
                 List<Compared> parts = new ArrayList<>();
                 for (ObservedValue element : sequence.elements()) {
-                    parts.add(observed(element, of.element()));
+                    parts.add(observed(element));
                 }
-                yield new Elements(Asserted.Container.UNSTATED, parts, of, from);
+                yield new Elements(Asserted.Container.UNSTATED, parts, from);
             }
             case ObservedValue.Mapping mapping -> {
                 List<Pair> pairs = new ArrayList<>();
                 for (ObservedValue.Entry entry : mapping.entries()) {
-                    pairs.add(new Pair(observed(entry.key(), of.key()),
-                            observed(entry.value(), of.value())));
+                    pairs.add(new Pair(observed(entry.key()), observed(entry.value())));
                 }
-                yield new Entries(pairs, of, from);
+                yield new Entries(pairs, from);
             }
-            case ObservedValue.Tuple(List<ObservedValue> parts) -> {
-                List<Position> places = of.parts(parts.size());
-                List<Compared> out = new ArrayList<>();
-                for (int i = 0; i < parts.size(); i++) {
-                    out.add(observed(parts.get(i), places.get(i)));
-                }
-                yield new Tuple(out, of, from);
-            }
-            case ObservedValue.Present(ObservedValue value) ->
-                    new Present(observed(value, of.held()), of, from);
+            case ObservedValue.Tuple(List<ObservedValue> parts) ->
+                    new Tuple(parts.stream().map(ValueMatch::observed).toList(), from);
+            case ObservedValue.Present(ObservedValue value) -> new Present(observed(value), from);
             // Said arm by arm rather than as what is left over, so that a value with a new shape is
             // read here rather than arriving as one with no parts.
             case ObservedValue.Bool _, ObservedValue.Integer _, ObservedValue.Decimal _,
                  ObservedValue.Ratio _, ObservedValue.Text _, ObservedValue.Temporal _, ObservedValue.Unit _,
                  ObservedValue.Absent _, ObservedValue.Unknown _, ObservedValue.Truncated _ ->
-                    new Leaf(observed, of, from);
+                    new Leaf(observed, from);
         };
     }
 
@@ -267,20 +245,8 @@ final class ValueMatch {
             throw new IllegalStateException("a comparison against what a text stated parted from it"
                     + " at a value no text stated");
         }
-        return new Mismatch(differs.path(), differs.reason(),
-                new Expectation.TheValue(value, differs.left().of()),
+        return new Mismatch(differs.path(), differs.reason(), new Expectation.TheValue(value),
                 differs.right(), differs.position());
-    }
-
-    /**
-     * Two values holding nothing, which look alike whatever they would have held. What tells them
-     * apart is what {@code stated} and {@code answers}, the places on the two sides, say of their
-     * types; where the statement says no type, nothing does.
-     */
-    private Difference holdingNothing(List<PathElement> path, Compared left, ObservedValue right,
-                                      Position position, Position stated, Position answers) {
-        return types.shareAValue(stated, answers) ? null
-                : differs(path, Mismatch.Reason.TYPE, left, right, position);
     }
 
     private Difference at(List<PathElement> path, Compared left, ObservedValue right,
@@ -352,8 +318,7 @@ final class ValueMatch {
         }
         if (value instanceof ObservedValue.Absent || right instanceof ObservedValue.Absent) {
             return value instanceof ObservedValue.Absent && right instanceof ObservedValue.Absent
-                    ? holdingNothing(path, left, right, position, left.of(), position)
-                    : differs(path, Mismatch.Reason.ABSENCE, left, right, position);
+                    ? null : differs(path, Mismatch.Reason.ABSENCE, left, right, position);
         }
         // Of one type before anything else, and which type a value with no parts is has one answer
         // for every reader of it. A text writing `1` where a `Decimal` came out wrote an `Int` — the
@@ -456,10 +421,6 @@ final class ValueMatch {
         if (left.elements().size() != ys.elements().size()) {
             return differs(path, Mismatch.Reason.SHAPE, left, right, position);
         }
-        // By what each holds and not by which collection each is, which a text need not have said.
-        if (left.elements().isEmpty()) {
-            return holdingNothing(path, left, right, position, left.of().element(), element);
-        }
         if (reading == Asserted.Container.SET) {
             return unordered(path, left, ys.elements(), element, right, position);
         }
@@ -527,8 +488,8 @@ final class ValueMatch {
      * says nothing it should not: a part that stands against nothing is recorded as standing
      * against nothing.
      */
-    Alignment align(Expectation.TheValue stated, ObservedValue answered, Position position) {
-        return align(stated(stated.value(), stated.of()), answered, position);
+    Alignment align(Asserted stated, ObservedValue answered, Position position) {
+        return align(stated(stated), answered, position);
     }
 
     private Alignment align(Compared left, ObservedValue right, Position position) {
@@ -626,10 +587,6 @@ final class ValueMatch {
         Position value = position.value();
         if (left.entries().size() != ys.entries().size()) {
             return differs(path, Mismatch.Reason.SHAPE, left, right, position);
-        }
-        if (left.entries().isEmpty()) {
-            return holdingNothing(path, left, right, position, left.of().element(),
-                    position.element());
         }
         List<ObservedValue.Entry> remaining = new ArrayList<>(ys.entries());
         for (Pair entry : left.entries()) {

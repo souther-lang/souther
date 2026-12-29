@@ -1,6 +1,5 @@
 package souther.compiler.check;
 
-import souther.compiler.observe.LeafCases;
 import souther.compiler.types.CanonicalNameOrder;
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
@@ -78,14 +77,6 @@ public final class AtomSpace {
             }
         }
         return List.copyOf(atoms);
-    }
-
-    /** {@link #subjectAtoms} of a name on its own, for a comparison of two values to ask. */
-    public static LeafCases leafCases(DeclarationKinds kinds, SumCases sums) {
-        return name -> {
-            SumCases.Cases reached = reached(name, kinds, sums);
-            return reached == null ? List.of(name) : reached.cases();
-        };
     }
 
     /**

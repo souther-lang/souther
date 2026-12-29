@@ -119,7 +119,7 @@ class NoTwoOfferedRowsPutInTheSameValuesTest {
         Db db = compilation.db();
         Sig sig = db.ask(new Bodies.Signatures("m")).value().get("record");
         FixturesAtTheBoundary decoder = Adequacy.constructing(db, "m");
-        ValueTypes types = ExampleExecutions.checkedValueTypes(db);
+        ValueTypes types = ValueTypes.over(ExampleExecutions.checkedFieldTypes(db));
 
         List<List<ObservedValue>> offered = new ArrayList<>();
         for (OfferedRow row : Adequacy.offeredFor(db, OfferingRequest.overTheModule("m"))

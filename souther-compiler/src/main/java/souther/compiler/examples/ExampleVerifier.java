@@ -49,7 +49,6 @@ import souther.compiler.observe.ExpectationState;
 import souther.compiler.observe.Incompleteness;
 import souther.compiler.observe.Limits;
 import souther.compiler.observe.Mismatch;
-import souther.compiler.observe.Position;
 import souther.compiler.observe.RowStatement;
 import souther.compiler.observe.RowStatements;
 import souther.compiler.observe.StoodIn;
@@ -1341,8 +1340,7 @@ public final class ExampleVerifier {
                     + "` and nothing was emitted that does");
         }
         Type answers = typeInAHelpersRow(application, row);
-        ReadExpectation read = readExpectation(fixtures, helper, answers,
-                statedInAHelpersRow(row), row, out, state);
+        ReadExpectation read = readExpectation(fixtures, helper, answers, row, out, state);
         if (read == null) {
             return;
         }
@@ -1353,7 +1351,22 @@ public final class ExampleVerifier {
             applicationFailed(fixtures, row, read.stated(), answers, f.getCause(), out, state);
             return;
         }
-        holdToWhatTheRowStates(fixtures, row, read.stated(), result, answers, out, state);
+        if (!answersWhatTheRowStates(fixtures, row, read.stated(), result, answers, out, state)) {
+            return;
+        }
+        if (read.stated() instanceof Expectation.TheValue(Asserted value)) {
+            EmptyValueTypes.Apart apart = new EmptyValueTypes(kinds, sums)
+                    .apart(value, typeStatedInAHelpersRow(row), answers);
+            if (apart != null) {
+                out.add(mismatch(row, fixtures.shown(read.stated(), answers),
+                        answerShown(fixtures, read.stated(), result, answers),
+                        new TypesApart(fixtures.shown(apart.path()), Type.show(apart.stated()),
+                                Type.show(apart.answered()))));
+                state.failed(FailurePhase.COMPARISON);
+                return;
+            }
+        }
+        state.held();
     }
 
     /** What the definition emitted as {@code method} for {@code row} answers with. */
@@ -1366,12 +1379,13 @@ public final class ExampleVerifier {
         return type;
     }
 
-    /** Where the value a row about a helper states stands: at the type of the expression that writes
-     *  it. A row writing a bare case, or none, runs nothing and states no value to stand there. */
-    private Position statedInAHelpersRow(Hir.ExampleRow row) {
-        String method = row.expected() instanceof Hir.Expected.Asserted(Hir.Expr answer)
-                ? module.operandMethods().get(answer) : null;
-        return method == null ? Position.UNREAD : Position.at(typeInAHelpersRow(method, row));
+    /** The type of the expression that writes the value a row about a helper states. */
+    private Type typeStatedInAHelpersRow(Hir.ExampleRow row) {
+        if (!(row.expected() instanceof Hir.Expected.Asserted(Hir.Expr answer))) {
+            throw new IllegalStateException("the row at " + row.pos()
+                    + " states a value and writes none");
+        }
+        return typeInAHelpersRow(module.operandMethods().get(answer), row);
     }
 
     private static Diagnostic anotherNumberOfInputs(Hir.ExampleRow row, String target, int takes) {
@@ -1559,6 +1573,12 @@ public final class ExampleVerifier {
         void failed(FailurePhase phase) {
             this.disposition = Disposition.FAILED;
             this.failurePhase = phase;
+        }
+
+        /** Records that what was answered is what the row states of it. */
+        void held() {
+            this.disposition = Disposition.HELD;
+            this.failurePhase = FailurePhase.NONE;
         }
 
         /** Records that the row could not be decided — an absence of evidence, not a failure. */
@@ -1955,9 +1975,8 @@ public final class ExampleVerifier {
             state.inputCases.add(caseWritten(fixtures, row.inputs().get(i), ins.get(i).type()));
             state.inputs.add(fixtures.observed(args[i]));
         }
-        // The value alone: this row is held wherever its answer is, by an equality of two values.
-        ReadExpectation read = readExpectation(fixtures, target.name(), sig.outputType(),
-                Position.UNREAD, row, out, state);
+        ReadExpectation read = readExpectation(fixtures, target.name(), sig.outputType(), row, out,
+                state);
         if (read == null) {
             return;
         }
@@ -2116,7 +2135,9 @@ public final class ExampleVerifier {
                 declared, out, state)) {
             return;
         }
-        holdToWhatTheRowStates(fixtures, row, stated, result, sig.outputType(), out, state);
+        if (answersWhatTheRowStates(fixtures, row, stated, result, sig.outputType(), out, state)) {
+            state.held();
+        }
     }
 
     /**
@@ -2133,12 +2154,10 @@ public final class ExampleVerifier {
      *
      * <p>One reading whatever the row is about. What a row may write where its answer goes, and what
      * it says by writing it, turns on the type the target answers with and on nothing else of it.
-     *
-     * @param statedAt where a value the row writes is stated to stand ({@link Expectation.TheValue})
      */
     private ReadExpectation readExpectation(FixtureReader fixtures, String target, Type answers,
-                                            Position statedAt, Hir.ExampleRow row,
-                                            List<Diagnostic> out, RowState state) {
+                                            Hir.ExampleRow row, List<Diagnostic> out,
+                                            RowState state) {
         return switch (row.expected()) {
             case Hir.Expected.Asserted(Hir.Expr answer) -> {
                 // validate the expected arm/value against the output cases before running. Which case
@@ -2183,8 +2202,8 @@ public final class ExampleVerifier {
                     if (named == null) {
                         state.expectedArm = fixtures.caseOfValue(expected.live(), answers);
                     }
-                    yield new ReadExpectation(
-                            new Expectation.TheValue(expected.asserted(), statedAt), expected);
+                    yield new ReadExpectation(new Expectation.TheValue(expected.asserted()),
+                            expected);
                 } catch (FixtureException fe) {
                     expectationNotBuilt(target, row, fe, out, state);
                     yield null;
@@ -2211,17 +2230,18 @@ public final class ExampleVerifier {
         state.failed(FailurePhase.EXPECTED_FIXTURE);
     }
 
-    /** Holds what was answered to what the row states of it, which ends the row. */
-    private void holdToWhatTheRowStates(FixtureReader fixtures, Hir.ExampleRow row,
-                                        Expectation stated, Object result, Type answers,
-                                        List<Diagnostic> out, RowState state) {
+    /** Whether what was answered is what the row states of it. The row is ended here where it is not,
+     *  and where the row states nothing to hold the answer to. */
+    private boolean answersWhatTheRowStates(FixtureReader fixtures, Hir.ExampleRow row,
+                                            Expectation stated, Object result, Type answers,
+                                            List<Diagnostic> out, RowState state) {
         // Compared where the row states something to compare against. A row whose answer is owed
         // ends here: it was applied and it answered, there is nothing further to hold the answer
         // to, and the answer nobody wrote is the row's own work rather than found here.
         if (!(stated instanceof Expectation.Asserts asserts)) {
             state.disposition = Disposition.NOTHING_TO_HOLD;
             state.failurePhase = FailurePhase.NONE;
-            return;
+            return false;
         }
         state.got(Stage.COMPARED);
         // Asked of what the row stated, which is what decides what being the same answer means: a
@@ -2232,13 +2252,27 @@ public final class ExampleVerifier {
             // The whole of each side, so the two can be read against each other, and then where they
             // part: a row that wrote a name the answer does not wear differs at one position by its
             // type, which reading two whole values does not say on its own.
-            out.add(mismatch(fixtures, row, fixtures.shown(stated, answers),
-                    answerShown(fixtures, stated, result, answers), differs));
+            out.add(mismatch(row, fixtures.shown(stated, answers),
+                    answerShown(fixtures, stated, result, answers), typesApart(fixtures, differs)));
             state.failed(FailurePhase.COMPARISON);
-            return;
+            return false;
         }
-        state.disposition = Disposition.HELD;
-        state.failurePhase = FailurePhase.NONE;
+        return true;
+    }
+
+    /**
+     * Where the two sides of a row are of different types, and which, as a report writes the three.
+     * The values alone do not say so: a newtype and the base it wraps are written the same way by an
+     * encoder, and so are two lists with nothing in them.
+     */
+    private record TypesApart(String at, String stated, String answered) {}
+
+    /** The types of {@code differs}, or null where the two differ by something else. */
+    private static TypesApart typesApart(FixtureReader fixtures, Mismatch differs) {
+        return differs.reason() != Mismatch.Reason.TYPE ? null
+                : new TypesApart(fixtures.shown(differs.path()),
+                        fixtures.typeShown(differs.expected()),
+                        fixtures.typeShown(differs.observed(), differs.position()));
     }
 
     /**
@@ -2695,7 +2729,7 @@ public final class ExampleVerifier {
             // Beside what the row stated, which is what tells the two writings which of their parts
             // go together. Neither of them states an order — both went through a table — so where
             // each part is written is settled where they are written out.
-            case Expectation.TheValue written ->
+            case Expectation.TheValue(Asserted written) ->
                     fixtures.shown(fixtures.structured(result), answers, written);
             // The whole answer where the row said nothing about it either. A row whose answer is
             // owed is shown what came back, which is what an author about to write the answer down
@@ -2705,8 +2739,13 @@ public final class ExampleVerifier {
         };
     }
 
-    private Diagnostic mismatch(FixtureReader fixtures, Hir.ExampleRow row, String expected,
-                                String actual, Mismatch differs) {
+    /**
+     * The report of a row that does not hold, with what it expected beside what came of it.
+     *
+     * @param apart the types the two sides are of, or null where that is not how they differ
+     */
+    private static Diagnostic mismatch(Hir.ExampleRow row, String expected, String actual,
+                                       TypesApart apart) {
         // Underline the expected result (the part the row asserts), not the whole row, so the marker
         // lands on something meaningful rather than a single column at the row's start.
         SourcePos pos = row.expected().pos();
@@ -2714,13 +2753,9 @@ public final class ExampleVerifier {
         Diagnostic.Builder b = Diagnostic.at(pos, width)
                 .say(new ExampleMessage.TheRowDoesNotHold())
                 .diff(actual, expected);
-        // Where the two are of different types, the values alone do not say so — a newtype and the
-        // base it wraps are written the same way by an encoder, and were reported as a mismatch
-        // between two identical renderings. So the position and the two names are said.
-        if (differs != null && differs.reason() == Mismatch.Reason.TYPE) {
-            ValueRendering.TypesShown types = fixtures.typesShown(differs);
-            b.hint(new ExampleMessage.TheTwoAreOfDifferentTypes(fixtures.shown(differs.path()),
-                    types.stated(), types.answered()));
+        if (apart != null) {
+            b.hint(new ExampleMessage.TheTwoAreOfDifferentTypes(apart.at(), apart.stated(),
+                    apart.answered()));
         }
         // The row's own words, where it has any. An unnamed row's ordinal is not words about the
         // row, and the position the report is already anchored at says which row it is.
@@ -2810,7 +2845,7 @@ public final class ExampleVerifier {
      * ended with. Reported against what the row said it would answer, so the two can be read together. */
     private void aborted(FixtureReader fixtures, Hir.ExampleRow row, Expectation stated,
                          Type answers, String why, List<Diagnostic> out, RowState state) {
-        out.add(mismatch(fixtures, row, fixtures.shown(stated, answers), "aborted: " + why, null));
+        out.add(mismatch(row, fixtures.shown(stated, answers), "aborted: " + why, null));
         state.failed(FailurePhase.INVOCATION);
     }
 }

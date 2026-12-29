@@ -2,9 +2,6 @@ package souther.compiler.observe;
 
 import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
-import souther.compiler.types.UnionMember;
-
-import java.util.List;
 
 /**
  * What a declaration says stands at one place inside a value.
@@ -24,62 +21,18 @@ import java.util.List;
 public final class ValueTypes {
 
     private final FieldTypes fields;
-    private final LeafCases cases;
 
-    private ValueTypes(FieldTypes fields, LeafCases cases) {
-        if (fields == null || cases == null) {
+    private ValueTypes(FieldTypes fields) {
+        if (fields == null) {
             throw new IllegalArgumentException(
-                    "a place inside a value is read from what a declaration says its fields hold,"
-                            + " and from which cases a name holds");
+                    "a place inside a value is read from what a declaration says its fields hold");
         }
         this.fields = fields;
-        this.cases = cases;
     }
 
-    /** The places {@code fields} describes, a name there holding what {@code cases} answers. */
-    public static ValueTypes over(FieldTypes fields, LeafCases cases) {
-        return new ValueTypes(fields, cases);
-    }
-
-    /**
-     * Whether one value could stand at both places, as far as their types say.
-     *
-     * <p>For a value that says nothing of its own type: an optional holding nothing, a collection
-     * with nothing in it. Every other value is of its type whatever place it stands at, and is
-     * compared as that.
-     *
-     * <p>Read by position. Two collections are of one type where what they hold is, and two names
-     * where some case is under both, which is what makes a list of a case a list of its sum. A
-     * place nothing reads, and a type that states nothing, rule nothing out.
-     */
-    boolean shareAValue(Position one, Position other) {
-        return !(one instanceof Position.At(Type left))
-                || !(other instanceof Position.At(Type right))
-                || shareAValue(left, right);
-    }
-
-    private boolean shareAValue(Type one, Type other) {
-        if (one.equals(other) || statesNothing(one) || statesNothing(other)) {
-            return true;
-        }
-        if (one instanceof Type.Compound) {
-            return Type.everyPaired(one, other, this::shareAValue);
-        }
-        List<TypeSymbol> left = casesOf(one);
-        return casesOf(other).stream().anyMatch(left::contains);
-    }
-
-    private static boolean statesNothing(Type type) {
-        return type instanceof Type.Nothing || type instanceof Type.Never
-                || type instanceof Type.Erroneous || type instanceof Type.Open;
-    }
-
-    private List<TypeSymbol> casesOf(Type type) {
-        if (type instanceof Type.Union(var members)) {
-            return members.stream().flatMap(each -> cases.of(each).stream()).toList();
-        }
-        return UnionMember.of(type) instanceof UnionMember.Named(TypeSymbol name)
-                ? cases.of(name) : List.of();
+    /** The places {@code fields} describes. */
+    public static ValueTypes over(FieldTypes fields) {
+        return new ValueTypes(fields);
     }
 
     /**
