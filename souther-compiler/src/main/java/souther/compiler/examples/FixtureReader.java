@@ -1832,11 +1832,13 @@ public final class FixtureReader {
     }
 
     /** What a row stated at a position that answers {@code position}, as it stated it: the value it
-     *  wrote, the case it named, or the mark that says its answer is owed. */
-    String shown(Expectation stated, Type position) {
+     *  wrote, the case it named, or the mark that says its answer is owed. {@code names} is of the
+     *  report this is shown in, as it is everywhere below that takes one. */
+    String shown(Expectation stated, Type position, NamesInAReport names) {
         return switch (stated) {
-            case Expectation.TheValue(Asserted value) -> shown(value, position);
-            case Expectation.TheCase(TypeSymbol name) -> name.name();
+            case Expectation.TheValue(Asserted value) ->
+                    new ValueRendering(neutral, names).show(value, position);
+            case Expectation.TheCase(TypeSymbol name) -> names.of(name);
             // As the row writes it. A reader shown a phrase about the row instead would be shown
             // this compiler's words where the row's own characters are what they are looking for.
             case Expectation.Owed _ -> SyntaxKind.UNANSWERED.fixedSpelling().orElseThrow();
@@ -1844,17 +1846,13 @@ public final class FixtureReader {
     }
 
     /** Where inside a value two of them differ. */
-    String shown(List<PathElement> path) {
-        return new ValueRendering(neutral).shown(path);
+    String shown(List<PathElement> path, NamesInAReport names) {
+        return new ValueRendering(neutral, names).shown(path);
     }
 
-    /** A value in the notation a fixture is written in — what a row wrote, or what came out. */
-    String shown(Asserted a, Type position) {
-        return new ValueRendering(neutral).show(a, position);
-    }
-
+    /** What came out, in the notation a fixture is written in, where it is shown on its own. */
     String shown(ObservedValue v, Type position) {
-        return new ValueRendering(neutral).show(v, position);
+        return new ValueRendering(neutral, NamesInAReport.NONE.and(v)).show(v, position);
     }
 
     /**
@@ -1865,24 +1863,20 @@ public final class FixtureReader {
      * elements without an order, and a second way of finding them is a second answer to what being
      * the same value means.
      */
-    String shown(ObservedValue v, Type position, Asserted stated) {
-        return new ValueRendering(neutral).show(v, position,
+    String shown(ObservedValue v, Type position, Asserted stated, NamesInAReport names) {
+        return new ValueRendering(neutral, names).show(v, position,
                 souther.compiler.observe.Comparisons.alignment(stated, v, types,
                         souther.compiler.observe.Position.at(position)));
     }
 
     /** What a value is, named as the language names it. */
-    String typeShown(Asserted a) {
-        return new ValueRendering(neutral).typeShown(a);
-    }
-
-    String typeShown(ObservedValue v, Position position) {
-        return new ValueRendering(neutral).typeShown(v, position);
+    String typeShown(ObservedValue v, Position position, NamesInAReport names) {
+        return new ValueRendering(neutral, names).typeShown(v, position);
     }
 
     /** What a row stated, named as the language names it. */
-    String typeShown(Expectation.Asserts stated) {
-        return new ValueRendering(neutral).typeShown(stated);
+    String typeShown(Expectation.Asserts stated, NamesInAReport names) {
+        return new ValueRendering(neutral, names).typeShown(stated);
     }
 
     BoundaryValues.Built building(BoundaryInput at, Hir.Expr fixture) {

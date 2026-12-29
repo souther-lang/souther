@@ -207,6 +207,52 @@ class AHelperIsGivenExamplesTest {
                         .map(said -> said.notes().getFirst().said()).toList());
     }
 
+    /** Two types of one name are what a row may part over, so a report naming both writes each with
+     *  its module: in the values, in the types beside them, and in the cases a row could name. */
+    @Test
+    void twoTypesOfOneNameAreWrittenWithTheirModules() {
+        List<Diagnostic> said = refused(List.of("E1905", "E1905", "E1904", "E1905"), read("""
+                module demo exposing ( B, C, Amount, Red, Blue, Colour )
+
+                import sales ( none, one )
+
+                data Amount = Int
+                data Red
+                data Blue
+                data Colour = Red | Blue
+
+                let noAmounts (n: Int): List<Amount> = []
+                let amounts (n: Int): Set<Amount> = Set.fromList([Amount(n)])
+                behavior B : (n: Int) -> Amount
+                behavior C : (n: Int) -> Colour
+
+                example noAmounts
+                    | (0) -> none(0)
+                example amounts
+                    | (0) -> Set.fromList([one(0)])
+                example C
+                    | (0) -> sales.Red
+                example B
+                    | (0) -> one(0)
+                """, """
+                module sales exposing ( Amount, Red, none, one )
+
+                data Amount = Int
+                data Red
+
+                let none (n: Int): List<Amount> = []
+                let one (n: Int): Amount = Amount(n)
+                """));
+        assertEquals(new ExampleMessage.TheTwoAreOfDifferentTypes("$", "List<sales.Amount>",
+                "List<demo.Amount>"), said.get(0).notes().getFirst().said());
+        assertEquals(new TypeComparison("Set.fromList([ demo.Amount(0) ])",
+                "Set.fromList([ sales.Amount(0) ])"), said.get(1).diff());
+        assertEquals(new ExampleMessage.TheResultCasesAre("demo.Red, Blue"),
+                said.get(2).notes().getFirst().said());
+        assertEquals(new ExampleMessage.NoAnswerIsWhatTheRowStates("sales.Amount", "demo.Amount"),
+                said.get(3).notes().getFirst().said());
+    }
+
     /** What an optional holds may be of a case, and the optional is not. */
     @Test
     void anOptionalIsNoCaseARowCanName() {

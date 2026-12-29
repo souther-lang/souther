@@ -1509,12 +1509,10 @@ public final class Output {
                 }
                 return;
             }
-            Set<String> declared = new HashSet<>();
-            prepared.behaviors().forEach(each -> declared.add(each.name()));
             for (souther.compiler.check.Prepared.Example block
                     : prepared.forExamplesWrittenIn(sourceId).examples()) {
                 souther.compiler.ast.Hir.Example written = block.read();
-                if (!declared.contains(written.named())) {
+                if (!(written.subject() instanceof Hir.ExampleSubject.OfABehavior)) {
                     continue;
                 }
                 List<ReadRow> mine = into.computeIfAbsent(written.named(),

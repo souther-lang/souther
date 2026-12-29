@@ -14,6 +14,7 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -25,12 +26,17 @@ class EmptyValueTypesTest {
 
     private static final TypeSymbol.AtModule RED = named("Red");
     private static final TypeSymbol.AtModule BLUE = named("Blue");
+    private static final TypeSymbol.AtModule GREEN = named("Green");
     private static final TypeSymbol.AtModule COLOUR = named("Colour");
+    private static final TypeSymbol.AtModule COOL = named("Cool");
 
+    /** {@code Colour} and {@code Cool} have {@code Blue} in common and no more. */
+    private static final Map<TypeSymbol, List<TypeSymbol>> SUMS =
+            Map.of(COLOUR, List.of(RED, BLUE), COOL, List.of(BLUE, GREEN));
     private static final DeclarationKinds KINDS =
-            key -> key.equals(COLOUR.key()) ? DeclarationKind.SUM : null;
+            key -> List.of(COLOUR.key(), COOL.key()).contains(key) ? DeclarationKind.SUM : null;
     private static final EmptyValueTypes TYPES = new EmptyValueTypes(KINDS,
-            sum -> sum.equals(COLOUR) ? SumCases.Cases.of(List.of(RED, BLUE), KINDS) : null);
+            sum -> SumCases.Cases.of(SUMS.get(sum), KINDS));
 
     private static final Asserted NONE = new Asserted.Value(new ObservedValue.Absent());
     private static final Asserted NO_ELEMENT = sequence();
@@ -53,6 +59,8 @@ class EmptyValueTypesTest {
                 new Case(NONE, Type.option(Type.option(Type.INT)), Type.option(Type.INT), false),
                 new Case(NONE, Type.option(Type.ref(RED)), Type.option(Type.ref(COLOUR)), true),
                 new Case(NONE, Type.option(Type.ref(BLUE)), Type.option(Type.ref(RED)), false),
+                new Case(NONE, Type.option(Type.ref(COLOUR)), Type.option(Type.ref(COOL)), true),
+                new Case(NONE, Type.option(Type.ref(COOL)), Type.option(Type.ref(RED)), false),
                 new Case(NO_ELEMENT, Type.list(Type.STRING), Type.list(Type.INT), false),
                 new Case(NO_ELEMENT, Type.set(Type.STRING), Type.set(Type.INT), false),
                 new Case(NO_ENTRY, Type.map(Type.INT, Type.STRING), Type.map(Type.INT, Type.INT),
@@ -82,8 +90,13 @@ class EmptyValueTypesTest {
                 new Holding(sequence(NONE), Type.set(text), Type.set(number), List.of()),
                 new Holding(new Asserted.Entries(false, List.of(new Asserted.Entry(one, NONE))),
                         Type.map(Type.INT, text), Type.map(Type.INT, number),
-                        List.of(new PathElement.Key(one))))) {
-            assertEquals(new EmptyValueTypes.Apart(each.at(), text, number),
+                        List.of(new PathElement.Key(one))),
+                new Holding(new Asserted.Entries(false, List.of(new Asserted.Entry(NONE, one))),
+                        Type.map(text, Type.INT), Type.map(number, Type.INT), List.of()))) {
+            // Where no step leads to the part, the types are those of what holds it.
+            boolean reached = !each.at().isEmpty();
+            assertEquals(new EmptyValueTypes.Apart(each.at(), reached ? text : each.stated(),
+                            reached ? number : each.answered()),
                     TYPES.apart(each.value(), each.stated(), each.answered()), each::toString);
         }
     }

@@ -67,7 +67,10 @@ since functions are not compared.
 once a helper's answer is the value its row states, the row is asked a second question: whether each
 part that holds nothing is of one type on both sides, by the type of the expression that wrote the value
 and the type the application answers with. It is where some value could be of both, so an empty list of
-a case matches an empty list of its sum. The question is apart from the comparison of values, which
+a case matches an empty list of its sum, and empty lists of two sums that share a case match. This says
+whether an answer is what a row states and is no equality: a list of `Red` and a list of `Blue` each
+match a list of their sum and do not match one another, so it groups no values and names none as the
+same. The question is apart from the comparison of values, which
 every row shares, and a row about a behavior is not asked it: a backend that runs the behavior in its
 own host holds the row there, by an equality of the two values, and an empty list is the empty list to
 that equality.

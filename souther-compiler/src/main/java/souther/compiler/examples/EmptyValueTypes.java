@@ -34,7 +34,15 @@ final class EmptyValueTypes {
         this.sums = sums;
     }
 
-    /** A part holding nothing, and the two types it is of, which no one value is of both of. */
+    /**
+     * Where a part holding nothing keeps the two sides from being of one type, and what each side is
+     * of there.
+     *
+     * <p>The types are those of the value the path leads to. An element of a set, a key of a map and
+     * what an optional holds stand at no place a path has a step for, so a part under one of them is
+     * said by the types of the set, the map or the optional: {@code Set<Option<String>>} and not the
+     * {@code Option<String>} inside it.
+     */
     record Apart(List<PathElement> path, Type stated, Type answered) {}
 
     /**
@@ -55,10 +63,13 @@ final class EmptyValueTypes {
             // Of the type it says it is, and what a construction holds is of the types that type
             // declares.
             case Asserted.Value _, Asserted.Built _ -> null;
-            case Asserted.Present(Asserted held) ->
-                    stated instanceof Type.OptionOf(Type one)
-                            && answered instanceof Type.OptionOf(Type other)
-                            ? apart(path, held, one, other) : null;
+            case Asserted.Present(Asserted held) -> {
+                Apart under = stated instanceof Type.OptionOf(Type one)
+                        && answered instanceof Type.OptionOf(Type other)
+                        ? apart(path, held, one, other) : null;
+                yield under != null && under.path().equals(path)
+                        ? new Apart(path, stated, answered) : under;
+            }
             case Asserted.Tuple(List<Asserted> parts) ->
                     stated instanceof Type.TupleOf(List<Type> ones)
                             && answered instanceof Type.TupleOf(List<Type> others)
@@ -90,13 +101,12 @@ final class EmptyValueTypes {
         if (one == null || other == null) {
             return null;
         }
-        // An element of a set stands at no place of it, so what is under one is said of the set.
         boolean placed = answered instanceof Type.ListOf;
         for (int i = 0; i < written.elements().size(); i++) {
             Apart under = apart(placed ? into(path, new PathElement.Index(i)) : path,
                     written.elements().get(i), one, other);
             if (under != null) {
-                return under;
+                return placed ? under : new Apart(path, stated, answered);
             }
         }
         return null;
@@ -111,10 +121,11 @@ final class EmptyValueTypes {
             return null;
         }
         for (Asserted.Entry entry : written.entries()) {
-            Apart key = apart(path, entry.key(), one.key(), other.key());
-            if (key != null) {
-                return key;
+            if (apart(path, entry.key(), one.key(), other.key()) != null) {
+                return new Apart(path, stated, answered);
             }
+        }
+        for (Asserted.Entry entry : written.entries()) {
             Apart under = apart(into(path, new PathElement.Key(entry.key())), entry.value(),
                     one.value(), other.value());
             if (under != null) {
@@ -132,6 +143,9 @@ final class EmptyValueTypes {
      * Whether some value could be of both types, read position by position: two collections where
      * what they hold could, and two names where some case is under both, which is what makes a list
      * of a case a list of its sum. A type that states nothing rules nothing out.
+     *
+     * <p>No equality of types, and none of values. Two sums that share a case are held together by
+     * it, and one of them and a third may share none, so nothing may group values by this.
      */
     private boolean shareAValue(Type one, Type other) {
         if (one.equals(other) || statesNothing(one) || statesNothing(other)) {

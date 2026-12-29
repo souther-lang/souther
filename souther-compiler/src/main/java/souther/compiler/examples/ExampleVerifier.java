@@ -674,7 +674,8 @@ public final class ExampleVerifier {
         return fixtures.holds(stated, answered, sig.outputType())
                 instanceof Verdict.NotHeld(Mismatch differs)
                 ? new StandinObservation.OtherThanStated(entry.stated(),
-                        fixtures.observed(answered), fixtures.shown(differs.path()))
+                        fixtures.observed(answered), fixtures.shown(differs.path(),
+                                NamesInAReport.NONE.and(stated).and(fixtures.structured(answered))))
                 : new StandinObservation.AsStated();
     }
 
@@ -1358,10 +1359,13 @@ public final class ExampleVerifier {
             EmptyValueTypes.Apart apart = new EmptyValueTypes(kinds, sums)
                     .apart(value, typeStatedInAHelpersRow(row), answers);
             if (apart != null) {
-                out.add(mismatch(row, fixtures.shown(read.stated(), answers),
-                        answerShown(fixtures, read.stated(), result, answers),
-                        new TypesApart(fixtures.shown(apart.path()), Type.show(apart.stated()),
-                                Type.show(apart.answered()))));
+                NamesInAReport names = NamesInAReport.NONE.and(read.stated())
+                        .and(fixtures.structured(result))
+                        .and(apart.stated()).and(apart.answered());
+                out.add(mismatch(row, fixtures.shown(read.stated(), answers, names),
+                        answerShown(fixtures, read.stated(), result, answers, names),
+                        new TypesApart(fixtures.shown(apart.path(), names),
+                                names.of(apart.stated()), names.of(apart.answered()))));
                 state.failed(FailurePhase.COMPARISON);
                 return;
             }
@@ -2039,11 +2043,13 @@ public final class ExampleVerifier {
                 // was refused for every row above, where the arm the row names is read.
                 if (statedValue != null && !fixtures.holds(
                         statedValue.live(), sig.outputType())) {
+                    Expectation.TheValue value = new Expectation.TheValue(statedValue.asserted());
+                    NamesInAReport names = NamesInAReport.NONE.and(value).and(sig.outputType());
                     out.add(Diagnostic.at(row.expected().pos())
                             .say(new ExampleMessage.TheRowDoesNotHold())
                             .hint(new ExampleMessage.NoAnswerIsWhatTheRowStates(
-                                    fixtures.typeShown(statedValue.asserted()),
-                                    Type.show(sig.outputType())))
+                                    fixtures.typeShown(value, names),
+                                    names.of(sig.outputType())))
                             .build());
                     state.failed(FailurePhase.EXPECTED_FIXTURE);
                     return;
@@ -2174,7 +2180,7 @@ public final class ExampleVerifier {
                 state.expectedArm = named;
                 if (named != null && !fixtures.holdsACaseOf(named, answers)) {
                     String expectedArm = fixtures.expectedArm(answer);
-                    out.add(withTheCasesOf(answers, Diagnostic.at(row.pos())
+                    out.add(withTheCasesOf(answers, named, Diagnostic.at(row.pos())
                             .say(new ExampleMessage.NotOneOfTheResultCases(
                                     expectedArm != null ? expectedArm : named.name(), target)))
                             .build());
@@ -2252,8 +2258,11 @@ public final class ExampleVerifier {
             // The whole of each side, so the two can be read against each other, and then where they
             // part: a row that wrote a name the answer does not wear differs at one position by its
             // type, which reading two whole values does not say on its own.
-            out.add(mismatch(row, fixtures.shown(stated, answers),
-                    answerShown(fixtures, stated, result, answers), typesApart(fixtures, differs)));
+            NamesInAReport names =
+                    NamesInAReport.NONE.and(stated).and(fixtures.structured(result));
+            out.add(mismatch(row, fixtures.shown(stated, answers, names),
+                    answerShown(fixtures, stated, result, answers, names),
+                    typesApart(fixtures, differs, names)));
             state.failed(FailurePhase.COMPARISON);
             return false;
         }
@@ -2268,11 +2277,12 @@ public final class ExampleVerifier {
     private record TypesApart(String at, String stated, String answered) {}
 
     /** The types of {@code differs}, or null where the two differ by something else. */
-    private static TypesApart typesApart(FixtureReader fixtures, Mismatch differs) {
+    private static TypesApart typesApart(FixtureReader fixtures, Mismatch differs,
+                                         NamesInAReport names) {
         return differs.reason() != Mismatch.Reason.TYPE ? null
-                : new TypesApart(fixtures.shown(differs.path()),
-                        fixtures.typeShown(differs.expected()),
-                        fixtures.typeShown(differs.observed(), differs.position()));
+                : new TypesApart(fixtures.shown(differs.path(), names),
+                        fixtures.typeShown(differs.expected(), names),
+                        fixtures.typeShown(differs.observed(), differs.position(), names));
     }
 
     /**
@@ -2723,14 +2733,14 @@ public final class ExampleVerifier {
      * shown deliberately rather than however the arm it falls into happens to read.
      */
     private static String answerShown(FixtureReader fixtures, Expectation stated, Object result,
-                                      Type answers) {
+                                      Type answers, NamesInAReport names) {
         return switch (stated) {
             case Expectation.TheCase _ -> fixtures.describeActual(result);
             // Beside what the row stated, which is what tells the two writings which of their parts
             // go together. Neither of them states an order — both went through a table — so where
             // each part is written is settled where they are written out.
             case Expectation.TheValue(Asserted written) ->
-                    fixtures.shown(fixtures.structured(result), answers, written);
+                    fixtures.shown(fixtures.structured(result), answers, written, names);
             // The whole answer where the row said nothing about it either. A row whose answer is
             // owed is shown what came back, which is what an author about to write the answer down
             // is reading the report for; shown a case instead, they would be handed less than the
@@ -2768,18 +2778,17 @@ public final class ExampleVerifier {
     /**
      * {@code said}, told which cases a row could have named: the cases {@code out} is made of, or
      * that it is made of none — a number or a list is not a case list, and an empty one written out
-     * would say nothing.
+     * would say nothing. {@code named} is the case the row did name, which one of these may share its
+     * name with.
      */
-    private Diagnostic.Builder withTheCasesOf(Type out, Diagnostic.Builder said) {
+    private Diagnostic.Builder withTheCasesOf(Type out, TypeSymbol named, Diagnostic.Builder said) {
         Set<TypeSymbol> cases = TypeOps.outputCases(out, kinds, sums);
+        NamesInAReport names = NamesInAReport.NONE.and(Set.of(named)).and(cases);
         if (cases.isEmpty()) {
-            return said.hint(new ExampleMessage.ItAnswersWithNoCase(Type.show(out)));
+            return said.hint(new ExampleMessage.ItAnswersWithNoCase(names.and(out).of(out)));
         }
-        List<String> names = new ArrayList<>();
-        for (TypeSymbol c : cases) {
-            names.add(c.name());
-        }
-        return said.hint(new ExampleMessage.TheResultCasesAre(String.join(", ", names)));
+        return said.hint(new ExampleMessage.TheResultCasesAre(
+                String.join(", ", cases.stream().map(names::of).toList())));
     }
 
     // --- what a row hands over, and what it makes of a failure ---------------------------------
@@ -2845,7 +2854,8 @@ public final class ExampleVerifier {
      * ended with. Reported against what the row said it would answer, so the two can be read together. */
     private void aborted(FixtureReader fixtures, Hir.ExampleRow row, Expectation stated,
                          Type answers, String why, List<Diagnostic> out, RowState state) {
-        out.add(mismatch(row, fixtures.shown(stated, answers), "aborted: " + why, null));
+        out.add(mismatch(row, fixtures.shown(stated, answers, NamesInAReport.NONE.and(stated)),
+                "aborted: " + why, null));
         state.failed(FailurePhase.INVOCATION);
     }
 }
