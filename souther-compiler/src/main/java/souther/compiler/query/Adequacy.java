@@ -7830,6 +7830,11 @@ public final class Adequacy {
                     continue;
                 }
                 for (Hir.ExampleRow row : block.rows()) {
+                    // A row handing over another number of inputs puts no value at any parameter,
+                    // and no entry was minted for a name it writes.
+                    if (!row.handsOver(spec.params().size())) {
+                        continue;
+                    }
                     Optional<Generator.Baseline> named = namesIn(spec, row.inputs());
                     if (named.isPresent() && !out.contains(named.get())) {
                         out.add(named.get());
@@ -7846,11 +7851,12 @@ public final class Adequacy {
 
         /** The parameters a row names a module-level value at, which is the only thing a spread can
          *  be written over: a row writing the value out has no name for this to reach it by.
-         *  Nothing where the row names none, which is a row and not an origin. */
+         *  Nothing where the row names none, which is a row and not an origin. Asked of a row
+         *  handing over as many inputs as {@code spec} takes. */
         private static Optional<Generator.Baseline> namesIn(Hir.SpecBehavior spec,
                                                             List<Hir.Expr> inputs) {
             Map<String, Generator.Baseline.Named> at = new LinkedHashMap<>();
-            for (int p = 0; p < inputs.size() && p < spec.params().size(); p++) {
+            for (int p = 0; p < inputs.size(); p++) {
                 // The same question FixtureValueEntries asks of a row's own operand, so a name this
                 // reads as a baseline is a name that also has a fixture entry to be composed against
                 // — never one buried in an argument or a field, which is read as generated code

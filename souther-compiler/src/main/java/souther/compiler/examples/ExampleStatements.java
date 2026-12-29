@@ -260,8 +260,9 @@ public final class ExampleStatements {
         }
         Set<List<Object>> stated = new LinkedHashSet<>();
         for (Hir.FakeRow row : table.rows()) {
-            if (row.matched() instanceof Hir.Matched.Arguments(List<Hir.Expr> inputs)
-                    && inputs.size() == mostValues.size()) {
+            if (row.matched() instanceof Hir.Matched.Arguments named
+                    && named.handsOver(mostValues.size())) {
+                List<Hir.Expr> inputs = named.inputs();
                 List<Object> values = new ArrayList<>(inputs.size());
                 for (Hir.Expr input : inputs) {
                     Object only = onlyItself(input);
@@ -695,10 +696,12 @@ public final class ExampleStatements {
                 againstFake(table, recorded, found, notRead));
         for (int i = 0; i < module.examples().size(); i++) {
             Hir.Example block = module.examples().get(i).read();
-            // A helper depends on nothing, so a `with` on a row of one supplies nothing: it is
-            // refused where the row is run and no value was emitted for it to be read by.
-            if (!(block.subject() instanceof Hir.ExampleSubject.OfAHelper)) {
-                againstWiths(block, recorded, found);
+            // Only a behavior depends on anything, so a `with` on a row about something else supplies
+            // nothing: it is refused where the row is run and no value was emitted for it to be read
+            // by.
+            if (block.subject() instanceof Hir.ExampleSubject.OfABehavior(
+                    ValueName.Behavior behavior)) {
+                againstWiths(block, sigs.get(behavior), recorded, found);
             }
         }
         return new Readings(found, notRead);
@@ -725,7 +728,7 @@ public final class ExampleStatements {
         // equality that decides it is the language's own.
         java.util.function.Supplier<FixtureReader> readers = readersFor(behavior.module());
         for (Hir.ExampleRow row : ex.rows()) {
-            if (row.inputs().size() != sig.inputTypes().size()) {
+            if (!row.handsOver(sig.inputTypes().size())) {
                 continue;
             }
             // What a fake is held to is what the rows of the behavior it stands in for say that
@@ -856,11 +859,23 @@ public final class ExampleStatements {
      * here: the table is still a
      * statement about the same behavior, written for every other row and every other run, and a
      * {@code with} beside it does not settle what it states.
+     *
+     * <p>Of the rows that state something, as the recorded rows are ({@link #readRecorded}). A
+     * {@code with} on a row handing over another number of inputs stands in for nothing, and no value
+     * was emitted for it to be read by.
+     *
+     * @param sig what the behavior the rows are about takes, or null where nothing settled it
      */
-    private void againstWiths(Hir.Example ex,
+    private void againstWiths(Hir.Example ex, Sig sig,
                               Map<ValueName.Behavior, List<RecordedRow>> recorded,
                               List<Disagreement> found) {
+        if (sig == null) {
+            return;
+        }
         for (Hir.ExampleRow row : ex.rows()) {
+            if (!row.handsOver(sig.inputTypes().size())) {
+                continue;
+            }
             for (Hir.With w : row.withs()) {
                 Sig depSig = shapeOf(sigs, w);
                 List<RecordedRow> rows =
@@ -1154,9 +1169,9 @@ public final class ExampleStatements {
     static BuiltTable standins(FixtureReader fixtures, Hir.Fake fk, List<BoundaryInput> ins,
                                      BoundaryOutput outType, List<Diagnostic> out) {
         for (Hir.FakeRow r : fk.rows()) {
-            if (r.matched() instanceof Hir.Matched.Arguments(List<Hir.Expr> inputs)
-                    && inputs.size() != ins.size()) {
-                out.add(unbuildableFake(r.pos(), wrote(fk), "a row has " + inputs.size()
+            if (r.matched() instanceof Hir.Matched.Arguments named
+                    && !named.handsOver(ins.size())) {
+                out.add(unbuildableFake(r.pos(), wrote(fk), "a row has " + named.inputs().size()
                         + " input(s) where the dependency takes " + ins.size()));
                 return null;
             }

@@ -410,7 +410,7 @@ public final class ExampleVerifier {
                 continue;
             }
             for (Hir.ExampleRow row : written.rows()) {
-                if (row.inputs().size() != sig.ins().size()) {
+                if (!row.handsOver(sig.ins().size())) {
                     continue;
                 }
                 Object[] args = new Object[sig.ins().size()];
@@ -1232,7 +1232,7 @@ public final class ExampleVerifier {
         String helper = subject.helper().name();
         for (Hir.ExampleRow row : ex.rows()) {
             boolean applies = true;
-            if (row.inputs().size() != subject.takes()) {
+            if (!row.handsOver(subject.takes())) {
                 out.add(anotherNumberOfInputs(row, helper, subject.takes()));
                 applies = false;
             }
@@ -1961,7 +1961,7 @@ public final class ExampleVerifier {
     private void checkRowNow(FixtureReader fixtures, ExampleTarget target, Sig sig,
                              Hir.ExampleRow row, List<Diagnostic> out, RowState state) {
         List<BoundaryInput> ins = sig.ins();
-        if (row.inputs().size() != ins.size()) {
+        if (!row.handsOver(ins.size())) {
             out.add(anotherNumberOfInputs(row, target.name(), ins.size()));
             state.failed(FailurePhase.INPUT_FIXTURE);
             return;

@@ -567,6 +567,32 @@ class CompileFakeExampleDisagreementTest {
     }
 
     /**
+     * A row handing over another number of inputs than its behavior takes is refused for that and
+     * states nothing else, so a `with` on it is held against nothing: one that differs from the
+     * recorded row, and one that is computed, which nothing was emitted to compute. The row beside
+     * them hands over what the behavior takes, and its `with` is the one disagreement.
+     */
+    @Test
+    void aWithOnARowHandingOverAnotherNumberOfInputsIsNotCompared() {
+        assertEquals(List.of("E1919"), disagreementsOfModelRefusedAs(List.of("E1903", "E1903"), """
+                module example.arity
+
+                behavior load : () -> Int
+                behavior find : () -> Int
+                    depends on load
+                let find (load) = load()
+
+                example load
+                    | () -> 0
+
+                example find
+                    | (1) with load = 2 -> 2
+                    | (1) with load = 1 + 1 -> 2
+                    | () with load = 1 + 1 -> 2
+                """, null));
+    }
+
+    /**
      * A `with` on a dependency that takes inputs says nothing about which of them it answers: what
      * reaches the dependency is whatever the parent behavior computes and passes. Rows faking two
      * answers for two orders are each right about their own, and holding either against every

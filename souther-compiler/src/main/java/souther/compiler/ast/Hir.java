@@ -479,6 +479,13 @@ public interface Hir {
             public Arguments {
                 inputs = List.copyOf(inputs);
             }
+
+            /** Whether the row names as many arguments as the dependency takes, which is
+             *  {@code takes}. One that does not is refused for that and states nothing else, as an
+             *  example's row is ({@link ExampleRow#handsOver}). */
+            public boolean handsOver(int takes) {
+                return inputs.size() == takes;
+            }
         }
 
         /** The row answers for anything: {@code _ -> out}. */
@@ -649,6 +656,17 @@ public interface Hir {
         /** Where the row writes a {@code with} its target takes none of. */
         public List<SourcePos> withsNotTaken() {
             return standIns instanceof StandIns.NotTaken(List<SourcePos> at) ? at : List.of();
+        }
+
+        /**
+         * Whether the row hands over as many inputs as its target takes, which is {@code takes}.
+         *
+         * <p>A row that does not is refused for that and states nothing else: not what its target
+         * answers, and not what a {@code with} on it stands in with. No definition is emitted for
+         * anything it writes, so a reader of any expression of a row asks this of the row first.
+         */
+        public boolean handsOver(int takes) {
+            return inputs.size() == takes;
         }
     }
 

@@ -116,11 +116,11 @@ public final class RowFixtures {
             }
             for (Hir.FakeRow row : occurrence.read().rows()) {
                 switch (row.matched()) {
-                    case Hir.Matched.Arguments(List<Hir.Expr> inputs) -> {
-                        if (inputs.size() != sig.inputTypes().size()) {
+                    case Hir.Matched.Arguments named -> {
+                        if (!named.handsOver(sig.inputTypes().size())) {
                             continue;
                         }
-                        placeInputs(inputs, sig, out);
+                        placeInputs(named.inputs(), sig, out);
                     }
                     // A row that answers for anything names no argument, so there is no position
                     // for one to be supplied at.
@@ -140,7 +140,7 @@ public final class RowFixtures {
             return;
         }
         for (Hir.ExampleRow row : ex.rows()) {
-            if (row.inputs().size() != sig.inputTypes().size()) {
+            if (!row.handsOver(sig.inputTypes().size())) {
                 continue;
             }
             placeInputs(row.inputs(), sig, out);
@@ -194,7 +194,7 @@ public final class RowFixtures {
     /** Whether a row about a helper taking {@code takes} inputs is an application of it: it hands over
      *  that many, and supplies no stand-in, which a helper has nothing to take one for. */
     private static boolean appliesAHelper(Hir.ExampleRow row, int takes) {
-        return row.inputs().size() == takes && row.withsNotTaken().isEmpty();
+        return row.handsOver(takes) && row.withsNotTaken().isEmpty();
     }
 
     /** The shape of the behavior a stand-in names, or null where the name denoted none. Asked here
