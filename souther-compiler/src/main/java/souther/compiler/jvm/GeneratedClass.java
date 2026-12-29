@@ -154,8 +154,8 @@ public sealed interface GeneratedClass {
      * calls what the model has as well as what is here: everything a row reaches is reached through
      * this one, and nothing of the model names it. Emitted for an evaluation and never shipped.
      */
-    record Rows(String module) implements GeneratedClass {
-        public Rows {
+    record RowMethods(String module) implements GeneratedClass {
+        public RowMethods {
             Require.module(module);
         }
     }

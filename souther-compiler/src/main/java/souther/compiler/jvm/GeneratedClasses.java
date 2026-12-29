@@ -51,7 +51,7 @@ public final class GeneratedClasses {
      */
     public static Method method(ClassLoader loader, String module, String name)
             throws ClassNotFoundException {
-        return METHODS.get(load(loader, new GeneratedClass.Rows(module))).get(name);
+        return METHODS.get(load(loader, new GeneratedClass.RowMethods(module))).get(name);
     }
 
     /**

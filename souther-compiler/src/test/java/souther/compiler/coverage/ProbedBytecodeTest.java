@@ -251,7 +251,7 @@ class ProbedBytecodeTest {
         Set<String> loadable = new LinkedHashSet<>(plain.keySet());
         assertTrue(loadable.remove(Emitted.declarations(module)),
                 "what ships carries the class an importer reads the declarations off");
-        loadable.add(SoutherJvmAbi.nameOf(new GeneratedClass.Rows(module)).binaryName());
+        loadable.add(SoutherJvmAbi.nameOf(new GeneratedClass.RowMethods(module)).binaryName());
         assertEquals(loadable, linked.keySet(), "the same classes are loadable");
         for (Map.Entry<String, ClassFileImage> each : linked.entrySet()) {
             ClassFileImage want = measured.containsKey(each.getKey())

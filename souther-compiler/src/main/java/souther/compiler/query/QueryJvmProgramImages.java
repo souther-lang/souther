@@ -95,7 +95,7 @@ final class QueryJvmProgramImages implements JvmProgramImages {
             if (theirs == null) {
                 return null;
             }
-            classes.putAll(theirs.rows());
+            classes.putAll(theirs.rowClasses());
         }
         return new MemoryClassLoader(Collections.unmodifiableMap(classes),
                 Output.evaluationLoader(db));

@@ -374,7 +374,7 @@ class EveryMemberAHostCanNameIsOneOfFiveKindsTest {
         Set<Class<?>> emitted = CLASSES.keySet().stream().map(kinds::get).collect(Collectors.toSet());
         Set<Class<?>> every = new HashSet<>(SealedHierarchy.leaves(GeneratedClass.class));
         every.remove(GeneratedClass.BehaviorStandIn.class);
-        every.remove(GeneratedClass.Rows.class);
+        every.remove(GeneratedClass.RowMethods.class);
         Set<Class<?>> missing = new HashSet<>(every);
         missing.removeAll(emitted);
         assertEquals(Set.of(), missing, "kinds of class the fixture does not emit");

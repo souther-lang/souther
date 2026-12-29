@@ -61,7 +61,7 @@ public record EvaluationArtifact(Map<String, ClassFileImage> classes,
     }
 
     /** The classes only the rows are run by. */
-    public Map<String, ClassFileImage> rows() {
+    public Map<String, ClassFileImage> rowClasses() {
         return holding(forTheRows::contains);
     }
 

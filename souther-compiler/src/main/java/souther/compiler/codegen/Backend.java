@@ -194,7 +194,7 @@ public final class Backend {
 
     /**
      * The same classes, counting what the code goes through and recording which arms it took, and
-     * beside them the class {@code rows} are run on ({@link GeneratedClass.Rows}).
+     * beside them the class {@code rows} are run on ({@link GeneratedClass.RowMethods}).
      *
      * <p>{@code module} is the model and {@code rows} is every definition emitted for its rows
      * alone. The class for them is emitted whether or not there are any, so whoever runs a method
@@ -650,7 +650,7 @@ public final class Backend {
             out.theModelIsWhole();
             Optional<ClassDesc> theModels =
                     methods.isEmpty() ? Optional.empty() : Optional.of(ctx.methodsOn());
-            ctx.setMethodsOn(new GeneratedClass.Rows(module.name()));
+            ctx.setMethodsOn(new GeneratedClass.RowMethods(module.name()));
             b.emitMethods(module, rowMethods, theModels, ClassFile.ACC_FINAL, out);
             out.putAll(ctx.takeSynthClasses());
         }

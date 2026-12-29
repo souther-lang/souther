@@ -59,14 +59,14 @@ class AFixtureOnlyEntryIsRunAgainstAndNotShippedTest {
         assertNotNull(runs, "the model under test compiles");
 
         String fns = SoutherJvmAbi.nameOf(new GeneratedClass.Helpers("demo")).binaryName();
-        String rows = SoutherJvmAbi.nameOf(new GeneratedClass.Rows("demo")).binaryName();
+        String rows = SoutherJvmAbi.nameOf(new GeneratedClass.RowMethods("demo")).binaryName();
         // The source-level name stays the address `FixtureReader` looks the entry up by; what it
         // becomes on the method table is the backend's helper name for it.
         String entry = Backend.helperMethod(FixtureValueEntries.methodFor("demo.baseline"));
 
-        assertTrue(methodNamesOf(runs.rows().get(rows)).contains(entry),
+        assertTrue(methodNamesOf(runs.rowClasses().get(rows)).contains(entry),
                 "the fixture entry runs where a row's own operand does: "
-                        + methodNamesOf(runs.rows().get(rows)));
+                        + methodNamesOf(runs.rowClasses().get(rows)));
         assertFalse(methodNamesOf(ships.get(fns)).contains(entry),
                 "and does not ship, the same as a row's own operand does not: "
                         + methodNamesOf(ships.get(fns)));

@@ -176,9 +176,9 @@ public final class Output {
          * @param model the module with the methods its model needs and none emitted for running its
          *              rows, which is all of it that ships and all of it another module reaches.
          *              Which methods those are is {@link Bodies.ShippedMethods}' to say
-         * @param rows  every other definition the module emits: what only its rows are run by
+         * @param rowMethods every other definition the module emits: what only its rows are run by
          */
-        record Inputs(Hir.Module model, List<Hir.FnDef> rows, DerivedSymbols scope,
+        record Inputs(Hir.Module model, List<Hir.FnDef> rowMethods, DerivedSymbols scope,
                       souther.compiler.check.PublishedDeclarations published,
                       souther.compiler.check.DeclarationKinds kinds,
                       Map<String, String> typePackages,
@@ -202,7 +202,7 @@ public final class Output {
 
             /** The classes this module is run as here, its rows' beside its model's. */
             Emissions evaluated(Db db, Instrumentation instrumentation) {
-                return Backend.generate(model, rows, scope, published, kinds,
+                return Backend.generate(model, rowMethods, scope, published, kinds,
                         scope.library().kernelSignatures(), typePackages, sigs, requirements,
                         checked, compositions, shapes, checks, standingCalls,
                         new TheTextsThisCompileHolds(db), linkage, instrumentation);
@@ -314,11 +314,12 @@ public final class Output {
             });
             Hir.Module lowered = lowering.value().lowered();
             Predicate<String> theModels = shipped.value().names()::contains;
-            List<Hir.FnDef> rows = new ArrayList<>(among(lowered.fns(), theModels.negate()));
-            rows.addAll(among(lowered.takenOn(), theModels.negate()));
+            List<Hir.FnDef> rowMethods =
+                    new ArrayList<>(among(lowered.fns(), theModels.negate()));
+            rowMethods.addAll(among(lowered.takenOn(), theModels.negate()));
             return new Inputs(lowered.withFns(among(lowered.fns(), theModels))
                             .withTakenOn(among(lowered.takenOn(), theModels)),
-                    Collections.unmodifiableList(rows), scope.value(),
+                    Collections.unmodifiableList(rowMethods), scope.value(),
                     linkage.readingPublished(Shapes.publishedDeclarations(db)),
                     linkage.readingKinds(Shapes.declarationKinds(db)),
                     prepared.value().importedFrom(), Map.copyOf(ownSignatures),
