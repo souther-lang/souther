@@ -110,6 +110,11 @@ final class PartsOfABody {
         }
     }
 
+    /** Whether there is a place to open where {@code e} is read as an expression in {@code env}. */
+    boolean standsApart(Hir.Expr e, Scope env) {
+        return readsParts(env) && mayStandApart(e);
+    }
+
     /** Whether {@code e} may be a part where it is come to as an expression. The body is, and is
      *  come to outside every part. A lambda is read by what it is handed to, what holds nothing is
      *  read as soon as looked up, and the lets of one body are one expression. */
@@ -122,14 +127,14 @@ final class PartsOfABody {
         };
     }
 
-    /** Opens the reading of {@code e} in {@code env}, where {@code expected} is taken, or answers
-     *  null where nothing is held of it. {@code again} reads it once more. */
+    /** Opens the reading of {@code e}, which {@linkplain #standsApart stands apart} in {@code env},
+     *  where {@code expected} is taken, or answers null where nothing is held of it. {@code again}
+     *  reads it once more. */
     Place opens(Hir.Expr e, Scope env, Type expected, PartOfABody.Again again) {
-        return (readsParts(env) && mayStandApart(e)) ? opens(e, false, env, expected, again)
-                : null;
+        return opens(e, false, env, expected, again);
     }
 
-    /** The same of what {@code li} binds. */
+    /** The same of what {@code li} binds, whether or not that stands apart. */
     Place opensBinding(Hir.LetIn li, Scope env, PartOfABody.Again again) {
         if (!readsParts(env)) {
             return null;

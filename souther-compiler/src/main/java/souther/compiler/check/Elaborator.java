@@ -228,7 +228,8 @@ public final class Elaborator {
             return elaborateWhole(e, env, ctx, expected);
         }
         int before = ctx.functions().begins(e);
-        PartsOfABody.Place place = opens(e, env, ctx, expected);
+        PartsOfABody.Place place = !ctx.functions().parts().standsApart(e, env) ? null
+                : opens(e, env, ctx, expected);
         if (place != null) {
             return elaborateAt(place, e, env, ctx, expected);
         }

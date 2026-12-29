@@ -43,7 +43,7 @@ final class PartOfABody {
     private Object read;
     private Object came;
     /** The parts inside it and in no other inside it, by where they stand. */
-    private Map<Hir.Expr, PartOfABody> inside = new IdentityHashMap<>();
+    private Map<Hir.Expr, PartOfABody> inside = Map.of();
     /** The same by the reading of it before the one being made. */
     private Map<Hir.Expr, PartOfABody> before = Map.of();
     /** Every name read in it, or null until that is asked. */
@@ -52,8 +52,8 @@ final class PartOfABody {
     private Set<Hir.Expr> handsOn;
     /** The names among that, or null likewise. */
     private Map<BindingId, Integer> namesHanded;
-    /** How many of what it hands on are of each type now. */
-    private final Map<Type, Integer> handed = new HashMap<>();
+    /** How many of what it hands on are of each type now, where those join at its own. */
+    private Map<Type, Integer> handed = Map.of();
     /** Whether all that is made of its type is the type of the body, or null until asked. */
     private Boolean onlyAnswers;
     /** Whether it is being read now, and whether the body no longer comes to it. */
@@ -93,8 +93,8 @@ final class PartOfABody {
         this.again = again;
         said = new Said();
         before = inside;
-        inside = new IdentityHashMap<>();
-        handed.clear();
+        inside = Map.of();
+        handed = Map.of();
         beingRead = true;
     }
 
@@ -179,6 +179,9 @@ final class PartOfABody {
     }
 
     void holds(PartOfABody part) {
+        if (inside.isEmpty()) {
+            inside = new IdentityHashMap<>(4);   // most hold few, and many none
+        }
         inside.put(part.at, part);
     }
 
@@ -277,10 +280,10 @@ final class PartOfABody {
 
     /** Counts what it hands on by the types that are of, as it was just read. */
     void countsWhatItHandsOn() {
-        handed.clear();
         if (joined() == null) {
             return;
         }
+        handed = new HashMap<>();
         for (PartOfABody each : inside.values()) {
             if (handsOn(each)) {
                 handed.merge((Type) each.came, 1, Integer::sum);
