@@ -83,7 +83,7 @@ public final class Lists {
      * is left in this class is the builder, which is not something generated code can name.
      */
     public static List<Object> builder() {
-        return new PersistentVector.Builder<>();
+        return new PersistentVector.Builder<>(Filling.AN_ANSWER);
     }
 
     /**
@@ -123,7 +123,7 @@ public final class Lists {
     /** {@link #build(Fn, List, long)}, passing {@code checkpoint} once for each element walked. */
     @SuppressWarnings("unchecked")
     public static <T> List<T> build(Fn step, List<? extends T> xs, long from, WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<T> builder = new PersistentVector.Builder<>();
+        PersistentVector.Builder<T> builder = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         Object acc = builder;
         int n = xs.size();
         for (long i = from; i >= 0 && i < n; i++) {
@@ -167,7 +167,7 @@ public final class Lists {
 
     /** {@link #reverse(List)}, passing {@code checkpoint} once for each element. */
     public static <T> List<T> reverse(List<? extends T> xs, WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<T> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<T> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (ListIterator<? extends T> back = xs.listIterator(xs.size()); back.hasPrevious(); ) {
             checkpoint.pass();
             out.add(back.previous());
@@ -193,7 +193,7 @@ public final class Lists {
             return PersistentVector.empty();
         }
         Capacity.span(from, to);
-        PersistentVector.Builder<Long> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<Long> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (long i = from; ; i++) {
             checkpoint.pass();
             out.add(i);
@@ -236,7 +236,7 @@ public final class Lists {
             return acc;
         }
         if (wide.bitLength() >= Long.SIZE) {
-            throw new ConstraintViolation("Int overflow: the sum of a list is " + wide);
+            throw IntMath.overflow("the sum of a list is " + wide);
         }
         return wide.longValueExact();
     }
@@ -290,8 +290,7 @@ public final class Lists {
         }
         if (pastAnyInt || wide.bitLength() >= Long.SIZE) {
             // Said of the list and not of the factor it was passed at, which is the order's.
-            throw new ConstraintViolation("Int overflow: the product of a list is past what an Int"
-                    + " holds");
+            throw IntMath.overflow("the product of a list is past what an Int holds");
         }
         return wide.longValueExact();
     }
@@ -479,7 +478,7 @@ public final class Lists {
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static <T> List<T> sortBy(@Nullable Comparator<Object> by, Fn key, List<? extends T> xs,
                                      WorkCheckpoint checkpoint) {
-        PersistentVector.Builder<Object[]> decorated = new PersistentVector.Builder<>();
+        PersistentVector.Builder<Object[]> decorated = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (T x : xs) {
             checkpoint.pass();
             decorated.add(new Object[] {x, key.apply(new Object[] {x})});
@@ -487,7 +486,7 @@ public final class Lists {
         List<Object[]> sorted = Sorting.stably(decorated.build(), by == null
                 ? (a, b) -> ((Comparable) a[1]).compareTo(b[1])
                 : (a, b) -> by.compare(a[1], b[1]), checkpoint);
-        PersistentVector.Builder<T> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<T> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (Object[] pair : sorted) {
             checkpoint.pass();
             out.add((T) pair[0]);

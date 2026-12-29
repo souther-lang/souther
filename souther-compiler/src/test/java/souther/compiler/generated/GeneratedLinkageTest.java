@@ -10,6 +10,7 @@ import souther.compiler.examples.InvocationFailure;
 import souther.compiler.execute.jvm.JvmDeadlines;
 import souther.compiler.observe.Shortage;
 import souther.runtime.ConstraintViolation;
+import souther.runtime.InvariantFailure;
 import souther.runtime.OutOfRoom;
 
 import java.lang.reflect.InvocationTargetException;
@@ -126,7 +127,8 @@ class GeneratedLinkageTest {
                 () -> InvocationFailure.ofGeneratedCode(wrong));
         assertSame(wrong, defect.getCause());
 
-        ConstraintViolation abort = new ConstraintViolation("a rule");
+        ConstraintViolation abort = ConstraintViolation.notHeld(
+                InvariantFailure.unnamed("demo", "Positive", "demo", "Positive", 0));
         assertSame(abort, InvocationFailure.ofGeneratedCode(abort).getCause());
     }
 

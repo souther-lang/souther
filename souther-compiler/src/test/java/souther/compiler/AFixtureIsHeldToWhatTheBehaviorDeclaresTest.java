@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.diag.CompileException;
 import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.HumanRenderer;
+import souther.compiler.diag.msg.ExampleMessage;
 import souther.compiler.observe.Disposition;
 import souther.compiler.observe.FailurePhase;
 import souther.compiler.observe.RowOutcome;
@@ -20,6 +21,7 @@ import java.util.Locale;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -216,6 +218,32 @@ class AFixtureIsHeldToWhatTheBehaviorDeclaresTest {
         CompileException refused = err(model
                 + "    | \"three doubles to seven\" : (Amount(3)) -> Amount(7)\n");
         assertTrue(codesOf(refused).contains("E1928"), codesOf(refused).toString());
+    }
+
+    /**
+     * A clause whose own working out aborts was not decided, for a row and for a fake's row alike,
+     * and whichever way it aborts. Neither is said to break it.
+     */
+    @Test
+    void aClauseThatAbortsIsSaidAsNotDecidedAndNotAsBroken() {
+        String model = """
+                module example.near
+
+                behavior asked : (n: Int) -> Int
+                    ensures value < n + 10 && Int.floorMod(value, n) < 10
+
+                behavior relayed : (n: Int) -> Int depends on asked
+                let relayed (n, asked) = asked(n)
+
+                """;
+
+        for (String row : List.of("(9223372036854775807) -> 4", "(0) -> 4")) {
+            Diagnostic ofARow = only("E1928", err(model + "example asked\n    | \"it\" : " + row + "\n"));
+            Diagnostic ofAFake = only("E1929", err(model + "fake asked\n    | " + row + "\n"));
+
+            assertInstanceOf(ExampleMessage.AnEnsuresWasNotDecidedForARow.class, ofARow.said());
+            assertInstanceOf(ExampleMessage.AnEnsuresWasNotDecidedForAFakeRow.class, ofAFake.said());
+        }
     }
 
     // --- a fake's table -------------------------------------------------------------------------

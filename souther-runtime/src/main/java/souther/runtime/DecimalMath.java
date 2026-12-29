@@ -273,7 +273,7 @@ public final class DecimalMath {
      */
     public static String plainText(BigDecimal d) {
         if (plainTextLength(d) > Strings.LONGEST_TEXT) {
-            throw new ConstraintViolation(
+            throw new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE,
                     "the plain notation of " + describe(d) + " is longer than a String holds");
         }
         return d.toPlainString();

@@ -5,13 +5,19 @@ import net.unit8.raoh.Issue;
 import net.unit8.raoh.Ok;
 import net.unit8.raoh.Path;
 import net.unit8.raoh.Result;
+import net.unit8.raoh.decode.Decoder;
 import souther.compiler.generated.JsonBoundary;
 import souther.compiler.types.TextRule;
+import souther.runtime.Admissions;
+import souther.runtime.Strings;
 import souther.runtime.TextAdmission;
+import souther.runtime.ViolationReason;
 
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -20,9 +26,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
  * A decoder says an admission as a failure at the path (spec §what-a-string-holds), and the two
  * places that build one, a generated class and {@link JsonBoundary}, say it the same way.
  *
- * <p>Text with no place cannot be handed to a decoder here, since no test can build text longer than
- * the JVM's own bound, so what a decoder does with each admission is asked of the step that reads
- * one. Each refusal is Raoh's one code with a message of its own, at the path it was read at.
+ * <p>What a decoder does with each admission is asked of the step that reads one. Each refusal is
+ * Raoh's one code with a message of its own, at the path it was read at. That text past the bound
+ * comes to the step is asked on a {@link ShortRuntime}, and so is what the same text is where a Java
+ * caller hands it over.
  */
 class TextWithNoPlaceIsRefusedByEveryDecoderTheSameWayTest {
 
@@ -45,7 +52,7 @@ class TextWithNoPlaceIsRefusedByEveryDecoderTheSameWayTest {
         return result;
     }
 
-    private static Issue issueOf(Result<String> result) {
+    private static Issue issueOf(Result<?> result) {
         return assertInstanceOf(Err.class, result).issues().asList().get(0);
     }
 
@@ -59,6 +66,36 @@ class TextWithNoPlaceIsRefusedByEveryDecoderTheSameWayTest {
         assertEquals(TextRule.HALF_A_PAIR, halfAPair.message());
         assertEquals(TextRule.NO_PLACE, noPlace.message());
         assertEquals("/s", noPlace.path().toJsonPointer());
+    }
+
+    /** The second is two code points as it is written and three once canonical. */
+    private static final List<String> PAST_TWO = List.of("abc", "\u01d6\u0323");
+
+    @Test
+    void aGeneratedDecoderReadsTextPastTheBoundAsTextWithNoPlace() throws Exception {
+        Decoder<Object, ?> decoder = Codecs.decoder(new ShortRuntime(Strings.LONGEST_TEXT,
+                Compiler.compile("""
+                        module demo
+
+                        data V = { s: String }
+                        """)), "demo.V");
+        assertInstanceOf(Ok.class, decoder.decode(Map.of("s", "ab"), Path.ROOT));
+        for (String text : PAST_TWO) {
+            Issue issue = issueOf(decoder.decode(Map.of("s", text), Path.ROOT));
+            assertEquals(TextRule.REFUSED, issue.code());
+            assertEquals(TextRule.NO_PLACE, issue.message());
+            assertEquals("/s", issue.path().toJsonPointer());
+        }
+    }
+
+    @Test
+    void aHostsTextPastTheBoundIsNoValueOfItsType() throws Exception {
+        ShortRuntime runtime = new ShortRuntime(Strings.LONGEST_TEXT, Map.of());
+        assertEquals("ab", runtime.call(Admissions.class, "text", "ab"));
+        for (String text : PAST_TWO) {
+            assertEquals(ViolationReason.NOT_ADMITTED.name(),
+                    runtime.reason(Admissions.class, "text", text));
+        }
     }
 
     @Test

@@ -39,7 +39,8 @@ public final class Temporals {
         try {
             return shift.get();
         } catch (DateTimeException | ArithmeticException _) {
-            throw new ConstraintViolation(what + " is outside the range it can hold");
+            throw new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE,
+                    what + " is outside the range it can hold");
         }
     }
 

@@ -9,10 +9,12 @@ import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.jvm.SoutherJvmAbi;
 import souther.compiler.types.LeafScalar;
 import souther.compiler.types.MapKeyRepresentation;
+import souther.compiler.types.MapRule;
 import souther.compiler.types.TemporalRule;
 import souther.compiler.types.TextRule;
 import souther.compiler.types.TypeSymbol;
 import souther.runtime.BoundaryScalars;
+import souther.runtime.EntryAdmission;
 import souther.runtime.Lists;
 import souther.runtime.Maps;
 import souther.runtime.Representations;
@@ -179,15 +181,16 @@ public final class JsonBoundary {
      * A decoded {@code Map<String, V>} rekeyed by the key type's own decoder, which is where a key's
      * invariant is enforced and a temporal key is parsed.
      *
-     * <p>A bad key is reported at that key's own path, and every key is read before the result is
-     * settled, so a map with two bad keys says so about both. A {@code String} key is rekeyed like
+     * <p>A bad key is reported at that key's own path, and the keys after it are read all the same, so
+     * a map with two bad keys says so about both. A {@code String} key is rekeyed like
      * any other: the keys of a decoded object do not pass the string leaf, so leaving them alone is
      * the one place a boundary would hand over text it had not made canonical.
      *
      * <p>Two keys that decode to one key are refused rather than collapsed. Making a key canonical
      * is what lets an object arrive with the same key written twice, and a map holding one entry
      * where the input wrote two is a value the input never described — so the second is a failure at
-     * its own key, not the winner of an overwrite.
+     * its own key, not the winner of an overwrite. More keys than a {@code Map} holds are a failure
+     * at the map, and the reading ends there, since no key after it could be put in either.
      */
     private static Result<Map<Object, Object>> rekey(Decoder<Object, ?> key, Map<String, ?> entries,
                                                      net.unit8.raoh.Path path) {
@@ -202,18 +205,29 @@ public final class JsonBoundary {
                 issues = issues.merge(err.issues());
                 continue;
             }
-            if (!Maps.added(out, ((Ok<?>) decoded).value(), entry.getValue())) {
-                issues = issues.merge(((Err<?>) Result.fail(at, DUPLICATE_KEY, DUPLICATE_KEY_MESSAGE))
-                        .issues());
+            EntryAdmission admission = Maps.admission(out, ((Ok<?>) decoded).value(), entry.getValue());
+            if (admission != EntryAdmission.ADMITTED) {
+                issues = issues.merge(refusedEntry(admission, path, at));
+                if (admission == EntryAdmission.NO_PLACE) {
+                    break;
+                }
             }
         }
         return issues.isEmpty() ? new Ok<>(Maps.sealed(out)) : new Err<>(issues);
     }
 
-    /** What a key colliding with one already read is reported as — the code and the wording the
-     *  generated rekey helper uses, so the two paths refuse the same input the same way. */
-    private static final String DUPLICATE_KEY = "duplicate_key";
-    private static final String DUPLICATE_KEY_MESSAGE = "two keys are the same key once decoded";
+    /** What an entry of the map at {@code map} is refused with, as the generated decoder's own step
+     *  says it ({@link MapRule}): at {@code key} where the key was already read, and at the map
+     *  where it has no place for one more. */
+    public static Issues refusedEntry(EntryAdmission admission, Path map, Path key) {
+        return switch (admission) {
+            case ADMITTED -> Issues.EMPTY;
+            case SAME_KEY -> ((Err<?>) Result.fail(key, MapRule.DUPLICATE_KEY,
+                    MapRule.DUPLICATE_KEY_MESSAGE)).issues();
+            case NO_PLACE -> ((Err<?>) Result.failCustom(map, MapRule.REFUSED, MapRule.NO_PLACE,
+                    Map.of())).issues();
+        };
+    }
 
     /**
      * A decoder of a declared type — {@code jsonDecoder} for a value read from JSON,

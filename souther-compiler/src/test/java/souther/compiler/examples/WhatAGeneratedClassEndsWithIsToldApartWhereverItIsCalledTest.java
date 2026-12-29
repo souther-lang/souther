@@ -40,6 +40,7 @@ import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.TypeSymbols;
 import souther.compiler.types.ValueName;
 import souther.runtime.ConstraintViolation;
+import souther.runtime.InvariantFailure;
 
 import tools.jackson.databind.node.StringNode;
 
@@ -104,7 +105,8 @@ class WhatAGeneratedClassEndsWithIsToldApartWhereverItIsCalledTest {
             return (raw, _) -> {
                 switch ((String) raw) {
                     case "the stack" -> throw new StackOverflowError();
-                    case "a rule" -> throw new ConstraintViolation("a rule");
+                    case "a rule" -> throw ConstraintViolation.notHeld(
+                            InvariantFailure.unnamed("g", "Positive", "g", "Positive", 0));
                     case "the memory" -> throw new OutOfMemoryError();
                     case "no runtime" -> throw new NoClassDefFoundError("souther/runtime/Sets");
                     case "an initializer" -> throw new ExceptionInInitializerError(

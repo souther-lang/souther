@@ -148,7 +148,8 @@ public final class ExampleStatements {
     }
 
     /**
-     * Where a row of {@code built} states values the faked behavior declares cannot go together.
+     * Where a row of {@code built} states values the faked behavior declares cannot go together, or
+     * values working that out ended on.
      *
      * <p>Asked after the table is built rather than while it is being built, so that the two readers
      * of a table ask it in the two ways each needs: where the fake is written it is reported on, and
@@ -178,14 +179,22 @@ public final class ExampleStatements {
             // The behavior the table stands in for, which is what declares the clause its rows are
             // held to. Taken from the classification: a dependency another module declares states
             // its own, and minting a name in this module would hold the row to nothing.
-            String why = ensures.notHeld(table.behavior(),
+            EnsuresChecks.NotHeld found = ensures.notHeld(table.behavior(),
                     standin.arguments(), standin.answer().value());
-            if (why != null) {
-                said.add(Diagnostic.at(standin.row().pos())
-                        .say(new ExampleMessage.AFakeRowDoesNotKeepWhatTheDependencyStates(
-                                wrote(fk), why))
-                        .hint(new ExampleMessage.TheDeclarationIsWhatSaysWhatItAnswers(wrote(fk)))
-                        .build());
+            switch (found) {
+                case null -> { }
+                case EnsuresChecks.NotHeld.Broken(String why) ->
+                        said.add(Diagnostic.at(standin.row().pos())
+                                .say(new ExampleMessage.AFakeRowDoesNotKeepWhatTheDependencyStates(
+                                        wrote(fk), why))
+                                .hint(new ExampleMessage.TheDeclarationIsWhatSaysWhatItAnswers(
+                                        wrote(fk)))
+                                .build());
+                case EnsuresChecks.NotHeld.Undecided(String why) ->
+                        said.add(Diagnostic.at(standin.row().pos())
+                                .say(new ExampleMessage.AnEnsuresWasNotDecidedForAFakeRow(
+                                        wrote(fk), why))
+                                .build());
             }
         }
         return said;

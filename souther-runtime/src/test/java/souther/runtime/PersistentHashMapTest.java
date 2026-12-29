@@ -285,7 +285,7 @@ class PersistentHashMapTest {
 
     private static <K> void readThenWriteAgainstAnOracle(IntFunction<K> keyOf) {
         Map<K, Integer> oracle = new LinkedHashMap<>();
-        PersistentHashMap.Builder<K, Integer> builder = new PersistentHashMap.Builder<>();
+        PersistentHashMap.Builder<K, Integer> builder = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, WorkCheckpoint.NONE);
         int seed = 12345;
         for (int step = 0; step < 20_000; step++) {
             seed = seed * 1103515245 + 12345;
@@ -307,7 +307,7 @@ class PersistentHashMapTest {
      *  on keys that all hash alike as a sum's unit cases do. */
     @Test
     void aKeyInACollisionBucketIsReadAndThenUpdated() {
-        PersistentHashMap.Builder<Key, Integer> builder = new PersistentHashMap.Builder<>();
+        PersistentHashMap.Builder<Key, Integer> builder = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, WorkCheckpoint.NONE);
         Key a = new Key(1, 1);
         Key b = new Key(2, 1);
         builder.set(a, 1);
@@ -323,7 +323,7 @@ class PersistentHashMapTest {
      *  earlier read found inline: the write after it would land on that other key. */
     @Test
     void aReadFromACollisionBucketForgetsTheSlotAnEarlierReadFound() {
-        PersistentHashMap.Builder<Key, Integer> builder = new PersistentHashMap.Builder<>();
+        PersistentHashMap.Builder<Key, Integer> builder = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, WorkCheckpoint.NONE);
         Key inline = new Key(0, 2);
         Key a = new Key(1, 1);
         Key b = new Key(2, 1);
@@ -342,7 +342,7 @@ class PersistentHashMapTest {
      *  than overwriting whatever the last successful read pointed at. */
     @Test
     void aWriteAfterAReadThatMissedAdds() {
-        PersistentHashMap.Builder<Integer, Integer> builder = new PersistentHashMap.Builder<>();
+        PersistentHashMap.Builder<Integer, Integer> builder = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, WorkCheckpoint.NONE);
         builder.set(1, 10);
         assertEquals(10, builder.get(1));
         assertNull(builder.get(2));
@@ -356,7 +356,7 @@ class PersistentHashMapTest {
      *  filled. */
     @Test
     void aBuilderRefusesToWriteAfterItHasBuilt() {
-        PersistentHashMap.Builder<Integer, Integer> builder = new PersistentHashMap.Builder<>();
+        PersistentHashMap.Builder<Integer, Integer> builder = new PersistentHashMap.Builder<>(Filling.AN_ANSWER, WorkCheckpoint.NONE);
         builder.set(1, 10);
         PersistentHashMap<Integer, Integer> built = builder.build();
         assertThrows(IllegalStateException.class, () -> builder.set(2, 20));
