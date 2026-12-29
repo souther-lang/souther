@@ -15,7 +15,7 @@ package souther.runtime;
  * answers wrongly about itself, so it aborts instead: as any answer with no place does (spec
  * §an-operation-refuses-only-what-its-own-answer-has-no-place-for), or as a value refused at a
  * crossing where it is a host's collection being let in. Each collection asks
- * {@link Filling#oneMore} where it grows and nowhere else, so whatever grows one is held to it; an
+ * {@link Filling} before it grows and nowhere else, so whatever grows one is held to it; an
  * operation that knows its answer's length first asks {@link #span} up front.
  *
  * <p>The specification states the same number, and

@@ -1774,6 +1774,11 @@ final class CodecGen {
      * are values of the domain already, their own decoders having made them so, and what reads the
      * list afterwards — a clause, {@code __construct:inside}, a body — is handed the runtime's list
      * and not the one Raoh built.
+     *
+     * <p>Nothing is reported of a list too long to hold, or of a set made of one: Raoh gathers the
+     * elements in one array, which holds no more than the language's bound (spec
+     * §a-decoder-reads-what-its-reader-gathers). A map's entries it does not
+     * ({@link #emitRekeyHelper}).
      */
     private void emitListHeld(CodeBuilder code) {
         code.invokedynamic(Lambdas.callSite(Lambdas.Sam.FUNCTION,

@@ -181,9 +181,9 @@ class JvmAbortMappingTest {
 
     /**
      * The reasons met only by an input of some two billion code points or elements, which is why no
-     * call above is of them. Each ends through a guard this module cannot call, held to its reason
-     * by the runtime's own tests: the text ones by what {@code Strings} measures a built text with,
-     * the others by {@code Filling}.
+     * call above is of them. The text ones are held to theirs by the runtime's own tests, of what
+     * {@code Strings} measures a built text with, and the others by
+     * {@code WhatAFullCollectionMeansIsItsDoorsToSayTest}, on a runtime whose collections hold less.
      */
     private static final Set<Reason> TOO_LARGE_TO_BUILD = Set.of(
             new Reason(Kernel.STRING_APPEND, AbortKind.REQUIRED_FORM_HAS_NO_PLACE),

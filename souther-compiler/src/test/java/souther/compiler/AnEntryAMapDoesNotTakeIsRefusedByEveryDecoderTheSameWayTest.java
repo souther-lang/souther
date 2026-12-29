@@ -19,8 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * §what-a-collection-holds, §decoder-error), and the two places that build a map, a generated class
  * and {@link JsonBoundary}, say it the same way.
  *
- * <p>No test can fill a map, so what a decoder does with each admission is asked of the step that
- * reads one, as {@link TextWithNoPlaceIsRefusedByEveryDecoderTheSameWayTest} asks it of text.
+ * <p>What a decoder does with each admission is asked of the step that reads one, as
+ * {@link TextWithNoPlaceIsRefusedByEveryDecoderTheSameWayTest} asks it of text. That a decoder comes
+ * to the step, and what it does after, is {@link WhatAFullCollectionMeansIsItsDoorsToSayTest}'s.
  */
 class AnEntryAMapDoesNotTakeIsRefusedByEveryDecoderTheSameWayTest {
 

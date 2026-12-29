@@ -132,6 +132,9 @@ class EveryOperationSaysWhetherItsWorkGrowsWithWhatItIsHandedTest {
         String admissions = "what an entry put into a map came to, as many as are written";
         FIXED.put("EntryAdmission.valueOf(String)", admissions);
         FIXED.put("EntryAdmission.values()", admissions);
+        String fillings = "what a collection is filled as, as many as are written";
+        FIXED.put("Filling.valueOf(String)", fillings);
+        FIXED.put("Filling.values()", fillings);
         FIXED.put("Contract.require(Class, String, String, String, String[])",
                 "the version of each library class a generated class names, a list its compiler"
                         + " wrote, read once for each artifact they were loaded from and compared"

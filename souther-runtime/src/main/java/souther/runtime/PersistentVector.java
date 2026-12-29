@@ -230,6 +230,12 @@ public final class PersistentVector<E> extends AbstractList<E>
      *  unchanged structure with {@code this}. */
     public PersistentVector<E> append(E val) {
         Filling.AN_ANSWER.oneMore(cnt, "List");
+        return grown(val);
+    }
+
+    /** {@link #append}, asking nothing of the length: for a vector that is a part of a collection,
+     *  which has asked for the whole of itself ({@link Filling}) and holds no fewer than this. */
+    PersistentVector<E> grown(E val) {
         int used = cnt - tailoff();
         if (used == WIDTH) {
             return appendSpilling(val);
@@ -244,7 +250,7 @@ public final class PersistentVector<E> extends AbstractList<E>
     }
 
     /** The tail is full: push it into the trie as a leaf and start a fresh one-element tail. Split
-     *  out so {@link #append}'s claim path stays small enough for the JIT to inline. */
+     *  out so {@link #grown}'s claim path stays small enough for the JIT to inline. */
     private PersistentVector<E> appendSpilling(E val) {
         assert tail.a.length == WIDTH : "a full tail must be a WIDTH-wide leaf";
         @Nullable Object[] leaf = tail.a;
