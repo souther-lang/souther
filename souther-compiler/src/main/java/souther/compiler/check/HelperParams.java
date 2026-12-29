@@ -1385,6 +1385,12 @@ final class HelperParams {
         private record Neighbour(Type type, Unread why) {}
 
         private Neighbour read(Hir.Expr e, Scope env) {
+            // One that reads a binding this walk left out of the scope has no type there, and the
+            // refusal reading it would come to is told to nobody.
+            Set<BindingId> open = open(e, env);
+            if (open.stream().anyMatch(each -> leftOut.containsKey(each) && !env.holds(each))) {
+                return new Neighbour(null, why(open));
+            }
             // As a body is read, functions it binds included: a refusal that only a lesser reading
             // meets is no mistake of the body.
             try {

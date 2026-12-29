@@ -1,6 +1,7 @@
 package souther.compiler;
 
 import souther.compiler.query.Compilation;
+import souther.compiler.query.Shapes;
 
 import org.junit.jupiter.api.Test;
 
@@ -43,5 +44,24 @@ class AModuleIsToldAboutItsHelpersInTheOrderItWroteThemTest {
 
         assertEquals(List.of("zulu", "alpha"), ACompiledModel.diagnosticsOf(model).stream()
                 .map(d -> d.values().get("helper")).toList());
+    }
+
+    /** Declarations are worked out from a table too, and the first refused is the one an author is
+     *  sent to. */
+    @Test
+    void declarationsAreWorkedOutInTheOrderTheyWereWritten() {
+        Compilation model = ACompiledModel.resolves(Compilation.ofSource("""
+                module demo
+
+                data Zulu = Int
+                data Golf = Int
+                data Foxtrot = Int
+                data Echo = Int
+                data Delta = Int
+                data Alpha = Int
+                """, "demo"));
+
+        assertEquals(List.of("Zulu", "Golf", "Foxtrot", "Echo", "Delta", "Alpha"),
+                List.copyOf(model.db().ask(new Shapes.DerivedDeclarations("demo")).value().keySet()));
     }
 }

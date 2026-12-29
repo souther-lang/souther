@@ -315,7 +315,7 @@ public final class Shapes {
                 out.put(def.name(),
                         souther.compiler.check.Normalized.Def.of(def, declarationNewtypes(db)));
             }
-            return Answer.of(Map.copyOf(out));
+            return Answer.of(Ordered.map(out));
         }
     }
 
@@ -1105,7 +1105,7 @@ public final class Shapes {
                     out.put(declared, derived);
                 }
             });
-            return Answer.of(Map.copyOf(out));
+            return Answer.of(Ordered.map(out));
         }
     }
 
@@ -1193,7 +1193,7 @@ public final class Shapes {
                         souther.compiler.check.Desugared.Fn.desugar(fn,
                                 declarationNewtypes(db)));
             }
-            return Answer.of(Map.copyOf(out));
+            return Answer.of(Ordered.map(out));
         }
     }
 
