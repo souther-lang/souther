@@ -730,7 +730,7 @@ public sealed interface Derivation {
                                   Optional<Quantity.TheKeptTotal> count, long kept,
                                   boolean fixed) {
             LinearForm<Quantity> total;
-            switch (LinearForm.sum(there)) {
+            switch (FormsReadApart.sum(there)) {
                 case ExactAnswer.Held<LinearForm<Quantity>>(var held) -> total = held;
                 case ExactAnswer.Unheld<LinearForm<Quantity>>(var why) -> {
                     return numbering.numberNotHeld(why, fixed);
@@ -1933,7 +1933,7 @@ public sealed interface Derivation {
             // Every part's weights added at once, so whether they are held does not turn on which
             // came first; and where some are not, which way is said of all of them.
             return !unheld.isEmpty() ? ExactAnswer.unheld(UnheldNumber.ofAll(unheld))
-                    : LinearForm.sum(scaled);
+                    : FormsReadApart.sum(scaled);
         }
 
         @Override
