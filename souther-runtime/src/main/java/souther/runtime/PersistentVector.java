@@ -180,7 +180,7 @@ public final class PersistentVector<E> extends AbstractList<E>
         if (src.isEmpty()) {
             return empty();
         }
-        Builder<E> b = new Builder<>();
+        Builder<E> b = new Builder<>(Filling.AN_ANSWER);
         for (E e : src) {
             checkpoint.pass();
             b.add(e);
@@ -229,7 +229,13 @@ public final class PersistentVector<E> extends AbstractList<E>
     /** This vector with {@code val} appended (Clojure {@code conj}); O(1) amortized, sharing the
      *  unchanged structure with {@code this}. */
     public PersistentVector<E> append(E val) {
-        Capacity.oneMore(cnt, "List");
+        Filling.AN_ANSWER.oneMore(cnt, "List");
+        return grown(val);
+    }
+
+    /** {@link #append}, asking nothing of the length: for a vector that is a part of a collection,
+     *  which has asked for the whole of itself ({@link Filling}) and holds no fewer than this. */
+    PersistentVector<E> grown(E val) {
         int used = cnt - tailoff();
         if (used == WIDTH) {
             return appendSpilling(val);
@@ -243,8 +249,31 @@ public final class PersistentVector<E> extends AbstractList<E>
         return new PersistentVector<>(cnt + 1, shift, root, tail.extendedCopy(used, val));
     }
 
+    /** This vector with {@code val} where element {@code at} was, copying the nodes on the way to it
+     *  and sharing the rest, so what it costs grows with the depth and not with the length. */
+    PersistentVector<E> with(int at, E val) {
+        if (at < 0 || at >= cnt) {
+            throw new IndexOutOfBoundsException("Index " + at + " out of bounds for length " + cnt);
+        }
+        int tailoff = tailoff();
+        if (at < tailoff) {
+            return new PersistentVector<>(cnt, shift, nodeWith(shift, root, at, val), tail);
+        }
+        @Nullable Object[] newTail = Arrays.copyOf(tail.a, cnt - tailoff);
+        newTail[at - tailoff] = val;
+        return new PersistentVector<>(cnt, shift, root, Tail.sealed(newTail));
+    }
+
+    private static @Nullable Object[] nodeWith(int level, @Nullable Object[] node, int at, Object val) {
+        @Nullable Object[] ret = node.clone();
+        int slot = (at >>> level) & MASK;
+        ret[slot] = level == 0 ? val
+                : nodeWith(level - BITS, (@Nullable Object[]) Objects.requireNonNull(node[slot]), at, val);
+        return ret;
+    }
+
     /** The tail is full: push it into the trie as a leaf and start a fresh one-element tail. Split
-     *  out so {@link #append}'s claim path stays small enough for the JIT to inline. */
+     *  out so {@link #grown}'s claim path stays small enough for the JIT to inline. */
     private PersistentVector<E> appendSpilling(E val) {
         assert tail.a.length == WIDTH : "a full tail must be a WIDTH-wide leaf";
         @Nullable Object[] leaf = tail.a;
@@ -448,13 +477,18 @@ public final class PersistentVector<E> extends AbstractList<E>
          *  unlikely — the compiler's own analysis is what stops a walk from keeping its builder, and a
          *  guarantee about a value should not rest on an analysis somewhere else. */
         private boolean built;
+        private final Filling filling;
+
+        Builder(Filling filling) {
+            this.filling = filling;
+        }
 
         @Override
         public boolean add(E val) {
             if (built) {
                 throw new IllegalStateException("this builder has already been built");
             }
-            Capacity.oneMore(cnt, "List");
+            filling.oneMore(cnt, "List");
             modCount++;
             if (tailLen == WIDTH) {
                 spillTail();

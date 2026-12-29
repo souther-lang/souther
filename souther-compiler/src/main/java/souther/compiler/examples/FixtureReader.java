@@ -37,6 +37,7 @@ import souther.compiler.evaluate.RanShort;
 import souther.compiler.generated.GeneratedLinkage.GeneratedClassDefect;
 import souther.compiler.check.BoundaryOutput;
 import souther.compiler.types.LeafScalar;
+import souther.compiler.types.MapRule;
 import souther.compiler.types.Type;
 import souther.compiler.jvm.GeneratedClass;
 import souther.compiler.jvm.GeneratedClasses;
@@ -1712,8 +1713,8 @@ public final class FixtureReader {
                 }
                 if (k instanceof Ok<?>(var decodedKey) && v instanceof Ok<?>(var decodedValue)) {
                     if (out.containsKey(decodedKey)) {
-                        issues = issues.merge(((Err<?>) Result.fail(at, "duplicate_key",
-                                "two keys are the same key once decoded")).issues());
+                        issues = issues.merge(((Err<?>) Result.fail(at,
+                                MapRule.DUPLICATE_KEY, MapRule.DUPLICATE_KEY_MESSAGE)).issues());
                     } else {
                         out.put(decodedKey, decodedValue);
                     }

@@ -56,6 +56,9 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
     private static final int MASK = (1 << BITS) - 1;   // 31
     private static final Object NOT_FOUND = new Object();
 
+    /** What a map is called where it is full: a {@code Set} is held as one. */
+    private static final String CONTAINER = "Map or Set";
+
     public static final PersistentHashMap<?, ?> EMPTY =
             new PersistentHashMap<>(BitmapIndexedNode.EMPTY, 0);
 
@@ -86,7 +89,7 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         if (m instanceof PersistentHashMap<?, ?> phm) {
             return (PersistentHashMap<K, V>) phm;
         }
-        Builder<K, V> b = new Builder<>(checkpoint);
+        Builder<K, V> b = new Builder<>(Filling.AN_ANSWER, checkpoint);
         for (Map.Entry<? extends K, ? extends V> e : m.entrySet()) {
             checkpoint.pass();
             b.set(e.getKey(), e.getValue());
@@ -218,13 +221,13 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
 
     /** {@link #assoc(Object, Object)}, comparing keys and values under {@code checkpoint}. */
     public PersistentHashMap<K, V> assoc(K key, V val, WorkCheckpoint checkpoint) {
+        if (Filling.isFull(size) && !containsKey(key, checkpoint)) {
+            throw Filling.AN_ANSWER.noPlace(CONTAINER);
+        }
         Box added = new Box();
         Node newRoot = root.put(key, hashOf(key, checkpoint), val, 0, added, false, true, checkpoint);
         if (newRoot == root) {
             return this;   // key present with an equal value: unchanged
-        }
-        if (added.value) {
-            Capacity.oneMore(size, "Map or Set");
         }
         return new PersistentHashMap<>(newRoot, added.value ? size + 1 : size);
     }
@@ -611,6 +614,9 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
      * ({@link Capacity}), and a VM refuses an array a few elements short of that. Two vectors rather
      * than one holding both alternately, because a vector holds as many elements as a size counts,
      * and a bucket holding that many entries holds twice as many keys and values.
+     *
+     * <p>A bucket takes one more without asking whether it has a place for it. The map has asked
+     * before it puts anything in, and a bucket holds no more entries than its map does.
      */
     private static final class HashCollisionNode implements Node {
         final int hash;
@@ -635,8 +641,8 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         static HashCollisionNode of(int hash, @Nullable Object k0, @Nullable Object v0,
                                     @Nullable Object k1, @Nullable Object v1) {
             return new HashCollisionNode(hash,
-                    PersistentVector.empty().append(held(k0)).append(held(k1)),
-                    PersistentVector.empty().append(held(v0)).append(held(v1)));
+                    PersistentVector.empty().grown(held(k0)).grown(held(k1)),
+                    PersistentVector.empty().grown(held(v0)).grown(held(v1)));
         }
 
         private static Object held(@Nullable Object given) {
@@ -696,10 +702,10 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
                 }
                 // As above: keys is kept as-is and only values changes. An implementation invariant,
                 // not something the language promises about which equal key a map represents.
-                return new HashCollisionNode(hash, keys, replaced(values, at, held(val), checkpoint));
+                return new HashCollisionNode(hash, keys, values.with(at, held(val)));
             }
             addedLeaf.value = true;
-            return new HashCollisionNode(hash, keys.append(held(key)), values.append(held(val)));
+            return new HashCollisionNode(hash, keys.grown(held(key)), values.grown(held(val)));
         }
 
         @Override
@@ -720,22 +726,11 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
             return new HashCollisionNode(hash, without(keys, at, checkpoint), without(values, at, checkpoint));
         }
 
-        /** {@code xs} with the element at {@code at} replaced by {@code value}. */
-        private static PersistentVector<Object> replaced(PersistentVector<Object> xs, int at, Object value,
-                                                         WorkCheckpoint checkpoint) {
-            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>();
-            int i = 0;
-            for (Object x : xs) {
-                checkpoint.pass();
-                out.add(i++ == at ? value : x);
-            }
-            return out.build();
-        }
-
-        /** {@code xs} without the element at {@code at}. */
+        /** {@code xs} without the element at {@code at}. It is filled as an answer and is never full:
+         *  it holds one fewer than {@code xs}. */
         private static PersistentVector<Object> without(PersistentVector<Object> xs, int at,
                                                         WorkCheckpoint checkpoint) {
-            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>();
+            PersistentVector.Builder<Object> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
             int i = 0;
             for (Object x : xs) {
                 checkpoint.pass();
@@ -860,14 +855,13 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
         private final WorkCheckpoint checkpoint;
         private Node root = BitmapIndexedNode.EMPTY;
         private int size;
+        private final Filling filling;
 
-        Builder() {
-            this(WorkCheckpoint.NONE);
-        }
-
-        Builder(WorkCheckpoint checkpoint) {
+        Builder(Filling filling, WorkCheckpoint checkpoint) {
+            this.filling = filling;
             this.checkpoint = checkpoint;
         }
+
         /** Whether {@link #build} has handed the trie over. A builder is single-use: the map it built
          *  shares the nodes it filled, so a later write would reach into a value that is supposed to be
          *  immutable. Refusing here is what keeps that from being possible rather than merely unlikely
@@ -897,29 +891,36 @@ public final class PersistentHashMap<K, V> extends AbstractMap<K, V> implements 
             }
             probe.holder = null;
             probe.key = null;
+            if (Filling.isFull(size) && !containsKey(key)) {
+                throw filling.noPlace(CONTAINER);
+            }
             putting(key, val, true);
         }
 
         /**
-         * Adds {@code key} with {@code val} where no key equal to it is held, and answers whether it
-         * did. A key already held keeps its value. Equal is the language's equality, the one the map
-         * is indexed by, so a caller that refuses a key given twice asks the index it is filling
-         * rather than an index of its own.
+         * Adds {@code key} with {@code val} where no key equal to it is held and there is a place for
+         * it, and answers which of the two it was where it did not. A key already held keeps its
+         * value. Equal is the language's equality, the one the map is indexed by, so a caller that
+         * refuses a key given twice asks the index it is filling rather than an index of its own.
          */
-        boolean add(K key, V val) {
+        EntryAdmission admit(K key, V val) {
             if (built) {
                 throw new IllegalStateException("this builder has already been built");
             }
             probe.holder = null;
             probe.key = null;
-            return putting(key, val, false);
+            if (Filling.isFull(size)) {
+                return containsKey(key) ? EntryAdmission.SAME_KEY : EntryAdmission.NO_PLACE;
+            }
+            return putting(key, val, false) ? EntryAdmission.ADMITTED : EntryAdmission.SAME_KEY;
         }
 
+        /** Puts the entry in and answers whether its key is a new one, which the caller has found a
+         *  place for: from here on the trie is written to. */
         private boolean putting(K key, V val, boolean replacing) {
             added.value = false;
             root = root.put(key, hashOf(key, checkpoint), val, 0, added, true, replacing, checkpoint);
             if (added.value) {
-                Capacity.oneMore(size, "Map or Set");
                 size++;
             }
             return added.value;

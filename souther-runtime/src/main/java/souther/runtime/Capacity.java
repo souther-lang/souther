@@ -12,10 +12,11 @@ package souther.runtime;
  *
  * <p>None of them keeps its elements in one array, so no VM limit on an array is reached first.
  * One more than the bound would wrap the size to a negative number and leave a collection that
- * answers wrongly about itself, so it aborts instead, the same abort any answer with no place is
- * (spec §an-operation-refuses-only-what-its-own-answer-has-no-place-for). Each collection asks
- * {@link #oneMore} where it grows and nowhere else, so every operation that grows one is held to
- * it; an operation that knows its answer's length first asks it up front.
+ * answers wrongly about itself, so it aborts instead: as any answer with no place does (spec
+ * §an-operation-refuses-only-what-its-own-answer-has-no-place-for), or as a value refused at a
+ * crossing where it is a host's collection being let in. Each collection asks
+ * {@link Filling} before it grows and nowhere else, so whatever grows one is held to it; an
+ * operation that knows its answer's length first asks {@link #span} up front.
  *
  * <p>The specification states the same number, and
  * {@code TheCollectionBoundTheSpecificationStatesIsTheOneTheRuntimeHoldsTest} keeps the two equal.
@@ -27,14 +28,6 @@ public final class Capacity {
 
     private Capacity() {}
 
-    /** Aborts where a {@code container} already {@code size} long is asked to hold one more. */
-    static void oneMore(int size, String container) {
-        if (size >= MOST_ELEMENTS) {
-            throw new ConstraintViolation(
-                    "a " + container + " holds at most " + MOST_ELEMENTS + " elements");
-        }
-    }
-
     /** Aborts where the consecutive integers from {@code from} to {@code to}, both included, are
      *  more than a collection holds. Nothing is built. The width is formed in a {@code long}, where
      *  it can wrap: a wrapped width is negative or zero, and a true one past what a {@code long}
@@ -43,7 +36,8 @@ public final class Capacity {
     static void span(long from, long to) {
         long width = to - from + 1;
         if (width <= 0 || width > MOST_ELEMENTS) {
-            throw new ConstraintViolation("List.rangeInclusive is out of range: " + from + " to " + to);
+            throw new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE,
+                    "List.rangeInclusive is out of range: " + from + " to " + to);
         }
     }
 }

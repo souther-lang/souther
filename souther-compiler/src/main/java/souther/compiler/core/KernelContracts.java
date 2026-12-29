@@ -175,7 +175,7 @@ public final class KernelContracts {
      * collection they answer growing past what a collection holds, and of what that collection
      * holds at most. A union puts the elements of its second set into its first, an insert puts
      * one value into its set or map, and each asks the collection for one more where it grows and
-     * nowhere else ({@code Capacity.oneMore}, {@code PersistentHashSet.union}). Every other kernel
+     * nowhere else ({@code Filling}, {@code PersistentHashSet.union}). Every other kernel
      * answers always where {@link #abortsOf} says it ends no run, and is not known here where it
      * says it may.
      *

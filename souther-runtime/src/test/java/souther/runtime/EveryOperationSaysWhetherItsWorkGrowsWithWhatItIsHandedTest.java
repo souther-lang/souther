@@ -81,9 +81,9 @@ class EveryOperationSaysWhetherItsWorkGrowsWithWhatItIsHandedTest {
         FIXED.put("Maps.put(Map, Object, Object)",
                 "one entry written into a builder, whose keys are compared under the checkpoint the"
                         + " builder was made with");
-        FIXED.put("Maps.added(Map, Object, Object)",
-                "one entry written into a builder where its key is new, whose keys are compared under"
-                        + " the checkpoint the builder was made with");
+        FIXED.put("Maps.admission(Map, Object, Object)",
+                "one entry written into a builder where its key is new and has a place, whose keys are"
+                        + " compared under the checkpoint the builder was made with");
         String once = "the function applied to the one value an option holds, which counts what it does itself";
         FIXED.put("Options.map(Fn, Option)", once);
         FIXED.put("Options.encodedOrNull(Function, Option)", once);
@@ -126,6 +126,15 @@ class EveryOperationSaysWhetherItsWorkGrowsWithWhatItIsHandedTest {
         FIXED.put("InvariantFailure.of(String, String, String, String, String, int)", abort);
         FIXED.put("InvariantFailure.unnamed(String, String, String, String, int)", abort);
         FIXED.put("UnreachableReached.reached(String, String, int, int)", abort);
+        String reasons = "the reasons an abort is thrown for, as many as are written";
+        FIXED.put("ViolationReason.valueOf(String)", reasons);
+        FIXED.put("ViolationReason.values()", reasons);
+        String admissions = "what an entry put into a map came to, as many as are written";
+        FIXED.put("EntryAdmission.valueOf(String)", admissions);
+        FIXED.put("EntryAdmission.values()", admissions);
+        String fillings = "what a collection is filled as, as many as are written";
+        FIXED.put("Filling.valueOf(String)", fillings);
+        FIXED.put("Filling.values()", fillings);
         FIXED.put("Contract.require(Class, String, String, String, String[])",
                 "the version of each library class a generated class names, a list its compiler"
                         + " wrote, read once for each artifact they were loaded from and compared"

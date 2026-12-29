@@ -1,7 +1,6 @@
 package souther.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,10 +41,12 @@ class AValueAHostHandsOverIsLetInAsTheRuntimeHoldsItsTypeTest {
 
     @Test
     void aBuilderAddsAKeyOnlyWhereTheLanguageHoldsNoneEqualToIt() {
-        PersistentHashMap.Builder<Object, Object> b = new PersistentHashMap.Builder<>();
-        assertTrue(b.add(new BigDecimal("1.0"), "first"));
-        assertFalse(b.add(new BigDecimal("1.00"), "second"));
-        assertTrue(b.add(new BigDecimal("2"), "third"));
+        PersistentHashMap.Builder<Object, Object> b =
+                new PersistentHashMap.Builder<>(Filling.WHAT_A_HOST_HANDED_OVER,
+                        WorkCheckpoint.NONE);
+        assertEquals(EntryAdmission.ADMITTED, b.admit(new BigDecimal("1.0"), "first"));
+        assertEquals(EntryAdmission.SAME_KEY, b.admit(new BigDecimal("1.00"), "second"));
+        assertEquals(EntryAdmission.ADMITTED, b.admit(new BigDecimal("2"), "third"));
         PersistentHashMap<Object, Object> m = b.build();
         assertEquals(2, m.size());
         assertEquals("first", m.get(BigDecimal.ONE));

@@ -111,9 +111,11 @@ public final class Sets {
     /** {@link #repeated(List)}, passing {@code checkpoint} once for each element and comparing
      *  elements under it. */
     public static <T> List<T> repeated(List<T> xs, WorkCheckpoint checkpoint) {
-        PersistentHashMap.Builder<T, Object> seen = new PersistentHashMap.Builder<>(checkpoint);
-        PersistentHashMap.Builder<T, Object> reported = new PersistentHashMap.Builder<>(checkpoint);
-        PersistentVector.Builder<T> out = new PersistentVector.Builder<>();
+        PersistentHashMap.Builder<T, Object> seen =
+                new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
+        PersistentHashMap.Builder<T, Object> reported =
+                new PersistentHashMap.Builder<>(Filling.AN_ANSWER, checkpoint);
+        PersistentVector.Builder<T> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (T x : xs) {
             checkpoint.pass();
             int before = seen.size();
