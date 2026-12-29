@@ -147,18 +147,10 @@ public final class Shapes {
             if (!scope.present()) {
                 return Answer.absent();
             }
-            Answer<ClosedImports> imported =
-                    db.ask(new Bodies.ImportedDefinitions(name, InliningPolicy.FULL));
-            // A module whose imports form a cycle takes nothing from them. The cycle is reported where
-            // it is found; an invariant naming an imported definition is left unsettled and reported
-            // as the unknown name it then is, which is the same answer every other stage gives there.
-            ClosedImports published = imported.present()
-                    ? imported.value() : ClosedImports.none(InliningPolicy.FULL);
             try {
                 List<Report> reports = new ArrayList<>();
                 InvariantSettled settled = InvariantSettled.settle(expandable.value(), scope.value(),
-                        declarationKinds(db), published,
-                        () -> Bodies.publishedTo(db, name, InliningPolicy.DISCHARGE),
+                        declarationKinds(db), Bodies.publishedTo(db, name),
                         refused -> reports.addAll(Report.of(refused)));
                 return Answer.of(settled, reports);
             } catch (CompileException e) {
@@ -323,7 +315,7 @@ public final class Shapes {
                 out.put(def.name(),
                         souther.compiler.check.Normalized.Def.of(def, declarationNewtypes(db)));
             }
-            return Answer.of(Map.copyOf(out));
+            return Answer.of(Ordered.map(out));
         }
     }
 
@@ -1113,7 +1105,7 @@ public final class Shapes {
                     out.put(declared, derived);
                 }
             });
-            return Answer.of(Map.copyOf(out));
+            return Answer.of(Ordered.map(out));
         }
     }
 
@@ -1201,7 +1193,7 @@ public final class Shapes {
                         souther.compiler.check.Desugared.Fn.desugar(fn,
                                 declarationNewtypes(db)));
             }
-            return Answer.of(Map.copyOf(out));
+            return Answer.of(Ordered.map(out));
         }
     }
 
@@ -1325,10 +1317,6 @@ public final class Shapes {
             if (!expandable.present() || !scope.present() || !reading.present()) {
                 return Answer.absent();
             }
-            Answer<ClosedImports> imported =
-                    db.ask(new Bodies.ImportedDefinitions(name, InliningPolicy.DISCHARGE));
-            ClosedImports published = imported.present()
-                    ? imported.value() : ClosedImports.none(InliningPolicy.DISCHARGE);
             // What the clause says is what the check reads, so an imported bound is substituted here
             // as it is where the invariant is settled. A clause left naming it would be classified as
             // a rule this analysis cannot read, and a construction the bound rejects would compile.
@@ -1338,7 +1326,8 @@ public final class Shapes {
                 // an answer, so nothing here can place one wrongly.
                 ClausesForDischarge declaring =
                         ClausesForDischarge.of(expandable.value(), scope.value(),
-                                publishedDeclarations(db), declarationKinds(db), published);
+                                publishedDeclarations(db), declarationKinds(db),
+                                Bodies.publishedTo(db, name));
                 // One world for every conjunct below, since every one of them is read in it. Made
                 // per conjunct, this asked the store what a reading may spend once for each.
                 RuleReadingContext ruleReading = RuleReadingContext.of(reading.value(),
@@ -1812,14 +1801,11 @@ public final class Shapes {
             if (!expandable.present() || !scope.present()) {
                 return Answer.absent();
             }
-            Answer<ClosedImports> imported =
-                    db.ask(new Bodies.ImportedDefinitions(name, InliningPolicy.DISCHARGE));
-            ClosedImports published = imported.present()
-                    ? imported.value() : ClosedImports.none(InliningPolicy.DISCHARGE);
             try {
                 return Answer.of(ClauseHelpers.expandedClausesOf(
                         expandable.value(), scope.value(), publishedDeclarations(db),
-                        declarationKinds(db), declarationNewtypes(db), published));
+                        declarationKinds(db), declarationNewtypes(db),
+                        Bodies.publishedTo(db, name)));
             } catch (CompileException e) {
                 return Answer.absent(e);
             }

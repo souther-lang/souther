@@ -1,11 +1,17 @@
 package souther.compiler;
 
+import souther.compiler.check.CapabilityResult;
+import souther.compiler.check.ClauseDischarge;
 import souther.compiler.codegen.Backend;
 import souther.compiler.diag.msg.ModuleMessage.ACarriedHelperBuildsWhatIsKept;
 import souther.compiler.diag.msg.ParseMessage;
 import souther.compiler.diag.CompileException;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Compilation;
+import souther.compiler.query.Shapes;
+import souther.compiler.types.TypeKey;
+import souther.compiler.types.TypeSymbols;
 
 import org.junit.jupiter.api.Test;
 
@@ -160,6 +166,95 @@ class CompilePublishedHelperTest {
                 behavior bill : (n: Int) -> Out constructs Out
                 let bill (n) = Out { v = classify(n) }
                 """)));
+    }
+
+    /** A call to a published helper says what it takes and what it answers where a parameter's type
+     * is read off a body, as a call to one of the module's own does: in {@code passed} the call
+     * takes the parameter, and in {@code beside} the parameter stands next to it. In
+     * {@code building} it does so once the application it is handed is read as a construction. A
+     * clause that names such a helper is read for as much as the one {@code alone} writes over
+     * helpers of its own. */
+    @Test
+    void aCallToAPublishedHelperTypesTheParametersOfItsCaller() {
+        Compilation model = ACompiledModel.checks(Compilation.ofSources(List.of("""
+                module signs exposing ( Size, positive, units )
+
+                data Size = Int
+
+                let positive (n: Int): Bool = n > 0
+                let units (s: Size): Int = s.value
+                """, """
+                module order
+
+                import signs ( Size, positive, units )
+
+                let passed (n) = positive(n)
+                let beside (n: Int, more) = positive(n) && more
+                let building (n: Int, more) = units(Size(n)) + more
+
+                data Amount = Int
+                    invariant passed(value) && beside(value, value < 9)
+
+                data Out = { v: Int }
+
+                behavior bill : (n: Int) -> Out constructs Out
+                    ensures beside(value.v, value.v == n)
+                let bill (n) = Out { v = n }
+                """, """
+                module alone
+
+                let positive (n: Int): Bool = n > 0
+                let passed (n) = positive(n)
+                let beside (n: Int, more) = positive(n) && more
+
+                data Amount = Int
+                    invariant passed(value) && beside(value, value < 9)
+                """), ModulePath.EMPTY));
+
+        List<CapabilityResult> own = readOfAmount(model, "alone");
+        assertInstanceOf(CapabilityResult.Analyzed.class, own.get(0));
+        assertEquals(own, readOfAmount(model, "order"));
+    }
+
+    private static List<CapabilityResult> readOfAmount(Compilation model, String module) {
+        return model.db().ask(new Shapes.InvariantCapabilities(module)).value()
+                .get(TypeSymbols.declared(new TypeKey(module, "Amount"))).stream()
+                .map(ClauseDischarge::capability).toList();
+    }
+
+    /** A recursion that does not say what it answers is reported once, where it is declared, and what
+     * calls it says nothing further: a helper whose parameter would be read off the call, one
+     * reaching it through that helper beside a function it binds, one that writes its types, and a
+     * behavior, in the module that declares it and in one that imports it. What is wrong for a
+     * reason of its own is reported beside it in either. */
+    @Test
+    void aRecursionThatDeclaresNoReturnTypeCostsWhatCallsItAndNothingElse() {
+        ACompiledModel.refusedWith(List.of("E1813", "E1812", "E1812"), Compilation.ofSources(List.of("""
+                module loops exposing ( loop )
+
+                partial let loop (n: Int) = loop(n)
+                partial let near (n: Int, more) = loop(n) + more
+                partial let past (n: Int) = {
+                    let same = v -> v
+                    (near(n, 1), same(n))
+                }
+                let wrong (n: Int): Bool = n + 1
+                """, """
+                module order
+
+                import loops ( loop )
+
+                partial let read (n: Int, more) = loop(n) + more
+                partial let past (n: Int) = {
+                    let same = v -> v
+                    (read(n, 1), same(n))
+                }
+                partial let written (n: Int): Int = loop(n) + 1
+                let wrong (n: Int): Bool = n + 1
+
+                behavior bill : (n: Int) -> Int
+                partial let bill (n) = loop(n) + 1
+                """), ModulePath.EMPTY));
     }
 
     /** A published helper may call one another module published to it, and the module at the end of

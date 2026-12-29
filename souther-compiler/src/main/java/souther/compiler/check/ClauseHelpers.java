@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.SequencedSet;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -61,23 +60,19 @@ public final class ClauseHelpers {
      * nothing of the module that declared it. The names are written qualified first, because that is
      * the spelling the table is keyed by — {@link HelperNames#qualifyImportsIn} does it again for the
      * bodies below, and says the same thing both times.
-     *
-     * <p>{@code keptStanding} is the same offer with the language's own operations left standing,
-     * which is what the type of a function a helper binds is read against ({@link FunctionTypes}).
      */
     static SettledClauses withSettledInvariants(Hir.Module m, Symbols symbols,
                                                 DeclarationKinds kinds,
-                                                ClosedImports published,
-                                                Supplier<ClosedImports> keptStanding) {
+                                                PublishedImports published) {
         // Settling runs while what these declarations say is still being worked out, so what is read
         // here is which form each one is — settled when the module was indexed — and which cases a
         // sum lists, settled where its names resolved. Asking what one says is refused rather than
         // answered with nothing.
         ReadForClauses read = settled(m, symbols, PublishedDeclarations.THE_ONE_THAT_MAKES_THEM,
-                kinds, keptStanding);
+                kinds, published);
         Hir.Module settled = read.module();
-        HelperInliner inliner = HelperInliner.forModule(settled, published, symbols.library(),
-                ValueAtAReference.SHARED_PER_REGION);
+        HelperInliner inliner = HelperInliner.forModule(settled,
+                published.closedUnder(InliningPolicy.FULL), symbols.library(), ValueAtAReference.SHARED_PER_REGION);
         Map<TypeKey, SequencedSet<CopyTarget>> copiedBy = new LinkedHashMap<>();
         Map<TypeKey, List<CallsLeftStanding>> standingBy = new LinkedHashMap<>();
         SequencedSet<ReachName.Declaration> standingInEnsures = new LinkedHashSet<>();
@@ -138,13 +133,12 @@ public final class ClauseHelpers {
     public static Map<TypeKey, ExpandedClauses> expandedClausesOf(
             Expandable expandable, Symbols symbols, PublishedDeclarations declarations,
             DeclarationKinds kinds, DeclarationNewtypes newtypes,
-            ClosedImports published) {
+            PublishedImports published) {
         Hir.Module m = expandable.module();
-        Hir.Module settled =
-                everyClauseSettled(m, symbols, declarations, kinds, () -> published);
+        Hir.Module settled = everyClauseSettled(m, symbols, declarations, kinds, published);
         HelperInliner inliner = HelperInliner.forHelpers(m.name(), HelperInliner.helpersOf(settled),
-                published, InliningPolicy.DISCHARGE, symbols.library(),
-                ValueAtAReference.SHARED_PER_REGION);
+                published.closedUnder(InliningPolicy.DISCHARGE), InliningPolicy.DISCHARGE,
+                symbols.library(), ValueAtAReference.SHARED_PER_REGION);
         Map<TypeKey, ExpandedClauses> out = new LinkedHashMap<>();
         for (Hir.Def def : settled.defs()) {
             TypeKey declares = def.declares().key();
@@ -203,15 +197,16 @@ public final class ClauseHelpers {
      * qualified — what both representations are expanded from, so neither reads a table the other
      * would key differently. */
     private static ReadForClauses settled(Hir.Module m, Symbols symbols,
-                                          PublishedDeclarations published, DeclarationKinds kinds,
-                                          Supplier<ClosedImports> imports) {
+                                          PublishedDeclarations declared, DeclarationKinds kinds,
+                                          PublishedImports published) {
         // Read off the scope and what it was handed, never off the compilation's answers: this is
         // what a declaration's clauses are settled from on the way to what the declaration says,
         // and those answers are read off what the declarations say.
-        DeclarationAccess declarations = DeclarationAccess.asWritten(symbols, published, kinds);
-        Hir.Module parameters = HelperParams.settle(m, symbols, declarations, Map.of());
+        DeclarationAccess declarations = DeclarationAccess.asWritten(symbols, declared, kinds);
+        Hir.Module parameters =
+                HelperParams.settle(m, symbols, declarations, Map.of(), published);
         FunctionTypes.ForClauses clauses =
-                FunctionTypes.writtenForClauses(parameters, symbols, declarations, imports);
+                FunctionTypes.writtenForClauses(parameters, symbols, declarations, published);
         return new ReadForClauses(HelperNames.withQualifiedInvariants(clauses.module()),
                 parameters.fns(), clauses.refused());
     }
@@ -231,9 +226,9 @@ public final class ClauseHelpers {
     /** The same module for a reader of what every clause states, which there is none of where one
      *  is refused. */
     static Hir.Module everyClauseSettled(Hir.Module m, Symbols symbols,
-                                         PublishedDeclarations published, DeclarationKinds kinds,
-                                         Supplier<ClosedImports> imports) {
-        ReadForClauses read = settled(m, symbols, published, kinds, imports);
+                                         PublishedDeclarations declared, DeclarationKinds kinds,
+                                         PublishedImports published) {
+        ReadForClauses read = settled(m, symbols, declared, kinds, published);
         if (!read.refused().isEmpty()) {
             throw read.refused().getFirst();
         }

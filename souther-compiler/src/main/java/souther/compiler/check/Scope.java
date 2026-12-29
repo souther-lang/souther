@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
 import souther.compiler.ast.Hir;
+import souther.compiler.diag.SourcePos;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
@@ -124,10 +125,9 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
         return switch (denotes) {
             case ValueName.Local local -> typeOf(local.id());
             case ValueName.Behavior _ -> visible.get(reachedBy);
-            case ValueName.Helper _, ValueName.Stdlib _ -> {
-                StandingSignature signature = standing.get(reachedBy);
-                yield signature == null ? null : signature.type();
-            }
+            case ValueName.Helper _, ValueName.Stdlib _ ->
+                    standing.get(reachedBy) instanceof StandingSignature.Declared signature
+                            ? signature.type() : null;
             case ValueName.OfType _, ValueName.Builtin _ -> null;
             case null -> null;
         };
@@ -137,10 +137,20 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
      * The signature a call of {@code denotes} is left standing on here, or null where it is not one.
      * What {@link #of} answers for it is that signature's type; this is for a reader that also has
      * to say which parameter an argument was given to.
+     *
+     * @param at where it is named, for what is given up on where its declaration cannot be read
+     * @throws Unanswerable where the declaration says no signature, which is reported there
      */
-    public StandingSignature standingOn(ValueName denotes, String reachedBy) {
-        return denotes instanceof ValueName.Helper || denotes instanceof ValueName.Stdlib
-                ? standing.get(reachedBy) : null;
+    public StandingSignature.Declared standingOn(ValueName denotes, String reachedBy,
+                                                 SourcePos at) {
+        if (!(denotes instanceof ValueName.Helper || denotes instanceof ValueName.Stdlib)) {
+            return null;
+        }
+        return switch (standing.get(reachedBy)) {
+            case StandingSignature.Declared declared -> declared;
+            case StandingSignature.Unreadable _ -> throw new Unanswerable(at);
+            case null -> null;
+        };
     }
 
     /** The type of one binding, or null where this scope does not hold it. */

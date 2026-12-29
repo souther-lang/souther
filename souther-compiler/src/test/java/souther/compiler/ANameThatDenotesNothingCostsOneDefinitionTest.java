@@ -27,10 +27,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * took the language server's answer for the file with it.
  *
  * <p>The settling asks {@code HelperParams.determine} for the types a body gives, and so does the
- * check. They want opposite things of the signal, which is why it is answered at the settling's call
- * and not inside the reading the two of them share: suppressed inside, a helper whose body rests on
- * a broken name would be reported as a parameter the author must annotate, which is that one mistake
- * seen from another angle rather than anything new to fix.
+ * check. The reading the two of them share raises nothing and hands the signal back with the
+ * parameter it left open, which the settling passes over and the check raises: a parameter whose
+ * type rests on a broken name is that one mistake seen from another angle, and not a parameter the
+ * author must annotate.
  */
 class ANameThatDenotesNothingCostsOneDefinitionTest {
 

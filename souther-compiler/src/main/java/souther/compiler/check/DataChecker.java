@@ -972,9 +972,7 @@ public final class DataChecker {
             }
             Type ft = fields.get(init.name());
             if (ft == null) {
-                throw CompileException.of(Diagnostic.at(init.written().reportedAt())
-                        .say(new DataMessage.NotAFieldOf(init.name(), typeName))
-                        .build());
+                throw notAFieldOf(init, typeName);
             }
             // push the field's declared type into the value expression, so a field initialised from a
             // fold over an empty-collection seed has its result pinned by the field type (issue #70).
@@ -1070,6 +1068,13 @@ public final class DataChecker {
                     from.read().pos()));
         }
         return values;
+    }
+
+    /** {@code init} written for a field {@code typeName} does not have. */
+    static CompileException notAFieldOf(Hir.FieldInit init, String typeName) {
+        return CompileException.of(Diagnostic.at(init.written().reportedAt())
+                .say(new DataMessage.NotAFieldOf(init.name(), typeName))
+                .build());
     }
 
     /** A value a construction spreads, and the fields it carries. */

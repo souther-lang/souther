@@ -711,7 +711,7 @@ public final class CallElaborator {
      * parameters a function argument is reported against, and null for a kernel, which names none.
      */
     private static void applySignature(Hir.Apply call, SignatureApplication applied,
-                                       StandingSignature declared, CallArgs ca,
+                                       StandingSignature.Declared declared, CallArgs ca,
                                        Type expected, Scope env, CheckContext ctx) {
         List<Hir.Expr> args = call.args();
         List<Type> params = applied.signature().params();
@@ -753,8 +753,8 @@ public final class CallElaborator {
      * answers what the settlement came to is held with the rest of the arguments
      * ({@link #materialized}).
      */
-    private static void settledByFunctions(Hir.Apply call, StandingSignature declared, CallArgs ca,
-                                           SignatureApplication applied, Scope env,
+    private static void settledByFunctions(Hir.Apply call, StandingSignature.Declared declared,
+                                           CallArgs ca, SignatureApplication applied, Scope env,
                                            CheckContext ctx) {
         List<Type> params = applied.signature().params();
         List<StepGiven> steps = new ArrayList<>();
@@ -904,7 +904,7 @@ public final class CallElaborator {
      * <p>{@code standing} is as {@link #applySignature} has it.
      */
     private static List<Core> materialized(Hir.Apply call, SignatureApplication applied,
-                                           StandingSignature standing, CallArgs ca) {
+                                           StandingSignature.Declared standing, CallArgs ca) {
         List<Type> declared = applied.signature().params();
         List<Type> takes = applied.takes();
         for (int i = 0; i < declared.size(); i++) {
@@ -926,8 +926,8 @@ public final class CallElaborator {
 
     /** What argument {@code i} of {@code call} was handed to, where {@code declared} names the
      *  parameters, and null where nothing does. */
-    private static Hir.FunctionHandover handedTo(Hir.Apply call, StandingSignature declared,
-                                                 int i) {
+    private static Hir.FunctionHandover handedTo(Hir.Apply call,
+                                                 StandingSignature.Declared declared, int i) {
         return declared == null ? null
                 : new Hir.FunctionHandover(declared.parameters().get(i), call.written(), i,
                         declared.parameters());
@@ -1016,6 +1016,11 @@ public final class CallElaborator {
         // left standing on, and what a report quotes is the name the author applied — which a
         // rewrite of the callee leaves alone, so a lookup on that finds the sugar and not the
         // operation it stands for.
+        //
+        // A recursive helper's declaration names its parameters, which a function value in force
+        // does not.
+        StandingSignature.Declared declared =
+                env.standingOn(callee.denotes(), callee.reaches(), call.pos());
         if (env.of(callee.denotes(), callee.reaches()) instanceof Type.FnOf fn) {
             if (callee.denotes() instanceof ValueName.Local && ctx.functions() != null
                     && ctx.functions().givenTo(call, () -> IntStream.range(0, args.size())
@@ -1026,9 +1031,6 @@ public final class CallElaborator {
                 return new TypedCall(ca.cores(), answers);
             }
             arity(call, fn.params().size());
-            // A recursive helper's declaration names its parameters, which a function value in
-            // force does not.
-            StandingSignature declared = env.standingOn(callee.denotes(), callee.reaches());
             SignatureApplication applied = declared == null
                     ? SignatureApplication.ofHeld(callee.denotes(), fn, env,
                             Elaborator.enclosing(ctx))

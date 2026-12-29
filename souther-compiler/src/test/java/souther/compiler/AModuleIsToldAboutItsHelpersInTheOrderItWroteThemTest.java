@@ -1,103 +1,67 @@
 package souther.compiler;
 
-import souther.compiler.diag.CompileException;
-import souther.compiler.diag.Diagnostic;
+import souther.compiler.query.Compilation;
+import souther.compiler.query.Shapes;
 
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * A module with two helpers to complain about complains about the earlier one first.
  *
- * <p>The helpers are checked one after another and the first one wrong is what the author is told
- * about, so which one that is comes from the order the table holds them in — and the order the table
+ * <p>The helpers are checked one after another and each one wrong is reported as it is met, so the
+ * order of the reports comes from the order the table holds them in — and the order the table
  * holds them in should be the order they were written. An author reads their file from the top; a
- * report about the last of eight helpers, when the first is wrong the same way, sends them to the
- * wrong end of it.
+ * report about the last of eight helpers before one about the first sends them to the wrong end of
+ * it.
  *
  * <p>Nothing about a helper table makes this true. A table built for lookup keeps whatever order its
  * hashing gives it, and the two orders agree often enough that a reordering shows up as a report
  * moving rather than as anything failing. So it is stated here, with a helper at each end of the
- * module wrong the same way.
+ * module wrong the same way, and the names written in the opposite order to the alphabet's.
  */
 class AModuleIsToldAboutItsHelpersInTheOrderItWroteThemTest {
 
-    /**
-     * Eight helpers, of which the first and the last say nothing about what they take and have a body
-     * that settles nothing either. A helper is typed by its body and never by its call sites
-     * (ADR-0066), so each of those two has to be annotated and neither is. The six between them are
-     * written correctly and are there to put the two ends far apart.
-     */
-    private static final String BOTH_ENDS_WRONG = """
-            module demo
-
-            data In = { n: Int }
-            data Out = { n: Int }
-
-            let alpha (n) = n
-            let bravo (n: Int) : Int = n + 1
-            let charlie (n: Int) : Int = n + 2
-            let delta (n: Int) : Int = n + 3
-            let echo (n: Int) : Int = n + 4
-            let foxtrot (n: Int) : Int = n + 5
-            let golf (n: Int) : Int = n + 6
-            let zulu (n) = n
-
-            behavior go : (i: In) -> Out
-                constructs Out
-            let go (i) = Out { n = alpha(i.n) + zulu(i.n) }
-            """;
-
-    private static final String ALPHA_ANNOTATED = "let alpha (n: Int) : Int = n";
-    private static final String ZULU_ANNOTATED = "let zulu (n: Int) : Int = n";
-
-    private static List<Diagnostic> refusalsFor(String source) {
-        return assertThrows(CompileException.class, () -> Compiler.compile(source)).diagnostics();
-    }
-
-    /** What each report quotes, so a failure message says which helper was named. */
-    private static List<List<Object>> quoted(List<Diagnostic> found) {
-        return found.stream().map(d -> List.copyOf(d.values().values())).toList();
-    }
-
-    private static boolean names(List<Diagnostic> found, String helper) {
-        return found.stream().anyMatch(d -> helper.equals(d.values().get("helper")));
-    }
-
+    /** The first and the last say nothing about what they take and have a body that settles nothing
+     *  either. The six between them are right, and put the two ends apart. */
     @Test
-    void theEarlierOfTwoHelpersWrongTheSameWayIsTheOneReported() {
-        List<Diagnostic> found = refusalsFor(BOTH_ENDS_WRONG);
+    void twoHelpersWrongTheSameWayAreReportedInTheOrderTheyWereWritten() {
+        Compilation model = Compilation.ofSource("""
+                module demo
 
-        assertTrue(names(found, "alpha"),
-                "the first helper written is the one reported: " + quoted(found));
-        assertFalse(names(found, "zulu"),
-                "and the last is not, because the first stopped the check: " + quoted(found));
+                let zulu (n) = n
+                let golf (n: Int) = n
+                let foxtrot (n: Int) = n
+                let echo (n: Int) = n
+                let delta (n: Int) = n
+                let charlie (n: Int) = n
+                let bravo (n: Int) = n
+                let alpha (n) = n
+                """, "demo");
+
+        assertEquals(List.of("zulu", "alpha"), ACompiledModel.diagnosticsOf(model).stream()
+                .map(d -> d.values().get("helper")).toList());
     }
 
-    /**
-     * The same module with only the last helper wrong. Without this the test above would pass on a
-     * table that never reached the far end at all.
-     */
+    /** Declarations are worked out from a table too, and the first refused is the one an author is
+     *  sent to. */
     @Test
-    void theLastOneIsReportedWhenItIsTheOnlyOneWrong() {
-        List<Diagnostic> found =
-                refusalsFor(BOTH_ENDS_WRONG.replace("let alpha (n) = n", ALPHA_ANNOTATED));
+    void declarationsAreWorkedOutInTheOrderTheyWereWritten() {
+        Compilation model = ACompiledModel.resolves(Compilation.ofSource("""
+                module demo
 
-        assertTrue(names(found, "zulu"),
-                "the one that is wrong is the one reported: " + quoted(found));
-    }
+                data Zulu = Int
+                data Golf = Int
+                data Foxtrot = Int
+                data Echo = Int
+                data Delta = Int
+                data Alpha = Int
+                """, "demo"));
 
-    @Test
-    void allEightCompileWhenNoneOfThemIsWrong() {
-        String none = BOTH_ENDS_WRONG
-                .replace("let alpha (n) = n", ALPHA_ANNOTATED)
-                .replace("let zulu (n) = n", ZULU_ANNOTATED);
-
-        assertFalse(Compiler.compile(none).isEmpty(), "the module compiles");
+        assertEquals(List.of("Zulu", "Golf", "Foxtrot", "Echo", "Delta", "Alpha"),
+                List.copyOf(model.db().ask(new Shapes.DerivedDeclarations("demo")).value().keySet()));
     }
 }

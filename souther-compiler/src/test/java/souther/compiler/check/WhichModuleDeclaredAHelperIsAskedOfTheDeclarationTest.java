@@ -73,7 +73,10 @@ class WhichModuleDeclaredAHelperIsAskedOfTheDeclarationTest {
         HelperTable table =
                 HelperTable.of(module, declared, takenOn, InliningPolicy.FULL, DefaultStdlib.get());
         TotalityChecker.check(
-                HelperInliner.over(table, HelperGraph.of(table), ValueAtAReference.COPIED));
+                HelperInliner.over(table, HelperGraph.of(table), ValueAtAReference.COPIED),
+                refused -> {
+                    throw refused;
+                });
     }
 
     /**
