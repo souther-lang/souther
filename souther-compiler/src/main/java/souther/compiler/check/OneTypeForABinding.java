@@ -13,6 +13,7 @@ import souther.compiler.types.ValueName;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -113,13 +114,37 @@ final class OneTypeForABinding {
     private ApplicationsRead applications = new ApplicationsRead(this);
     private ApplicationsRead applicationsAlone = new ApplicationsRead(this);
     private ApplicationsRead applicationsBesideSettled = new ApplicationsRead(this);
+    private final FunctionsReadInTheirScope readInTheirScope = new FunctionsReadInTheirScope();
+    private final PartsOfABody parts = new PartsOfABody(this, writtenOver);
+    /** The parameters that took more by the end of the last reading, where that is all there was to
+     *  weigh, or none where the name of a sum was in question. */
+    private Set<Parameter> tookMore = Set.of();
+    /** What the rounds that read the body in parts settle, or null outside them. */
+    private SettledInRounds settledInRounds;
 
     OneTypeForABinding(DeclarationKinds kinds, SumCases sums) {
         this.kinds = kinds;
         this.sums = sums;
     }
 
-    private record Parameter(BindingId function, int position) {}
+    /** Which functions the body binds are read where they are in scope, the same in every reading
+     *  of it. */
+    FunctionsReadInTheirScope readInTheirScope() {
+        return readInTheirScope;
+    }
+
+    /** The parts this reading of the body came to. */
+    PartsOfABody parts() {
+        return parts;
+    }
+
+    /** Whether what is read now is read for what the uses in the whole body give, and stops at what
+     *  it is refused for. */
+    boolean readsTheWholeForItsUses() {
+        return beside == Beside.THE_REST && !goingOn;
+    }
+
+    record Parameter(BindingId function, int position) {}
 
     private record Named(Parameter parameter, Type least, Type given) {}
 
@@ -163,11 +188,13 @@ final class OneTypeForABinding {
     private static final class Answered {
         private final Apart read;
         private final Runnable again;
+        private final PartsOfABody.Said saidIn;
         private boolean said;
 
-        private Answered(Apart read, Runnable again) {
+        private Answered(Apart read, Runnable again, PartsOfABody.Said saidIn) {
             this.read = read;
             this.again = again;
+            this.saidIn = saidIn;
         }
     }
 
@@ -179,11 +206,14 @@ final class OneTypeForABinding {
     }
 
     private Apart answered(Standing function, At at) {
+        parts.asksTheBodyOf(function.li().binder().id());
         Answered answered = function.read().get(at);
         if (answered == null) {
             int before = said();
-            Apart read = read(function, at.takes(), at.answers());
-            answered = new Answered(read, saidSince(before));
+            PartsOfABody.Said saidIn = new PartsOfABody.Said();
+            Apart[] read = {null};
+            parts.intoOneHeld(saidIn, () -> read[0] = read(function, at.takes(), at.answers()));
+            answered = new Answered(read[0], saidSince(before), saidIn);
             function.read().put(at, answered);
             saidHere(answered);
         } else {
@@ -212,9 +242,10 @@ final class OneTypeForABinding {
      *  again would say each part twice, and twice again for each reading that one stands in. */
     private void says(Answered answered) {
         if (answered.said) {
+            parts.again(answered.saidIn);
             saying(() -> says(answered));
         } else {
-            answered.again.run();
+            parts.intoOneHeld(answered.saidIn, answered.again);
             saidHere(answered);
         }
     }
@@ -225,8 +256,13 @@ final class OneTypeForABinding {
     }
 
     /** What the body of a function {@code answers} taking something, or why it does not read
-     *  there. */
-    private record Apart(Type answers, RuntimeException failed) {
+     *  there. {@code saidIn} is what reading it apart rests on, or null where it was not so
+     *  read. */
+    private record Apart(Type answers, RuntimeException failed, PartsOfABody.Said saidIn) {
+        Apart(Type answers, RuntimeException failed) {
+            this(answers, failed, null);
+        }
+
         Type orThrow() {
             if (failed != null) {
                 throw failed;
@@ -251,6 +287,12 @@ final class OneTypeForABinding {
         cameTo.clear();
         cameToBe.clear();
         unsaid.clear();
+        parts.clear();
+        forgetsApplications();
+    }
+
+    /** Has every application read anew where it is come to again. */
+    void forgetsApplications() {
         applications = new ApplicationsRead(this);
         applicationsAlone = new ApplicationsRead(this);
         applicationsBesideSettled = new ApplicationsRead(this);
@@ -332,6 +374,7 @@ final class OneTypeForABinding {
     /** Notes that the application being read asks of the function {@code function} binds, which one
      *  whose reading is only said again did when it was read. */
     private void asks(BindingId function) {
+        parts.asks(function);
         if (!sayingAgain) {
             applications.asks(function);
         }
@@ -406,6 +449,7 @@ final class OneTypeForABinding {
             Set<Type> with = new LinkedHashSet<>(gave.getOrDefault(parameter, Set.of()));
             if (known(given)) {
                 with.add(given);
+                parts.gives(parameter, given);
             }
             if (!with.equals(gave.get(parameter))) {
                 writtenOver.write(gave, parameter, with);
@@ -426,6 +470,7 @@ final class OneTypeForABinding {
      * it is given, once nothing moves.
      */
     private boolean settleByWhatWasGiven() {
+        tookMore = new LinkedHashSet<>();
         Map<Parameter, Type> now = new LinkedHashMap<>();
         gave.forEach((parameter, given) -> {
             Type least = settledOf(parameter);
@@ -446,7 +491,10 @@ final class OneTypeForABinding {
                 lost.add(parameter);
             }
             settle(parameter.function(), parameter.position(), each.getValue());
-            moved |= !each.getValue().equals(least);
+            if (!each.getValue().equals(least)) {
+                tookMore.add(parameter);
+                moved = true;
+            }
         }
         return moved;
     }
@@ -528,6 +576,9 @@ final class OneTypeForABinding {
                 named.put(parameter, now);
             }
         });
+        if (!named.isEmpty() || !lost.isEmpty()) {
+            tookMore = Set.of();
+        }
         if (foundLost.addAll(lost)) {
             settledAgain.clear();
             noneLeftOver = false;
@@ -854,11 +905,16 @@ final class OneTypeForABinding {
     private Apart readApart(Standing function, List<Type> given) {
         Map<List<Type>, Apart> read = beside == Beside.NOTHING ? function.alone()
                 : function.besideSettled();
+        parts.asksTheBodyOf(function.li().binder().id());
         Apart before = read.get(given);
         if (before != null) {
+            parts.restsOn(before.saidIn());
             return before;
         }
-        Apart now = read(function, given, null);
+        PartsOfABody.Said saidIn = new PartsOfABody.Said();
+        Apart[] found = {null};
+        parts.intoOneHeld(saidIn, () -> found[0] = read(function, given, null));
+        Apart now = new Apart(found[0].answers(), found[0].failed(), saidIn);
         read.put(given, now);
         return now;
     }
@@ -882,6 +938,128 @@ final class OneTypeForABinding {
             }
         }
         return false;
+    }
+
+    /** Settles further what the functions take by reading again the parts of the body that rest on
+     *  one that took more by the end of this reading, where that is all there is to weigh. */
+    void settleByParts() {
+        if (tookMore.isEmpty()
+                || came.values().stream().anyMatch(each -> Fillings.fills(each, each))) {
+            return;
+        }
+        settledInRounds = new SettledInRounds();
+        try {
+            parts.settle(tookMore);
+        } finally {
+            settledInRounds.end();
+            settledInRounds = null;
+        }
+    }
+
+    /**
+     * Has each of {@code changed} take what {@code gave} says all its uses give it comes to, with
+     * what it took, and answers those that take more. It is what {@link #toReadAgain} does of every
+     * parameter once the whole body is read, done of those of which something is another than it
+     * was then. Answers null, having settled nothing, where that would weigh anything but this.
+     */
+    Set<Parameter> settleByWhatChanged(Set<Parameter> changed,
+                                       Function<Parameter, Set<Type>> gave) {
+        Map<Parameter, Type> now = new LinkedHashMap<>();
+        for (Parameter parameter : changed) {
+            if (!settled.containsKey(parameter.function())) {
+                return null;
+            }
+            Type least = settledOf(parameter);
+            Set<Type> given = gave.apply(parameter);
+            boolean more = (!known(least) && !given.isEmpty()) || given.stream()
+                    .anyMatch(each -> !TypeOps.assignable(each, least, kinds, sums));
+            Type every = more ? comeTo(given, least) : least;
+            if (every == null || namesAreInQuestion(given, least, every)) {
+                return null;
+            }
+            if (!every.equals(least)) {
+                Type before = came.get(parameter);
+                if (Fillings.fills(every, every)
+                        || (before != null && Fillings.fills(before, every))) {
+                    return null;
+                }
+                now.put(parameter, every);
+            }
+        }
+        now.forEach((parameter, type) ->
+                settle(parameter.function(), parameter.position(), type));
+        if (!now.isEmpty()) {
+            settledInRounds.comeTo(now);
+        }
+        return Collections.unmodifiableSet(now.keySet());
+    }
+
+    /** Whether the name of a sum is in question where a parameter that took {@code least} and is
+     *  {@code given} those takes {@code every}: one of them names the cases of another, or a name
+     *  is lost. */
+    private boolean namesAreInQuestion(Set<Type> given, Type least, Type every) {
+        if ((known(least) && losesItsName(least, every)) || areOfNoName(given)
+                || given.stream().anyMatch(each -> TypeOps.assignable(each, least, kinds, sums)
+                        && isAnotherNameOf(each, least))) {
+            return true;
+        }
+        Type alone = given.isEmpty() ? null : comeTo(given);
+        return alone != null && TypeOps.assignable(alone, every, kinds, sums)
+                && isAnotherNameOf(alone, every);
+    }
+
+    /** What rounds that read the body in parts leave of how its readings come to an end
+     *  ({@link #comesToAnEnd}), none of them filling what was open. */
+    private final class SettledInRounds {
+
+        /** Where each parameter stands among those settled, or null until that is asked. */
+        private Map<Parameter, Integer> places;
+        /** What each that moved was when something last came to be known. */
+        private final Map<Parameter, Type> first = new HashMap<>();
+        private boolean moved;
+        private boolean cameToBeKnown;
+
+        private Integer placeOf(Parameter parameter) {
+            if (places == null) {
+                places = new HashMap<>();
+                settled.forEach((function, takes) -> IntStream.range(0, takes.size()).forEach(i ->
+                        places.put(new Parameter(function, i), places.size())));
+            }
+            return places.get(parameter);
+        }
+
+        /** Says that a round had each of {@code now} take that. */
+        private void comeTo(Map<Parameter, Type> now) {
+            moved = true;
+            List<Parameter> known = now.keySet().stream()
+                    .filter(each -> known(now.get(each)) && !came.containsKey(each))
+                    .sorted(Comparator.comparing(this::placeOf)).toList();
+            if (!known.isEmpty()) {
+                cameToBeKnown = true;
+                first.clear();
+            }
+            now.forEach((parameter, type) -> {
+                Type before = came.get(parameter);
+                if (before != null) {
+                    came.put(parameter, type);
+                    if (known.isEmpty()) {
+                        first.putIfAbsent(parameter, before);
+                    }
+                }
+            });
+            known.forEach(each -> came.put(each, now.get(each)));
+        }
+
+        private void end() {
+            if (!moved) {
+                return;
+            }
+            List<Type> now = List.copyOf(came.values());
+            fillings = cameToBeKnown
+                    ? new Fillings(came.entrySet().stream().map(each ->
+                            first.getOrDefault(each.getKey(), each.getValue())).toList(), now, 0)
+                    : new Fillings(fillings.first(), now, fillings.times());
+        }
     }
 
     /** Has each function that no use says the type of, and that is one of several chosen between,

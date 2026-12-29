@@ -248,8 +248,9 @@ public final class HelperInliner {
      *                     of, each with what the callee declared of the parameter it filled
      *                     written on it, so that an application of the name in the callee's copy
      *                     is held to that as an application of a lambda written at the call is
+     * @param readIn which bindings what is written so far reads, the same in every copy
      *
-     * <p>Those after {@code suppliedFrom} are of one operation's copy and of
+     * <p>Those from {@code pointwise} to {@code declaredHere} are of one operation's copy and of
      * the copies inside it, and of nothing after: a lambda handed over by name is one binding however many operations are handed it, and
      * what one of them makes of it is not what the next does. So they are made where the copy is
      * ({@link #inside}) and go when it does, whether the copy was finished or refused partway.
@@ -265,7 +266,8 @@ public final class HelperInliner {
                            Map<BindingId, BindingId> pointwise,
                            Map<BindingId, ElementProvenance.AssembledFrom> assembling,
                            Map<BindingId, HandingEach> handing,
-                           Map<BindingId, ScopedLambda> declaredHere) {
+                           Map<BindingId, ScopedLambda> declaredHere,
+                           BindingsReadIn readIn) {
 
         /** The lambda {@code binding} holds, under what the copy being written declares of it where
          *  it declares anything, or null where it holds none. */
@@ -314,7 +316,7 @@ public final class HelperInliner {
             return new Writing(destination, root, copy, deeper, binders, dependencies,
                     scopedLambdas, applied, ofNoWrittenType, here, joined(pointwise, walksEach),
                     joined(assembling, assembles), joined(handing, handsEach),
-                    joined(declaredHere, declares));
+                    joined(declaredHere, declares), readIn);
         }
 
         /** {@code outer} with {@code here} over it, or {@code outer} itself where this adds none.
@@ -1660,7 +1662,8 @@ public final class HelperInliner {
         // twice — the body cannot tell them apart, and which writing this is is exactly what does.
         writing = new Writing(into, root, mine, ExpansionLineage.ORIGINAL, new Hir.Binders(mine),
                 dependencies, new HashMap<>(), new HashSet<>(), new HashSet<>(),
-                new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(), Map.of());
+                new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(), Map.of(),
+                new BindingsReadIn());
         try {
             return expansion.get();
         } finally {
@@ -4397,25 +4400,20 @@ public final class HelperInliner {
                 || graph.recurses(reached) ? null : value;
     }
 
-    /**
-     * Whether anything in {@code e} reads {@code binding}.
-     *
-     * <p>It asks what each name denotes, so a binder inside {@code e} that spells its name the same
-     * is another binding and answers no. Nothing here tracks scope, because the tree already carries
-     * the answer scope decided: that is what resolution is for.
-     */
-    static boolean references(Hir.Expr e, BindingId binding) {
+    /** Whether anything in {@code e} reads {@code binding} ({@link BindingsReadIn}). */
+    private boolean references(Hir.Expr e, BindingId binding) {
+        return writing.readIn().reads(e, binding);
+    }
+
+    /** The binding that {@code e} itself reads, as a name of it or as an application of that name,
+     *  or null where it reads none. What stands inside {@code e} is not asked. */
+    static BindingId readBy(Hir.Expr e) {
         ValueName denotes = switch (e) {
             case Hir.Var.Denoting v -> v.denotes();
             case Hir.Apply c when c.answered() != null -> c.answered().denotes();
             default -> null;
         };
-        if (denotes instanceof ValueName.Local local && local.id().equals(binding)) {
-            return true;
-        }
-        boolean[] found = {false};
-        forEachChild(e, child -> found[0] = found[0] || references(child, binding));
-        return found[0];
+        return denotes instanceof ValueName.Local local ? local.id() : null;
     }
 
     /** Whether an application of what {@code binding} holds stands expanded in {@code e}. */

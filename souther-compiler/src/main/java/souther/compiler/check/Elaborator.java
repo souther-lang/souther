@@ -158,6 +158,7 @@ public final class Elaborator {
             if (!functions.toReadAgain()) {
                 return typed;
             }
+            functions.settleByParts();
         }
     }
 
@@ -227,9 +228,14 @@ public final class Elaborator {
             return elaborateWhole(e, env, ctx, expected);
         }
         int before = ctx.functions().begins(e);
+        PartsOfABody parts = ctx.functions().parts();
         Core read;
         try {
-            read = equatableCollections(elaborating(e, env, ctx, expected), ctx);
+            read = parts.standsApart(e)
+                    ? parts.reading(e, env, expected, new PartsOfABody.Reader<>(
+                            scope -> equatableCollections(elaborating(e, scope, ctx, expected),
+                                    ctx), Core::type, (is, _) -> is))
+                    : equatableCollections(elaborating(e, env, ctx, expected), ctx);
         } catch (CompileException refused) {
             if (!goingOn(ctx)) {
                 throw refused;
@@ -417,10 +423,18 @@ public final class Elaborator {
                 yield new Core.Neg(operand, t, ctx.lineage(), neg.pos());
             }
             case Hir.LetIn li -> {
-                Bound bound = bound(li, env, ctx);
+                BindingId binding = li.binder().id();
+                // Asked ahead of the body, so that the outermost let is what it is first asked of.
+                boolean onlyChecked = li.value() instanceof Hir.Block
+                        && !ctx.functions().readInTheirScope().reads(li);
+                Bound bound = ctx.functions().parts().reading(li, env, null,
+                        new PartsOfABody.Reader<>(scope -> bound(li, scope, ctx),
+                                made -> made.inner().bindings().get(binding),
+                                (made, scope) -> new Bound(made.value(), made.type(),
+                                        scope.binding(li.binder(), made.type(),
+                                                made.inner().writtenAs(binding), li.value()))));
                 Core body = elaborate(li.body(), bound.inner(), ctx, expected);
-                if (li.value() instanceof Hir.Block
-                        && !HelperInliner.references(li.body(), li.binder().id())) {
+                if (onlyChecked) {
                     yield body;   // it stood here to be checked
                 }
                 yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),

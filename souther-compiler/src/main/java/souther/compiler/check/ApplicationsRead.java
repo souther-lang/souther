@@ -42,7 +42,8 @@ final class ApplicationsRead {
     private record Reading(Scope env, Type expected, List<BindingOwner> within,
                            OccurrenceLineage lineage,
                            Map<BindingId, OneTypeForABinding.Known> asked, Core read,
-                           CompileException refused, Runnable said) {}
+                           CompileException refused, Runnable said,
+                           PartsOfABody.Said saidIn) {}
 
     private final OneTypeForABinding functions;
     private final Map<Hir.Expr, List<Reading>> readings = new IdentityHashMap<>();
@@ -77,6 +78,7 @@ final class ApplicationsRead {
         Reading before = before(application, env, ctx, expected);
         if (before != null) {
             alsoAsked(before.asked());
+            functions.parts().restsOn(before.saidIn());
             before.said().run();
             if (before.refused() != null) {
                 throw before.refused();
@@ -87,20 +89,22 @@ final class ApplicationsRead {
         int said = functions.said();
         Map<BindingId, OneTypeForABinding.Known> here = new HashMap<>();
         asked.addLast(here);
-        Core read = null;
+        Core[] answered = {null};
         CompileException refused = null;
+        PartsOfABody.Said saidIn = new PartsOfABody.Said();
         try {
-            read = reader.get();
+            functions.parts().into(saidIn, () -> answered[0] = reader.get());
         } catch (CompileException e) {
             refused = e;
         } finally {
             asked.removeLast();
             alsoAsked(here);
         }
+        Core read = answered[0];
         if (askedOfDecisions(env) == decided) {
             readings.computeIfAbsent(application, _ -> new ArrayList<>(1))
                     .add(new Reading(env, expected, ctx.within(), ctx.lineage(), here, read,
-                            refused, functions.saidSince(said)));
+                            refused, functions.saidSince(said), saidIn));
         }
         if (refused != null) {
             throw refused;
@@ -144,13 +148,21 @@ final class ApplicationsRead {
 
     /** Every binding a name in {@code e} reads. One bound inside is held by no scope {@code e} is
      *  read in, and tells no two of them apart. */
-    private static Set<BindingId> namedIn(Hir.Expr e) {
+    static Set<BindingId> namedIn(Hir.Expr e) {
+        return namedIn(e, Set.of());
+    }
+
+    /** The same, but for what is named in those of {@code apart}, which are held by identity. */
+    static Set<BindingId> namedIn(Hir.Expr e, Set<Hir.Expr> apart) {
         Set<BindingId> names = new HashSet<>();
-        addNamedIn(e, names);
+        addNamedIn(e, apart, names);
         return names;
     }
 
-    private static void addNamedIn(Hir.Expr e, Set<BindingId> to) {
+    private static void addNamedIn(Hir.Expr e, Set<Hir.Expr> apart, Set<BindingId> to) {
+        if (!apart.isEmpty() && apart.contains(e)) {
+            return;
+        }
         ValueName denotes = switch (e) {
             case Hir.Var.Denoting v -> v.denotes();
             case Hir.Apply call when call.answered() != null -> call.answered().denotes();
@@ -162,8 +174,8 @@ final class ApplicationsRead {
         }
         if (e instanceof Hir.Expansion ex) {
             // Read against the signature, and no child of what runs.
-            ex.given().forEach(given -> addNamedIn(given.value(), to));
+            ex.given().forEach(given -> addNamedIn(given.value(), apart, to));
         }
-        Hir.forEachChild(e, child -> addNamedIn(child, to));
+        Hir.forEachChild(e, child -> addNamedIn(child, apart, to));
     }
 }
