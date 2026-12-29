@@ -24,7 +24,7 @@ import java.util.stream.IntStream;
 class TypingAChainOfFunctionsCostsWhatTheChainIsLongTest {
 
     /** How a function is given what the one before it answers. */
-    private enum Chain {
+    enum Chain {
         /** In an application of it, the last function of the chain written first. */
         APPLIED {
             @Override
