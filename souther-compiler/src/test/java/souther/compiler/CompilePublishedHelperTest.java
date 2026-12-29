@@ -6,6 +6,8 @@ import souther.compiler.diag.msg.ParseMessage;
 import souther.compiler.diag.CompileException;
 import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.query.Compilation;
+import souther.compiler.query.Shapes;
 
 import org.junit.jupiter.api.Test;
 
@@ -227,6 +229,43 @@ class CompilePublishedHelperTest {
                 behavior bill : (n: Int) -> Out constructs Out
                 let bill (n) = Out { v = classify(n) }
                 """)));
+    }
+
+    /** A call to a published helper says what it takes and what it answers where a parameter's type
+     * is read off a body, as a call to one of the module's own does: in {@code passed} the call
+     * takes the parameter, and in {@code beside} the parameter stands next to it. In
+     * {@code building} it does so once the application it is handed is read as a construction. A
+     * clause that names such a helper reads it the same way, for the checks and for what an editor
+     * shows of the clause. */
+    @Test
+    void aCallToAPublishedHelperTypesTheParametersOfItsCaller() {
+        Compilation model = ACompiledModel.checks(Compilation.ofSources(List.of("""
+                module signs exposing ( Size, positive, units )
+
+                data Size = Int
+
+                let positive (n: Int): Bool = n > 0
+                let units (s: Size): Int = s.value
+                """, """
+                module order
+
+                import signs ( Size, positive, units )
+
+                let passed (n) = positive(n)
+                let beside (n: Int, more) = positive(n) && more
+                let building (n: Int, more) = units(Size(n)) + more
+
+                data Amount = Int
+                    invariant passed(value) && beside(value, value < 9)
+
+                data Out = { v: Int }
+
+                behavior bill : (n: Int) -> Out constructs Out
+                    ensures beside(value.v, value.v == n)
+                let bill (n) = Out { v = n }
+                """), ModulePath.EMPTY));
+
+        assertTrue(model.db().ask(new Shapes.InvariantCapabilities("order")).present());
     }
 
     /** A published helper may call one another module published to it, and the module at the end of

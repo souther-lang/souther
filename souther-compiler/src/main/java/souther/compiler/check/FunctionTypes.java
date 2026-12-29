@@ -325,9 +325,10 @@ public final class FunctionTypes {
                 .map(Hir.EnsuresArm::expr);
     }
 
-    /** Whether {@code e} names what another module declares, whose body may hold a function that is
-     *  open there. */
-    private static boolean namesAnImport(Hir.Expr e) {
+    /** Whether {@code e} names what another module declares, so that what the imports publish has to
+     *  be read with it: the body named says what it takes, and may hold a function that is open
+     *  there. */
+    static boolean namesAnImport(Hir.Expr e) {
         return reached(e).stream().anyMatch(each -> each instanceof ReachName.OfModule);
     }
 

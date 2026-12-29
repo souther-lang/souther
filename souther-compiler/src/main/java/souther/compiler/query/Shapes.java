@@ -1338,7 +1338,8 @@ public final class Shapes {
                 // an answer, so nothing here can place one wrongly.
                 ClausesForDischarge declaring =
                         ClausesForDischarge.of(expandable.value(), scope.value(),
-                                publishedDeclarations(db), declarationKinds(db), published);
+                                publishedDeclarations(db), declarationKinds(db),
+                                () -> Bodies.publishedTo(db, name, InliningPolicy.FULL), published);
                 // One world for every conjunct below, since every one of them is read in it. Made
                 // per conjunct, this asked the store what a reading may spend once for each.
                 RuleReadingContext ruleReading = RuleReadingContext.of(reading.value(),
@@ -1819,7 +1820,8 @@ public final class Shapes {
             try {
                 return Answer.of(ClauseHelpers.expandedClausesOf(
                         expandable.value(), scope.value(), publishedDeclarations(db),
-                        declarationKinds(db), declarationNewtypes(db), published));
+                        declarationKinds(db), declarationNewtypes(db),
+                        () -> Bodies.publishedTo(db, name, InliningPolicy.FULL), published));
             } catch (CompileException e) {
                 return Answer.absent(e);
             }

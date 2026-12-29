@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Settles the type of every helper parameter the author left unwritten, reading it off the helper's
@@ -45,12 +46,24 @@ final class HelperParams {
      * helper's settled type can settle the next one's — {@code describe}'s parameter is determined
      * only by passing it to {@code hold}, whose own parameter the body settles — so the rounds run
      * until nothing new is settled.
+     *
+     * <p>{@code published} is what the modules it imports publish to it, closed under
+     * {@link InliningPolicy#FULL} as the bodies read here are expanded. A body calls an imported
+     * helper as it does one beside it, and either says what it takes. Asked for only where a
+     * parameter is unwritten and a body names what another module declares.
      */
     static Hir.Module settle(Hir.Module module, Symbols symbols, DeclarationAccess declarations,
-                             Map<ValueName.Behavior, ReqSig> reqSigs) {
+                             Map<ValueName.Behavior, ReqSig> reqSigs,
+                             Supplier<ClosedImports> published) {
+        if (!hasOpenParam(module)) {
+            return module;   // nothing to settle: don't build the inliner (it scans the whole prelude)
+        }
+        ClosedImports imported = module.fns().stream().anyMatch(fn -> fn.body() != null
+                && FunctionTypes.namesAnImport(fn.writtenBody()))
+                ? published.get() : ClosedImports.none(InliningPolicy.FULL);
         Hir.Module current = module;
         while (true) {
-            Hir.Module next = settleOnce(current, symbols, declarations, reqSigs);
+            Hir.Module next = settleOnce(current, symbols, declarations, reqSigs, imported);
             if (next == current) {
                 return current;
             }
@@ -61,13 +74,14 @@ final class HelperParams {
     /** One round: returns {@code m} itself when no parameter was settled. */
     private static Hir.Module settleOnce(Hir.Module m, Symbols symbols,
                                          DeclarationAccess declarations,
-                                         Map<ValueName.Behavior, ReqSig> reqSigs) {
+                                         Map<ValueName.Behavior, ReqSig> reqSigs,
+                                         ClosedImports imported) {
         if (!hasOpenParam(m)) {
-            return m;   // nothing to settle: don't build the inliner (it scans the whole prelude)
+            return m;
         }
         // What settles a parameter is the type of the body it is used in, which is read off a tree
         // that shares each value it names as the tree a body is checked as does.
-        HelperInliner inliner = HelperInliner.forModule(m, symbols.library(),
+        HelperInliner inliner = HelperInliner.forModule(m, imported, symbols.library(),
                 ValueAtAReference.SHARED_PER_REGION);
         // The addresses this module holds its own recursions at, which is what the loop below has:
         // it walks the definitions and asks whether each is one of them.

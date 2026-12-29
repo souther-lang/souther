@@ -74,7 +74,7 @@ public final class ClauseHelpers {
         // sum lists, settled where its names resolved. Asking what one says is refused rather than
         // answered with nothing.
         ReadForClauses read = settled(m, symbols, PublishedDeclarations.THE_ONE_THAT_MAKES_THEM,
-                kinds, keptStanding);
+                kinds, () -> published, keptStanding);
         Hir.Module settled = read.module();
         HelperInliner inliner = HelperInliner.forModule(settled, published, symbols.library(),
                 ValueAtAReference.SHARED_PER_REGION);
@@ -134,16 +134,19 @@ public final class ClauseHelpers {
      * <p>The kinds with no {@code invariant} to write are here on their own footing:
      * {@link ExpandedClauses#nothingToExpand} says the HIR gives them none, rather than the
      * expansion having produced none.
+     *
+     * <p>{@code published} and {@code keptStanding} are as {@link #withSettledInvariants} has them,
+     * and the clauses are expanded over the second.
      */
     public static Map<TypeKey, ExpandedClauses> expandedClausesOf(
             Expandable expandable, Symbols symbols, PublishedDeclarations declarations,
             DeclarationKinds kinds, DeclarationNewtypes newtypes,
-            ClosedImports published) {
+            Supplier<ClosedImports> published, ClosedImports keptStanding) {
         Hir.Module m = expandable.module();
-        Hir.Module settled =
-                everyClauseSettled(m, symbols, declarations, kinds, () -> published);
+        Hir.Module settled = everyClauseSettled(m, symbols, declarations, kinds, published,
+                () -> keptStanding);
         HelperInliner inliner = HelperInliner.forHelpers(m.name(), HelperInliner.helpersOf(settled),
-                published, InliningPolicy.DISCHARGE, symbols.library(),
+                keptStanding, InliningPolicy.DISCHARGE, symbols.library(),
                 ValueAtAReference.SHARED_PER_REGION);
         Map<TypeKey, ExpandedClauses> out = new LinkedHashMap<>();
         for (Hir.Def def : settled.defs()) {
@@ -201,17 +204,20 @@ public final class ClauseHelpers {
 
     /** {@code m} with its helper parameter types settled and the names in its invariants written
      * qualified — what both representations are expanded from, so neither reads a table the other
-     * would key differently. */
+     * would key differently. {@code published} and {@code keptStanding} are as
+     * {@link #withSettledInvariants} has them, each asked for only where it is read. */
     private static ReadForClauses settled(Hir.Module m, Symbols symbols,
-                                          PublishedDeclarations published, DeclarationKinds kinds,
-                                          Supplier<ClosedImports> imports) {
+                                          PublishedDeclarations declared, DeclarationKinds kinds,
+                                          Supplier<ClosedImports> published,
+                                          Supplier<ClosedImports> keptStanding) {
         // Read off the scope and what it was handed, never off the compilation's answers: this is
         // what a declaration's clauses are settled from on the way to what the declaration says,
         // and those answers are read off what the declarations say.
-        DeclarationAccess declarations = DeclarationAccess.asWritten(symbols, published, kinds);
-        Hir.Module parameters = HelperParams.settle(m, symbols, declarations, Map.of());
+        DeclarationAccess declarations = DeclarationAccess.asWritten(symbols, declared, kinds);
+        Hir.Module parameters =
+                HelperParams.settle(m, symbols, declarations, Map.of(), published);
         FunctionTypes.ForClauses clauses =
-                FunctionTypes.writtenForClauses(parameters, symbols, declarations, imports);
+                FunctionTypes.writtenForClauses(parameters, symbols, declarations, keptStanding);
         return new ReadForClauses(HelperNames.withQualifiedInvariants(clauses.module()),
                 parameters.fns(), clauses.refused());
     }
@@ -231,9 +237,10 @@ public final class ClauseHelpers {
     /** The same module for a reader of what every clause states, which there is none of where one
      *  is refused. */
     static Hir.Module everyClauseSettled(Hir.Module m, Symbols symbols,
-                                         PublishedDeclarations published, DeclarationKinds kinds,
-                                         Supplier<ClosedImports> imports) {
-        ReadForClauses read = settled(m, symbols, published, kinds, imports);
+                                         PublishedDeclarations declared, DeclarationKinds kinds,
+                                         Supplier<ClosedImports> published,
+                                         Supplier<ClosedImports> keptStanding) {
+        ReadForClauses read = settled(m, symbols, declared, kinds, published, keptStanding);
         if (!read.refused().isEmpty()) {
             throw read.refused().getFirst();
         }

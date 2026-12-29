@@ -72,15 +72,20 @@ public final class Lower {
      * <p>Settling comes before the expansion because inlining is what carries a parameter's type onto
      * the binding a call becomes (issue #178): a type settled afterwards would never reach it. The
      * types of the functions its bodies bind are written with them ({@link FunctionTypes}).
+     *
+     * <p>{@code published} is what the modules it imports publish to it, and {@code keptStanding} the
+     * same closed with the language's own operations left standing. The first is what a parameter is
+     * read against and the second what a function a body binds is.
      */
     public static FunctionTypes.Settling settle(CheckSurface surface, Symbols symbols,
                                     DeclarationAccess declarations,
                                     Map<ValueName.Behavior, ReqSig> reqSigs,
                                     Map<ValueName.Behavior, ReqSig> calleeSigs,
-                                    Supplier<ClosedImports> imports) {
+                                    Supplier<ClosedImports> published,
+                                    Supplier<ClosedImports> keptStanding) {
         return FunctionTypes.written(
-                HelperParams.settle(surface.module(), symbols, declarations, reqSigs),
-                symbols, declarations, reqSigs, calleeSigs, imports);
+                HelperParams.settle(surface.module(), symbols, declarations, reqSigs, published),
+                symbols, declarations, reqSigs, calleeSigs, keptStanding);
     }
 
     /**

@@ -963,7 +963,7 @@ public final class Bodies {
                 ClausesForDischarge declaring =
                         ClausesForDischarge.of(expandable.value(), scope.value(),
                                 Shapes.publishedDeclarations(db), Shapes.declarationKinds(db),
-                                published);
+                                () -> publishedTo(db, name, InliningPolicy.FULL), published);
                 for (Map.Entry<String, Hir.SpecBehavior> each
                         : declaring.behaviorsThatState().entrySet()) {
                     try {
@@ -1809,6 +1809,7 @@ public final class Bodies {
         // rest again.
         return Lower.settle(surface.value(), scope.value(), Shapes.declarationAccess(db),
                 reqSigs.value(), calleeSigs.value(),
+                () -> publishedTo(db, module, InliningPolicy.FULL),
                 () -> publishedTo(db, module, InliningPolicy.DISCHARGE));
     }
 
