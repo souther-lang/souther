@@ -21,6 +21,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -37,9 +38,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class WhatABodySaidIsHeldOffTheCallStackTest {
 
-    /** Far fewer than the default stack holds, on far less of it. */
-    private static final int FUNCTIONS = 100;
+    /** Many times what the stack that is to end holds, whatever state the code is run in, and far
+     *  fewer than the one with room for them does. */
+    private static final int FUNCTIONS = 800;
     private static final long STACK = 256 * 1024;
+    private static final long ROOM = 64 * 1024 * 1024;
 
     private static final SourcePos POS = new SourcePos(1, 1);
     private static final BindingOwner BODY = new BindingOwner.OfValue("m", "f");
@@ -69,7 +72,9 @@ class WhatABodySaidIsHeldOffTheCallStackTest {
                 PublishedDeclarations.NONE, DeclarationKinds.NONE);
         // Read once where there is room for it. What is worked out of the body only once is then
         // known, and the readings after the first are those whose parts are held.
-        var _ = Elaborator.elaborateOver(functions, chain, Scope.NONE, ctx, null);
+        assertNull(OnItsOwnStack.run("typing it with room", ROOM, () -> {
+            var _ = Elaborator.elaborateOver(functions, chain, Scope.NONE, ctx, null);
+        }), "there is to be room for it");
 
         Throwable ended = OnItsOwnStack.run("typing a function in a function", STACK, () -> {
             var _ = Elaborator.elaborateOver(functions, chain, Scope.NONE, ctx, null);
