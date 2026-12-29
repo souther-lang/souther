@@ -591,7 +591,9 @@ public final class HelperTyping {
             }
             sigs.put(name, signature);
         }
-        return sigs;
+        // Immutable as Scope#reaching keeps it, which is asked once for each body read against this:
+        // handed anything else, it would copy every recursion in reach for each of them.
+        return Map.copyOf(sigs);
     }
 
     /** What {@code h}, a recursive helper reached as {@code name}, declares.

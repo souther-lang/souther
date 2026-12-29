@@ -22,38 +22,39 @@ import static org.junit.jupiter.api.Assertions.assertSame;
  */
 class SettlingParametersReadsImportsOnlyWhereItNeedsThemTest {
 
-    private static final Compilation MODEL = ACompiledModel.checks(Compilation.ofSources(List.of("""
-            module signs exposing ( positive )
-
-            let positive (n: Int): Bool = n > 0
-            """, """
-            module written
-
-            import signs ( positive )
-
-            let use (n: Int) = positive(n)
-            """, """
-            module apart
-
-            let use (n) = n > 0
-            """), ModulePath.EMPTY));
-
     @Test
     void notWhereEveryParameterIsWritten() {
-        Hir.Module module = resolved("written");
+        Hir.Module module = resolved("""
+                module reader
+
+                import signs ( positive )
+
+                let use (n: Int) = positive(n)
+                """, """
+                module signs exposing ( positive )
+
+                let positive (n: Int): Bool = n > 0
+                """);
 
         assertSame(module, settledWithoutImports(module));
     }
 
     @Test
     void notWhereNoBodyNamesAnImport() {
-        Hir.Module module = resolved("apart");
+        Hir.Module module = resolved("""
+                module reader
+
+                let use (n) = n > 0
+                """);
 
         assertNotSame(module, settledWithoutImports(module), "the parameter is settled");
     }
 
-    private static Hir.Module resolved(String module) {
-        return MODEL.db().ask(new Names.Resolved(module)).value();
+    /** The module {@code reader} of {@code sources}, with what its names denote found. */
+    private static Hir.Module resolved(String... sources) {
+        Compilation model = ACompiledModel.resolves(
+                Compilation.ofSources(List.of(sources), ModulePath.EMPTY));
+        return model.db().ask(new Names.Resolved("reader")).value();
     }
 
     private static Hir.Module settledWithoutImports(Hir.Module module) {
