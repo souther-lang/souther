@@ -278,9 +278,10 @@ public final class CheckSurface implements Assembly {
         return desugaredFrom;
     }
 
-    /** The behaviors it declares, which no rung at or below this rewrites. */
+    /** The behaviors it declares, the first of each name, which no rung at or below this
+     *  rewrites. */
     public List<Hir.BehaviorDef> behaviors() {
-        return settling.module().behaviors();
+        return settling.behaviors();
     }
 
     /** The names it publishes ({@link Hir.Module#published}). */

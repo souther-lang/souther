@@ -71,7 +71,8 @@ class WhatAHelperOffersToBeCopiedLeavesOutWhatWasInferredTest {
         inner.bound().forEach(b -> retyped.add(
                 new Hir.Bound(b.binder(), A_STRING, b.value(), b.argument(),
                         b.handover())));
-        Hir.Expansion otherwise = new Hir.Expansion(inner.callee(), inner.applies(),
+        Hir.Expansion otherwise = new Hir.Expansion(inner.callee(), inner.asWritten(),
+                inner.applies(),
                 inner.handover(), inner.application(), inner.at(), retyped, inner.given(), A_STRING, inner.body(),
                 inner.pos(), inner.region());
 

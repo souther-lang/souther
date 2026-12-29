@@ -47,4 +47,35 @@ class ADeclarationWrittenTwiceIsAnsweredForByTheOneTheModuleHasTest {
 
         assertTrue(has(c, "A"), "what `m.a` declares as `A` is made of `Int`");
     }
+
+    /** A measure of a module answers once for each behavior the module has. */
+    @Test
+    void aBehaviorWrittenTwiceIsMeasuredOnce() {
+        Compilation c = compiled("""
+                module m.a
+
+                behavior f : (n: Int) -> Int
+                behavior f : (n: Int) -> Int
+                let f (n) = n
+                """);
+        c.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+
+        ACompiledModel.refusedWith(List.of("E1011"), c);
+    }
+
+    /** What a behavior requires is read over what that same declaration of it takes. */
+    @Test
+    void aBehaviorWrittenTwiceIsReadAsOneOfItsDeclarationsThroughout() {
+        Compilation c = compiled("""
+                module m.a
+
+                behavior f : (s: Int) -> Int
+                    ensures more = value > s
+                behavior f : (n: Int, k: Int) -> Int
+                let f (s) = s + 2
+                """);
+        c.measure(Adequacy.Asked.reportOnly(Adequacy.Level.WITNESS));
+
+        ACompiledModel.refusedWith(List.of("E1011"), c);
+    }
 }

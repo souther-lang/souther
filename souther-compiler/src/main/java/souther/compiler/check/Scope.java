@@ -179,6 +179,12 @@ public record Scope(Map<BindingId, Binding> bindings, Map<String, Type> visible,
                 standing, decisions, values, readAgain, variablesOpen);
     }
 
+    /** This scope with {@code binding}, which it holds, in force as {@code now}. What it stands for
+     *  is the expression it was given, whatever type that comes to. */
+    Scope withNow(BindingId binding, Binding now) {
+        return new Scope(BindingMap.from(bindings).with(binding, now), visible, standing, decisions,
+                values, readAgain, variablesOpen);
+    }
 
     /**
      * This scope with {@code binder} bound to {@code type} and standing for {@code value}.
