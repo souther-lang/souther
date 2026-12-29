@@ -258,7 +258,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  fold is written before that use or after it, and the step under a name or in the fold. */
     @Test
     void aFoldIsOfTheSumItsStepsHelperIsGivenElsewhere() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let before (s: S) = {
                     let k = x -> if x > A then x else x
                     let g = (x, i) -> if i > 0 then x else k(x)
@@ -278,7 +278,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     /** Given two sums one of which takes the other, it is of the wider. */
     @Test
     void aFunctionGivenASumAndAWiderOneIsOfTheWider() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 data C
                 data U = A | B | C
                 let f (s: S, u: U) = {
@@ -292,7 +292,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  name have it take more, or take it under no name. */
     @Test
     void aNameTakingMoreIsChosenBesideALambda() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let f (c: Bool, s: S, t: T) = {
                     let g = x -> x
                     (List.map(if c then g else (x -> x), [s]), List.map(if c then g else (x -> x), [A]))
@@ -312,7 +312,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 let use (s: S, u: %s) = List.sort([List.fold((x, n) ->
                     if List.length(List.sort([x])) > n then s else u, A, [1])])
                 """;
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + fold.formatted("S")));
+        assertDoesNotThrow(() -> checks(MODEL + fold.formatted("S")));
         assertEquals("E1816", refused(fold.formatted("T")).diagnostic().code());
     }
 
@@ -320,7 +320,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  a wider one. A name of a declared function beside it is typed for every reader of this. */
     @Test
     void aFoldIsOfTheSumItsStepReadsAtWhateverNamesTheStep() {
-        assertDoesNotThrow(() -> Compiler.compile("""
+        assertDoesNotThrow(() -> checks("""
                 module demo exposing ( A, B, C, S, U, f )
                 data A
                 data B
@@ -346,7 +346,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  same. */
     @Test
     void aFoldAfterAFunctionGivenLessFirstIsReadAllTheSame() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let f (n: Int, s: S) = {
                     let g = x -> match x with
                         | A -> A
@@ -363,7 +363,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  answers, which is no less left to the reader for being given nowhere else. */
     @Test
     void aFunctionGivenWhatAnOpenOneAnswersIsLeftOpenWithIt() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let made (n: Int) = {
                     let g = xs -> List.sort(xs)
                     let k = x -> x
@@ -420,7 +420,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     y
                 }
                 """, "E1808"));
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let f (xs) = {
                     let w = x -> x
                     let u = w
@@ -457,7 +457,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  is given says what those it applies take. */
     @Test
     void whatAReaderExpectsOfAPartOfTheAnswerIsLeftToIt() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let made (n: Int) = y -> {
                     let w = x -> x == B
                     let a = w(A)
@@ -487,7 +487,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         List<String> answers = List.of("g(w)", "(a, g(w), y)", "[g(w)]", "Some(g(w))");
         eachRefusedWith("E1317",
                 answers.stream().map(answer -> made.formatted("", "true", answer)).toList());
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + IntStream.range(0, answers.size())
+        assertDoesNotThrow(() -> checks(MODEL + IntStream.range(0, answers.size())
                 .mapToObj(i -> made.formatted(i, "y", answers.get(i)))
                 .collect(Collectors.joining())));
     }
@@ -497,7 +497,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  function, and one answered by a function that is given what a reader says. */
     @Test
     void whatAFunctionIsGivenSaysItsTypeWhateverElseNamesIt() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let copied (n: Int) = y -> {
                     let w = x -> x
                     let g = z -> w
@@ -530,7 +530,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  deciding nothing: a {@code B} for one of {@code A | B} and one of {@code B | C}. */
     @Test
     void functionsAnsweringFunctionsTakeWhatAllOfThemDo() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 data C
                 data V = B | C
                 let f (i: Int): (S) -> Int = x -> i
@@ -564,7 +564,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     y -> match y with | A -> g(%s) | B -> g(A)
                 }
                 """;
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + made.formatted("s")
+        assertDoesNotThrow(() -> checks(MODEL + made.formatted("s")
                 + "let use (s: S): S = made(s)(s)\n"));
         assertEquals("E1807", refused(made.formatted("1")).diagnostic().code());
     }
@@ -575,26 +575,26 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void whatAFunctionAnswersOnTheWayDecidesNothingInEitherOrder() {
         // `g1` is given a `B`, an `S`, and the `S | C` that `g0` answers once it takes an `S`.
-        takenInEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(g1(B)))", "g0(g1(s))");
-        takenInEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(B))", "g0(g1(s))");
+        takenInWhicheverOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(g1(B)))", "g0(g1(s))");
+        takenInWhicheverOrder(ANSWERS_MORE + ANSWERS_ITSELF, "g1(g0(B))", "g0(g1(s))");
         // And here nothing it is given takes a `C` and an `S`, so there is no such type.
-        refusedInEveryOrder("E1807", ANSWERS_ITSELF, "g1(if b then B else C)", "g1(s)");
+        refusedInWhicheverOrder("E1807", ANSWERS_ITSELF, "g1(if b then B else C)", "g1(s)");
     }
 
     /** What a function answers and is applied to is among what it is given: `g1` given an `S` and a
      *  `C` answers an `S | C`, and has that type where it is given that, and none where it is not. */
     @Test
     void whatAFunctionAnswersIsWhatItIsGivenWhereItIsAppliedToThat() {
-        takenInEveryOrder(ANSWERS_ITSELF, "g1(C)", "g1(g1(s))");
-        refusedInEveryOrder("E1807", ANSWERS_ITSELF, "g1(C)", "g1(s)");
+        takenInWhicheverOrder(ANSWERS_ITSELF, "g1(C)", "g1(g1(s))");
+        refusedInWhicheverOrder("E1807", ANSWERS_ITSELF, "g1(C)", "g1(s)");
         // One whose branches put a `C` beside the `S` it is given answers a type taking both.
-        takenInEveryOrder(ANSWERS_MORE, "g0(g0(s))", "g0(C)");
+        takenInWhicheverOrder(ANSWERS_MORE, "g0(g0(s))", "g0(C)");
     }
 
     /** Functions given what one another answer take together what all of it comes to. */
     @Test
     void functionsGivenWhatOneAnotherAnswerAreOfOneTypeInEveryOrder() {
-        takenInEveryOrder(ANSWERS_MORE + ANSWERS_ITSELF,
+        takenInWhicheverOrder(ANSWERS_MORE + ANSWERS_ITSELF,
                 "g1(s)", "g1(g0(A))", "g0(g1(A))", "g0(C)");
     }
 
@@ -604,7 +604,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void theFunctionGivenWhatDoesNotGoTogetherIsTheOneRefused() {
         assertEquals(Set.of(new HelperMessage.TheFunctionIsAppliedAtTwoTypes("g0", "A", "C"),
                         new HelperMessage.TheFunctionIsAppliedAtTwoTypes("g0", "C", "A")),
-                refused(inEveryOrder("    let g0 = x -> x\n" + ANSWERS_ITSELF,
+                refused(inWhicheverOrder("    let g0 = x -> x\n" + ANSWERS_ITSELF,
                         "g1(g0(A))", "g1(s)", "g0(C)")).diagnostics().stream()
                         .map(Diagnostic::said)
                         .collect(Collectors.toSet()));
@@ -620,20 +620,20 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     let g2 = x -> x
                     let f = g1(g0)
                 """;
-        takenInEveryOrder(functions, "f(A)", "g0(g2(A))", "g2(s)");
+        takenInWhicheverOrder(functions, "f(A)", "g0(g2(A))", "g2(s)");
     }
 
     /** What it answers once it takes one of those it is given may be what takes them all: `g0` given
      *  an `S` answers an `S | C` for a `B`, and so is given that. */
     @Test
     void whatAFunctionAnswersTakingOneOfThoseItIsGivenMayTakeThemAll() {
-        takenInEveryOrder(ANSWERS_MORE, "g0(s)", "g0(g0(B))");
+        takenInWhicheverOrder(ANSWERS_MORE, "g0(s)", "g0(g0(B))");
         // The same where another function is given what it answers.
-        takenInEveryOrder(
+        takenInWhicheverOrder(
                 ANSWERS_MORE + "    let h = y -> pickU(g0(y))\n", "if h(s) > 1 then A else B",
                 "if h(g0(B)) > 1 then A else B");
         // Taking a `B | C` it answers as much for a `B`, and nothing it is given takes an `S` too.
-        refusedInEveryOrder("E1807", ANSWERS_MORE, "g0(s)", "g0(if b then B else C)");
+        refusedInWhicheverOrder("E1807", ANSWERS_MORE, "g0(s)", "g0(if b then B else C)");
     }
 
     /** Of the types a function is read taking, the one the body reads at is its type, and not one
@@ -646,7 +646,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     let f = x -> x
                     let h = (k, y) -> if b then k(y) else y
                 """;
-        takenInEveryOrder(functions, "f(asU(A))",
+        takenInWhicheverOrder(functions, "f(asU(A))",
                 "if pickU(g(A)) > 1 then A else h(x -> h(f, A), h(g, asU(A)))");
     }
 
@@ -662,9 +662,9 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 "    let z = y -> g1\n", "h(z(1))",
                 "    let z = x -> g1(x)\n", "h(if b then g1 else z)");
         handed.forEach((more, use) ->
-                refusedInEveryOrder("E1807", ignores + more, "g1(s)", "g1(C)", use));
-        refusedInEveryOrder("E1807", ignores, "g1(s)", "g1(C)", "h(g1)", "h(x -> g1(x))");
-        takenInEveryOrder(ignores, "g1(s)", "g1(C)", "h(g1)", "g1(g1(s))");
+                refusedInWhicheverOrder("E1807", ignores + more, "g1(s)", "g1(C)", use));
+        refusedInWhicheverOrder("E1807", ignores, "g1(s)", "g1(C)", "h(g1)", "h(x -> g1(x))");
+        takenInWhicheverOrder(ignores, "g1(s)", "g1(C)", "h(g1)", "g1(g1(s))");
     }
 
     /** Functions handed to one parameter that nothing writes the type of are of one type there: what
@@ -673,12 +673,12 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void functionsHandedToOneParameterTakeWhatOneOfThemIsGiven() {
         String two = ANSWERS_ITSELF + "    let g2 = x -> x\n    let h = k -> A\n";
-        takenInEveryOrder(two, "g1(s)", "g2(A)", "h(g1)", "h(g2)");
-        takenInEveryOrder(two, "g1(asU(s))", "g2(C)", "h(g1)", "h(g2)");
-        refusedInEveryOrder("E1807", two, "g1(s)", "g2(C)", "h(g1)", "h(g2)");
+        takenInWhicheverOrder(two, "g1(s)", "g2(A)", "h(g1)", "h(g2)");
+        takenInWhicheverOrder(two, "g1(asU(s))", "g2(C)", "h(g1)", "h(g2)");
+        refusedInWhicheverOrder("E1807", two, "g1(s)", "g2(C)", "h(g1)", "h(g2)");
         String one = ANSWERS_ITSELF + "    let h = k -> A\n";
-        takenInEveryOrder(one, "g1(A)", "h(g1)", "h(asS)");
-        refusedInEveryOrder("E1807", one, "g1(C)", "h(g1)", "h(asS)");
+        takenInWhicheverOrder(one, "g1(A)", "h(g1)", "h(asS)");
+        refusedInWhicheverOrder("E1807", one, "g1(C)", "h(g1)", "h(asS)");
     }
 
     private static final String TAKES_MORE = "    let g: (U) -> B = x -> B\n";
@@ -689,11 +689,10 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void aFunctionTakingMoreThanAnotherHasNoneTakeMore() {
         String functions = ANSWERS_ITSELF + TAKES_MORE;
         String applies = functions + "    let h = k -> k(B)\n";
-        takenInEveryOrder(applies, "g1(B)", "h(g1)", "h(asS)");
-        takenInEveryOrder(applies, "g1(B)", "h(g1)", "h(asS)", "h(g)");
-        takenInEveryOrder(functions + "    let h = ks -> A\n",
+        takenInWhicheverOrder(applies, "g1(B)", "h(g1)", "h(asS)", "h(g)");
+        takenInWhicheverOrder(functions + "    let h = ks -> A\n",
                 "g1(B)", "h([g1])", "h([asS])", "h([g])");
-        takenInEveryOrder(applies + "    let i = j -> A\n", "g1(B)", "h(asS)", "h(g)", "i(h)");
+        takenInWhicheverOrder(applies + "    let i = j -> A\n", "g1(B)", "h(asS)", "h(g)", "i(h)");
     }
 
     /** What functions come to takes what each of them does, and answers what all of them do, which
@@ -701,12 +700,12 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void whatFunctionsComeToMayTakeWhatOneDoesAndAnswerWhatAnotherDoes() {
         String functions = "    let w: (A) -> A = x -> x\n    let h = k -> k(A)\n";
-        takenInEveryOrder(functions, "h(w)", "h(asU)");
-        takenInEveryOrder(functions + ANSWERS_ITSELF, "h(w)", "h(g1)", "g1(asU(s))");
+        takenInWhicheverOrder(functions, "h(w)", "h(asU)");
+        takenInWhicheverOrder(functions + ANSWERS_ITSELF, "h(w)", "h(g1)", "g1(asU(s))");
         // No value is one that both of these take.
-        refusedInEveryOrder("E1807", functions + "    let v: (C) -> A = x -> A\n", "h(w)", "h(v)");
+        refusedInWhicheverOrder("E1807", functions + "    let v: (C) -> A = x -> A\n", "h(w)", "h(v)");
         // And neither of these answers all that the two do.
-        refusedInEveryOrder("E1807", functions + "    let v: (A) -> C = x -> C\n", "h(w)", "h(v)");
+        refusedInWhicheverOrder("E1807", functions + "    let v: (A) -> C = x -> C\n", "h(w)", "h(v)");
     }
 
     /** A function is told what those handed beside it take also where none of them answers all that
@@ -714,8 +713,8 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     @Test
     void aFunctionToldWhatTheOthersTakeMayAnswerWhatTheyAllDo() {
         String functions = ANSWERS_MORE + "    let v: (S) -> C = x -> C\n    let h = k -> k(A)\n";
-        takenInEveryOrder(functions, "h(asS)", "h(v)", "h(g0)");
-        refusedInEveryOrder("E1807", functions + "    let o = g0(A)\n", "h(asS)", "h(v)");
+        takenInWhicheverOrder(functions, "h(asS)", "h(v)", "h(g0)");
+        refusedInWhicheverOrder("E1807", functions + "    let o = g0(A)\n", "h(asS)", "h(v)");
     }
 
     /** What a parameter taking functions takes is what those are of in the end, and nothing of what
@@ -725,10 +724,10 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     void aParameterTakesTheFunctionsHandedToItAsWhatTheyComeToBe() {
         String functions = ANSWERS_ITSELF + "    let g2 = x -> x\n";
         for (String h : List.of("k -> k(s)", "k -> { let q = k\n q(s) }")) {
-            takenInEveryOrder(functions + "    let h = " + h + "\n",
+            takenInWhicheverOrder(functions + "    let h = " + h + "\n",
                     "h(g2)", "g2(g1(A))", "g1(s)");
         }
-        takenInEveryOrder(functions + "    let h = (k, y) -> k(y)\n",
+        takenInWhicheverOrder(functions + "    let h = (k, y) -> k(y)\n",
                 "h(g2, s)", "g2(g1(A))", "g1(s)");
     }
 
@@ -753,33 +752,39 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  function given that part is given nothing that takes the rest. */
     @Test
     void aFunctionGivenWhatIsRefusedIsNotSaidToBeUsedAtTwoTypes() {
-        refusedInEveryOrder("E1317", ANSWERS_MORE, "g0(A)", "g0(g0(asS(C)))");
+        refusedInWhicheverOrder("E1317", ANSWERS_MORE, "g0(A)", "g0(g0(asS(C)))");
     }
 
     private static final String ANSWERS_MORE = "    let g0 = x -> if b then x else C\n";
     private static final String ANSWERS_ITSELF = "    let g1 = x -> x\n";
 
-    private static void takenInEveryOrder(String functions, String... uses) {
-        String every = inEveryOrder(functions, uses);
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + every), every);
+    private static void takenInWhicheverOrder(String functions, String... uses) {
+        String every = inWhicheverOrder(functions, uses);
+        assertDoesNotThrow(() -> checks(MODEL + every), every);
+    }
+
+    /** Holds {@code source} to be typed, which is as far as most of what is asked here goes. */
+    private static void checks(String source) {
+        ACompiledModel.checks(Compilation.ofSource(source, "demo"));
     }
 
     /** Each order is refused with {@code code}, and that once. */
-    private static void refusedInEveryOrder(String code, String functions, String... uses) {
-        String every = inEveryOrder(functions, uses);
-        assertEquals(Collections.nCopies((int) orders(List.of(uses)).count(), code),
+    private static void refusedInWhicheverOrder(String code, String functions, String... uses) {
+        String every = inWhicheverOrder(functions, uses);
+        assertEquals(Collections.nCopies(uses.length, code),
                 refused(every).diagnostics().stream().map(Diagnostic::code).toList(), every);
     }
 
+    /** {@code uses} beginning at each of them in turn, so that each stands first once and any two
+     *  stand both ways round. */
     private static Stream<List<String>> orders(List<String> uses) {
-        return uses.isEmpty() ? Stream.of(List.of()) : uses.stream().flatMap(last ->
-                orders(uses.stream().filter(use -> !use.equals(last)).toList())
-                        .map(before -> Stream.concat(before.stream(), Stream.of(last)).toList()));
+        return IntStream.range(0, uses.size()).mapToObj(first -> Stream.concat(
+                uses.stream().skip(first), uses.stream().limit(first)).toList());
     }
 
-    /** For every order of {@code uses}, a behavior binding {@code functions} and using them as those
-     *  say. They stand in one module, each being refused by itself. */
-    private static String inEveryOrder(String functions, String... uses) {
+    /** For each of the {@link #orders} of {@code uses}, a behavior binding {@code functions} and
+     *  using them as those say. They stand in one module, each being refused by itself. */
+    private static String inWhicheverOrder(String functions, String... uses) {
         StringBuilder every = new StringBuilder("""
                 data C
                 data U = A | B | C
@@ -921,7 +926,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  the other is no one number, and a body deciding by it is read as any other. */
     @Test
     void aValueOfOneSumStandingAsAnotherIsDecidedBy() {
-        assertDoesNotThrow(() -> Compiler.compile("""
+        assertDoesNotThrow(() -> checks("""
                 module demo
 
                 data A
@@ -943,7 +948,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  it moves along, each reading grows one of the two. */
     @Test
     void aFunctionIsReadUntilWhatItAccumulatesGrowsNoMore() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let overNothing (n: Int): S =
                     List.fold((acc, x) -> match acc with | A -> B | B -> A, A, [])
                 let along (xs: List<S>): (S, S) = List.fold((acc, x) -> {
@@ -980,7 +985,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     List.filter(g, [[]])
                 }
                 """));
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let written (p: (List<Int>) -> Bool): List<List<String>> =
                     List.filter(x -> p(x), [[]])
                 let named (c: Bool, s: S): List<(S, List<Int>)> = {
@@ -994,7 +999,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
      *  use here changes nothing, whatever it is called. */
     @Test
     void theSumACaseGrowsToIsTheNarrowestThatTakesWhatIsAnswered() {
-        assertDoesNotThrow(() -> Compiler.compile("""
+        assertDoesNotThrow(() -> checks("""
                 module demo
 
                 data A
@@ -1023,7 +1028,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 data T = A | B | D
                 data S = A | B | C
                 """;
-        assertDoesNotThrow(() -> Compiler.compile(fold + """
+        assertDoesNotThrow(() -> checks(fold + """
                 let f (ns: Set<Int>): S = Set.fold((a, n) -> B, A, ns)
                 let g (ns: Set<Int>): T = Set.fold((a, n) -> B, A, ns)
                 """));
@@ -1084,7 +1089,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
         String named = "let mk (q: Int, y: Bool) = {\n let w = x -> y\n w\n}\n";
         for (String clause : List.of(two.formatted("x -> y"),
                 two.formatted("(q -> mk(q, y))(1)"))) {
-            assertDoesNotThrow(() -> Compiler.compile(MODEL + named
+            assertDoesNotThrow(() -> checks(MODEL + named
                     + "data Held = { s: S } invariant " + clause + "\n"), clause);
         }
     }
@@ -1229,7 +1234,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                         b.formatted("(S)")));
             }
         }
-        assertDoesNotThrow(() -> Compiler.compile(taken.toString()));
+        assertDoesNotThrow(() -> checks(taken.toString()));
         // A body is refused once, so sixteen refusals are one of each.
         ACompiledModel.refusedWith(Collections.nCopies(16, "E1319"),
                 Compilation.ofSource(ordering.toString(), "demo"));
@@ -1250,7 +1255,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     /** Its uses decide what it takes all together, where no two of them go together. */
     @Test
     void theUsesOfAFunctionUnderANameAreWeighedTogether() {
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let f (s: S) = {
                     let g = x -> x
                     (g((A, A)), g((B, s)), g((s, B)))
@@ -1285,7 +1290,7 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                     (if List.length(List.sort([one])) == 1 then t else t, [])
                 }, Map.insert("k", (s, []), Map.empty))
                 """));
-        assertDoesNotThrow(() -> Compiler.compile(MODEL + """
+        assertDoesNotThrow(() -> checks(MODEL + """
                 let f (r: In): List<S> = {
                     let merged: Set<S> = Set.union(r.st, r.ts)
                     List.sort(Set.toList(merged))

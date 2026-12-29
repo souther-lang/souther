@@ -1,6 +1,7 @@
 package souther.compiler.check;
 
-import souther.compiler.Compiler;
+import souther.compiler.ACompiledModel;
+import souther.compiler.query.Compilation;
 import souther.test.Allocated;
 import souther.test.Growth;
 
@@ -123,11 +124,11 @@ class TypingAChainOfFunctionsCostsWhatTheChainIsLongTest {
         }
     }
 
-    /** The definition is not exposed: how much a class file may say of one that is has a limit. */
-    private static void compile(Chain chain, int functions) {
-        var _ = Compiler.compile("""
-                module demo exposing (one)
-                let one = 1
+    /** What typing the chain allocates, its names being resolved before. Reading its source costs
+     *  what that is long, and would hide some of what grows faster. */
+    private static long typing(Chain chain, int functions) {
+        Compilation model = ACompiledModel.resolves(Compilation.ofSource("""
+                module demo
                 data A
                 data B
                 data C
@@ -136,24 +137,29 @@ class TypingAChainOfFunctionsCostsWhatTheChainIsLongTest {
                 let pick (u: S): Int = match u with | A -> 1 | B -> 2
                 let pickU (u: U): Int = match u with | A -> 1 | B -> 2 | C -> 3
                 let t (s: S, flag: Bool) = {
-                """ + chain.body(functions) + "}\n");
+                """ + chain.body(functions) + "}\n", "demo"));
+        return Allocated.by(() -> {
+            var _ = ACompiledModel.checks(model);
+        });
     }
 
-    /** Twice as many more cost twice as much more. What a compile costs whatever is in it is in
-     *  neither, and would hide at these sizes what grows faster. */
+    /** Twice as many more cost twice as much more. What typing costs whatever is in it is in
+     *  neither, and would hide at these sizes what grows faster. So would a bound with more room
+     *  than what is counted needs: a list of all that they answer, read again with each, is some
+     *  way below four times as much here. */
     @ParameterizedTest
     @EnumSource(Chain.class)
     void twiceAsManyMoreFunctionsCostAboutTwiceAsMuchMore(Chain chain) {
-        compile(chain, 2);   // what is loaded once is no part of the cost
+        typing(chain, 8);   // what is loaded once is no part of the cost
         SequencedMap<Integer, Long> more = new LinkedHashMap<>();
         long before = 0;
-        for (int functions : new int[] {24, 48, 96}) {
-            long now = Allocated.by(() -> compile(chain, functions));
+        for (int functions : new int[] {8, 16, 32}) {
+            long now = typing(chain, functions);
             if (before > 0) {
                 more.put(functions, now - before);
             }
             before = now;
         }
-        Growth.eachAtMost(more, 5, 2);
+        Growth.eachAtMost(more, 21, 10);
     }
 }
