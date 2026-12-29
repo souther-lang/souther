@@ -1564,7 +1564,7 @@ public final class Output {
             for (Hir.Expr input : row.inputs()) {
                 names.add(emittedFor(prepared, input, "an input of the row at " + row.pos()));
             }
-            return names;
+            return Collections.unmodifiableList(names);
         }
 
         /**
