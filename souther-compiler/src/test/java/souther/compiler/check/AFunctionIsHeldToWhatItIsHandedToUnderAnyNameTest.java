@@ -867,8 +867,8 @@ class AFunctionIsHeldToWhatItIsHandedToUnderAnyNameTest {
     void aValueOfARecursionNobodyTypedIsRefusedForTheRecursion() {
         Compilation c = Compilation.ofSource("""
                 module m
-                let down (x: Int) = if x > 0 then down(x - 1) else 0
-                let v = down(3)
+                partial let down (x: Int) = if x > 0 then down(x - 1) else 0
+                partial let v = down(3)
                 """, "m");
 
         ACompiledModel.refusedWith(List.of("E1813"), c);

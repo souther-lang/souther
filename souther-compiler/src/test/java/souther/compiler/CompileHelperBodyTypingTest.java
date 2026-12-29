@@ -1,13 +1,10 @@
 package souther.compiler;
 
-import souther.compiler.source.SourceId;
-
-import souther.compiler.diag.msg.MessageKeys;
 import souther.compiler.diag.msg.HelperMessage;
 import souther.compiler.diag.msg.BehaviorMessage;
 import souther.compiler.diag.msg.ArithmeticMessage;
-import souther.compiler.diag.Located;
 import souther.compiler.diag.CompileException;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
@@ -608,36 +605,58 @@ class CompileHelperBodyTypingTest {
 
     @Test
     void aRecursiveHelperMissingItsTypesIsTheOnlyThingReported() {
-        // Settling reads the recursive helpers' signatures, and one that does not declare its types
-        // costs it all of them — so `describe`, which is determined only by a call to the recursive
-        // helper that IS declared, is left unsettled. That is not observable: the check builds the
-        // same map outside its recovery and abandons the module on the same error. Holding it here
-        // means making that map recoverable cannot quietly add a second, derived report about
-        // `describe` on top of the real one.
-        String src = """
+        // `describe` is determined only by a call to the recursion that is declared, and the one
+        // beside it that is not costs it nothing. What it is determined as is the sum: `both` hands
+        // it either case.
+        ACompiledModel.refusedWith(List.of("E1813"), Compilation.ofSource("""
                 module demo
                 data A = { x: Int }
                 data B = { y: Int }
                 data U = A | B
-                data X = Int
                 partial let validRecursive (v: U): Int = match v with
                         | A as a -> a.x
-                        | B as b -> b.y
+                        | B as b -> validRecursive(A { x = b.y })
                 partial let brokenRecursive (x) = brokenRecursive(x)
-                let describe (v) = {
-                    let n = validRecursive(v)
-                    match v with
-                        | A as a -> a.x + n
-                        | B as b -> b.y
+                partial let describe (v) = validRecursive(v)
+                partial let both (a: A, b: B): Int = describe(a) + describe(b)
+                """, "demo"));
+    }
+
+    @Test
+    void whatIsReportedOfAnOpenParameterIsWhatLeftItOpen() {
+        // `pair` calls a helper that is wrong and takes nothing from the call: its parameter is open
+        // whatever `wrong` is mended to. In the rest a mistake stands where the body would have said
+        // what `x` is — beside it, through a binding, in the arm it is read in, or in what it is
+        // handed to — and annotating `x` would mend none of them. `made` holds no mistake: `v` is a
+        // name of its own, and only its type is not known. Of the two mistakes `h` waits for, the
+        // one it met first is said.
+        ACompiledModel.refusedWith(
+                List.of("E1812", "E1811", "E1811", "E1324", "E1324", "E1203", "E1802", "E1014",
+                        "E1324"),
+                Compilation.ofSource("""
+                module demo
+                data A = { a: Int }
+                data B = { b: Int }
+                data U = A | B
+                data C = { c: Int }
+                let wrong (n: Int): Bool = n + 1
+                let pair (x) = {
+                    let y = wrong(1)
+                    (x, y)
                 }
-                behavior f : (a: A) -> X constructs X
-                let f (a) = X(describe(a))
-                """;
-        assertEquals(List.of("name.a-recursive-helper-must-declare-its-return-type"),
-                Located.diagnosticsOf(Compiler.diagnoseModules(java.util.Map.of("demo.sou", src)))
-                        .get(new SourceId("demo.sou")).stream()
-                        .map(d -> MessageKeys.of(d.said())).toList(),
-                "the undeclared recursive helper is reported, and nothing else is");
+                let made (x) = v -> v + x
+                let beside (n: Int, x) = (n + "a") + x
+                let bound (n: Int, x) = {
+                    let y = n + "a"
+                    y + x
+                }
+                let arm (u: U, x) = match u with
+                        | A as a -> 1
+                        | C as c -> c.c + x
+                let handed (x) = Set.contains(x)
+                let field (x) = C { d = x }
+                let h (x, y, z) = (x + (y + z), y + (1 + "a"), z + Set.contains(1))
+                """, "demo"));
     }
 
     // --- what the body leaves open ---

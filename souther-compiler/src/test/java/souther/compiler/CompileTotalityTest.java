@@ -1,8 +1,11 @@
 package souther.compiler;
 
 import souther.compiler.diag.CompileException;
+import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -48,6 +51,15 @@ class CompileTotalityTest {
         CompileException ex = assertThrows(CompileException.class, () -> Compiler.compile(src));
         assertTrue(ex.getMessage().contains("count") && ex.getMessage().contains("structural"),
                 ex.getMessage());
+    }
+
+    @Test
+    void eachRecursionThatIsNotProvedIsReported() {
+        ACompiledModel.refusedWith(List.of("E2001", "E2001"), Compilation.ofSource("""
+                module demo
+                let one (n: Int): Int = one(n)
+                let other (n: Int): Int = other(n)
+                """, "demo"));
     }
 
     @Test

@@ -55,12 +55,13 @@ public final class ClausesForDischarge {
      */
     public static ClausesForDischarge of(Expandable expandable, Symbols symbols,
                                          PublishedDeclarations declarations, DeclarationKinds kinds,
-                                         ClosedImports published) {
+                                         PublishedImports published) {
         Hir.Module settled =
                 ClauseHelpers.everyClauseSettled(expandable.module(), symbols, declarations, kinds,
-                        () -> published);
+                        published);
         return new ClausesForDischarge(settled, HelperInliner.forHelpers(settled.name(),
-                HelperInliner.helpersOf(settled), published, InliningPolicy.DISCHARGE,
+                HelperInliner.helpersOf(settled),
+                published.closedUnder(InliningPolicy.DISCHARGE), InliningPolicy.DISCHARGE,
                 symbols.library(), ValueAtAReference.SHARED_PER_REGION));
     }
 

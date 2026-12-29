@@ -31,7 +31,8 @@ class WhatCanBeTypedHereIsNotWhatCouldHaveBeenWrittenHereTest {
     private static final Type FOLD = Type.fn(java.util.List.of(Type.INT), Type.INT);
 
     private static final StandingSignature STANDING_FOLD =
-            new StandingSignature(List.of("n"), new Type.FnOf(List.of(Type.INT), Type.INT));
+            new StandingSignature.Declared(List.of("n"),
+                    new Type.FnOf(List.of(Type.INT), Type.INT));
 
     /** A scope as a body reaching the library's recursion is read under. */
     private static Scope standingOnTheFold() {

@@ -19,12 +19,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Deque;
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Typing for {@code let} helpers: checking each one standalone against its parameter types, taking
@@ -46,6 +51,9 @@ public final class HelperTyping {
      * injected behaviors, which {@code reqSigs} resolves. The construction-permission and
      * {@code depends on} checks are the caller's (the helper is inlined there), so they are not
      * repeated here.
+     *
+     * <p>Each is recovered on its own: what one is refused for goes to {@code errors}, one that rests
+     * on something reported already goes to {@code abandoned}, and the ones after it are checked.
      */
     static void checkHelpers(HelperInliner inliner, Map<String, Hir.FnDef> toCheck, Symbols symbols,
                                      DeclarationAccess declarations,
@@ -55,20 +63,53 @@ public final class HelperTyping {
                                      Map<String, Hir.Expr> loweredBodies,
                                      Set<String> valuesWithAnEntry,
                                      FunctionTypes.AsWritten asWritten,
-                                     TypeChecker.Elaborated elaborated) {
-        SumCases sums = declarations.sums();
-        // What each value of this module was settled as, filled in as they are checked. A value is
-        // checked against these rather than against a copy of the body each of them stands for,
-        // which is the same answer worked out once instead of once per name that reaches it.
-        Preserved.Settling settledSignatures = elaborated.settledValues;
-        Map<ValueName, Object> settledConstants = new HashMap<>();
-        Preserved standing = Preserved.valuesAlreadySettled(settledSignatures);
-        // Every helper's scope reaches the same recursions. Fixed once here, so Scope.reaching keeps
-        // this map for each helper rather than copying it.
-        Map<String, StandingSignature> standingCalls = Map.copyOf(recursiveHelperFns);
-        for (Hir.FnDef h : valuesBeforeTheValuesThatNameThem(inliner, symbols.library(), toCheck)) {
-            if (asWritten.refused(h.name()) == FunctionTypes.Refused.OF_TWO_TYPES) {
-                // Reported by whoever asks for this check, wherever the check stops.
+                                     TypeChecker.Elaborated elaborated,
+                                     List<CompileException> errors, List<Unanswerable> abandoned) {
+        Map<String, Set<String>> names = namesOfEach(inliner, symbols.library(), toCheck);
+        Set<String> givenUp = new HashSet<>();
+        HelperCheck pass = new HelperCheck(inliner, symbols, declarations, reachedLocations, reqSigs,
+                recursiveHelperFns, loweredBodies, valuesWithAnEntry, asWritten, elaborated,
+                new HashMap<>(), Preserved.valuesAlreadySettled(elaborated.settledValues),
+                Collections.unmodifiableSet(givenUp));
+        for (Hir.FnDef h : valuesBeforeTheValuesThatNameThem(toCheck, names)) {
+            int before = errors.size() + abandoned.size();
+            TypeChecker.collect(errors, abandoned, () -> pass.check(h));
+            if (errors.size() + abandoned.size() > before) {
+                givenUp.add(h.name());
+            }
+        }
+    }
+
+    /**
+     * The standalone check of each helper of one module.
+     *
+     * @param settledConstants what each value of this module that is a constant is one of, filled in
+     *                         as they are checked
+     * @param standing what each value of this module was settled as, which {@code elaborated} is
+     *                 told as they are checked. A value is checked against these rather than against
+     *                 a copy of the body each of them stands for, which is the same answer worked out
+     *                 once instead of once per name that reaches it
+     * @param givenUp the definitions checked already that did not come to an answer
+     */
+    private record HelperCheck(HelperInliner inliner, Symbols symbols, DeclarationAccess declarations,
+                               ReachedValueLocations reachedLocations,
+                               Map<ValueName.Behavior, ReqSig> reqSigs,
+                               Map<String, StandingSignature> recursiveHelperFns,
+                               Map<String, Hir.Expr> loweredBodies, Set<String> valuesWithAnEntry,
+                               FunctionTypes.AsWritten asWritten, TypeChecker.Elaborated elaborated,
+                               Map<ValueName, Object> settledConstants, Preserved standing,
+                               Set<String> givenUp) {
+
+        HelperCheck {
+            Objects.requireNonNull(declarations, "declarations");
+        }
+
+        /** Checks {@code h}, every value it names having been checked before it. */
+        void check(Hir.FnDef h) {
+            if (asWritten.refused(h.name()) == FunctionTypes.Refused.OF_TWO_TYPES
+                    || recursiveHelperFns.get(h.name()) instanceof StandingSignature.Unreadable) {
+                // Reported already: by whoever asks for this check, wherever the check stops, or
+                // where the recursion is declared.
                 throw new Unanswerable(h.pos());
             }
             boolean recursive = recursiveHelperFns.containsKey(h.name());
@@ -121,18 +162,18 @@ public final class HelperTyping {
                         throw new IllegalStateException("`" + h.name() + "` is checked standalone as"
                                 + " `" + inliner.moduleName() + "`'s own, and its role is " + role);
             };
-            Scope env = recursive ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED;
+            // A recursive helper is lowered to a method, so a self- or mutual call is left standing
+            // rather than expanded; its signature is what a call to it is typed against, so it is in
+            // the environment before anything reads the body (spec §fn-declaration). A parameter
+            // of the same name wins: a binding in force wins over the
+            // declaration it shadows (spec §fn-rules), so `let use (depth: Int)` reads its `depth` as
+            // the Int it declares and not as the helper it is spelled like.
+            Scope env = (recursive ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED)
+                    .reaching(recursiveHelperFns);
             List<Integer> inferred = new ArrayList<>();
             for (int i = 0; i < h.params().size(); i++) {
                 Hir.FnParam p = h.params().get(i);
                 if (p.type() == null) {
-                    if (recursive) {
-                        // a recursive helper is lowered to a method, not inlined, so no call site
-                        // expands it — its parameter types cannot be inferred and must be declared.
-                        throw CompileException.of(Diagnostic.at(p.written().reportedAt())
-                                .say(new HelperMessage.AParameterNeedsItsType(h.name(), p.name()))
-                                .build());
-                    }
                     // a parameter with no type beside it takes one from the body (spec §fn-declaration).
                     inferred.add(i);
                     continue;
@@ -152,6 +193,10 @@ public final class HelperTyping {
                     ValueName.Helper carries = elaborated.carried.get(p.binder().binding());
                     if (carries != null) {
                         CompleteSignature carried = standing.valueKept(carries);
+                        if (carried == null && carries.module().equals(inliner.moduleName())
+                                && givenUp.contains(carries.name())) {
+                            throw new Unanswerable(h.pos());
+                        }
                         if (carried == null) {
                             throw new IllegalStateException("`" + h.name() + "` takes `" + p.name()
                                     + "`, whose value was not settled before it");
@@ -193,23 +238,15 @@ public final class HelperTyping {
                 throw new IllegalStateException(
                         "recursive helper `" + h.name() + "` has no lowered body");
             }
+            CheckContext typing = new CheckContext(symbols, declarations, reachedLocations, null,
+                    reachable)
+                    .preserving((emitted != null || reading) ? standing : Preserved.NONE);
             if (!inferred.isEmpty()) {
                 // Complete the env from the body, then run the same standalone check an annotated
                 // helper gets — so a mis-declared return type or a mis-passed function argument in the
                 // body is caught here, at the helper, not only where it is later inlined.
-                typeFromBody(h, inferred, env, body, symbols, declarations, reachedLocations,
-                        reachable, standingCalls);
+                typeFromBody(h, inferred, env, body, typing);
             }
-            // A recursive helper is lowered to a method, so a self- or mutual call is left standing
-            // rather than expanded; its signature is what a call to it is typed against, so it goes
-            // into the environment before anything reads the body (spec §fn-declaration). A parameter
-            // of the same name wins: a binding in force wins over the
-            // declaration it shadows (spec §fn-rules), so `let use (depth: Int)` reads its `depth` as
-            // the Int it declares and not as the helper it is spelled like.
-            Scope tenv = env.reaching(standingCalls);
-            CheckContext typing = new CheckContext(symbols, declarations, reachedLocations, null,
-                    reachable)
-                    .preserving(emitted != null || reading ? standing : Preserved.NONE);
             // push a declared return type into the body so an empty-collection body (Map.empty, [])
             // takes the declared element/value type rather than a bottom
             Type declaredReturn = h.declaredReturn() == null ? null : TypeOps.successType(h.declaredReturn());
@@ -241,15 +278,15 @@ public final class HelperTyping {
                             .build());
                 }
                 rejectRefusedAsWritten(h, asWritten);
-                continue;
+                return;
             }
 
-            if (recursiveHelperFns.containsKey(h.name())) {
+            if (recursive) {
                 // a recursive helper is pure: it is a static method with no injected fields, so it
                 // cannot reach an injected behavior — put the effect in the behavior that calls it.
                 rejectInjectedCalls(body, h.name(), reqSigs.keySet());
             }
-            Core elaboratedBody = Elaborator.elaborateWhole(body, tenv, typing, declaredReturn);
+            Core elaboratedBody = Elaborator.elaborateWhole(body, env, typing, declaredReturn);
             Type bodyType = elaboratedBody.type();
             // A definition standing at a row's position computes what the row writes there, and a
             // position holds a value. One that answers none — `unreachable` on its own — is refused
@@ -280,7 +317,8 @@ public final class HelperTyping {
             Core definition = elaboratedBody;
             if (declaredReturn != null && (standsAt == null || standsAt.required() != null)) {
                 Type declared = declaredReturn;
-                if (!TypeOps.assignable(bodyType, declared, declarations.kinds(), sums)) {
+                if (!TypeOps.assignable(bodyType, declared, declarations.kinds(),
+                        declarations.sums())) {
                     // A definition standing at a position carries a claim the position made, so
                     // what is said leans on the place and quotes no name the author never wrote.
                     // A definition is named, whoever wrote it: one this module took on is another
@@ -303,7 +341,7 @@ public final class HelperTyping {
                 // the empty parameter list is why this is a value at all, and the result is what
                 // checking its body just answered. A reader given the type alone would have to
                 // decide for itself that a value takes no arguments.
-                settledSignatures.settled(CompleteSignature.ofSettledValue(settled, answers));
+                elaborated.settledValues.settled(CompleteSignature.ofSettledValue(settled, answers));
                 // What it is a constant of, read off the body it was checked as. A reference to it
                 // is written out as that constant, so every position that asks whether an
                 // expression is known at compile time goes on reading a literal.
@@ -357,30 +395,11 @@ public final class HelperTyping {
      * a recursion the language allows. Either way its members are left in the order they were
      * written, each copying the other, which is the answer this pass gave before there was an order
      * at all.
+     *
+     * @param names those of {@code held} that each of them names ({@link #namesOfEach})
      */
     private static List<Hir.FnDef> valuesBeforeTheValuesThatNameThem(
-            HelperInliner inliner, Stdlib stdlib, Map<String, Hir.FnDef> held) {
-        // The walk below finds edges by what a name reaches and records them at the addresses this
-        // ordering is over. Where a reference is held is the table's answer, so neither coordinate
-        // is read off the other's spelling and nothing here keeps a pairing of its own.
-        Map<String, Set<String>> names = new LinkedHashMap<>();
-        for (Map.Entry<String, Hir.FnDef> e : held.entrySet()) {
-            if (!(e.getValue().body() instanceof Hir.FnBody.Written written)) {
-                continue;
-            }
-            Set<souther.compiler.types.ReachName.Declaration> reached = new LinkedHashSet<>();
-            HelperInliner.helperCallsIn(stdlib, written.expr(), inliner.reachable(), reached);
-            Set<String> here = new LinkedHashSet<>();
-            reached.forEach(reference -> {
-                souther.compiler.ast.DefinitionName at = inliner.heldAt(reference);
-                if (at != null && held.containsKey(at.text())) {
-                    here.add(at.text());
-                }
-            });
-            ValueCycles.valuesRead(written.expr(), held, inliner::heldAt, here);
-            here.retainAll(held.keySet());
-            names.put(e.getKey(), here);
-        }
+            Map<String, Hir.FnDef> held, Map<String, Set<String>> names) {
         // Depth-first with its own stack. A module's values chain as deeply as the author wrote
         // them, and the chain is what this is for, so the call stack is the wrong one to walk it on.
         List<Hir.FnDef> ordered = new ArrayList<>();
@@ -418,6 +437,33 @@ public final class HelperTyping {
         return ordered;
     }
 
+    /** Those of {@code held} that the body of each of them calls or reads. */
+    private static Map<String, Set<String>> namesOfEach(
+            HelperInliner inliner, Stdlib stdlib, Map<String, Hir.FnDef> held) {
+        // The walk below finds edges by what a name reaches and records them at the addresses the
+        // ordering is over. Where a reference is held is the table's answer, so neither coordinate
+        // is read off the other's spelling and nothing here keeps a pairing of its own.
+        Map<String, Set<String>> names = new LinkedHashMap<>();
+        for (Map.Entry<String, Hir.FnDef> e : held.entrySet()) {
+            if (!(e.getValue().body() instanceof Hir.FnBody.Written written)) {
+                continue;
+            }
+            Set<souther.compiler.types.ReachName.Declaration> reached = new LinkedHashSet<>();
+            HelperInliner.helperCallsIn(stdlib, written.expr(), inliner.reachable(), reached);
+            Set<String> here = new LinkedHashSet<>();
+            reached.forEach(reference -> {
+                souther.compiler.ast.DefinitionName at = inliner.heldAt(reference);
+                if (at != null && held.containsKey(at.text())) {
+                    here.add(at.text());
+                }
+            });
+            ValueCycles.valuesRead(written.expr(), held, inliner::heldAt, here);
+            here.retainAll(held.keySet());
+            names.put(e.getKey(), here);
+        }
+        return Collections.unmodifiableMap(names);
+    }
+
     /**
      * Completes {@code env} with the type each un-annotated parameter takes from the helper's own
      * body (spec §fn-declaration). A parameter whose type the body leaves open is annotated: Souther has no user
@@ -427,12 +473,15 @@ public final class HelperTyping {
      * <p>{@link HelperParams} settles these types before the module is lowered, and writes what it
      * settles back onto the parameter — so what reaches here open is what it could not settle. Reading
      * it again is what turns "not settled" into a report that names the use that named no type.
+     *
+     * <p>That report is of a body that was read and says nothing of the parameter. Where a mistake
+     * stands in what would have said it, the mistake is what is refused, and annotating the
+     * parameter would not have mended it. A parameter the body says nothing of is reported before
+     * that, whichever of them is written first: the mistake may be another definition's and reported
+     * there already, and this one is reported nowhere else.
      */
     private static void typeFromBody(Hir.FnDef h, List<Integer> open, Scope env,
-            Hir.Expr body, Symbols symbols, DeclarationAccess declarations,
-            ReachedValueLocations reachedLocations,
-            Map<ValueName.Behavior, ReqSig> reqSigs,
-            Map<String, StandingSignature> recursiveHelperFns) {
+            Hir.Expr body, CheckContext ctx) {
         // A parameter used as a function is one, and neither applying it nor handing it to a
         // combinator determines its type; the inliner also needs the annotation to tell a function
         // parameter from a value one when it expands the call (spec §fn-declaration). The expanded body is what
@@ -447,27 +496,32 @@ public final class HelperTyping {
                         .build());
             }
         }
-        Map<Integer, HelperParams.OpenUse> openUses = new HashMap<>();
-        HelperParams.determine(h, open, env, body, symbols, declarations, reachedLocations,
-                reqSigs, recursiveHelperFns, openUses);
+        Map<Integer, HelperParams.LeftOpen> leftOpen = new HashMap<>();
+        HelperParams.determine(h, open, env, body, ctx, leftOpen);
         // What the body reaches for decides whether an annotation is what is missing. A helper does
         // not reach a behavior at all, and the type of an argument to a call that cannot be written is
         // nothing for the author to supply, so that call is what is reported.
         if (open.stream().anyMatch(idx -> !env.holds(h.params().get(idx).binder().id()))) {
             callToABehavior(body).ifPresent(call -> {
-                throw CallElaborator.noCallee(call, symbols, reachedLocations);
+                throw CallElaborator.noCallee(call, ctx.symbols(), ctx.reachedLocations());
             });
         }
+        HelperParams.Refusal refused = null;
         for (int idx : open) {
             Hir.FnParam p = h.params().get(idx);
             if (env.holds(p.binder().id())) {
+                continue;
+            }
+            HelperParams.LeftOpen by = leftOpen.get(idx);
+            if (by.refused() != null) {
+                refused = refused == null ? by.refused() : refused;
                 continue;
             }
             // Two bodies leave a parameter with nothing, for two reasons, and an author who is told
             // only to annotate it cannot tell which. A field read off a value nothing names will
             // never determine one — reaching a type from a field is a question a nominal model does
             // not ask — where a body that says nothing at all might have said something.
-            HelperParams.OpenUse left = openUses.get(idx);
+            HelperParams.OpenUse left = by.use();
             boolean field = left != null && left.readAField();
             Diagnostic.Builder d = Diagnostic.at(p.written().reportedAt())
                     .say(field
@@ -480,6 +534,9 @@ public final class HelperTyping {
                                 : new HelperMessage.ThisUseNamesNoType());
             }
             throw CompileException.of(d.build());
+        }
+        if (refused != null) {
+            throw refused.raised();
         }
     }
 
@@ -497,7 +554,8 @@ public final class HelperTyping {
                                 DeclarationAccess declarations,
                                 ReachedValueLocations reachedLocations,
                                 Map<String, StandingSignature> recursiveHelperFns) {
-        Scope env = recursiveHelperFns.containsKey(h.name()) ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED;
+        Scope env = (recursiveHelperFns.containsKey(h.name()) ? Scope.NONE : Scope.OF_WHAT_IS_EXPANDED)
+                .reaching(recursiveHelperFns);
         List<Integer> open = new ArrayList<>();
         for (int i = 0; i < h.params().size(); i++) {
             Hir.FnParam p = h.params().get(i);
@@ -508,8 +566,8 @@ public final class HelperTyping {
             env = env.with(p.binder(), TypeOps.resolveParamType(p.type()));
         }
         if (!open.isEmpty()) {
-            typeFromBody(h, open, env, body, symbols, declarations, reachedLocations, Map.of(),
-                    recursiveHelperFns);
+            typeFromBody(h, open, env, body, new CheckContext(symbols, declarations,
+                    reachedLocations, null, Map.of()));
         }
         return env;
     }
@@ -533,32 +591,41 @@ public final class HelperTyping {
      * unexpanded anywhere in a representation is another and is wider. What a signature is is the
      * same either way, so it is worked out once here rather than beside each question — two readings
      * of one declaration would agree only until one of them was edited.
+     *
+     * <p>A declaration this module wrote is held to declaring its types here, and what it fails to
+     * say goes to {@code refused}. One it did not write is another module's to hold to that, and is
+     * reported there while that module is compiled.
      */
-    static Map<String, StandingSignature> recursiveCallSigs(HelperInliner inliner,
-                                                            Symbols symbols) {
-        return sigsOf(inliner.recursiveInReach(), inliner::helper, inliner.moduleName());
-    }
-
-    /** The same, read off a table rather than off an inliner over it. */
     static Map<String, StandingSignature> recursiveCallSigs(
             HelperTable table, java.util.Collection<souther.compiler.types.ReachName.Declaration> references,
-            Symbols symbols) {
-        return sigsOf(references, table::reached, table.module());
+            Consumer<CompileException> refused) {
+        return sigsOf(references, table::reached, (declaration, why) -> {
+            if (declaration.declaredBy(table.module())) {
+                refused.accept(why);
+            }
+        });
     }
 
     /**
-     * @param ownModule the module these are being read for. A declaration it wrote is held to
-     *     declaring its types, and is told so at the line it was written on. One it did not write is
-     *     another module's to hold to that, and is reported there while that module is compiled — so
-     *     an unreadable one contributes no signature here rather than a report about a file this
-     *     compile does not own. A call that needed it fails where the call is written, which is in
-     *     this module and is a place its author can act on.
+     * The same for every recursion in reach of {@code inliner}, saying nothing of one that declares
+     * no signature: {@link #recursiveCallSigs} does.
+     */
+    static Map<String, StandingSignature> recursiveCallSigsInReach(HelperInliner inliner) {
+        return sigsOf(inliner.recursiveInReach(), inliner::helper, (_, _) -> { });
+    }
+
+    /**
+     * What each of {@code references} is called under, by the name a body writes for it. Every one
+     * has an entry, so that a call of one that declares no signature is told from a call of what is
+     * not here at all.
+     *
+     * @param unreadable told of each declaration that says no signature, and what of it is missing
      */
     private static Map<String, StandingSignature> sigsOf(
             java.util.Collection<souther.compiler.types.ReachName.Declaration> references,
             java.util.function.Function<souther.compiler.types.ReachName.Declaration, Hir.FnDef>
                     declaring,
-            String ownModule) {
+            BiConsumer<Hir.FnDef, CompileException> unreadable) {
         Map<String, StandingSignature> sigs = new HashMap<>();
         for (souther.compiler.types.ReachName.Declaration reference : references) {
             // Which declaration each is, the reference answers. What comes out is a scope — the
@@ -566,41 +633,42 @@ public final class HelperTyping {
             // as a scope is, by what the body writes. The resolution happened here, above it.
             String name = reference.rendered();
             Hir.FnDef h = declaring.apply(reference);
-            boolean ours = h.declaredBy(ownModule);
-            if (h.declaredReturn() == null) {
-                if (!ours) {
-                    continue;
-                }
-                throw CompileException.of(Diagnostic
-                                .at(h.pos()).say(new NameMessage.ARecursiveHelperMustDeclareItsReturnType(name)).build());
+            StandingSignature signature;
+            try {
+                signature = declared(name, h);
+            } catch (CompileException why) {
+                unreadable.accept(h, why);
+                signature = StandingSignature.Unreadable.REPORTED_WHERE_IT_IS_DECLARED;
             }
-            List<Type> params = new ArrayList<>();
-            boolean readable = true;
-            for (Hir.FnParam p : h.params()) {
-                if (p.type() == null) {
-                    if (!ours) {
-                        readable = false;
-                        break;
-                    }
-                    throw CompileException.of(Diagnostic.at(p.written().reportedAt())
-                            .say(new HelperMessage.AParameterNeedsItsType(name, p.name()))
-                            .build());
-                }
-                // a recursive helper is a static method taking its parameters as values; a function
-                // parameter is passed as a first-class Fn (a closure), applied inside the method.
-                params.add(TypeOps.resolveParamType(p.type()));
-            }
-            if (!readable) {
-                continue;
-            }
-            List<String> names = new ArrayList<>();
-            for (Hir.FnParam p : h.params()) {
-                names.add(p.name());
-            }
-            sigs.put(name, new StandingSignature(names,
-                    new Type.FnOf(params, TypeOps.successType(h.declaredReturn()))));
+            sigs.put(name, signature);
         }
-        return sigs;
+        // Immutable as Scope#reaching keeps it, which is asked once for each body read against this:
+        // handed anything else, it would copy every recursion in reach for each of them.
+        return Map.copyOf(sigs);
+    }
+
+    /** What {@code h}, a recursive helper reached as {@code name}, declares.
+     *
+     * @throws CompileException where it does not say the whole of a signature */
+    private static StandingSignature.Declared declared(String name, Hir.FnDef h) {
+        if (h.declaredReturn() == null) {
+            throw CompileException.of(Diagnostic.at(h.pos())
+                    .say(new NameMessage.ARecursiveHelperMustDeclareItsReturnType(name)).build());
+        }
+        List<Type> params = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Hir.FnParam p : h.params()) {
+            if (p.type() == null) {
+                throw CompileException.of(Diagnostic.at(p.written().reportedAt())
+                        .say(new HelperMessage.AParameterNeedsItsType(name, p.name())).build());
+            }
+            // a recursive helper is a static method taking its parameters as values; a function
+            // parameter is passed as a first-class Fn (a closure), applied inside the method.
+            params.add(TypeOps.resolveParamType(p.type()));
+            names.add(p.name());
+        }
+        return new StandingSignature.Declared(names,
+                new Type.FnOf(params, TypeOps.successType(h.declaredReturn())));
     }
 
     /**

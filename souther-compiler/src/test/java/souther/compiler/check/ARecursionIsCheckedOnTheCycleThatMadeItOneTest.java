@@ -3,16 +3,18 @@ package souther.compiler.check;
 import souther.compiler.DefaultStdlib;
 import souther.compiler.ast.Ast;
 import souther.compiler.ast.Hir;
+import souther.compiler.diag.CompileException;
 import souther.compiler.frontend.CstFrontend;
 import souther.compiler.types.ReachName;
 import souther.compiler.types.ValueName;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -51,7 +53,7 @@ class ARecursionIsCheckedOnTheCycleThatMadeItOneTest {
                 new HelperGraph(HelperGraph.of(table).callsOf(), List.of(own("lone")));
 
         assertThrows(IllegalStateException.class,
-                () -> TotalityChecker.check(HelperInliner.over(table, disagreeing, ValueAtAReference.COPIED)));
+                () -> refusedIn(HelperInliner.over(table, disagreeing, ValueAtAReference.COPIED)));
     }
 
     /** The control: the same module, answered by the graph built over it, has nothing to prove. */
@@ -59,8 +61,13 @@ class ARecursionIsCheckedOnTheCycleThatMadeItOneTest {
     void theSameHelperAnsweredByItsOwnGraphIsNotARecursion() {
         HelperTable table = tableOf(ONE_HELPER_THAT_CALLS_NOTHING);
 
-        assertDoesNotThrow(
-                () -> TotalityChecker.check(
-                        HelperInliner.over(table, HelperGraph.of(table), ValueAtAReference.COPIED)));
+        assertEquals(List.of(), refusedIn(
+                HelperInliner.over(table, HelperGraph.of(table), ValueAtAReference.COPIED)));
+    }
+
+    private static List<CompileException> refusedIn(HelperInliner inliner) {
+        List<CompileException> refused = new ArrayList<>();
+        TotalityChecker.check(inliner, refused::add);
+        return refused;
     }
 }
