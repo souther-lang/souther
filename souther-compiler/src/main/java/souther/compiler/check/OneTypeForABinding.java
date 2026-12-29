@@ -1046,8 +1046,8 @@ final class OneTypeForABinding {
         Map<Parameter, List<Type>> each = new LinkedHashMap<>();
         gave.keySet().stream().filter(this::comesToNoType)
                 .sorted(Comparator.comparing((Parameter one) -> foundInVain.contains(one))
-                        .thenComparing(one -> places.getOrDefault(one.function(), bound.size()))
-                        .thenComparing(Parameter::position))
+                        .thenComparingInt(one -> places.getOrDefault(one.function(), bound.size()))
+                        .thenComparingInt(Parameter::position))
                 .forEach(parameter -> each.put(parameter, theLargestGivenTo(parameter)));
         each.values().removeIf(List::isEmpty);
         return Collections.unmodifiableMap(each);

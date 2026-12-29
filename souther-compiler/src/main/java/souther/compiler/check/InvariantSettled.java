@@ -57,7 +57,6 @@ import java.util.function.Consumer;
 public final class InvariantSettled {
 
     private final Hir.Module module;
-    private final List<Hir.BehaviorDef> behaviors;
     private final Map<TypeKey, List<CallsLeftStanding>> standingBy;
     private final SequencedSet<ReachName.Declaration> standingInEnsures;
     private final SequencedSet<CopyTarget> copied;
@@ -65,9 +64,6 @@ public final class InvariantSettled {
 
     private InvariantSettled(ClauseHelpers.SettledClauses settled) {
         this.module = settled.module();
-        Map<String, Hir.BehaviorDef> declared = new LinkedHashMap<>();
-        module.behaviors().forEach(each -> declared.putIfAbsent(each.name(), each));
-        this.behaviors = List.copyOf(declared.values());
         this.standingBy = Map.copyOf(settled.standingBy());
         this.standingInEnsures = Collections.unmodifiableSequencedSet(settled.standingInEnsures());
         this.copied = settled.copied();
@@ -154,7 +150,9 @@ public final class InvariantSettled {
      * asking a question of its own, and does not need a module every declaration of which came out.
      */
     public List<Hir.BehaviorDef> behaviors() {
-        return behaviors;
+        Map<String, Hir.BehaviorDef> declared = new LinkedHashMap<>();
+        module.behaviors().forEach(each -> declared.putIfAbsent(each.name(), each));
+        return List.copyOf(declared.values());
     }
 
     /** The tree, for the states of this package that are assembled from it. */

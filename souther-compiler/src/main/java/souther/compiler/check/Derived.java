@@ -310,9 +310,10 @@ public final class Derived {
             return defs;
         }
 
-        /** The behaviors this module declares, which no rung at or below this one rewrites. */
+        /** The behaviors this module declares, the first of each name, which no rung at or below
+         *  this one rewrites. */
         public List<Hir.BehaviorDef> behaviors() {
-            return settled.module().behaviors();
+            return settled.behaviors();
         }
 
         /** Its definitions, which this state says nothing about — what it declares is what it
