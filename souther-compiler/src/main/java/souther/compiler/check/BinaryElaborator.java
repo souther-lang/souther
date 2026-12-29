@@ -167,9 +167,8 @@ public final class BinaryElaborator {
                 Type rt = right.type();
                 // `==` is value equality, and a function value has none: comparing two would fall
                 // back to whether they are the same object, which is not a question the language asks
-                if (!TypeOps.supportsEquality(lt)
-                        || !TypeOps.supportsEquality(rt)) {
-                    Type carrier = TypeOps.supportsEquality(lt) ? rt : lt;
+                Type carrier = Type.holdsAFunction(lt) ? lt : Type.holdsAFunction(rt) ? rt : null;
+                if (carrier != null) {
                     throw CompileException.of(Diagnostic
                                     .at(bin.pos(), 2).say(new TypeMessage.AFunctionHasNoValueToCompare(Type.show(carrier))).build());
                 }
@@ -257,12 +256,14 @@ public final class BinaryElaborator {
      * What {@code ==}/{@code /=} reads the operands as, or null where there is nothing to compare.
      *
      * <p>Two values of the same data compare by their fields (spec §equality); across different
-     * types there is nothing to compare, save for the pairs below. An operand may be the scalar
-     * empty-collection bottom ({@code Nothing}) when it reads an accumulator a {@code []} seed grows
-     * — the {@code e} in {@code if any(e -> e == x, acc) …} over a {@code fold(…, [], xs)} is bound
-     * to the not-yet-fixed element type (ADR-0028). At run time it holds the other operand's type,
-     * so the pair is read in that type rather than refused. (A whole empty list {@code []} stays a
-     * type error against a non-list, so this does not loosen {@code [] == 5}.)
+     * types there is nothing to compare, save for the pairs below. What an operand holds may be the
+     * bottom ({@code Nothing}): {@code None} and {@code []} hold nothing to say what they are of,
+     * and an operand is the bottom itself where it reads an accumulator a {@code []} seed grows —
+     * the {@code e} in {@code if any(e -> e == x, acc) …} over a {@code fold(…, [], xs)}
+     * (ADR-0028). The operand beside it says what stands there, position by position, and the pair
+     * is read in the type the two settle ({@link BottomInfer#sameButForBottoms}). What both state
+     * has to be one type, so {@code [] == 5} and {@code ["a"] == xs} over a {@code List<Int>} stay
+     * refused.
      *
      * <p>A sum may also be compared with one of its cases ({@code 役職 == 一般社員}): a case value is
      * a value of its sum (spec §sum-data), so this is a sum-vs-sum comparison by case (spec
@@ -293,10 +294,8 @@ public final class BinaryElaborator {
             cases.addAll(rCases);
             return new Core.BinaryReading.In(Type.union(cases));
         }
-        if (BottomInfer.isBottom(lt)) {
-            return new Core.BinaryReading.In(rt);
-        }
-        return BottomInfer.isBottom(rt) ? new Core.BinaryReading.In(lt) : null;
+        Type settled = BottomInfer.sameButForBottoms(lt, rt);
+        return settled == null ? null : new Core.BinaryReading.In(settled);
     }
 
     /**

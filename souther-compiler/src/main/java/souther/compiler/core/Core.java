@@ -629,7 +629,7 @@ public sealed interface Core {
         /**
          * The pair as values of {@code type}, for this operator only: a case beside the enumeration
          * that orders it, two values tested for sameness across one set of cases, a value beside one
-         * that states nothing about its own type.
+         * that leaves open what it holds, as {@code None} and {@code []} do.
          *
          * <p>Each side is a value of {@code type} as it stands, and neither is opened. A newtype one
          * of them is may be what {@code type} lists as a case: {@code Code} beside a {@code Key}

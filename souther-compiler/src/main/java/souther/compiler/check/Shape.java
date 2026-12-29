@@ -10,8 +10,8 @@ import java.util.Set;
 /**
  * What a type is, once the names wrapped round it are off.
  *
- * <p>{@link Type} is sealed and can be switched exhaustively already, and one place does
- * ({@code TypeOps.answers}). That exhaustiveness runs out exactly where the readers of a position go
+ * <p>{@link Type} is sealed and can be switched exhaustively already, as what
+ * derives a codec does ({@code CodecShape.of}). That exhaustiveness runs out exactly where the readers of a position go
  * wrong: {@link Type.Ref} is one constructor standing for four things — a unit data, a record, a sum,
  * and a newtype — so a walk that has answered every constructor of {@code Type} has still not
  * answered every kind of position. This splits that one constructor, which is the whole reason it

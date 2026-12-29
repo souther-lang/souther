@@ -50,6 +50,14 @@ class AnOperatorReadsItsOperandsAlikeWrittenEitherWayRoundTest {
             new Pair("exactEqual", "d: Decimal, j: Int", "d", BinOp.EQ, "==", "j / 2", "%s"),
             new Pair("exactOrdered", "i: Int, j: Int", "i", BinOp.LT, "<", "j / 2", "%s"),
             new Pair("exactSum", "i: Int, j: Int", "i", BinOp.ADD, "+", "j / 2", "%s > 1"),
+            new Pair("noneEqual", "o: Int, n: Int", "Some(o)", BinOp.EQ, "==", "None", "%s"),
+            new Pair("emptyUnequal", "xs: List<Int>, n: Int", "xs", BinOp.NE, "/=", "[]", "%s"),
+            new Pair("nestedEqual", "xs: List<Int>, n: Int", "[Some(xs)]", BinOp.EQ, "==",
+                    "[Some([])]", "%s"),
+            new Pair("emptyMapEqual", "n: Int", "Map.singleton(\"a\", n)",
+                    BinOp.EQ, "==", "Map.empty", "%s"),
+            new Pair("eachSuppliesTheOther", "xs: List<Int>, n: Int", "(None, xs)", BinOp.EQ,
+                    "==", "(Some(n), [])", "%s"),
             new Pair("bottomEqual", "xs: List<Int>, x: Int", "e", BinOp.EQ, "==", "x",
                     "List.any(e -> %s, List.fold((acc, y) -> acc, [], xs))"));
 
@@ -103,14 +111,17 @@ class AnOperatorReadsItsOperandsAlikeWrittenEitherWayRoundTest {
     void eachPairReachesTheRuleItIsNamedFor() {
         List<String> reached = new ArrayList<>();
         for (String name : List.of("sameCases", "caseOfTwoSumsEqual", "caseOfTwoSumsOrdered",
-                "bottomEqual")) {
+                "noneEqual", "emptyUnequal", "nestedEqual", "emptyMapEqual",
+                "eachSuppliesTheOther", "bottomEqual")) {
             Pair pair = PAIRS.stream().filter(each -> each.name().equals(name)).findFirst()
                     .orElseThrow();
             reached.add(name + " " + Type.show(assertInstanceOf(Core.BinaryReading.In.class,
                     applying(name + "Forward", pair.op()).reading()).type()));
         }
         assertEquals(List.of("sameCases A | B", "caseOfTwoSumsEqual X | Y",
-                "caseOfTwoSumsOrdered First", "bottomEqual Int"), reached);
+                "caseOfTwoSumsOrdered First", "noneEqual Int?", "emptyUnequal List<Int>",
+                "nestedEqual List<Option<List<Int>>>", "emptyMapEqual Map<String, Int>",
+                "eachSuppliesTheOther (Option<Int>, List<Int>)", "bottomEqual Int"), reached);
     }
 
     @Test

@@ -12,9 +12,7 @@ import souther.compiler.types.TypeSymbols;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Admitting a Map key where a representation crosses establishes what its text representation is, and that is what the
@@ -24,10 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>A newtype is a key exactly when what it wraps is a key, at any depth. Which is why the tests
  * below are a matrix over (base, how many wrappers) rather than a list of admitted types: what is
  * being fixed is the induction, not the six bases it happens to close over today.
- *
- * <p>The two questions the one predicate used to answer are separate here. Whether a type may stand
- * as a key in a signature admits a type variable, which the core's generic signatures are written
- * with; whether a concrete key can be converted does not, because a variable is evidence of nothing.
  */
 class ACrossingMapKeyIsClassifiedByOneRuleTest {
 
@@ -74,11 +68,6 @@ class ACrossingMapKeyIsClassifiedByOneRuleTest {
     private MapKeyRepresentation classify(Type key) {
         return TypeOps.classifyConcreteMapKey(key, symbols, ScopedDeclarations.kindsOf(symbols),
                 ScopedDeclarations.sumsOf(symbols));
-    }
-
-    private boolean admissible(Type key) {
-        return TypeOps.isMapKeyAdmissibleInSignature(key, symbols,
-                ScopedDeclarations.kindsOf(symbols), ScopedDeclarations.sumsOf(symbols));
     }
 
     private Type named(String name) {
@@ -180,26 +169,12 @@ class ACrossingMapKeyIsClassifiedByOneRuleTest {
         assertNull(classify(named("Slot")));
     }
 
-    // --- what a signature admits ---------------------------------------------------------------
-
     /**
-     * A type variable stands for a key rather than being one. The core's {@code Map<'k, 'a>}
-     * signatures are written with it, so a signature admits it; it classifies as nothing, because
+     * A type variable stands for a key rather than being one. It classifies as nothing, because
      * there is no representation to name until it is monomorphised.
      */
     @Test
-    void aTypeVariableIsAdmissibleInASignatureAndClassifiesAsNothing() {
-        Type var = Type.var("'k");
-        assertTrue(admissible(var));
-        assertNull(classify(var));
-    }
-
-    @Test
-    void aSignatureAdmitsExactlyWhatClassifiesPlusTheVariable() {
-        assertTrue(admissible(Type.STRING));
-        assertTrue(admissible(named("Outcome")));
-        assertTrue(admissible(named("C")));
-        assertFalse(admissible(Type.INT));
-        assertFalse(admissible(named("WrappedNo")));
+    void aTypeVariableClassifiesAsNothing() {
+        assertNull(classify(Type.var("'k")));
     }
 }

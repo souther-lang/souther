@@ -28,6 +28,31 @@ public final class BottomInfer {
     }
 
     /**
+     * The one type both are, each position one of them leaves at the bottom taken from the other, or
+     * null where they part at a position both of them state.
+     *
+     * <p>Neither side need state the whole of it: {@code (None, xs)} beside {@code (o, [])} takes
+     * what the optional holds from the second and what the list holds from the first. A position
+     * neither states stays the bottom.
+     *
+     * <p>Not {@link TypeOps#join}, which answers a type wide enough for both, and so would find one
+     * for a list of a case beside a list of its sum. What is stated here is kept as it is.
+     */
+    static Type sameButForBottoms(Type one, Type other) {
+        if (isBottom(one)) {
+            return other;
+        }
+        // One type standing on both sides, as what a name read twice has, is not walked into.
+        if (isBottom(other) || one == other) {
+            return one;
+        }
+        if (one instanceof Type.Leaf) {
+            return one.equals(other) ? one : null;
+        }
+        return Type.zipped(one, other, BottomInfer::sameButForBottoms);
+    }
+
+    /**
      * Whether {@code t} answers no value, so nothing about a value follows from standing beside it:
      * the bottom an empty collection carries, the {@link Type.Never} an {@code unreachable} answers
      * with, and the {@link Type.Erroneous} an error already reported stands in for.
