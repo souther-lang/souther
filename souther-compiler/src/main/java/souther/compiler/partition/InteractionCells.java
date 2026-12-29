@@ -9,6 +9,7 @@ import souther.compiler.numeric.Granularity;
 import souther.compiler.numeric.LinearForm;
 import souther.compiler.numeric.NumberSpace;
 import souther.compiler.numeric.NumericDomain;
+import souther.compiler.numeric.Place;
 import souther.compiler.numeric.Towards;
 import souther.compiler.observe.Figure;
 import souther.compiler.observe.WorkFigure;
@@ -896,7 +897,7 @@ public final class InteractionCells {
                     yield null;
                 }
                 boolean onAVisit = one.visit().isPresent();
-                Cut line = cutAt(axes.get(axis), states, onAVisit);
+                Cut line = cutAt(axes.get(axis), one, states, onAVisit);
                 yield line == null ? null
                         : sideOf(axes, axis, line, guardOf(line, states, onAVisit), one.held());
             }
@@ -1035,10 +1036,23 @@ public final class InteractionCells {
         return wantedIsUp ? only(axes, axis, edge, last) : only(axes, axis, 0, edge);
     }
 
-    /** The cut the rule stated at {@code states} drew, or null where it drew none. */
-    private static Cut cutAt(Axis axis, ModelOccurrence states, boolean onAVisit) {
+    /**
+     * The cut {@code decided} is read by, or null where there is none: drawn by the rule stated at
+     * {@code states}, at the place the decision held its number against.
+     *
+     * <p>Both, because one construct draws a cut for every value it is evaluated with. Comparing a
+     * position with each of {@code 1} and {@code 5} is one comparison and two cuts of the position,
+     * and which side of the first a row is on says nothing of how the second came out.
+     */
+    private static Cut cutAt(Axis axis, souther.compiler.reading.Condition.Side decided,
+                             ModelOccurrence states, boolean onAVisit) {
+        if (!(decided.states().orElse(null) instanceof souther.compiler.reading.Condition.Side
+                .Stated(souther.compiler.reading.Condition.Side.OtherSide.OnTheOrder(Place at),
+                        _))) {
+            return null;
+        }
         for (Cut each : axis.cuts()) {
-            if (guardOf(each, states, onAVisit) != null) {
+            if (each.key().equals(at.key()) && guardOf(each, states, onAVisit) != null) {
                 return each;
             }
         }

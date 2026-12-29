@@ -6,7 +6,9 @@ import souther.compiler.check.ComparisonClaim;
 import souther.compiler.check.ComparisonPlacement;
 import souther.compiler.core.Core;
 import souther.compiler.numeric.Place;
+import souther.compiler.observe.ObservedValue;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
@@ -191,11 +193,23 @@ public record ComparedNumber(NumericTerm term, TermOrders orders, ComparisonPlac
         Carrier order = named.orders() == null ? null : named.orders().answered();
         boolean placesOnTheOrder = order != null
                 && !(order instanceof Carrier.Ordinal && placed instanceof ComparisonClaim.Singled);
-        return new OnASide(named, placesOnTheOrder
-                ? order.literalOf(reads.standingValue(other, read.symbols(), read.newtypes()),
-                        read.symbols())
-                : null,
+        return new OnASide(named, placesOnTheOrder ? placeOf(other, order, read, reads) : null,
                 turned);
+    }
+
+    /** Where {@code value} falls on {@code order}: the place it writes, or the place of the number
+     *  it is worked out to be where it is written as arithmetic on numbers written down. */
+    private static Place placeOf(Core value, Carrier order, InputReading read, InputReads reads) {
+        Place written = order.literalOf(
+                reads.standingValue(value, read.symbols(), read.newtypes()), read.symbols());
+        if (written != null) {
+            return written;
+        }
+        return switch (reads.folded(value, read.symbols(), read.newtypes()).orElse(null)) {
+            case Long whole -> order.placeOf(new ObservedValue.Integer(whole));
+            case BigDecimal decimal -> order.placeOf(new ObservedValue.Decimal(decimal));
+            case null, default -> null;
+        };
     }
 
     /** One side's number, where the other side falls on its order, and whether reading it this way
