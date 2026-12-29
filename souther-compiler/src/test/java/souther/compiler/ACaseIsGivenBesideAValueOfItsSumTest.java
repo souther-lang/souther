@@ -652,6 +652,68 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
                 "if pickU(g(A)) > 1 then A else h(x -> h(f, A), h(g, asU(A)))"));
     }
 
+    /** Handing a function over is no use that gives it what takes all it is given: `g1` given an `S`
+     *  and a `C` is of no type to be handed over as, whatever it is handed through. */
+    @Test
+    void handingAFunctionOverDoesNotSayWhatNoUseOfItGives() {
+        String ignores = ANSWERS_ITSELF + "    let h = k -> A\n";
+        Map<String, String> handed = Map.of(
+                "", "h(g1)",
+                "    let z = g1\n", "h(z)",
+                "    let z = q -> h(q)\n", "z(g1)",
+                "    let z = y -> g1\n", "h(z(1))",
+                "    let z = x -> g1(x)\n", "h(if b then g1 else z)");
+        handed.forEach((more, use) -> eachRefusedWith("E1807",
+                inEveryOrder(ignores + more, "g1(s)", "g1(C)", use)));
+        eachRefusedWith("E1807", inEveryOrder(ignores, "g1(s)", "g1(C)", "h(g1)", "h(x -> g1(x))"));
+        eachIsTaken(inEveryOrder(ignores, "g1(s)", "g1(C)", "h(g1)", "g1(g1(s))"));
+    }
+
+    /** Functions handed to one parameter that nothing writes the type of are of one type there: what
+     *  a use gives one, or a type written on it, says what the other takes, and where the two do not
+     *  go together there is none. */
+    @Test
+    void functionsHandedToOneParameterTakeWhatOneOfThemIsGiven() {
+        String two = ANSWERS_ITSELF + "    let g2 = x -> x\n    let h = k -> A\n";
+        eachIsTaken(inEveryOrder(two, "g1(s)", "g2(A)", "h(g1)", "h(g2)"));
+        eachIsTaken(inEveryOrder(two, "g1(asU(s))", "g2(C)", "h(g1)", "h(g2)"));
+        eachRefusedWith("E1807", inEveryOrder(two, "g1(s)", "g2(C)", "h(g1)", "h(g2)"));
+        String one = ANSWERS_ITSELF + "    let h = k -> A\n";
+        eachIsTaken(inEveryOrder(one, "g1(A)", "h(g1)", "h(asS)"));
+        eachRefusedWith("E1807", inEveryOrder(one, "g1(C)", "h(g1)", "h(asS)"));
+    }
+
+    /** What a parameter taking functions takes is what those are of in the end, and nothing of what
+     *  they were taken as before: `g2` is given what `g1` answers, an `A` until that is found to take
+     *  an `S`. */
+    @Test
+    void aParameterTakesTheFunctionsHandedToItAsWhatTheyComeToBe() {
+        String functions = ANSWERS_ITSELF + "    let g2 = x -> x\n";
+        for (String h : List.of("k -> k(s)", "k -> { let q = k\n q(s) }")) {
+            eachIsTaken(inEveryOrder(functions + "    let h = " + h + "\n",
+                    "h(g2)", "g2(g1(A))", "g1(s)"));
+        }
+        eachIsTaken(inEveryOrder(functions + "    let h = (k, y) -> k(y)\n",
+                "h(g2, s)", "g2(g1(A))", "g1(s)"));
+    }
+
+    /** What a function is handed may leave a parameter with no type, and that leave out what it was
+     *  handed: the readings end all the same. */
+    @Test
+    void functionsThatTakeAwayWhatOneAnotherAreGivenComeToAnEnd() {
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> eachRefusedWith("E1807", List.of("""
+                data C
+                data D
+
+                let t (t: T, b: Bool) = {
+                    let g0 = x -> x
+                    let g1 = if b then g0 else (y -> t)
+                    let h = (k, y) -> if b then k(y) else y
+                    ([(if b then h(x -> D, C) else g1(g1(B))), C], h(g0, B), g1(t))
+                }
+                """)));
+    }
+
     /** What is wrong with a body is a part that is wrong whatever its functions take, and not that a
      *  function given that part is given nothing that takes the rest. */
     @Test

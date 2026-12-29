@@ -556,10 +556,10 @@ public final class Elaborator {
         return switch (v.denotes()) {
             // A binding with no type here is not a naming question: an inference probe types a
             // body before the binding it asks about has one, and reads the report to find out.
-            case ValueName.Local _ when expected instanceof Type.FnOf wanted
+            case ValueName.Local local when expected instanceof Type.FnOf wanted
                     && givenTo(v, wanted, ctx) instanceof Type answers ->
-                    new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
-                            v.pos());
+                    new Core.Unreachable("", isSaidByUses(wanted) ? env.typeOf(local.id())
+                            : Type.fn(wanted.params(), answers), ctx.lineage(), v.pos());
             case ValueName.Local local when env.typeOf(local.id()) != null ->
                     new Core.Read(v.name(), local.id(), env.typeOf(local.id()), v.pos());
             case ValueName.OfType named when named.type() instanceof TypeSymbol.AtModule declared
@@ -599,7 +599,7 @@ public final class Elaborator {
                 () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
         // What it answers is a function this reads by now, and is handed over here.
         return (expected instanceof Type.FnOf wanted
-                && givenTo(call, wanted, ctx) instanceof Type answers)
+                && givenTo(call, wanted, ctx) instanceof Type answers && !isSaidByUses(wanted))
                 ? new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
                         call.pos())
                 : answered;
@@ -1258,7 +1258,8 @@ public final class Elaborator {
         functions.standsTaking(li, takes, (at, expected) -> functionValue(li.value(), at, expected,
                 env, ctx).type() instanceof Type.FnOf read ? read.result() : Type.NEVER);
         boolean said = !takes.contains(Type.NEVER);
-        if (said && !goingOn(ctx)) {
+        List<Type> ofAType = functions.ofATypeTaking(li.binder().id(), takes);
+        if (said && !goingOn(ctx) && ofAType.equals(takes)) {
             return elaborateFunctionValueOfUnknownAnswer(li.value(), takes, env, ctx);
         }
         Type answers = Type.NEVER;
@@ -1268,10 +1269,13 @@ public final class Elaborator {
                 // One that nothing says the type of is read for what it is refused for alone.
                 answers = said ? read : Type.NEVER;
             } catch (CompileException refused) {
+                if (!goingOn(ctx)) {
+                    throw refused;
+                }
                 functions.refusesTheFunction(li.value(), refused);
             }
         }
-        return new Core.Unreachable("", Type.fn(takes, answers), ctx.lineage(), li.pos());
+        return new Core.Unreachable("", Type.fn(ofAType, answers), ctx.lineage(), li.pos());
     }
 
     /** Whether the body is being read for what its functions are given, past what it is refused for.
@@ -2200,7 +2204,17 @@ public final class Elaborator {
         return taken instanceof Type.FnOf fn
                 && arityOfOneTakingWhatItIsGiven(value, ctx).isPresent()
                 && declaredTakes(value, env, ctx) == null
-                ? stated(Type.fn(fn.params(), ANSWERS_ANYTHING)) : null;
+                ? stated(Type.fn(fn.params(), SAID_BY_USES)) : null;
+    }
+
+    /** What a function that {@link #saidByUses} tells what it takes answers. */
+    private static final Type SAID_BY_USES = new Type.Var("said", true);
+
+    /** Whether {@code wanted} is what {@link #saidByUses} tells. A function whose own uses say what
+     *  it takes is given that, and is of its own type there all the same: said to be of what it was
+     *  told, it would have the one it is handed to take that for good. */
+    private static boolean isSaidByUses(Type.FnOf wanted) {
+        return wanted.result().equals(SAID_BY_USES);
     }
 
     /**
