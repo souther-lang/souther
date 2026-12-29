@@ -42,7 +42,8 @@ public final class BottomInfer {
         if (isBottom(one)) {
             return other;
         }
-        if (isBottom(other)) {
+        // One type standing on both sides, as what a name read twice has, is not walked into.
+        if (isBottom(other) || one == other) {
             return one;
         }
         if (one instanceof Type.Leaf) {
