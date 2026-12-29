@@ -7826,10 +7826,15 @@ public final class Adequacy {
             ValueName.Behavior behavior =
                     new ValueName.Behavior(prepared.module().name(), spec.name());
             for (Hir.Example block : prepared.examples()) {
-                if (!behavior.equals(block.exampled())) {
+                if (!block.isOf(behavior)) {
                     continue;
                 }
                 for (Hir.ExampleRow row : block.rows()) {
+                    // A row handing over another number of inputs puts no value at any parameter,
+                    // and no entry was minted for a name it writes.
+                    if (!row.handsOver(spec.params().size())) {
+                        continue;
+                    }
                     Optional<Generator.Baseline> named = namesIn(spec, row.inputs());
                     if (named.isPresent() && !out.contains(named.get())) {
                         out.add(named.get());
@@ -7846,11 +7851,12 @@ public final class Adequacy {
 
         /** The parameters a row names a module-level value at, which is the only thing a spread can
          *  be written over: a row writing the value out has no name for this to reach it by.
-         *  Nothing where the row names none, which is a row and not an origin. */
+         *  Nothing where the row names none, which is a row and not an origin. Asked of a row
+         *  handing over as many inputs as {@code spec} takes. */
         private static Optional<Generator.Baseline> namesIn(Hir.SpecBehavior spec,
                                                             List<Hir.Expr> inputs) {
             Map<String, Generator.Baseline.Named> at = new LinkedHashMap<>();
-            for (int p = 0; p < inputs.size() && p < spec.params().size(); p++) {
+            for (int p = 0; p < inputs.size(); p++) {
                 // The same question FixtureValueEntries asks of a row's own operand, so a name this
                 // reads as a baseline is a name that also has a fixture entry to be composed against
                 // — never one buried in an argument or a field, which is read as generated code
@@ -9995,11 +10001,14 @@ public final class Adequacy {
                 owed.put(behavior.name(), new ArrayList<>());
             }
             for (Hir.Example example : prepared.value().module().examples()) {
-                // A block whose target named no behavior of this module is reported where the rows
-                // are run. The account is of the behaviors there are, by what each block's target
-                // resolved to.
-                ValueName.Behavior exampled = example.exampled();
-                List<RowObligation> of = exampled == null ? null : owed.get(exampled.name());
+                // The account is of the behaviors there are, by what each block's target resolved
+                // to. A helper's rows are owed by no behavior, and a block nothing can run is
+                // reported where the rows are run.
+                if (!(example.subject()
+                        instanceof Hir.ExampleSubject.OfABehavior(ValueName.Behavior exampled))) {
+                    continue;
+                }
+                List<RowObligation> of = owed.get(exampled.name());
                 if (of == null) {
                     continue;
                 }

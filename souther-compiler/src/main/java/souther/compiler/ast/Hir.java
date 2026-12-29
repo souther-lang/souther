@@ -479,6 +479,13 @@ public interface Hir {
             public Arguments {
                 inputs = List.copyOf(inputs);
             }
+
+            /** Whether the row names as many arguments as the dependency takes, which is
+             *  {@code takes}. One that does not is refused for that and states nothing else, as an
+             *  example's row is ({@link ExampleRow#handsOver}). */
+            public boolean handsOver(int takes) {
+                return inputs.size() == takes;
+            }
         }
 
         /** The row answers for anything: {@code _ -> out}. */
@@ -510,16 +517,24 @@ public interface Hir {
      * module was parsed from an {@code examples for <module>} file: it names the target and marks the
      * module as an example-only contribution, not a module of its own.
      *
-     * <p>The target is the behavior resolution answered, as a {@link Fake}'s is. Only a behavior
-     * of the module the block is attached to answers it (spec §example-target-is-a-behavior), and
-     * a name that reaches none was read and found to name nothing: what to say about that is the
-     * example run's, which tells a name nothing declares from a helper's.
+     * <p>{@code target} is the name as it is written and what it was answered with, and
+     * {@code subject} is what the rows are about: which kind of declaration of the module the block
+     * is attached to the name reaches (spec §example-target-is-declared-here). Held
+     * apart because the first does not settle the second — a helper and a value are one kind of name
+     * and only the helper can be applied to a row's inputs. What to say about a subject no row can
+     * run is the example run's.
      */
-    record Example(Var target, List<ExampleRow> rows, SourcePos pos) implements Hir {
+    record Example(Var target, ExampleSubject subject, List<ExampleRow> rows, SourcePos pos)
+            implements Hir {
 
-        /** Which behavior the rows are about, or null where the name denoted none. */
-        public ValueName.Behavior exampled() {
-            return behaviorOf(target);
+        public Example {
+            Objects.requireNonNull(subject, "an example is about something, or its name is nothing's");
+        }
+
+        /** Whether the rows are about {@code behavior}. */
+        public boolean isOf(ValueName.Behavior behavior) {
+            return subject instanceof ExampleSubject.OfABehavior(ValueName.Behavior named)
+                    && named.equals(behavior);
         }
 
         /** The name the header writes, which is what the block's rows are filed and reported
@@ -527,6 +542,49 @@ public interface Hir {
         public String named() {
             return target.written().canonical();
         }
+    }
+
+    /**
+     * What an {@code example} block's rows are about.
+     *
+     * <p>Each kind is run its own way and read by its own readers: a behavior's rows are applied
+     * with what the behavior depends on and are what its adequacy is measured by, a helper's are
+     * the helper applied to what the row writes and are evidence about nothing else. So a reader
+     * says which it is asking about, and a kind added here is one every reader has to answer for.
+     */
+    sealed interface ExampleSubject {
+
+        /** A behavior of the module the block is attached to. */
+        record OfABehavior(ValueName.Behavior behavior) implements ExampleSubject {
+
+            public OfABehavior {
+                Objects.requireNonNull(behavior, "the rows are about some behavior");
+            }
+        }
+
+        /** A helper of that module, which takes {@code takes} inputs. */
+        record OfAHelper(ValueName.Helper helper, int takes) implements ExampleSubject {
+
+            public OfAHelper {
+                Objects.requireNonNull(helper, "the rows are about some helper");
+                if (takes < 1) {
+                    throw new IllegalArgumentException("a `let` that takes nothing is a value: "
+                            + helper);
+                }
+            }
+        }
+
+        /** A {@code let} of that module that takes nothing, so there is nothing for a row's inputs
+         *  to be handed to. */
+        record OfAValue(ValueName.Helper value) implements ExampleSubject {
+
+            public OfAValue {
+                Objects.requireNonNull(value, "the rows name some value");
+            }
+        }
+
+        /** The name reaches no behavior and no {@code let} that module declares. */
+        record NamesNothing() implements ExampleSubject {}
     }
 
     /**
@@ -583,9 +641,62 @@ public interface Hir {
      * One example row: what it names itself, the input argument expressions, and what stands where
      * its answer goes. A bare {@link Var} asserted asserts only the result arm (the case); a
      * {@link NewData}, a {@link Call} (a newtype constructor), or a literal asserts the whole value.
+     *
+     * <p>{@code application} is the row counted as the call it writes. A row about a helper is run
+     * as that call; a row about a behavior hands its inputs to the behavior and makes none.
      */
-    record ExampleRow(RowIdentity identity, List<Expr> inputs, List<With> withs, Expected expected,
-                      SourcePos pos) implements Hir {}
+    record ExampleRow(RowIdentity identity, List<Expr> inputs, StandIns standIns, Expected expected,
+                      SourceConstructOrigin application, SourcePos pos) implements Hir {
+
+        /** What the row supplies its target's dependencies with, none where its target takes none. */
+        public List<With> withs() {
+            return standIns instanceof StandIns.Supplied(List<With> withs) ? withs : List.of();
+        }
+
+        /** Where the row writes a {@code with} its target takes none of. */
+        public List<SourcePos> withsNotTaken() {
+            return standIns instanceof StandIns.NotTaken(List<SourcePos> at) ? at : List.of();
+        }
+
+        /**
+         * Whether the row hands over as many inputs as its target takes, which is {@code takes}.
+         *
+         * <p>A row that does not is refused for that and states nothing else: not what its target
+         * answers, and not what a {@code with} on it stands in with. No definition is emitted for
+         * anything it writes, so a reader of any expression of a row asks this of the row first.
+         */
+        public boolean handsOver(int takes) {
+            return inputs.size() == takes;
+        }
+    }
+
+    /**
+     * The {@code with}s written on a row, which mean something only where what the row is about has
+     * dependencies to be supplied with.
+     *
+     * <p>That is a behavior and nothing else. On any other row a {@code with} supplies nothing, so
+     * neither its name nor its value is read as anything: a name read there as a dependency's would
+     * be told it is no behavior, which is not what is wrong with it.
+     */
+    sealed interface StandIns {
+
+        /** The row is about a behavior, and these stand in for what it depends on. */
+        record Supplied(List<With> withs) implements StandIns {
+
+            public Supplied {
+                withs = List.copyOf(withs);
+            }
+        }
+
+        /** The row is about something that depends on nothing. Where each {@code with} is written,
+         *  none for a row that writes none. */
+        record NotTaken(List<SourcePos> at) implements StandIns {
+
+            public NotTaken {
+                at = List.copyOf(at);
+            }
+        }
+    }
 
     /**
      * {@code import a.b as B ( X, Y )} — an explicit, non-wildcard import (spec §modules).

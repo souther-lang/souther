@@ -67,8 +67,11 @@ final class ValuesOfRareAnswersFirst {
                 holding(each.key(), row, into);
                 holding(each.value(), row, into);
             });
+            case ObservedValue.Tuple tuple ->
+                    tuple.parts().forEach(each -> holding(each, row, into));
+            case ObservedValue.Present present -> holding(present.value(), row, into);
             case ObservedValue.Bool _, ObservedValue.Integer _, ObservedValue.Decimal _,
-                 ObservedValue.Text _, ObservedValue.Temporal _, ObservedValue.Unit _,
+                 ObservedValue.Ratio _, ObservedValue.Text _, ObservedValue.Temporal _, ObservedValue.Unit _,
                  ObservedValue.Absent _, ObservedValue.Unknown _, ObservedValue.Truncated _ -> { }
         }
     }

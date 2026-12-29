@@ -4,6 +4,7 @@ import souther.compiler.check.StandingSignature;
 import souther.compiler.cst.CstLexer;
 import souther.compiler.execute.ExampleExecution;
 import souther.compiler.observe.Expectation;
+import souther.compiler.observe.HelperRowOutcome;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.RowOutcome;
 import souther.compiler.observe.RowStatement;
@@ -25,7 +26,6 @@ import souther.compiler.execute.ConstantOutcome;
 import souther.compiler.execute.ProgramExecution;
 import souther.compiler.execute.WrittenValue;
 import souther.compiler.ast.Ast;
-import souther.compiler.ast.DefinitionRole;
 import souther.compiler.ast.Hir;
 import souther.compiler.check.FakeTables;
 import souther.compiler.check.Prepared;
@@ -131,12 +131,14 @@ public final class Output {
             // What these classes offer another module to copy, and what they copied: worked out where
             // the bodies were expanded, and stamped with the declarations.
             Answer<CopyContract> copies = db.ask(new Copies.Contract(name));
-            if (!copies.present()) {
+            Answer<Bodies.ShippedMethods.Shipped> methods =
+                    db.ask(new Bodies.ShippedMethods(name));
+            if (!copies.present() || !methods.present()) {
                 return Answer.absent();
             }
             try {
                 Emissions emitted = Backend.generate(
-                        shipped(in), in.scope(), in.published(), in.kinds(),
+                        shipped(in.lowered(), methods.value().names()), in.scope(), in.published(), in.kinds(),
                         in.scope().library().kernelSignatures(),
                         in.typePackages(), in.sigs(),
                         in.requirements(), in.checked(), in.compositions(),
@@ -157,32 +159,26 @@ public final class Output {
         }
 
         /**
-         * The module as what ships carries it: without the methods emitted for its rows' operands or
-         * for a fixture's own entries.
+         * The module as what ships carries it: with the methods the model needs and none emitted
+         * for running its rows.
          *
          * <p>A row runs against {@link Evaluated}'s classes, which keep them; what is written out is
-         * the same program less definitions nothing it holds references — an operand's method is
-         * reached from a row and from nothing else. Which definitions those are is read off the
-         * correspondence the preparation constructed, not off the shape of a name.
-         *
-         * <p>A fixture's own entry is the same kind of definition for the same reason: {@code
-         * OperandRunner} is the only caller, whether the entry is a private baseline's own or a
-         * current-module relay to a value another module publishes. A published value's own entry is
-         * not this — {@link Bodies.Elaborated} carries it under {@link
-         * souther.compiler.check.ValueEntries}, and another module's classes call it, so it ships.
+         * the same program less definitions nothing it holds references. Which definitions the
+         * model needs is {@link Bodies.ShippedMethods}' to say.
          */
-        private static Hir.Module shipped(Inputs in) {
-            if (in.rowMethods().isEmpty() && in.fixtureOnlyMethods().isEmpty()) {
-                return in.lowered();
-            }
+        private static Hir.Module shipped(Hir.Module lowered, Set<String> methods) {
+            return lowered.withFns(among(lowered.fns(), methods))
+                    .withTakenOn(among(lowered.takenOn(), methods));
+        }
+
+        private static List<Hir.FnDef> among(List<Hir.FnDef> defs, Set<String> names) {
             List<Hir.FnDef> kept = new ArrayList<>();
-            for (Hir.FnDef fn : in.lowered().takenOn()) {
-                if (!in.rowMethods().contains(fn.name())
-                        && !in.fixtureOnlyMethods().contains(fn.name())) {
+            for (Hir.FnDef fn : defs) {
+                if (names.contains(fn.name())) {
                     kept.add(fn);
                 }
             }
-            return in.lowered().withTakenOn(kept);
+            return Collections.unmodifiableList(kept);
         }
 
         /**
@@ -209,8 +205,6 @@ public final class Output {
                       Map<souther.compiler.types.TypeSymbol.AtModule,
                               souther.compiler.core.ValueShape> shapes,
                       Map<ValueName.Behavior, EnsuresEnforcement> checks,
-                      Set<String> rowMethods,
-                      Set<String> fixtureOnlyMethods,
                       Map<String, StandingSignature> standingCalls,
                       LinkageReader linkage) {
 
@@ -324,23 +318,13 @@ public final class Output {
                     ownSignatures.put(behavior, sig);
                 }
             });
-            // A fixture's own entry, never one reused from a value's published one: the definitions
-            // this compilation minted for it, told apart by role rather than by the shape of a name.
-            Set<String> fixtureOnlyMethods = new LinkedHashSet<>();
-            for (Hir.FnDef fn : prepared.value().mintedDefs()) {
-                if (fn.role() instanceof DefinitionRole.FixtureValueEntry) {
-                    fixtureOnlyMethods.add(fn.name());
-                }
-            }
             return new Inputs(lowering.value().lowered(), scope.value(),
                     linkage.readingPublished(Shapes.publishedDeclarations(db)),
                     linkage.readingKinds(Shapes.declarationKinds(db)),
                     prepared.value().importedFrom(), Map.copyOf(ownSignatures),
                     requirements.value(), checked.value(),
                     compositions.value(),
-                    shapes.value(), checks.value(),
-                    Set.copyOf(prepared.value().operandMethods().values()),
-                    Set.copyOf(fixtureOnlyMethods), standing.value(),
+                    shapes.value(), checks.value(), standing.value(),
                     linkage);
         }
 
@@ -1256,8 +1240,8 @@ public final class Output {
              * constructed — never counted out again.
              *
              * @param inputDefinitions the name of the definition computing each input, in order;
-             *     empty where the source's declarations were not read, so no written row was in
-             *     hand to read it off
+             *     empty where the row states no values, and where the source's declarations were not
+             *     read, so no written row was in hand to read it off
              * @param standInDefinitions what computes each value the row states a dependency
              *     answers, by the dependency; empty where the row states no stand-in, and where the
              *     source's declarations were not read
@@ -1525,12 +1509,10 @@ public final class Output {
                 }
                 return;
             }
-            Set<String> declared = new HashSet<>();
-            prepared.behaviors().forEach(each -> declared.add(each.name()));
             for (souther.compiler.check.Prepared.Example block
                     : prepared.forExamplesWrittenIn(sourceId).examples()) {
                 souther.compiler.ast.Hir.Example written = block.read();
-                if (!declared.contains(written.named())) {
+                if (!(written.subject() instanceof Hir.ExampleSubject.OfABehavior)) {
                     continue;
                 }
                 List<ReadRow> mine = into.computeIfAbsent(written.named(),
@@ -1540,7 +1522,7 @@ public final class Output {
                     souther.compiler.observe.RowOutcome came = observed == null ? null
                             : among(observed.rows(), written.named(), row);
                     if (came != null) {
-                        mine.add(new ReadRow.Ran(came, inputDefinitions(prepared, row),
+                        mine.add(new ReadRow.Ran(came, inputDefinitions(prepared, row, came),
                                 standInDefinitions(prepared, row, came),
                                 expectedDefinition(prepared, row, came)));
                         continue;
@@ -1567,14 +1549,20 @@ public final class Output {
          * which the preparation emitted as a definition of its own answering as the parameter it is
          * handed to. An input the preparation emitted nothing for is an operand its walk over the
          * rows did not reach, which is that walk and this reading having come apart.
+         *
+         * <p>None for a row that states no values, as for its expectation and what stands in for its
+         * dependencies: a row handing over another number of inputs has nothing emitted for it.
          */
-        private static List<String> inputDefinitions(souther.compiler.check.Prepared prepared,
-                                                     souther.compiler.ast.Hir.ExampleRow row) {
+        private static List<String> inputDefinitions(Prepared prepared, Hir.ExampleRow row,
+                                                     RowOutcome came) {
+            if (!(came.statement() instanceof RowStatement.Stated)) {
+                return List.of();
+            }
             List<String> names = new ArrayList<>();
-            for (souther.compiler.ast.Hir.Expr input : row.inputs()) {
+            for (Hir.Expr input : row.inputs()) {
                 names.add(emittedFor(prepared, input, "an input of the row at " + row.pos()));
             }
-            return names;
+            return Collections.unmodifiableList(names);
         }
 
         /**
@@ -1800,12 +1788,14 @@ public final class Output {
          * nothing and reporting gaps that the rows in front of it already covered.
          */
         public record Of(List<souther.compiler.observe.RowOutcome> rows,
+                         List<HelperRowOutcome> helperRows,
                          List<souther.compiler.observe.Incompleteness> incompleteness) {
 
-            public static final Of NONE = new Of(List.of(), List.of());
+            public static final Of NONE = new Of(List.of(), List.of(), List.of());
 
             public Of {
                 rows = List.copyOf(rows);
+                helperRows = List.copyOf(helperRows);
                 incompleteness = List.copyOf(incompleteness);
             }
         }
@@ -1890,7 +1880,7 @@ public final class Output {
                 // holds a row to a budget is the counting and a row run without it is back on the
                 // clock. Where they were not, nothing was worked out at all.
                 return Adequacy.armsAsked(db) == ArmObservation.OMIT ? Answer.absent()
-                        : Answer.of(new Examples.Of(List.of(), List.of(
+                        : Answer.of(new Examples.Of(List.of(), List.of(), List.of(
                                 souther.compiler.observe.Incompleteness.of(
                                         souther.compiler.observe.Incompleteness.Code.INSTRUMENTATION_ABSENT,
                                         souther.compiler.observe.Incompleteness.Scope.MODULE, name))));
@@ -1898,7 +1888,8 @@ public final class Output {
             for (Diagnostic failure : observed.failures()) {
                 reports.add(Report.of(failure));
             }
-            return Answer.of(new Examples.Of(observed.rows(), observed.incompleteness()), reports);
+            return Answer.of(new Examples.Of(observed.rows(), observed.helperRows(),
+                    observed.incompleteness()), reports);
         }
 
         /**

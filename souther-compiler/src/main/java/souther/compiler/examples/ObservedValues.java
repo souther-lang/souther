@@ -7,6 +7,8 @@ import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.observe.Limits;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.types.TypeSymbol;
+import souther.runtime.Rational;
+import souther.runtime.Tuple;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -37,27 +39,48 @@ final class ObservedValues {
     /** How many nodes the whole observation may still hold. One budget for the walk, not per subtree. */
     private int budget;
 
-    private ObservedValues(Symbols symbols, NeutralForm neutral, Limits limits) {
+    private final Optionals optionals;
+
+    private ObservedValues(Symbols symbols, NeutralForm neutral, Limits limits,
+                           Optionals optionals) {
         this.symbols = symbols;
         this.neutral = neutral;
         this.limits = limits;
         this.budget = limits.maxNodes();
+        this.optionals = optionals;
+    }
+
+    /** What an optional holding a value is read as. */
+    enum Optionals {
+
+        /** The value it holds: what stands at a position a boundary carries, where a value written
+         *  on its own is wrapped. */
+        READ_THROUGH,
+
+        /** An optional holding that value ({@link ObservedValue.Present}): what a helper answers
+         *  with, where a value and an optional holding it are of two types. */
+        KEPT
     }
 
     /** Observes one decoded value under {@code limits}. */
     static ObservedValue of(Object live, Symbols symbols, NeutralForm neutral, Limits limits) {
-        return new ObservedValues(symbols, neutral, limits).walk(live, 0);
+        return of(live, symbols, neutral, limits, Optionals.READ_THROUGH);
+    }
+
+    static ObservedValue of(Object live, Symbols symbols, NeutralForm neutral, Limits limits,
+                            Optionals optionals) {
+        return new ObservedValues(symbols, neutral, limits, optionals).walk(live, 0);
     }
 
     private ObservedValue walk(Object live, int depth) {
         // What is walked was built by the evaluation, and is as large as it was built: one node, one
         // counted point, as one time round a loop of the evaluated code is.
         EvaluationContext.tick();
-        // An optional holding a value is that value (spec §absence-is-written-as-null), so what is
-        // read is what it holds and the envelope is not a node of what was read. Asked before the
-        // budget, because the budget bounds the value that is kept: charged for, the same value
-        // would be kept or dropped depending on whether the position it stood at was optional.
-        if (live != null && NeutralForm.simpleName(live).equals("Option$Some")) {
+        // Read through, an optional holding a value is that value (spec §absence-is-written-as-null),
+        // so what is read is what it holds and the envelope is not a node of what was read. Asked
+        // before the budget, because the budget bounds the value that is kept: charged for, the same
+        // value would be kept or dropped depending on whether the position it stood at was optional.
+        if (optionals == Optionals.READ_THROUGH && isPresent(live)) {
             Object held = read(live, "value", neutral.ownership());
             return held == FAILED
                     ? new ObservedValue.Unknown("an optional's value could not be read")
@@ -86,10 +109,26 @@ final class ObservedValues {
             case java.time.LocalDateTime d ->
                     new ObservedValue.Temporal(souther.compiler.numeric.DateTimes.written(d));
             case java.time.Instant i -> new ObservedValue.Temporal(i.toString());
+            case Rational r -> new ObservedValue.Ratio(r.numerator(), r.denominator(), r.twos(),
+                    r.fives());
+            case Tuple t -> tuple(t, depth);
             case Map<?, ?> m -> mapping(m, depth);
             case Iterable<?> it -> sequence(it, depth);
             default -> constructed(live, depth);
         };
+    }
+
+    /** Whether a live value is an optional holding a value. */
+    static boolean isPresent(Object live) {
+        return live != null && NeutralForm.simpleName(live).equals("Option$Some");
+    }
+
+    private ObservedValue tuple(Tuple t, int depth) {
+        List<ObservedValue> parts = new ArrayList<>(t.size());
+        for (int i = 0; i < t.size(); i++) {
+            parts.add(walk(t.get(i), depth + 1));
+        }
+        return new ObservedValue.Tuple(parts);
     }
 
     private ObservedValue text(String s) {
@@ -128,10 +167,13 @@ final class ObservedValues {
     private ObservedValue constructed(Object live, int depth) {
         String name = NeutralForm.simpleName(live);
         // An optional holding nothing is a value of its own — what a fixture writes by leaving the
-        // field out (spec §optional). One holding a value is read where the walk begins, since what
-        // it holds is what stands here.
+        // field out (spec §optional). One holding a value arrives here only where optionals are
+        // kept: read through, what it holds is what stands here and the walk began at that.
         if (name.equals("Option$None")) {
             return new ObservedValue.Absent();
+        }
+        if (isPresent(live)) {
+            return new ObservedValue.Present(field(live, "value", depth));
         }
         TypeSymbol type = neutral.typeOf(live);
         if (type == null) {

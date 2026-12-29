@@ -74,11 +74,42 @@ class ARowIsHeldToStepsAndNotToTheClockTest {
     }
 
     private static RowOutcome onlyRowOf(Compilation compilation, String module) {
-        SourceId sourceId = compilation.exampleSourcesOf(module).getFirst();
-        List<RowOutcome> rows =
-                compilation.db().ask(new Output.Examples(module, sourceId)).value().rows();
+        List<RowOutcome> rows = rowsOf(compilation, module);
         assertEquals(1, rows.size(), rows.toString());
         return rows.get(0);
+    }
+
+    private static List<RowOutcome> rowsOf(Compilation compilation, String module) {
+        SourceId sourceId = compilation.exampleSourcesOf(module).getFirst();
+        return compilation.db().ask(new Output.Examples(module, sourceId)).value().rows();
+    }
+
+    /**
+     * A row found not to hold costs what one that holds does, whether it states a value or a case.
+     *
+     * <p>Telling of it is not evaluating it. Where the telling cost steps, a row could be found not
+     * to hold and then spend its last step on saying so, and be reported as never decided.
+     */
+    @Test
+    void tellingThatARowDoesNotHoldCostsItNothing() {
+        List<RowOutcome> rows = rowsOf(compiled("""
+                module demo
+                data Found = { ns: List<Int> }
+                data Missing = { n: Int }
+                data Seen = Found | Missing
+                behavior run : (n: Int) -> Seen constructs Found
+                let run (n) = Found { ns = [n] }
+                example run
+                  | (1) -> Found { ns = [1] }
+                  | (1) -> Found { ns = [2] }
+                  | (1) -> Found
+                  | (1) -> Missing
+                """, holdingTo(1_000L), List.of("E1905", "E1905")), "demo");
+
+        assertEquals(List.of(Disposition.HELD, Disposition.FAILED, Disposition.HELD,
+                Disposition.FAILED), rows.stream().map(RowOutcome::disposition).toList());
+        assertEquals(steps(rows.get(0)), steps(rows.get(1)));
+        assertEquals(steps(rows.get(2)), steps(rows.get(3)));
     }
 
     /**

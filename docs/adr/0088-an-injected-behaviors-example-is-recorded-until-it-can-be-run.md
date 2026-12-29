@@ -1,6 +1,6 @@
 # ADR-0088: An injected behavior's example is recorded until it can be run
 
-Status: Accepted. Narrows E1902, which until now refused a row on any behavior with no `let`.
+Status: Accepted. Revised by ADR-0133: what E1902 is left for is a value, and a helper is run. Narrows E1902, which until now refused a row on any behavior with no `let`.
 
 ## Context
 

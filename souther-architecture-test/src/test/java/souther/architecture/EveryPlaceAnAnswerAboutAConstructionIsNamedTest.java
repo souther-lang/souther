@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.ArrayList;
@@ -21,6 +23,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -175,6 +178,19 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
             new Settler("Apply.carriedByValue", APPLY, "carriedByValue"),
             new Settler("Apply.with", APPLY, "with"));
 
+    /** The forms whose answers this is about, as a call names their class. */
+    private static final Set<String> FORMS =
+            SETTLERS.stream().map(Settler::owner).collect(Collectors.toUnmodifiableSet());
+
+    /**
+     * Every class of this repository that names one of the forms, from whichever module.
+     *
+     * <p>A call names the class it is made on in the constant pool, so these are all the classes a
+     * call to one can be in, and the bodies of the others are not read.
+     */
+    private static final List<ClassModel> NAMING_A_FORM =
+            COMPILED.all().stream().filter(each -> namesAForm(each)).toList();
+
     /**
      * Every member of the owning package that names an answer, by owner and name, and by which
      * overload where the overloads of a name do not all name one ({@link ARosterWrittenByName}).
@@ -261,6 +277,7 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
             "souther/compiler/check/Resolve#applied -> Apply.read x1",
             READ_UNDER_WHAT_IS_IN_FORCE.spelt() + " -> Apply.read x1",
             READ_UNDER_WHAT_IS_IN_FORCE.spelt() + " -> NewData.read x1",
+            "souther/compiler/check/RowFixtures#placeRowsOfAHelper -> Apply.synthetic(Expr) x1",
             WRITTEN_UNDER_THE_BINDINGS_IN_FORCE.spelt() + " -> Apply.synthetic(String) x2",
             "souther/compiler/partition/FixtureTemplate#elementWise -> Apply.synthetic(String) x1",
             "souther/compiler/partition/FixtureTemplate#newtype -> Apply.synthetic(String) x1",
@@ -328,7 +345,7 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
      *  where the calls it lists are made. */
     @Test
     void andTheWalkReadsEveryModulesClasses() {
-        assertFalse(COMPILED.all().stream()
+        assertFalse(NAMING_A_FORM.stream()
                         .allMatch(each -> each.thisClass().asInternalName().startsWith(THEIRS)),
                 "the calls this reads are made outside the package that declares what they reach");
     }
@@ -356,7 +373,7 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
     private static List<String> settlingAnAnswer() {
         Map<String, Map<String, Integer>> counted = new TreeMap<>();
         Map<String, String> settling = theSettlingMembers();
-        walkEveryCall((caller, invoked) -> {
+        walkEveryCallToAForm((caller, invoked) -> {
             String word = settling.get(signatureOf(invoked));
             if (word == null) {
                 return;
@@ -364,17 +381,18 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
             counted.computeIfAbsent(caller, _ -> new TreeMap<>()).merge(word, 1, Integer::sum);
         });
         List<String> rows = new ArrayList<>();
-        new ARosterWrittenByName(everyMethodCompiled(), TOLD_APART).by(counted)
+        new ARosterWrittenByName(everyMethodOfAClassNamingAForm(), TOLD_APART).by(counted)
                 .forEach((caller, words) -> words.forEach((word, times) ->
                         rows.add(caller + " -> " + word + " x" + times)));
         return rows.stream().sorted().toList();
     }
 
-    /** Every method this repository compiles, by owner, name and descriptor — the population a
-     *  caller's name is read against, so that a name held by two methods is told apart. */
-    private static Set<String> everyMethodCompiled() {
+    /** Every method of the classes a caller can be in, by owner, name and descriptor — the
+     *  population a caller's name is read against, so that a name held by two methods is told
+     *  apart. Two methods of one name are of one class, so a caller's are all here. */
+    private static Set<String> everyMethodOfAClassNamingAForm() {
         Set<String> found = new TreeSet<>();
-        for (ClassModel each : COMPILED.all()) {
+        for (ClassModel each : NAMING_A_FORM) {
             for (MethodModel method : each.methods()) {
                 found.add(AMethod.of(each, method));
             }
@@ -404,8 +422,9 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
     private static Map<String, String> theSettlingMembers() {
         Map<String, List<String>> byMember = new TreeMap<>();
         List<String> assumingOfANameItCannotKnow = new ArrayList<>();
+        Set<String> declared = declaredInThatPackage();
         for (Settler settler : SETTLERS) {
-            List<String> overloads = declaredInThatPackage().stream()
+            List<String> overloads = declared.stream()
                     .filter(each -> each.startsWith(settler.member() + "(")).toList();
             if (settler.told() == null && overloads.size() != 1) {
                 assumingOfANameItCannotKnow.add(settler.member());
@@ -424,7 +443,7 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
                     + assumingOfANameItCannotKnow);
         }
         List<String> underOtherThanOneWord = new ArrayList<>();
-        for (String each : declaredInThatPackage()) {
+        for (String each : declared) {
             List<String> words = byMember.getOrDefault(each, List.of());
             if (namesASettler(each) && words.size() != 1) {
                 underOtherThanOneWord.add(each + " " + words);
@@ -449,9 +468,8 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
     /** Every call this package's forms are built by, from outside the package that declares them. */
     private static List<String> buildingAFormDirectly() {
         Set<String> found = new TreeSet<>();
-        walkEveryCall((caller, invoked) -> {
+        walkEveryCallToAForm((caller, invoked) -> {
             if (!"<init>".equals(invoked.name().stringValue())
-                    || !theForms().contains(invoked.owner().name().stringValue())
                     || THEIR_PACKAGE.equals(packageOf(caller))) {
                 return;
             }
@@ -460,18 +478,19 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
         return new ArrayList<>(found);
     }
 
-    /** The forms whose answers this is about, as a call names their class. */
-    private static Set<String> theForms() {
-        Set<String> forms = new LinkedHashSet<>();
-        for (Settler settler : SETTLERS) {
-            forms.add(settler.owner());
+    /** Whether {@code model} names one of the forms. */
+    private static boolean namesAForm(ClassModel model) {
+        for (PoolEntry entry : model.constantPool()) {
+            if (entry instanceof ClassEntry named && FORMS.contains(named.asInternalName())) {
+                return true;
+            }
         }
-        return forms;
+        return false;
     }
 
     private static String signatureOf(InvokeInstruction invoked) {
         return invoked.owner().name().stringValue() + "#" + invoked.name().stringValue()
-                + invoked.typeSymbol().descriptorString();
+                + invoked.type().stringValue();
     }
 
     /** Where a class is declared: the whole of its internal name but the class, so a package under
@@ -483,16 +502,16 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
         return last < 0 ? "" : owner.substring(0, last);
     }
 
-    /** Every method this reactor compiles, and every call it makes, as the method that makes it. */
-    private static void walkEveryCall(BiConsumer<String, InvokeInstruction> to) {
-        for (ClassModel each : COMPILED.all()) {
-            ClassModel model = each;
-            for (MethodModel method : model.methods()) {
-                String caller = AMethod.of(each, method);
+    /** Every call this reactor compiles to a member of one of the forms, with the method that makes
+     *  it. */
+    private static void walkEveryCallToAForm(BiConsumer<String, InvokeInstruction> to) {
+        for (ClassModel each : NAMING_A_FORM) {
+            for (MethodModel method : each.methods()) {
                 method.code().ifPresent(code -> {
                     for (CodeElement element : code) {
-                        if (element instanceof InvokeInstruction invoked) {
-                            to.accept(caller, invoked);
+                        if (element instanceof InvokeInstruction invoked
+                                && FORMS.contains(invoked.owner().name().stringValue())) {
+                            to.accept(AMethod.of(each, method), invoked);
                         }
                     }
                 });
@@ -525,12 +544,12 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
             for (CodeElement element : code) {
                 if (element instanceof FieldInstruction field
                         && (isAnAnswer(field.owner().name().stringValue())
-                                || mentionsAnAnswer(field.typeSymbol().descriptorString()))) {
+                                || mentionsAnAnswer(field.type().stringValue()))) {
                     return true;
                 }
                 if (element instanceof InvokeInstruction invoked
                         && (isAnAnswer(invoked.owner().name().stringValue())
-                                || mentionsAnAnswer(invoked.typeSymbol().descriptorString()))) {
+                                || mentionsAnAnswer(invoked.type().stringValue()))) {
                     return true;
                 }
             }
@@ -539,15 +558,17 @@ class EveryPlaceAnAnswerAboutAConstructionIsNamedTest {
     }
 
     private static boolean isAnAnswer(String internalName) {
-        return anAnswer().contains("L" + internalName + ";");
+        return AN_ANSWER.contains("L" + internalName + ";");
     }
 
     private static boolean mentionsAnAnswer(String descriptor) {
-        return anAnswer().stream().anyMatch(descriptor::contains);
+        return AN_ANSWER.stream().anyMatch(descriptor::contains);
     }
 
     /** What an answer is, read off the types: which of its fields a construction had to write, and
      *  where it came from with each of the arms that says so. */
+    private static final Set<String> AN_ANSWER = anAnswer();
+
     private static Set<String> anAnswer() {
         Set<String> descriptors = new LinkedHashSet<>();
         descriptors.add(descriptorOf(Hir.Fields.class));

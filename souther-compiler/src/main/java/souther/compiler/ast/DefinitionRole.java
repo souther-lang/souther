@@ -40,6 +40,19 @@ public sealed interface DefinitionRole extends RecordOfTheBuilding {
      */
     boolean isTheModels();
 
+    /**
+     * Whether the module's classes carry a method for the definition where it needs one.
+     *
+     * <p>What the model is, and the entry another module reads one of its values through. What the
+     * rows and the fakes are run by is emitted for running them and stays out of what ships.
+     */
+    default boolean isShipped() {
+        return switch (this) {
+            case Ordinary _, TakenOn _, PublishedValueEntry _ -> true;
+            case AttachedDefinition _, RowValue _, FixtureValueEntry _ -> false;
+        };
+    }
+
     /** A definition read as a definition: a {@code let} its module wrote in its own source. */
     record Ordinary() implements DefinitionRole {
 

@@ -227,8 +227,9 @@ public final class CheckedModule {
      *
      * <p>The checker makes those copies before an output sees anything, so what a body here holds
      * no longer says where a copy came from, and an output that keeps what it built apart from what
-     * it was built against has this to hold the two to. The same contract the JVM classes of the
-     * module are stamped with.
+     * it was built against has this to hold what it ships to. The same contract the JVM classes of
+     * the module are stamped with, so what only its rows copied is not in it, although a body this
+     * holds for those rows may have come from another module.
      */
     public CopyContract copies() {
         return copies;

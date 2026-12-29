@@ -12,6 +12,7 @@ import souther.compiler.partition.ReadingGap;
 import souther.compiler.publish.WeakeningWord;
 import souther.compiler.query.Weakening;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -179,6 +180,9 @@ class EveryReasonAReadingMetIsSaidInItsOwnSentenceTest {
             case "Bool" -> new ObservedValue.Bool(true);
             case "Integer" -> new ObservedValue.Integer(1);
             case "Decimal" -> new ObservedValue.Decimal(java.math.BigDecimal.ONE);
+            case "Ratio" -> new ObservedValue.Ratio(BigInteger.ONE, BigInteger.TWO, 0, 0);
+            case "Tuple" -> new ObservedValue.Tuple(List.of());
+            case "Present" -> new ObservedValue.Present(new ObservedValue.Bool(true));
             case "Text" -> new ObservedValue.Text("x");
             case "Temporal" -> new ObservedValue.Temporal("2026-01-01");
             case "Unit" -> new ObservedValue.Unit(null);

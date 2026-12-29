@@ -581,22 +581,23 @@ public final class Resolve {
         for (Ast.FnDef fn : m.fns()) {
             fns.add(r.fn(fn));
         }
+        Map<String, Integer> takes = new HashMap<>();
+        for (Ast.FnDef fn : m.fns()) {
+            takes.putIfAbsent(fn.name(), fn.params().size());
+        }
         List<Hir.Example> examples = new ArrayList<>();
         for (Ast.Example e : m.examples()) {
             r.owner = r.ownerOfValue(e.target().name());
-            Hir.Var target = r.exampled(e.target());
+            Hir.ExampleSubject subject = r.exampled(e.target(), takes);
+            Hir.Var target = r.namingWhatIsExampled(e.target(), subject);
             List<Hir.ExampleRow> rows = new ArrayList<>();
             for (Ast.ExampleRow row : e.rows()) {
-                List<Hir.With> withs = new ArrayList<>();
-                for (Ast.With w : row.withs()) {
-                    withs.add(new Hir.With(r.standsInFor(w.dep()),
-                            r.expr(w.value(), Reading.A_FIXTURE), w.pos()));
-                }
                 rows.add(new Hir.ExampleRow(row.identity(),
-                        r.exprs(row.inputs(), Reading.A_FIXTURE), withs,
-                        r.expected(row.expected(), Reading.A_FIXTURE), row.pos()));
+                        r.exprs(row.inputs(), Reading.A_FIXTURE), r.standIns(row, subject),
+                        r.expected(row.expected(), Reading.A_FIXTURE), row.application(),
+                        row.pos()));
             }
-            examples.add(new Hir.Example(target, rows, e.pos()));
+            examples.add(new Hir.Example(target, subject, rows, e.pos()));
         }
         List<Hir.Fake> fakes = new ArrayList<>();
         for (Ast.Fake f : m.fakes()) {
@@ -769,20 +770,59 @@ public final class Resolve {
                 .say(new ExampleMessage.AFakeNamesNoBehavior(name.written().quoted())).build()));
     }
 
+    /** What {@code row}, about {@code subject}, supplies by its {@code with}s. */
+    private Hir.StandIns standIns(Ast.ExampleRow row, Hir.ExampleSubject subject) {
+        return switch (subject) {
+            case Hir.ExampleSubject.OfABehavior _ -> {
+                List<Hir.With> withs = new ArrayList<>();
+                for (Ast.With w : row.withs()) {
+                    withs.add(new Hir.With(standsInFor(w.dep()),
+                            expr(w.value(), Reading.A_FIXTURE), w.pos()));
+                }
+                yield new Hir.StandIns.Supplied(withs);
+            }
+            case Hir.ExampleSubject.OfAHelper _, Hir.ExampleSubject.OfAValue _,
+                 Hir.ExampleSubject.NamesNothing _ ->
+                    new Hir.StandIns.NotTaken(row.withs().stream().map(Ast.With::pos).toList());
+        };
+    }
+
     /**
-     * The name an {@code example} header writes: a behavior of this module, and no other (spec
-     * §example-target-is-a-behavior).
+     * What an {@code example} header names: a behavior or a {@code let} of this module, and nothing
+     * of another's (spec §example-target-is-declared-here).
      *
      * <p>Narrower than {@link #standsInFor}, whose name may reach a behavior another module
-     * declares: rows are about what this module does. A name reaching none is unanswered and said
-     * nothing about here. The example run says it, because what it says — a name nothing declares,
-     * or a helper's — and that the other blocks still run are an example run's answers, and a name
-     * refused here would hold the whole module back from being built.
+     * declares: rows are about what this module does. A name reaching neither is said nothing about
+     * here. The example run says it, because that the other blocks still run is an example run's
+     * answer, and a name refused here would hold the whole module back from being built.
+     *
+     * @param takes how many parameters each {@code let} this module writes takes, by its name
      */
-    private Hir.Var exampled(Ast.Var ref) {
-        ValueName.Behavior named = reachable.behaviors().get(ref.name());
-        return named != null && named.module().equals(reachable.module())
-                ? behaviorReached(ref, named) : unanswered(ref);
+    private Hir.ExampleSubject exampled(Ast.Var ref, Map<String, Integer> takes) {
+        ValueName.Behavior behavior = reachable.behaviors().get(ref.name());
+        if (behavior != null && behavior.module().equals(reachable.module())) {
+            return new Hir.ExampleSubject.OfABehavior(behavior);
+        }
+        ValueName.Helper helper = reachable.helpers().get(ref.name());
+        Integer inputs = takes.get(ref.name());
+        if (helper == null || !helper.module().equals(reachable.module()) || inputs == null) {
+            return new Hir.ExampleSubject.NamesNothing();
+        }
+        return inputs == 0 ? new Hir.ExampleSubject.OfAValue(helper)
+                : new Hir.ExampleSubject.OfAHelper(helper, inputs);
+    }
+
+    /** The name an {@code example} header writes, answered with what its rows are about. */
+    private Hir.Var namingWhatIsExampled(Ast.Var ref, Hir.ExampleSubject subject) {
+        return switch (subject) {
+            case Hir.ExampleSubject.OfABehavior(ValueName.Behavior behavior) ->
+                    declarationReached(ref, behavior);
+            case Hir.ExampleSubject.OfAHelper(ValueName.Helper helper, int _) ->
+                    declarationReached(ref, helper);
+            case Hir.ExampleSubject.OfAValue(ValueName.Helper value) ->
+                    declarationReached(ref, value);
+            case Hir.ExampleSubject.NamesNothing _ -> unanswered(ref);
+        };
     }
 
     /** A name that must denote a behavior, with what to say when none does. */
@@ -829,14 +869,14 @@ public final class Resolve {
         borrowed.computeIfAbsent(target, k -> new LinkedHashSet<>()).add(bare);
         borrowedAt.putIfAbsent(target, ref.pos());
         qualified.add(new QualifiedUse(named, ref.pos()));
-        return behaviorReached(ref, named);
+        return declarationReached(ref, named);
     }
 
     /** A bare name: this module's own behavior, or one an import brought in. */
     private Hir.Var bareBehavior(Ast.Var ref, String written, Unknown unknown) {
         ValueName.Behavior named = reachable.behaviors().get(written);
         if (named != null) {
-            return behaviorReached(ref, named);
+            return declarationReached(ref, named);
         }
         if (reachable.standingForNothing().contains(written)) {
             // A name an import line was to bring in and could not. Said on that line, so a stage
@@ -855,10 +895,10 @@ public final class Resolve {
     /**
      * {@code ref} denoting {@code name}, and reached as this module reaches it.
      *
-     * <p>Both answers together, from the one place that has them. A behavior is reached by the name
-     * written here — bare, or under the module a qualified reference names.
+     * <p>Both answers together, from the one place that has them. A declaration is reached by the
+     * name written here — bare, or under the module a qualified reference names.
      */
-    private Hir.Var behaviorReached(Ast.Var ref, ValueName.Behavior name) {
+    private Hir.Var declarationReached(Ast.Var ref, ValueName name) {
         answered(ref.written(), name);
         return new Hir.Var.Denoting(ref.written(),
                 ReachName.of(name, ref.name(), reachable.module()), ref.origin(), ref.region());

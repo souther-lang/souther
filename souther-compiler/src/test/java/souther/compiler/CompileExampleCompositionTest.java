@@ -305,21 +305,19 @@ class CompileExampleCompositionTest {
                 List.copyOf(e.diagnostic().values().values()));
     }
 
-    /** E1902 is said of a target that is not a behavior, with a note of what a row runs. */
+    /** E1902 is said of a `let` that takes nothing, with a note of what a row runs. */
     @Test
-    void theRefusalIsLeftForATargetThatIsNotABehavior() {
+    void theRefusalIsLeftForATargetThatTakesNothing() {
         CompileException e = err("""
-                module example.helperrow
+                module example.valuerow
 
-                data Priced = { amount: Int }
+                let two = 2
 
-                let doubled (n: Int) = n * 2
-
-                example doubled
-                  | (2) -> 4
+                example two
+                  | () -> 2
                 """);
         assertEquals("E1902", e.diagnostic().code());
-        assertInstanceOf(ExampleMessage.WhatAnExampleRuns.class,
+        assertInstanceOf(ExampleMessage.AValueTakesNoInputs.class,
                 e.diagnostic().notes().get(0).said(), e.getMessage());
     }
 }

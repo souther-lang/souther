@@ -238,7 +238,7 @@ class WhetherAnythingAppliesABehaviorIsTheRunsAnswerTest {
                         JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                         EvaluationPolicy.DEFAULT,
                         Answering.generatedHere(),
-                        ExampleExecutions.of(mine.db(), name).ensured()));
+                        ExampleExecutions.of(mine.db(), name).ensured(), Map.of()));
 
         assertTrue(refused.getMessage().contains("example.applying")
                         && refused.getMessage().contains("example.elsewhere"),
@@ -337,7 +337,7 @@ class WhetherAnythingAppliesABehaviorIsTheRunsAnswerTest {
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,
                 answering,
-                ExampleExecutions.of(c.db(), name).ensured());
+                ExampleExecutions.of(c.db(), name).ensured(), Map.of());
     }
 
     private static Compilation compiled() {

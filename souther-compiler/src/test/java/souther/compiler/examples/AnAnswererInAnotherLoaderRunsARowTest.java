@@ -249,7 +249,7 @@ class AnAnswererInAnotherLoaderRunsARowTest {
                 JvmDeadlines.of(EvaluationPolicy.DEFAULT.compilerTimeout()),
                 EvaluationPolicy.DEFAULT,
                 answerer.asAnswering(classes, parent),
-                ExampleExecutions.of(c.db(), name).ensured());
+                ExampleExecutions.of(c.db(), name).ensured(), Map.of());
     }
 
     private static Class<?> loaded(ClassLoader loader, String name) {

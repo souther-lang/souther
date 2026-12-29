@@ -2986,8 +2986,10 @@ public final class Generator {
                     List.copyOf(constructed.fields().values());
             case ObservedValue.Mapping mapping -> mapping.entries().stream()
                     .flatMap(each -> Stream.of(each.key(), each.value())).toList();
+            case ObservedValue.Tuple(List<ObservedValue> parts) -> parts;
+            case ObservedValue.Present(ObservedValue held) -> List.of(held);
             case ObservedValue.Bool _, ObservedValue.Integer _, ObservedValue.Decimal _,
-                 ObservedValue.Text _, ObservedValue.Temporal _, ObservedValue.Unit _,
+                 ObservedValue.Ratio _, ObservedValue.Text _, ObservedValue.Temporal _, ObservedValue.Unit _,
                  ObservedValue.Absent _, ObservedValue.Unknown _, ObservedValue.Truncated _ ->
                     List.of();
         };

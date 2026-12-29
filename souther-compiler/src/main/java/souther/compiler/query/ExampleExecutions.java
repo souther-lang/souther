@@ -1,10 +1,13 @@
 package souther.compiler.query;
 
+import souther.compiler.ast.DefinitionRole;
 import souther.compiler.ast.Hir;
+import souther.compiler.ast.RowPosition;
 import souther.compiler.check.BehaviorBodies;
 import souther.compiler.check.BehaviorRequirement;
 import souther.compiler.check.CheckedDeclarations;
 import souther.compiler.check.CheckedEnsures;
+import souther.compiler.check.EmittedDefinition;
 import souther.compiler.check.Prepared;
 import souther.compiler.check.Sig;
 import souther.compiler.check.DerivedSymbols;
@@ -19,9 +22,11 @@ import souther.compiler.observe.Limits;
 import souther.compiler.observe.Position;
 import souther.compiler.observe.ValueTypes;
 import souther.compiler.partition.BehaviorInputs;
+import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,7 +89,8 @@ public final class ExampleExecutions {
         // not come out has nothing to ship, and the rest of its bodies came out all the same — so
         // the condition here is that there is an image to run against, and which rows that image
         // can answer for is each row's own question, asked where the row is run.
-        if (!db.ask(new Bodies.Observable(module)).present()) {
+        Answer<Bodies.Elaborated> observable = db.ask(new Bodies.Observable(module));
+        if (!observable.present()) {
             return null;   // nothing of this module can be emitted, so nothing of it can be run
         }
         // Asked for as a readiness condition rather than as an input to reading them: a module
@@ -114,8 +120,34 @@ public final class ExampleExecutions {
                 checkedFieldTypes(db), sigs.value(),
                 requirements, values == null ? Map.of() : values,
                 ensured,
+                helperRowTypes(prepared.value(), observable.value()),
                 Output.policyOf(db),
                 withDeclaring ? declaringOf(db, prepared.value()) : Map.of());
+    }
+
+    /**
+     * What each definition emitted for a row about a helper answers with, as the check typed it: the
+     * application the row is, and the value it states of that.
+     *
+     * <p>Read off the definitions the run runs, so a row is compared at the types of the two values
+     * that come back.
+     */
+    private static Map<String, Type> helperRowTypes(Prepared prepared, Bodies.Elaborated checked) {
+        Map<String, Type> types = new LinkedHashMap<>();
+        for (Hir.FnDef minted : prepared.mintedDefs()) {
+            if (!(minted.role() instanceof DefinitionRole.RowValue(RowPosition position))
+                    || !(position instanceof RowPosition.AppliesAHelper
+                            || position instanceof RowPosition.AssertsTheAnswerOf)) {
+                continue;
+            }
+            EmittedDefinition emitted = checked.emittedDefinitions().get(minted.name());
+            if (emitted == null) {
+                throw new IllegalStateException("what the row at " + minted.pos()
+                        + " runs was emitted as `" + minted.name() + "` and checked as nothing");
+            }
+            types.put(minted.name(), emitted.body().type());
+        }
+        return Collections.unmodifiableMap(types);
     }
 
     /**

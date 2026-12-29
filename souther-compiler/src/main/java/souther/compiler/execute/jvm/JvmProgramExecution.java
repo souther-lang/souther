@@ -93,7 +93,7 @@ public final class JvmProgramExecution implements ProgramExecution {
                 // What applies a behavior here is what this compile emitted. A compile has nothing
                 // else to run a row against; something supplied from outside one arrives through
                 // the same seam and brings its own classes.
-                Answering.generatedHere(), asked.ensured());
+                Answering.generatedHere(), asked.ensured(), asked.helperRowTypes());
         return new RowRun.Ran(observed);
     }
 

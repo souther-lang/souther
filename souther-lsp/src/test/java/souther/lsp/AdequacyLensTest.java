@@ -225,6 +225,28 @@ class AdequacyLensTest {
         assertEquals("2 rows · out 2/2 · boundary 2/4 · branch 2/2", lenses.get(0).title());
     }
 
+    /** A helper is owed no row, so what is drawn over it is how its rows ended and no measure. */
+    @Test
+    void aHelpersRowsAreDrawnOverTheHelper() {
+        String model = """
+                module trip
+
+                let inc (x: Int) = x + 1
+
+                example inc
+                    | (0) -> 1
+                    | (0) -> 2
+                """;
+        List<CodeLens> lenses = measuring(Adequacy.Level.ALL)
+                .codeLenses(MODULE, graphOf(Map.of(MODULE, model)));
+
+        assertEquals(List.of("2 rows · holding 1/2"),
+                lenses.stream().map(CodeLens::title).toList());
+        int line = lineOf(model, "let inc");
+        assertEquals(new Range(new Position(line, 0), new Position(line, 0)),
+                lenses.getFirst().range());
+    }
+
     /** Nothing has been claimed about a behavior no row names, so there is nothing to draw over it. */
     @Test
     void aBehaviorNoRowNamesGetsNoLine() {
@@ -487,17 +509,18 @@ class AdequacyLensTest {
      */
     @Test
     void aClientThatDoesNotResolveIsHandedTheEditWithTheOffer() {
-        ModuleGraph graph = graphOf(Map.of(MODULE, TRIP));
-        List<CodeAction> actions = measuring(Adequacy.Level.ALL, false)
-                .codeActions(MODULE, TRIP, on(9), graph);
+        ModuleGraph graph = graphOf(Map.of(EDGES, ONLY_EDGES));
+        List<CodeAction> actions = measuring(Adequacy.Level.WITNESS, false)
+                .codeActions(EDGES, ONLY_EDGES, on(7), graph);
 
         assertEquals(1, actions.size(), actions.toString());
         CodeAction.Applied eager = assertInstanceOf(CodeAction.Applied.class, actions.get(0));
 
-        Analyzer resolving = measuring(Adequacy.Level.ALL, true);
+        Analyzer resolving = measuring(Adequacy.Level.WITNESS, true);
         CodeAction.Deferred offered = assertInstanceOf(CodeAction.Deferred.class,
-                resolving.codeActions(MODULE, TRIP, on(9), graph).get(0));
-        assertEquals(eager.edit().newText(), resolving.resolve(offered, TRIP, graph).newText(),
+                resolving.codeActions(EDGES, ONLY_EDGES, on(7), graph).get(0));
+        assertEquals(eager.edit().newText(),
+                resolving.resolve(offered, ONLY_EDGES, graph).newText(),
                 "and the rows are the same rows either way");
     }
 
@@ -506,27 +529,28 @@ class AdequacyLensTest {
      * composes is of the documents as they are when the offer is taken.
      *
      * <p>Kept so that taking an offer a second time pays for what changed rather than for the whole
-     * workspace again. What that must not cost is an answer about the text as it was: the document
-     * below is rewritten to another module between the two, and the rows of the second are compared
-     * against an analyzer that never saw the first.
+     * workspace again. What that must not cost is an answer about the text as it was: a line of the
+     * document below is moved between the two, and the rows of the second are compared against an
+     * analyzer that never saw the first.
      */
     @Test
     void rowsComposedAfterAnEditAreComposedFromTheEditedText() {
         Analyzer analyzer = measuring(Adequacy.Level.WITNESS);
-        ModuleGraph before = graphOf(Map.of(MODULE, TRIP));
+        ModuleGraph before = graphOf(Map.of(EDGES, ONLY_EDGES));
         CodeAction.Deferred first = assertInstanceOf(CodeAction.Deferred.class,
-                analyzer.codeActions(MODULE, TRIP, on(9), before).get(0));
-        String firstRows = analyzer.resolve(first, TRIP, before).newText();
+                analyzer.codeActions(EDGES, ONLY_EDGES, on(7), before).get(0));
+        String firstRows = analyzer.resolve(first, ONLY_EDGES, before).newText();
 
-        ModuleGraph after = graphOf(Map.of(MODULE, A_LINE_AND_SOME_MEETINGS));
+        String edited = ONLY_EDGES.replace("value <= 10", "value <= 20");
+        ModuleGraph after = graphOf(Map.of(EDGES, edited));
         CodeAction.Deferred second = assertInstanceOf(CodeAction.Deferred.class,
-                analyzer.codeActions(MODULE, A_LINE_AND_SOME_MEETINGS, on(12), after).get(0));
-        String secondRows = analyzer.resolve(second, A_LINE_AND_SOME_MEETINGS, after).newText();
+                analyzer.codeActions(EDGES, edited, on(7), after).get(0));
+        String secondRows = analyzer.resolve(second, edited, after).newText();
 
         Analyzer fresh = measuring(Adequacy.Level.WITNESS);
         CodeAction.Deferred unseen = assertInstanceOf(CodeAction.Deferred.class,
-                fresh.codeActions(MODULE, A_LINE_AND_SOME_MEETINGS, on(12), after).get(0));
-        assertEquals(fresh.resolve(unseen, A_LINE_AND_SOME_MEETINGS, after).newText(), secondRows,
+                fresh.codeActions(EDGES, edited, on(7), after).get(0));
+        assertEquals(fresh.resolve(unseen, edited, after).newText(), secondRows,
                 "the rows are the edited document's, as a compile that never saw the first says");
         assertNotEquals(firstRows, secondRows, "and the two documents are owed different rows");
     }

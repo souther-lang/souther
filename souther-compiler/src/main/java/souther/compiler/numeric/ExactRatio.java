@@ -1191,14 +1191,7 @@ public final class ExactRatio implements Comparable<ExactRatio> {
         BigInteger twosLeft = BigInteger.valueOf(twos()).subtract(tens);
         BigInteger fivesLeft = BigInteger.valueOf(fives()).subtract(tens);
         if (!terminates()) {
-            if (withinSpelling(numeratorWithoutUnits(),
-                    ExactArithmetic.aboveTheLine(twos()), ExactArithmetic.aboveTheLine(fives()))
-                    && withinSpelling(denominatorWithoutUnits(),
-                    ExactArithmetic.belowTheLine(twos()), ExactArithmetic.belowTheLine(fives()))) {
-                Fraction fraction = asFraction();
-                return fraction.numerator() + "/" + fraction.denominator();
-            }
-            return inFactors(tens, twosLeft, fivesLeft);
+            return quotientIsShort() ? quotient() : inFactors(tens, twosLeft, fivesLeft);
         }
         if (twosLeft.signum() == 0 && fivesLeft.signum() == 0) {
             return inTens(numeratorWithoutUnits(), tens);
@@ -1207,6 +1200,28 @@ public final class ExactRatio implements Comparable<ExactRatio> {
             return inTens(ExactArithmetic.written(numeratorWithoutUnits(), twosLeft, fivesLeft), tens);
         }
         return inFactors(tens, twosLeft, fivesLeft);
+    }
+
+    /**
+     * This as one whole number over another, a finite decimal included: {@code 1/2} and not
+     * {@code 0.5}. For a value of a type that is written as a quotient, where the decimal would read
+     * as a value of another type. Held to the same bound as {@link #spelled}, which is what writes a
+     * number whose quotient is too long to spell out.
+     */
+    public String spelledAsAQuotient() {
+        return quotientIsShort() ? quotient() : spelled();
+    }
+
+    private boolean quotientIsShort() {
+        return withinSpelling(numeratorWithoutUnits(),
+                ExactArithmetic.aboveTheLine(twos()), ExactArithmetic.aboveTheLine(fives()))
+                && withinSpelling(denominatorWithoutUnits(),
+                ExactArithmetic.belowTheLine(twos()), ExactArithmetic.belowTheLine(fives()));
+    }
+
+    private String quotient() {
+        Fraction fraction = asFraction();
+        return fraction.numerator() + "/" + fraction.denominator();
     }
 
     /**

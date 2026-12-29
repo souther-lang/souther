@@ -1,13 +1,17 @@
 package souther.compiler.examples;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.DefaultStdlib;
+import souther.compiler.check.CheckedDeclarations;
+import souther.compiler.check.ScopedDeclarations;
+import souther.compiler.check.Symbols;
 import souther.compiler.evaluate.EvaluationContext;
 import souther.compiler.evaluate.RanShort;
+import souther.compiler.observe.FieldTypes;
 import souther.compiler.observe.Shortage;
 import souther.runtime.OutOfRoom;
 
 import java.lang.reflect.InvocationTargetException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -15,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What the compiler goes over of a value an evaluation built is counted, all of it, and what stopped
@@ -23,33 +26,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class AWalkOverWhatAnEvaluationHoldsIsCountedTest {
 
-    private static final int DEEP = 300;
-    private static final int WIDE = 5_000;
+    /** The list and each of the two it holds: three nodes. */
+    private static final List<Long> VALUE = List.of(1L, 2L);
 
-    /** A list of {@code WIDE} numbers under {@code DEEP} lists, each holding the next: deeper than a
-     *  report's observation goes. */
-    private static List<Object> deepAndWide() {
-        List<Object> bottom = new ArrayList<>();
-        for (long i = 0; i < WIDE; i++) {
-            bottom.add(i);
-        }
-        Object value = bottom;
-        for (int i = 0; i < DEEP; i++) {
-            value = List.of(value);
-        }
-        return List.of(value);
-    }
-
-    /** A value about to be written out is paid for to its last node, below the depth a report stops
-     *  showing it at. */
+    /** A value read to be compared is counted a node at a time, all of it. */
     @Test
-    void whatIsPaidForBeforeAValueIsWrittenIsAllOfIt() {
-        EvaluationContext.begin(Long.MAX_VALUE / 2, 100);
+    void readingAValueCostsAStepForEachOfItsNodes() {
+        EvaluationContext.begin(3, 1);
         try {
-            PaidForBeforeItIsWalked.payFor(deepAndWide(), ValueOwnership.none());
-            long spent = EvaluationContext.spent(Long.MAX_VALUE / 2);
-            long nodes = (long) DEEP + WIDE;
-            assertTrue(spent >= nodes, "a value of " + nodes + " nodes cost " + spent);
+            read();
+            assertEquals(3, EvaluationContext.spent(3));
         } finally {
             EvaluationContext.end();
         }
@@ -57,14 +43,22 @@ class AWalkOverWhatAnEvaluationHoldsIsCountedTest {
 
     /** And it stops the evaluation part of the way through where the budget runs out. */
     @Test
-    void whatIsPaidForStopsWhereTheBudgetRunsOut() {
-        EvaluationContext.begin(1_000, 100);
+    void readingAValueStopsWhereTheBudgetRunsOut() {
+        EvaluationContext.begin(2, 1);
         try {
             assertEquals(Shortage.STEPS, assertThrows(RanShort.class,
-                    () -> PaidForBeforeItIsWalked.payFor(deepAndWide(), ValueOwnership.none())).of());
+                    AWalkOverWhatAnEvaluationHoldsIsCountedTest::read).of());
         } finally {
             EvaluationContext.end();
         }
+    }
+
+    private static void read() {
+        Symbols symbols = Symbols.none(DefaultStdlib.get());
+        ObservedValues.of(VALUE, symbols, new NeutralForm(symbols,
+                ScopedDeclarations.sumsOf(symbols), ScopedDeclarations.kindsOf(symbols),
+                FieldTypes.over(new CheckedDeclarations(_ -> null, _ -> null)),
+                ValueOwnership.none()), FixtureReader.WHOLE);
     }
 
     /** The stack and the platform's room end the code in words of their own and say the same thing

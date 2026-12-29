@@ -96,6 +96,28 @@ class ANamedBaselineValueThatComputesIsRunAsGeneratedCodeTest {
                         .toList());
     }
 
+    /**
+     * A row handing over another number of inputs puts no value at a parameter, so what it names
+     * is nothing to compose against: {@code other} is a value of a type {@code calc} does not take.
+     */
+    @Test
+    void aRowHandingOverAnotherNumberOfInputsNamesNoBaseline() {
+        Compilation compilation = Compilation.ofSource(A_BASELINE_A_ROW_NAMES
+                .replace("let baseline = Cond", "data Other = { f: F, amount: Amount }\n"
+                        + "let other = Other")
+                .replace("(baseline) ->", "(other, 1) ->"), "Main");
+        compilation.measure(Adequacy.Asked.fullReport());
+        ACompiledModel.refusedWith(List.of("E1903"), compilation);
+
+        Adequacy.Filling filling = Adequacy.generatedOf(compilation.db(),
+                compilation.modules().get(0)).get("calc");
+        assertEquals(List.of(), filling.composed().rows().stream()
+                .flatMap(row -> row.inputs().stream())
+                .map(input -> input.text())
+                .filter(text -> text.contains("other"))
+                .toList());
+    }
+
     private static final String LIB_WITH_AN_UNROWED_BASELINE = """
             module lib exposing ( C, B, F, Amount, Cond, bump, baseline )
 
