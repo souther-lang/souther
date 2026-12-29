@@ -1434,6 +1434,14 @@ sealed interface ComparisonAssessment {
                                                  WhatConditionsState conditions,
                                                  ComparisonWitnesses.AtAComparison witnesses,
                                                  Cutting.Read cut) {
+        // Where the reading stopped, its own answer for having stopped — decided where it
+        // stopped rather than worked out again from the comparison afterwards — and where the
+        // values a side holds came from, at each place it did not already answer. Here the walk
+        // over the expression is the only account of what the rule is about, which is what it
+        // is for. One rule for the comparison and for a part of what it states.
+        Function<Cutting.Read.Stopped, ComparisonAssessment> whereItStopped = stopped ->
+                besideWhereTheValuesCameFrom(stopped.places(), stopped.where(), comparison,
+                        reads, read.newtypes(), true);
         return switch (cut) {
             case Cutting.Read.Cuts _, Cutting.Read.NoOrderToCountOn _,
                  Cutting.Read.NumberNoRatioHolds _ -> aLine(cut, at, read, drawnByAnInvariant,
@@ -1443,7 +1451,8 @@ sealed interface ComparisonAssessment {
             // one line is and carrying where it decides.
             case Cutting.Read.Several several -> eachLineOf(behavior,
                     Optional.of(comparison.claim()), several, at, read, drawnByAnInvariant,
-                    () -> aboutNoPosition(comparison, reads, read.newtypes()), witnesses);
+                    () -> aboutNoPosition(comparison, reads, read.newtypes()), whereItStopped,
+                    witnesses);
             // Read to the end and cutting nothing, which is a fact about the rule and not a limit
             // of this compiler: `a <= a` holds of every row. Where the comparison names no position
             // either, there is no rule about a position to say it of — `2 > 1` is a comparison of
@@ -1469,14 +1478,7 @@ sealed interface ComparisonAssessment {
             case Cutting.Read.AgainstAnotherValue against -> AgainstAnotherValue.of(against, read,
                     Optional.of(new DrawnBeside(behavior, at, WrittenLine.THE_COMPARISON,
                             Optional.of(comparison.claim()))), witnesses);
-            // And where the reading stopped, its own answer for having stopped — decided where it
-            // stopped rather than worked out again from the comparison afterwards — and where the
-            // values a side holds came from, at each place it did not already answer. Here the walk
-            // over the expression is the only account of what the rule is about, which is what it
-            // is for.
-            case Cutting.Read.Stopped stopped ->
-                    besideWhereTheValuesCameFrom(stopped.places(), stopped.where(), comparison,
-                            reads, read.newtypes(), true);
+            case Cutting.Read.Stopped stopped -> whereItStopped.apply(stopped);
         };
     }
 
@@ -1530,6 +1532,8 @@ sealed interface ComparisonAssessment {
                                                    Cutting.Read.Several lines, Citation at,
                                                    InputReading read, boolean drawnByAnInvariant,
                                                    Supplier<ComparisonAssessment> aboutNoPosition,
+                                                   Function<Cutting.Read.Stopped,
+                                                           ComparisonAssessment> whereItStopped,
                                                    ComparisonWitnesses.AtAComparison witnesses) {
         return new Several(lines.parts().stream()
                 .map(part -> Several.Part.ofCases(part.id(), switch (part.line()) {
@@ -1540,8 +1544,7 @@ sealed interface ComparisonAssessment {
                                     ? Optional.empty()
                                     : Optional.of(new DrawnBeside(behavior, at,
                                             part.id().line().line(), claim)), witnesses);
-                    case Cutting.Read.Stopped stopped ->
-                            new Unread(stopped.places(), stopped.where());
+                    case Cutting.Read.Stopped stopped -> whereItStopped.apply(stopped);
                     case Cutting.Read.Cuts _, Cutting.Read.NoOrderToCountOn _,
                          Cutting.Read.NumberNoRatioHolds _, Cutting.Read.CutsNothing _,
                          Cutting.Read.AnswersNowhere _, Cutting.Read.Several _,
@@ -1562,20 +1565,23 @@ sealed interface ComparisonAssessment {
     static ComparisonAssessment ofAnApplication(String behavior, Cutting.Read answered,
                                                 Citation at, InputReading read,
                                                 ComparisonWitnesses.AtAComparison witnesses) {
+        // The comparison the application is, by the law of its operation, was not read to the
+        // end: it says why at the places it compares, and one that stopped at none is no reading
+        // of an application ({@link Cutting#ofALawComparison}).
+        Function<Cutting.Read.Stopped, ComparisonAssessment> whereItStopped = stopped ->
+                new Unread(stopped.places(), stopped.where());
         return switch (answered) {
             case Cutting.Read.Several lines -> eachLineOf(behavior, Optional.empty(), lines, at,
                     read, false, () -> {
                         throw new IllegalStateException("a line an application states at " + at
                                 + " is over the input's numbers");
-                    }, witnesses);
+                    }, whereItStopped, witnesses);
             // The application states no claim of its own, so a line parting what settles the
             // relation claims what it draws.
             case Cutting.Read.AgainstAnotherValue related ->
                     AgainstAnotherValue.of(related, read, Optional.of(new DrawnBeside(behavior, at,
                             WrittenLine.THE_COMPARISON, Optional.empty())), witnesses);
-            // The comparison the application is, by the law of its operation, was not read to the
-            // end: it says why at the places it compares.
-            case Cutting.Read.Stopped stopped -> new Unread(stopped.places(), stopped.where());
+            case Cutting.Read.Stopped stopped -> whereItStopped.apply(stopped);
             case Cutting.Read.Cuts _, Cutting.Read.CutsNothing _, Cutting.Read.AnswersNowhere _,
                  Cutting.Read.NoOrderToCountOn _, Cutting.Read.NumberNoRatioHolds _,
                  Cutting.Read.StatesNoRelation _ ->
