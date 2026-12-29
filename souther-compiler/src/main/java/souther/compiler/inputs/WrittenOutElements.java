@@ -202,7 +202,8 @@ public final class WrittenOutElements {
 
         @Override
         public InputReads handing(InputReads at, BindingId element,
-                                  ElementsWrittenOut.Stood<InputReads> value) {
+                                  ElementsWrittenOut.Stood<InputReads> value,
+                                  ElementsWrittenOut.Place.Applied<InputReads> on) {
             return at.handing(element, denotation(value), newtypes);
         }
 

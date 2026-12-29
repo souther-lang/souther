@@ -439,7 +439,7 @@ class AProjectionIsReadAsTheAccessesItStandsForTest {
                 + "Ljava/util/Set;Ljava/util/List;)V", Reading.STRUCTURE,
                 "looks for a fork in a value and in what its names stand for, which no field read is:"
                         + " a projection is its base, and the base is a name followed the same way");
-        row(out, c + "reading/ElementEvaluations", "writes", "(" + core + core + ")Z",
+        row(out, c + "check/ElementsWrittenOut$Application", "writes", "(" + core + core + ")Z",
                 Reading.STRUCTURE,
                 "asks whether an expression is written anywhere in another, which no field read"
                         + " is: a projection is its base, and what is written in the base is"

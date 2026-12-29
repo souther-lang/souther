@@ -244,9 +244,9 @@ final class Terms {
     final DerivedNumericFacts.Plans derivationPlans = new DerivedNumericFacts.Plans();
 
     /** The subject each evaluation this could not name is, made once per occurrence: a node, on the
-     * application of the function value it is written in ({@link AppliedOnce}), so two nodes are two
+     * application of the function value it is written in ({@link MadeOnce}), so two nodes are two
      * evaluations however alike they are written, and one node is one on each application. */
-    private final AppliedOnce outsideEveryApplication = AppliedOnce.outside();
+    private final MadeOnce outsideEveryApplication = MadeOnce.outside();
 
     /** How many evaluations have been named. */
     private int evaluationsNamed;
@@ -2194,8 +2194,9 @@ final class Terms {
 
         @Override
         public Denotations handing(Denotations at, BindingId element,
-                                   ElementsWrittenOut.Stood<Denotations> value) {
-            return applying(element, value, at);
+                                   ElementsWrittenOut.Stood<Denotations> value,
+                                   ElementsWrittenOut.Place.Applied<Denotations> on) {
+            return entering(element, value.value(), value.at(), at.on(theOne(on)));
         }
 
         @Override
@@ -2228,8 +2229,9 @@ final class Terms {
 
         @Override
         public Denotations holding(Denotations at, BindingId parameter,
-                                   ElementsWrittenOut.Stood<Denotations> handed) {
-            return handed == null ? at : applying(parameter, handed, at);
+                                   ElementsWrittenOut.Stood<Denotations> handed,
+                                   ElementsWrittenOut.Place.Applied<Denotations> on) {
+            return handed == null ? at.on(theOne(on)) : handing(at, parameter, handed, on);
         }
 
         @Override
@@ -2252,7 +2254,7 @@ final class Terms {
      */
     List<ElementsWrittenOut.Stood<Denotations>> writtenElements(Core container, Denotations at) {
         List<PlacedElement> placed = placedElements(container, at);
-        return placed == null ? null : placed.stream().map(PlacedElement::value).toList();
+        return placed == null ? null : placed.stream().map(each -> each.one().value()).toList();
     }
 
     /**
@@ -2263,7 +2265,7 @@ final class Terms {
      * decided by whoever reads them, and two readers deciding apart would number one element two
      * ways.
      */
-    record PlacedElement(int written, ElementsWrittenOut.Stood<Denotations> value) {}
+    record PlacedElement(int written, ElementsWrittenOut.Occurrence<Denotations> one) {}
 
     /** The same as {@link #writtenElements}, each element with its place ({@link PlacedElement}). */
     private List<PlacedElement> placedElements(Core container, Denotations at) {
@@ -2279,7 +2281,7 @@ final class Terms {
                 return null;
             }
             if (kept) {
-                there.add(new PlacedElement(written, one.value()));
+                there.add(new PlacedElement(written, one));
             }
         }
         return there;
@@ -4210,17 +4212,25 @@ final class Terms {
                 node -> new EvaluationId(shapeOf(node), node.pos(), evaluationsNamed++));
     }
 
-    private AppliedOnce applicationOf(Denotations at) {
+    private MadeOnce applicationOf(Denotations at) {
         return at.application() == null ? outsideEveryApplication : at.application();
     }
 
-    /** {@code at}, where a function value stands, on the application of it that hands
-     *  {@code parameter} {@code value}: what its body is read in. */
-    private Denotations applying(BindingId parameter, ElementsWrittenOut.Stood<Denotations> value,
-                                 Denotations at) {
-        AppliedOnce application = applicationOf(at).handing(parameter, asWritten(value.value()),
-                applicationOf(value.at()));
-        return entering(parameter, value.value(), value.at(), at.on(application));
+    /** What {@code place} is, as the one object it is on every reading that comes to it. */
+    private MadeOnce theOne(ElementsWrittenOut.Place<Denotations> place) {
+        return switch (place) {
+            case ElementsWrittenOut.Place.Held<Denotations>(var by, int index) ->
+                    applicationOf(by.at()).holding(writtenAs(by), index);
+            case ElementsWrittenOut.Place.Applied<Denotations>(var step, var to) ->
+                    applicationOf(step.at()).over(writtenAs(step), theOne(to));
+            case ElementsWrittenOut.Place.Among<Denotations>(var made, var inside) ->
+                    theOne(made).over(writtenAs(made.step()), theOne(inside));
+        };
+    }
+
+    /** The node {@code stood} was written as, whatever type it stands as. */
+    private Core writtenAs(ElementsWrittenOut.Stood<Denotations> stood) {
+        return asWritten(Core.withoutStanding(stood.value()));
     }
 
     /**
@@ -4235,7 +4245,7 @@ final class Terms {
      *
      * <p>A rebuild is not a second evaluation. Two calls written out are two nodes and never come
      * through here, and one call in the body of a function value is told apart by the application it
-     * is read on ({@link AppliedOnce}), so what really is evaluated twice stays apart.
+     * is read on ({@link MadeOnce}), so what really is evaluated twice stays apart.
      */
     void rebuilt(Core made, Core from) {
         if (made != from) {

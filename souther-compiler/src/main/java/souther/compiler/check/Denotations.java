@@ -36,7 +36,7 @@ import java.util.function.Function;
  * @param outside     where that application is made, which is what is read of a name bound there;
  *                    null outside every application
  */
-record Denotations(Map<BindingId, Means> bound, AppliedOnce application, Denotations outside) {
+record Denotations(Map<BindingId, Means> bound, MadeOnce application, Denotations outside) {
 
     /**
      * What a binding means to this check: the questions asked of it, each with an answer of its own.
@@ -112,7 +112,7 @@ record Denotations(Map<BindingId, Means> bound, AppliedOnce application, Denotat
     }
 
     /** The same bindings, read on {@code application}, which is made here. */
-    Denotations on(AppliedOnce application) {
+    Denotations on(MadeOnce application) {
         return new Denotations(bound, application, this);
     }
 

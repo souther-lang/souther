@@ -158,15 +158,59 @@ class ATotalOverChoicesIsAMeetingOfThemTest {
     /** The decision of a value is the comparison evaluated on each application, as a keeping is. */
     @Test
     void aChoiceOfWhatEachElementIsWorthIsOneDecisionPerApplication() {
-        List<Interaction> found = read(totalOf(AS_WORTH), "total");
+        assertEquals(Set.of(0, 1), visits(read(totalOf(AS_WORTH), "total")));
+    }
 
-        Set<Integer> visits = found.stream()
+    /**
+     * An operation in a closure is run again on each application of the closure, so its own
+     * applications are numbered on through them. One element in each of two outer applications is
+     * two evaluations, wherever the function applied to it is written.
+     */
+    @Test
+    void anOperationRunAgainByAnOuterOneGoesOnNumberingItsApplications() {
+        String again = "List.sum(List.flatMap(k -> List.map(%s, [ p ]), [ 1, 5 ]))";
+
+        assertEquals(Set.of(0, 1), visits(read("""
+                module m
+                behavior t : (p: Int) -> Int
+                let t (p) = %s
+                """.formatted(again.formatted("x -> if x > k then 1 else 2")), "t")));
+        assertEquals(Set.of(0, 1), visits(read("""
+                module m
+                behavior t : (p: Int) -> Int
+                let through (step: (Int) -> Int, p: Int): Int = %s
+                let t (p) = through(x -> if x > 1 then 1 else 2, p)
+                """.formatted(again.formatted("step")), "t")));
+    }
+
+    /** A list bound outside a closure is put together once, however many applications of the
+     *  closure answer it: the evaluations that made it are the ones they were. */
+    @Test
+    void aListBoundOutsideAClosureIsEvaluatedOnceForEveryApplicationAnsweringIt() {
+        String bound = """
+                module m
+                behavior t : (p: Int) -> Int
+                let t (p) = {
+                    let ys = List.map(x -> %s, [ 1%s ])
+                    List.sum(List.flatMap(k -> ys, [ 1, 2 ]))
+                }
+                """;
+
+        assertEquals(Set.of(0, 1), visits(read(
+                bound.formatted("if p > x then 1 else 2", ", 5"), "t")));
+        CoverageRead.Read one = readAll(
+                bound.formatted("{ let w = if p > x then 1 else 2 w }", ""), "t");
+        assertEquals(List.of(), one.interactions(), "one decision meets nothing");
+        assertEquals(List.of(), one.notJoined());
+    }
+
+    private static Set<Integer> visits(List<Interaction> found) {
+        return found.stream()
                 .flatMap(group -> group.factors().stream())
                 .flatMap(factor -> factor.outcomes().stream())
                 .flatMap(outcome -> outcome.claims().stream())
                 .map(claim -> ((ControlClaim.Visit.Nth) claim.visit()).index())
                 .collect(Collectors.toSet());
-        assertEquals(Set.of(0, 1), visits);
     }
 
     /**

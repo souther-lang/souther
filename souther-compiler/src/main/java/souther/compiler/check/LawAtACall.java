@@ -163,7 +163,7 @@ public final class LawAtACall {
         for (ElementsWrittenOut.Occurrence<E> one : each) {
             Boolean there = ElementsWrittenOut.onEveryRun(one, reading.elements());
             Boolean meets = Boolean.FALSE.equals(there) ? Boolean.FALSE
-                    : meets(some.ofTheElement(), some.container(), one.value(), reading);
+                    : meets(some.ofTheElement(), some.container(), one, reading);
             if (Boolean.TRUE.equals(there) && Boolean.TRUE.equals(meets)) {
                 return true;
             }
@@ -184,7 +184,7 @@ public final class LawAtACall {
         for (ElementsWrittenOut.Occurrence<E> one : each) {
             Boolean there = ElementsWrittenOut.onEveryRun(one, reading.elements());
             Boolean meets = Boolean.FALSE.equals(there) ? Boolean.FALSE
-                    : meets(counted.ofTheElement(), counted.container(), one.value(), reading);
+                    : meets(counted.ofTheElement(), counted.container(), one, reading);
             if (there == null || meets == null) {
                 return OptionalLong.empty();
             }
@@ -221,7 +221,7 @@ public final class LawAtACall {
             if (!there) {
                 continue;
             }
-            ElementsWrittenOut.Stood<E> sized = valueOf(of, sum.container(), one.value(), reading);
+            ElementsWrittenOut.Stood<E> sized = valueOf(of, sum.container(), one, reading);
             if (sized == null) {
                 return null;
             }
@@ -250,7 +250,7 @@ public final class LawAtACall {
      */
     private static <E> Boolean meets(LawProposition<DeclaredArgument> law,
                                      DeclaredArgument container,
-                                     ElementsWrittenOut.Stood<E> element,
+                                     ElementsWrittenOut.Occurrence<E> element,
                                      Reading<E, ?, ?> reading) {
         return switch (law) {
             case LawProposition.Always<DeclaredArgument>(boolean holds) -> holds;
@@ -317,7 +317,7 @@ public final class LawAtACall {
      *  where it folds to none. */
     private static <E> ExactRatio numberOf(LawNumber<DeclaredArgument> number,
                                            DeclaredArgument container,
-                                           ElementsWrittenOut.Stood<E> element,
+                                           ElementsWrittenOut.Occurrence<E> element,
                                            Reading<E, ?, ?> reading) {
         return switch (number) {
             case LawNumber.AnArgument<DeclaredArgument>(DeclaredArgument at) -> {
@@ -348,11 +348,11 @@ public final class LawAtACall {
      */
     private static <E> ElementsWrittenOut.Stood<E> valueOf(LawSubject<DeclaredArgument> of,
                                                            DeclaredArgument container,
-                                                           ElementsWrittenOut.Stood<E> element,
+                                                           ElementsWrittenOut.Occurrence<E> element,
                                                            Reading<E, ?, ?> reading) {
         return switch (of) {
             case LawSubject.ElementOf<DeclaredArgument>(DeclaredArgument at) ->
-                    at.equals(container) ? element : null;
+                    at.equals(container) ? element.value() : null;
             case LawSubject.WhatTheClosureAnswers<DeclaredArgument>(DeclaredArgument at) -> {
                 ElementsWrittenOut.Stood<E> handed = reading.argument(at);
                 ElementsWrittenOut.Stood<E> closure = handed == null ? null
@@ -364,7 +364,8 @@ public final class LawAtACall {
                     yield null;
                 }
                 yield new ElementsWrittenOut.Stood<>(block.body(), reading.elements().handing(
-                        closure.at(), block.params().getFirst().binding(), element));
+                        closure.at(), block.params().getFirst().binding(), element.value(),
+                        new ElementsWrittenOut.Place.Applied<>(handed, element.place())));
             }
             case LawSubject.Argument<DeclaredArgument>(DeclaredArgument at) ->
                     reading.argument(at);

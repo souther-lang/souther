@@ -9,13 +9,17 @@ import souther.compiler.types.Type;
 import net.unit8.notation199x.ScalarValues;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.stream.LongStream;
 
 /**
  * Every element a container holds, written out, in the order a walk of it meets them and each with
@@ -72,9 +76,9 @@ public final class ElementsWrittenOut {
         /** {@code e} where it stands in {@code at}, followed through the names it was given. */
         Stood<E> standing(Core e, E at);
 
-        /** {@code at} with {@code element} handed {@code value}, as an application of a step to an
-         *  element hands its parameter one. */
-        E handing(E at, BindingId element, Stood<E> value);
+        /** {@code at} with {@code element} handed {@code value}, as {@code on}, an application of a
+         *  step to an element, hands its parameter one. */
+        E handing(E at, BindingId element, Stood<E> value, Place.Applied<E> on);
 
         /** {@code at} with what choosing the arm {@code decidedBy} decides entered, as the arm's
          *  answer is read. */
@@ -103,22 +107,16 @@ public final class ElementsWrittenOut {
      *
      * @param keptWhere the truths it was kept by, each read where it was decided, those decided
      *                  first first — none where nothing keeps it out
-     * @param answered  which application of the step that made {@code value} this is, counting from
-     *                  none in the order the step is handed the elements of its container, where
-     *                  that is also the run's own count of the step's applications: every element
-     *                  the step was handed up to this one was handed it on every run. Empty where
-     *                  {@code value} is no step's answer, and where an element before it may have
-     *                  been dropped — past a drop a run applies the step to fewer, and which
-     *                  application this is is not something the container says
-     * @param within    the applications that wrote it out: which application of which closure,
-     *                  for each step it passed through, outermost first. What is decided by a
-     *                  choice written in a closure is decided once for each application of that
-     *                  closure, so a choice is told apart from another evaluation of itself by
-     *                  the applications of the closures it is written in, and by no others.
-     *                  Empty where no step wrote it out
+     * @param answered  which application of the step that made {@code value} this is, as a run
+     *                  counts the applications it makes of that step while it works the container
+     *                  out ({@link Progress#applied}). Empty where {@code value} is no step's
+     *                  answer, and where the count is not the same on every run
+     * @param within    the applications it was written out by, each after the ones what it was
+     *                  handed was written out by
+     * @param place     which element this is
      */
     public record Occurrence<E>(Stood<E> value, List<Kept<E>> keptWhere, OptionalInt answered,
-                                List<Applied> within) {
+                                List<Application> within, Place<E> place) {
 
         public Occurrence {
             Objects.requireNonNull(value, "an occurrence is of some value");
@@ -126,35 +124,194 @@ public final class ElementsWrittenOut {
             Objects.requireNonNull(answered,
                     "an occurrence is answered by some application or none");
             within = List.copyOf(within);
+            Objects.requireNonNull(place, "an occurrence was written out by something");
         }
 
-        static <E> Occurrence<E> always(Stood<E> value) {
-            return new Occurrence<>(value, List.of(), OptionalInt.empty(), List.of());
+        /** {@code value}, the {@code index}th element the expression {@code by} writes. */
+        static <E> Occurrence<E> always(Stood<E> value, Stood<E> by, int index) {
+            return new Occurrence<>(value, List.of(), OptionalInt.empty(), List.of(),
+                    new Place.Held<>(by, index));
         }
 
         Occurrence<E> keptAlsoWhere(List<Kept<E>> more) {
-            List<Kept<E>> all = new ArrayList<>(more);
-            all.addAll(keptWhere);
-            return new Occurrence<>(value, all, answered, within);
+            return new Occurrence<>(value, joined(more, keptWhere), answered, within, place);
         }
 
-        /** The same occurrence, written out by the applications {@code path} says. */
-        Occurrence<E> within(List<Applied> path) {
-            return new Occurrence<>(value, keptWhere, answered, path);
+        /** The same occurrence, as an element of the container that {@code made}, the last of
+         *  {@code by}, answered. */
+        Occurrence<E> among(Place.Applied<E> made, List<Application> by) {
+            return new Occurrence<>(value, keptWhere, answered, joined(by, within),
+                    new Place.Among<>(made, place));
+        }
+    }
+
+    private static <T> List<T> joined(List<T> first, List<T> then) {
+        List<T> all = new ArrayList<>(first);
+        all.addAll(then);
+        return Collections.unmodifiableList(all);
+    }
+
+    /**
+     * Which element of a container one is, said by what wrote it out.
+     *
+     * <p>Nothing here is the value the element is. A list may hold one value twice, and two
+     * applications of a step may answer one list bound outside it: each is an element of its own,
+     * and a step handed both is applied twice. Neither is anything here an object made as the
+     * container is walked, so a container walked again has its elements where it had them.
+     *
+     * <p>An application of a step is a place too, being the place of what it answers. Whatever is
+     * evaluated in a step's body is evaluated once for each of its applications, so an evaluation is
+     * told from another of the same expression by the application it is made on.
+     */
+    public sealed interface Place<E> {
+
+        /** The {@code index}th of the values the expression {@code by} writes. */
+        record Held<E>(Stood<E> by, int index) implements Place<E> {}
+
+        /**
+         * What the application of a step to the element at {@code to} answers, and that application.
+         *
+         * @param step the function as the operation applying it was handed it, which is one
+         *             expression for each operation however many of them are handed one function
+         */
+        record Applied<E>(Stood<E> step, Place<E> to) implements Place<E> {}
+
+        /** The element at {@code inside} of the container {@code made} answered. */
+        record Among<E>(Applied<E> made, Place<E> inside) implements Place<E> {}
+    }
+
+    /**
+     * One application of a step that a run makes while it works a container out, or that it may.
+     *
+     * <p>Told from the others of the step by {@code which}, counting from none those the walk meets.
+     * One met again is the one it was: an expression is evaluated once for each application of the
+     * innermost function whose body writes it, however many times a name for what it came to is
+     * read, so a container bound outside a step and walked on each application of it was put
+     * together once.
+     *
+     * @param body    the step's body, and not a copy of it, so that whether an expression is written
+     *                in it is a question of where the expression is
+     * @param counted which application of the step a run counts it as, or empty where a run makes
+     *                none or the count is not the same on every run
+     * @param made    whether a run makes it: on every run, on none, or null where that turns on the
+     *                run
+     */
+    public record Application(Core body, int which, OptionalInt counted, Boolean made) {
+
+        /** What is evaluated outside every step of the walk. */
+        private static final Application OUTSIDE =
+                new Application(null, 0, OptionalInt.empty(), true);
+
+        /** The last of {@code within}, each of which is inside those before it or beside them, whose
+         *  step writes {@code expression}, or null where none does. */
+        public static Application evaluating(Core expression, List<Application> within) {
+            Core written = Core.withoutStanding(expression);
+            for (Application each : within.reversed()) {
+                if (writes(each.body(), written)) {
+                    return each;
+                }
+            }
+            return null;
+        }
+
+        private static boolean writes(Core body, Core expression) {
+            if (Core.withoutStanding(body) == expression) {
+                return true;
+            }
+            boolean[] found = {false};
+            Core.forEachChild(body, child -> found[0] = found[0] || writes(child, expression));
+            return found[0];
+        }
+
+        /** The same application of the same step, whatever is known of it. */
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Application one && one.body == body && one.which == which;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * System.identityHashCode(body) + which;
         }
     }
 
     /**
-     * One application of a closure: the body that was applied, and which application of it, counted
-     * in the order its step is handed the elements.
+     * How far one walk has got: how many occurrences it has written out, and the applications of
+     * each step it has met.
      *
-     * <p>The body is the closure's own and not a copy, so that whether a choice is written in it
-     * is a question of where the choice is.
+     * <p>Over the whole walk and not over the container a step is handed. An operation written in a
+     * step is evaluated on each application of that step, and a run goes on counting the
+     * applications the operation makes from one evaluation of it to the next.
      */
-    public record Applied(Core body, int application) {
+    private static final class Progress {
 
-        public Applied {
-            Objects.requireNonNull(body, "an application is of some closure");
+        /** The count of a step a run may have applied more times or fewer. */
+        private static final int UNSETTLED = -1;
+
+        private int walked;
+
+        /** How many applications of each step a run has made. */
+        private Map<Core, Integer> made = new IdentityHashMap<>();
+
+        /** How many applications of each step this walk has met. */
+        private final Map<Core, Integer> met = new IdentityHashMap<>();
+
+        /** The applications each operation makes, by the application the operation is evaluated on:
+         *  one to each element of what it is handed, in order. */
+        private final Map<Application, Map<Core, List<Application>>> of = new HashMap<>();
+
+        /** Whether one occurrence more is past {@link #MOST_WALKED}. */
+        boolean pastTheFigure() {
+            return ++walked > MOST_WALKED;
+        }
+
+        /**
+         * The application of {@code body} that {@code operation}, evaluated on {@code on}, makes to
+         * the {@code index}th element it is handed, which is there as {@code handed} says: on every
+         * run, on none, or null where that turns on the run.
+         */
+        Application applied(Core operation, Application on, Core body, int index, Boolean handed) {
+            List<Application> already = of.computeIfAbsent(on, _ -> new IdentityHashMap<>())
+                    .computeIfAbsent(operation, _ -> new ArrayList<>());
+            if (index == already.size()) {
+                Boolean here = both(on.made(), handed);
+                already.add(new Application(body, met.merge(body, 1, Integer::sum),
+                        counted(body, here), here));
+            }
+            return already.get(index);
+        }
+
+        private OptionalInt counted(Core body, Boolean here) {
+            if (Boolean.FALSE.equals(here)) {
+                return OptionalInt.empty();
+            }
+            int before = made.getOrDefault(body, 0);
+            if (here == null || before == UNSETTLED) {
+                made.put(body, UNSETTLED);
+                return OptionalInt.empty();
+            }
+            made.put(body, before + 1);
+            return OptionalInt.of(before);
+        }
+
+        /** Whether two things are both so, each on every run, on none, or null where it turns on
+         *  the run. */
+        private static Boolean both(Boolean one, Boolean other) {
+            if (Boolean.FALSE.equals(one) || Boolean.FALSE.equals(other)) {
+                return false;
+            }
+            return (one == null || other == null) ? null : true;
+        }
+
+        /** What a run has made past a choice of which it takes one arm, each of {@code arms} being
+         *  what it has made past that one: as many as the arms agree on. */
+        private static Map<Core, Integer> pastAnyOf(List<Map<Core, Integer>> arms) {
+            Map<Core, Integer> past = new IdentityHashMap<>(arms.getFirst());
+            for (Map<Core, Integer> arm : arms) {
+                past.replaceAll((body, count) -> count.equals(arm.get(body)) ? count : UNSETTLED);
+                arm.keySet().forEach(body -> past.putIfAbsent(body, UNSETTLED));
+            }
+            return past;
         }
     }
 
@@ -169,12 +326,10 @@ public final class ElementsWrittenOut {
          * kept element out twice; the step was applied to it once, and two occurrences are not two
          * applications.
          *
-         * @param application which application of the step this is, counting from none in the
-         *                    order a run hands the step the elements of the container it filters:
-         *                    the elements kept out on every run are not handed it and are no
-         *                    application. Empty where an element before it is kept out on some
-         *                    runs and not others, past which a run applies the step to fewer and
-         *                    which application this is is not something the container says
+         * @param application which application of the step this is, as a run counts them
+         *                    ({@link Progress#applied}): the elements kept out on every run are
+         *                    not handed it and are no application. Empty where the count is not
+         *                    the same on every run
          */
         record ATruth<E>(Stood<E> truth, boolean holds, OptionalInt application)
                 implements Kept<E> {
@@ -252,7 +407,8 @@ public final class ElementsWrittenOut {
      * made to stand for itself first.
      */
     public static <E> Walked<E> of(Stood<E> container, Reading<E> reading) {
-        return of(standing(container, reading), reading, Integer.MAX_VALUE, new int[] {0});
+        return of(standing(container, reading), reading, Integer.MAX_VALUE, List.of(),
+                new Progress());
     }
 
     /** {@code container} where it stands. */
@@ -368,7 +524,7 @@ public final class ElementsWrittenOut {
         // As many as the index reaches, and as many again for each passed over on the way.
         int enough = (int) index.value() + 1;
         while (true) {
-            if (!(of(list, reading, enough, new int[] {0})
+            if (!(of(list, reading, enough, List.of(), new Progress())
                     instanceof Walked.Each<E>(List<Occurrence<E>> each))) {
                 return null;
             }
@@ -390,38 +546,29 @@ public final class ElementsWrittenOut {
     }
 
     /** The first {@code enough} occurrences {@code container} holds, or every one where it holds
-     *  fewer, counting into {@code walked}. */
+     *  fewer, read on the applications {@code within} and counting into {@code progress}. */
     private static <E> Walked<E> of(Stood<E> container, Reading<E> reading, int enough,
-                                    int[] walked) {
+                                    List<Application> within, Progress progress) {
         E at = container.at();
         Core value = Core.withoutStanding(container.value());
         if (value instanceof Core.ListLit written) {
-            List<Occurrence<E>> out = new ArrayList<>();
-            for (Core each : written.elements()) {
-                if (out.size() >= enough) {
-                    break;
-                }
-                if (++walked[0] > MOST_WALKED) {
-                    return new Walked.PastTheFigure<>();
-                }
-                // Which value each member is does not turn on the type it stands as in the list.
-                out.add(Occurrence.always(new Stood<>(Core.withoutStanding(each), at)));
-            }
-            return new Walked.Each<>(out);
+            // Which value each member is does not turn on the type it stands as in the list.
+            return written(written.elements().stream().map(Core::withoutStanding).iterator(), at,
+                    container, enough, progress);
         }
         AnOperationApplied listing = AnOperationApplied.of(value);
         if (listing != null && listing.whoseCodePointsItLists() != null) {
-            return codePointsOf(reading.standing(listing.whoseCodePointsItLists(), at), value,
-                    enough, walked);
+            return codePointsOf(reading.standing(listing.whoseCodePointsItLists(), at), container,
+                    enough, progress);
         }
         if (listing != null && listing.between() != null) {
-            return rangeOf(listing.between(), value, at, reading, enough, walked);
+            return rangeOf(listing.between(), container, reading, enough, progress);
         }
         Pieces<E> pieces = piecesOf(value, at, reading);
         if (pieces == null) {
             Choice choice = Choice.of(value);
             return choice == null ? new Walked.NotWrittenOut<>()
-                    : chosen(value, choice, at, reading, enough, walked);
+                    : chosen(value, choice, at, reading, enough, within, progress);
         }
         E stepAt = pieces.at();
         // A map's and a filter's pieces are one to an element, so as many elements are enough; a
@@ -431,65 +578,50 @@ public final class ElementsWrittenOut {
             case THE_CLOSURES_ANSWER, THE_ELEMENT_WHERE_IT_HOLDS -> enough;
             case WHAT_THE_CLOSURE_ANSWERS -> Integer.MAX_VALUE;
         };
-        Walked<E> from = of(reading.standing(pieces.walked(), at), reading, ofTheSource, walked);
+        Walked<E> from = of(reading.standing(pieces.walked(), at), reading, ofTheSource, within,
+                progress);
         if (!(from instanceof Walked.Each<E>(List<Occurrence<E>> elements))) {
             return from;
         }
         BindingId element = pieces.element();
+        Application evaluated = Application.evaluating(value, within);
         List<Occurrence<E>> out = new ArrayList<>();
-        // The applications a run makes of the step, counted over the elements it is handed on
-        // every run, for as long as which elements it is handed is settled. An element kept out on
-        // every run is not handed, and is no application; one that is kept out on some runs and
-        // not others leaves every number after it unsettled, since past it a run applies the step
-        // to fewer.
-        int applied = 0;
-        boolean countable = true;
-        for (int position = 0; position < elements.size(); position++) {
-            Occurrence<E> each = elements.get(position);
-            if (out.size() >= enough) {
-                break;
-            }
-            Boolean handed = onEveryRun(each, reading);
-            OptionalInt number = OptionalInt.empty();
-            if (handed == null) {
-                countable = false;
-            } else if (handed) {
-                number = countable ? OptionalInt.of(applied) : OptionalInt.empty();
-                applied++;
-            }
+        for (int i = 0; i < elements.size() && out.size() < enough; i++) {
+            Occurrence<E> each = elements.get(i);
+            Application application = progress.applied(value,
+                    evaluated == null ? Application.OUTSIDE : evaluated, pieces.body(), i,
+                    onEveryRun(each, reading));
+            List<Application> by = joined(each.within(), List.of(application));
+            Place.Applied<E> on =
+                    new Place.Applied<>(new Stood<>(pieces.step(), at), each.place());
             // The step's body read on the application handing it this element.
             Stood<E> answered = new Stood<>(pieces.body(),
-                    reading.handing(stepAt, element, each.value()));
+                    reading.handing(stepAt, element, each.value(), on));
             switch (pieces.piece()) {
                 case THE_CLOSURES_ANSWER -> {
-                    if (++walked[0] > MOST_WALKED) {
+                    if (progress.pastTheFigure()) {
                         return new Walked.PastTheFigure<>();
                     }
-                    List<Applied> path = new ArrayList<>(each.within());
-                    path.add(new Applied(pieces.body(), position));
-                    out.add(new Occurrence<>(answered, each.keptWhere(), number, path));
+                    out.add(new Occurrence<>(answered, each.keptWhere(), application.counted(), by,
+                            on));
                 }
                 case THE_ELEMENT_WHERE_IT_HOLDS -> {
-                    if (++walked[0] > MOST_WALKED) {
+                    if (progress.pastTheFigure()) {
                         return new Walked.PastTheFigure<>();
                     }
                     List<Kept<E>> kept = new ArrayList<>(each.keptWhere());
-                    kept.add(new Kept.ATruth<>(answered, true, number));
-                    out.add(new Occurrence<>(each.value(), kept, each.answered(), each.within()));
+                    kept.add(new Kept.ATruth<>(answered, true, application.counted()));
+                    out.add(new Occurrence<>(each.value(), kept, each.answered(), each.within(),
+                            each.place()));
                 }
                 case WHAT_THE_CLOSURE_ANSWERS -> {
                     Walked<E> inside = of(reading.standing(answered.value(), answered.at()),
-                            reading, enough - out.size(), walked);
+                            reading, enough - out.size(), joined(within, by), progress);
                     if (!(inside instanceof Walked.Each<E>(List<Occurrence<E>> made))) {
                         return inside;
                     }
-                    Applied here = new Applied(pieces.body(), position);
-                    made.forEach(one -> {
-                        List<Applied> path = new ArrayList<>(each.within());
-                        path.add(here);
-                        path.addAll(one.within());
-                        out.add(one.keptAlsoWhere(each.keptWhere()).within(path));
-                    });
+                    made.forEach(one ->
+                            out.add(one.keptAlsoWhere(each.keptWhere()).among(on, by)));
                 }
             }
         }
@@ -499,9 +631,10 @@ public final class ElementsWrittenOut {
     /**
      * How a container is put together of a piece of each element of another: {@code body} read
      * with {@code element} handed one of the elements of {@code walked}, in {@code at}, is what the
-     * piece is made of.
+     * piece is made of. {@code step} is the function as the operation was handed it
+     * ({@link Place.Applied}).
      */
-    private record Pieces<E>(Core body, BindingId element, E at, Core walked,
+    private record Pieces<E>(Core step, Core body, BindingId element, E at, Core walked,
                              PieceOfAnElement piece) {}
 
     /**
@@ -533,7 +666,8 @@ public final class ElementsWrittenOut {
                 });
         if (declared != null) {
             return declared.element() == null || declared.element().binding() == null ? null
-                    : new Pieces<>(declared.step().body(), declared.element().binding(),
+                    : new Pieces<>(declared.closure(), declared.step().body(),
+                            declared.element().binding(),
                             written.getOrDefault(declared.step(), at), declared.walked(),
                             declared.piece());
         }
@@ -541,9 +675,12 @@ public final class ElementsWrittenOut {
         ElementBindings.AssembledWalk assembled =
                 handed == null ? null : reading.assembledAt(handed, at);
         Core.LetIn applied = assembled == null ? null : bound(value, assembled.parameter());
-        // The closure is written where the walk stands, which is where its body is read.
+        // The closure is written where the walk stands, which is where its body is read, and the walk
+        // is handed the step it is written in.
         return applied == null ? null
-                : new Pieces<>(applied.body(), assembled.parameter(), at, assembled.walked(),
+                : new Pieces<>(Core.withoutStanding(value) instanceof Core.Call walk
+                                ? walk.args().getFirst() : value,
+                        applied.body(), assembled.parameter(), at, assembled.walked(),
                         assembled.piece());
     }
 
@@ -575,17 +712,38 @@ public final class ElementsWrittenOut {
      * is the reader of conditions.
      */
     private static <E> Walked<E> chosen(Core fork, Choice choice, E at, Reading<E> reading,
-                                        int enough, int[] walked) {
+                                        int enough, List<Application> within,
+                                        Progress progress) {
         List<Occurrence<E>> out = new ArrayList<>();
+        Map<Core, Integer> before = progress.made;
+        List<Map<Core, Integer>> past = new ArrayList<>();
         for (int part = 0; part < choice.arms().size() && out.size() < enough; part++) {
             Choice.Arm arm = choice.arms().get(part);
             Kept<E> taken = new Kept.AnArm<>(new Stood<>(fork, at), part);
+            progress.made = new IdentityHashMap<>(before);
             Walked<E> inside = of(reading.standing(arm.answers(),
-                    reading.choosing(at, arm.decidedBy())), reading, enough - out.size(), walked);
+                    reading.choosing(at, arm.decidedBy())), reading, enough - out.size(), within,
+                    progress);
             if (!(inside instanceof Walked.Each<E>(List<Occurrence<E>> made))) {
                 return inside;
             }
+            past.add(progress.made);
             made.forEach(one -> out.add(one.keptAlsoWhere(List.of(taken))));
+        }
+        progress.made = past.isEmpty() ? before : Progress.pastAnyOf(past);
+        return new Walked.Each<>(out);
+    }
+
+    /** The first {@code enough} of the values {@code each}, read in {@code at}, that the expression
+     *  {@code by} writes. */
+    private static <E> Walked<E> written(Iterator<Core> each, E at, Stood<E> by, int enough,
+                                         Progress progress) {
+        List<Occurrence<E>> out = new ArrayList<>();
+        while (each.hasNext() && out.size() < enough) {
+            if (progress.pastTheFigure()) {
+                return new Walked.PastTheFigure<>();
+            }
+            out.add(Occurrence.always(new Stood<>(each.next(), at), by, out.size()));
         }
         return new Walked.Each<>(out);
     }
@@ -595,43 +753,27 @@ public final class ElementsWrittenOut {
      * including {@code to}, where both stand as numbers written down — none where {@code from} is
      * past {@code to}, and nothing written out where either turns on the run.
      */
-    private static <E> Walked<E> rangeOf(AnOperationApplied.Between bounds, Core call, E at,
-                                         Reading<E> reading, int enough, int[] walked) {
+    private static <E> Walked<E> rangeOf(AnOperationApplied.Between bounds, Stood<E> call,
+                                         Reading<E> reading, int enough, Progress progress) {
+        E at = call.at();
         if (!(reading.folded(reading.standing(bounds.from(), at)).orElse(null) instanceof Long from)
                 || !(reading.folded(reading.standing(bounds.to(), at)).orElse(null)
                         instanceof Long to)) {
             return new Walked.NotWrittenOut<>();
         }
-        List<Occurrence<E>> out = new ArrayList<>();
-        // The span is never subtracted, so one no long holds stops at the figure and not at an
-        // overflow.
-        for (long each = from; each <= to && out.size() < enough; each++) {
-            if (++walked[0] > MOST_WALKED) {
-                return new Walked.PastTheFigure<>();
-            }
-            out.add(Occurrence.always(new Stood<>(new Core.Int(each, Type.INT, call.pos()), at)));
-            if (each == Long.MAX_VALUE) {
-                break;
-            }
-        }
-        return new Walked.Each<>(out);
+        // Made as they are asked for, so a span no long holds stops at the figure.
+        return written(LongStream.rangeClosed(from, to)
+                .<Core>mapToObj(each -> new Core.Int(each, Type.INT, call.value().pos()))
+                .iterator(), at, call, enough, progress);
     }
 
     /** The code points of the text {@code text} stands as ({@link WrittenCodePoints}), or nothing
      *  written out where it is not one written down. */
-    private static <E> Walked<E> codePointsOf(Stood<E> text, Core call, int enough,
-                                              int[] walked) {
-        if (!(Core.withoutStanding(text.value()) instanceof Core.Str written)) {
-            return new Walked.NotWrittenOut<>();
-        }
-        List<Occurrence<E>> out = new ArrayList<>();
-        for (Core each : WrittenCodePoints.of(written.value(), Math.min(enough, MOST_WALKED + 1),
-                call.pos())) {
-            if (++walked[0] > MOST_WALKED) {
-                return new Walked.PastTheFigure<>();
-            }
-            out.add(Occurrence.always(new Stood<>(each, text.at())));
-        }
-        return new Walked.Each<>(out);
+    private static <E> Walked<E> codePointsOf(Stood<E> text, Stood<E> call, int enough,
+                                              Progress progress) {
+        return Core.withoutStanding(text.value()) instanceof Core.Str written
+                ? written(WrittenCodePoints.of(written.value(), Math.min(enough, MOST_WALKED + 1),
+                        call.value().pos()).iterator(), text.at(), call, enough, progress)
+                : new Walked.NotWrittenOut<>();
     }
 }

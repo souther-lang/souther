@@ -14,7 +14,7 @@ import souther.compiler.hash.SaysWhatStandsForIt;
  * how it was learned).
  *
  * <p>Made once per occurrence — a node, on the application of the function value it is written in
- * ({@link AppliedOnce}) — and handed back, by {@link Terms#evaluationIdOf}. Constructed rather
+ * ({@link MadeOnce}) — and handed back, by {@link Terms#evaluationIdOf}. Constructed rather
  * than worked out again at each ask: a subject recomputed from what a walk happens to hold is a
  * subject that moves when the walk does, and a fact filed under the old one is then about nothing.
  *

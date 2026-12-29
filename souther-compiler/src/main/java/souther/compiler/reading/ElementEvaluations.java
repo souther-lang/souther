@@ -41,8 +41,10 @@ import java.util.function.Predicate;
  * <p><b>What the join rests on.</b> A closure is applied to every element of the container it is
  * handed, once each, in the order the container holds them
  * ({@link souther.compiler.semantics.HowAClosureIsApplied#TO_EVERY_ELEMENT}), and the walk numbers
- * its applications in that order. So where no element was dropped before the closure was handed it,
- * the {@code i}th application is the {@code i}th evaluation a run makes of its comparison. A run
+ * its applications in that order, going on from one evaluation of the operation applying it to the
+ * next where that is itself written in a closure. So where no element was dropped before the
+ * closure was handed it, the {@code i}th application is the {@code i}th evaluation a run makes of
+ * its comparison. A run
  * that stops before getting to an element makes no later evaluation, which leaves a claim about it
  * unmet and says nothing wrong.
  *
@@ -300,8 +302,9 @@ final class ElementEvaluations {
      * <p>A fork is evaluated once for each application of each closure it is written in, and by
      * nothing else: not by what is done with its result, nor by what else is written in the
      * closures the result passes through. One the closure of the occurrence's own step writes is
-     * told by that step's application. One held in a name is told by the applications that wrote
-     * the occurrence out, of those closures that hold it. Where it is written in an application
+     * told by that step's application. One held in a name is told by the application it is
+     * evaluated on, of those that wrote the occurrence out
+     * ({@link ElementsWrittenOut.Application#evaluating}). Where it is written in an application
      * no step that wrote the occurrence out accounts for, which application it is is not known.
      */
     private static Object evaluatedAs(Core fork, boolean viaNames, boolean perApplication,
@@ -310,23 +313,9 @@ final class ElementEvaluations {
             return occurrence.answered().isPresent() ? (Object) occurrence.answered().getAsInt()
                     : null;
         }
-        List<Integer> evaluated = new ArrayList<>();
-        for (ElementsWrittenOut.Applied applied : occurrence.within()) {
-            if (writes(applied.body(), fork)) {
-                evaluated.add(applied.application());
-            }
-        }
-        return perApplication && evaluated.isEmpty() ? null : evaluated;
-    }
-
-    /** Whether {@code target}, which is not a copy, is written anywhere in {@code within}. */
-    private static boolean writes(Core within, Core target) {
-        if (Core.withoutStanding(within) == target) {
-            return true;
-        }
-        boolean[] found = {false};
-        Core.forEachChild(within, child -> found[0] = found[0] || writes(child, target));
-        return found[0];
+        ElementsWrittenOut.Application on =
+                ElementsWrittenOut.Application.evaluating(fork, occurrence.within());
+        return (perApplication && on == null) ? null : Optional.ofNullable(on);
     }
 
     /**
