@@ -7,7 +7,6 @@ import souther.compiler.diag.Diagnostic;
 import souther.compiler.diag.DiagnosticPlace;
 import souther.compiler.diag.msg.InvariantMessage;
 import souther.compiler.diag.msg.BehaviorMessage;
-import souther.compiler.diag.msg.TypeMessage;
 import souther.compiler.diag.msg.DataMessage;
 import souther.compiler.diag.Region;
 import souther.compiler.diag.SourcePos;
@@ -803,28 +802,9 @@ public final class DataChecker {
                             .hint(new DataMessage.WrapTheValueAndWriteTheQuestionMarkOnTheField(ctx.data().name())).say(new DataMessage.ANewtypeMayNotWrapAnOptional(ctx.data().name(), Type.show(o.element()))).build());
         }
 
-        // Where the fields stand: the first one refused here is the one the author is told about,
-        // so which it is is asked of what answers where a field stands rather than taken off the
-        // mapping that says what each of them holds.
-        for (String field : TypeOps.fieldLayout(ctx.data(), ctx.symbols())) {
-            Type held = fields.get(field);
-            if (TypeOps.withoutExternalForm(held, ctx.symbols()) instanceof Type.TupleOf) {
-                throw CompileException.of(Diagnostic
-                                .at(fieldRegion(ctx.data(), field))
-                                .say(new DataMessage.ATupleCannotBeAField(ctx.data().name(), field)).build());
-            }
-            // A field is written to and read from the outside, so a map it holds is a JSON object and
-            // its keys are strings. Inside a body the same map may be keyed by anything (ADR-0040).
-            Type badKey = TypeOps.nonBoundaryMapKey(held, ctx.symbols(), ctx.kinds(),
-                    ctx.sums());
-            if (badKey != null) {
-                throw CompileException.of(Diagnostic
-                                .at(fieldRegion(ctx.data(), field))
-
-                                .hint(new TypeMessage.AMapIsAJsonObjectKeyedByStrings()).say(new TypeMessage.AFieldsMapCannotBeKeyedByThat(ctx.data().name() + "." + field, Type.show(badKey))).build());
-            }
-        }
-
+        // Whether a field can cross is not asked here either: the representation this was handed was
+        // derived field by field, and a field with none is refused where it is derived.
+        //
         // That a clause is a condition is not asked here. Elaborating it is what answers that, and
         // the elaboration a clause has is `Shapes.ValueShapes`'s — which is the one that runs
         // (issue #1080). Asked here as well, this would be the second reading of the clause, which

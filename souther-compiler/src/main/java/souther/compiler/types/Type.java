@@ -96,11 +96,11 @@ public sealed interface Type extends SettledAnswer permits Type.Leaf, Type.Compo
         }
     }
 
-    /** The element type of the empty-list literal {@code []} (ADR-0028): a bottom that unifies with
-     * any element type. It only ever appears as {@code ListOf(NOTHING)} — the empty list — whose type
-     * is fixed by context ({@code ++}, an {@code if}/{@code match} case, a {@code fold} seed, or the
-     * {@code List<T>} a position expects). It never reaches codegen: an empty list is element-agnostic
-     * at runtime. */
+    /** What a value that holds nothing holds, where nothing has said what that is of (ADR-0028): the
+     * element of {@code []}, what {@code None} is an optional of, the key and the value of
+     * {@code Map.empty}. A bottom that goes with any type, fixed by context: {@code ++}, the operand
+     * of {@code ==} beside it, an {@code if}/{@code match} case, a {@code fold} seed, or the type a
+     * position expects. Where no context says, it stays, and no value of it is ever made. */
     record Nothing() implements Leaf {}
 
     /**
@@ -734,7 +734,12 @@ public sealed interface Type extends SettledAnswer permits Type.Leaf, Type.Compo
         };
     }
 
-    /** Whether a value of {@code type} is a function or holds one. */
+    /**
+     * Whether a value of {@code type} is a function or holds one. It is what makes a value nothing
+     * to compare: {@code ==} refuses it of an operand, a {@code Set} of its element and a
+     * {@code Map} of its key (ADR-0009, ADR-0039), and nothing else is refused there. The shape of
+     * the type settles it, since a declared type is compared by what it holds.
+     */
     static boolean holdsAFunction(Type type) {
         return mentions(type, each -> each instanceof FnOf);
     }

@@ -12,7 +12,6 @@ import souther.compiler.diag.msg.ModuleMessage;
 import souther.compiler.diag.msg.DataMessage;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.CaseSelector;
-import souther.compiler.types.LeafScalar;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.CaseShape;
 import souther.compiler.types.MapKeyRepresentation;
@@ -51,162 +50,6 @@ public final class TypeOps {
     /** Resolves a written type. Kept for the readers that name a parameter's type as such. */
     public static Type resolveParamType(Hir.RetType t) {
         return successType(t);
-    }
-
-    /**
-     * What a position may require of a type. {@link #EQUALITY} is what {@code ==} requires and what a
-     * {@code Set} requires of its element and a {@code Map} of its key; {@link #EXTERNAL_FORM} is
-     * what a data's field, a newtype's base and a behavior's input and output require.
-     *
-     * <p>Ordering is not one of these. Both of these are answered {@code true} or {@code false} and
-     * nothing more is wanted, while a reader that admits an ordered value goes on to ask what orders
-     * it — so the answer is a witness and lives in {@link Ordering}, and a type is ordered where
-     * that witness exists. There is no boolean beside it: a reader that asked only whether a type is
-     * ordered would have thrown away what orders it. Kept as a row here, the capability had one
-     * answer and the four places that emit a comparison each worked out the other for themselves
-     * (issue #856).
-     */
-    public enum Requires { EQUALITY, EXTERNAL_FORM }
-
-    /**
-     * Whether {@code t} answers {@code required}. One table, so both answers for a type constructor
-     * are read in one place, and neither switch carries a {@code default}: a constructor added to
-     * {@link Type}, or a third question added here, stops compiling until it is answered — which is
-     * where "can the representation actually do this?" gets asked.
-     *
-     * <p>The two are separate questions, and the arms combine their children differently: a tuple
-     * carries values through a computation and is never encoded, whatever it holds.
-     *
-     * <p>Both are answered by the shape of the type alone. Ordering was the row that consulted the
-     * module, to learn what a {@code Ref} denotes, and it is no longer one of these — it is a
-     * witness rather than a yes, and {@link Ordering} holds it. The {@code symbols} parameter is
-     * what that row read and is threaded for a third question that needs it.
-     *
-     * <p>A variable, {@code Nothing}, {@code Never} and {@code Erroneous} stand for a type rather
-     * than being one. They answer the way an unconstrained type does, so a generic core signature and
-     * a module that already reported an error are not refused a second time for what they hold.
-     */
-    public static boolean answers(Type t, Requires required, Symbols symbols) {
-        return switch (t) {
-            case Type.Prim p -> switch (required) {
-                case EQUALITY -> true;
-                // Read off the scalars a leaf codec exists for, so that a primitive added there is
-                // one a boundary can carry. Rational is the one that cannot: it is a value
-                // computation produces and consumes, and no representation of it is selected for
-                // JSON, for a Java boundary or for a fixture (ADR-0116).
-                case EXTERNAL_FORM -> LeafScalar.of(p) != null;
-            };
-            case Type.Ref _ -> switch (required) {
-                case EQUALITY, EXTERNAL_FORM -> true;
-            };
-            // A union's answer is its members', the way a collection's is its element's. Held as one
-            // unconditional yes while every primitive had an external form, it would say yes about
-            // `Rational | DivisionByZero` at a boundary that refuses it — a capability this states
-            // and `hasExternalForm` would not hold.
-            case Type.Union u -> switch (required) {
-                case EQUALITY -> true;
-                // Walked rather than streamed, as the tuple arm below is: this is asked of every field
-                // and every boundary position of every declaration, so the walk is the shape the rest
-                // of this table is in.
-                case EXTERNAL_FORM -> {
-                    for (TypeSymbol member : u.members()) {
-                        if (!memberAnswers(member, required, symbols)) {
-                            yield false;
-                        }
-                    }
-                    yield true;
-                }
-            };
-            case Type.ListOf l -> switch (required) {
-                case EQUALITY, EXTERNAL_FORM -> answers(l.element(), required, symbols);
-            };
-            case Type.SetOf s -> switch (required) {
-                case EQUALITY, EXTERNAL_FORM -> answers(s.element(), required, symbols);
-            };
-            case Type.OptionOf o -> switch (required) {
-                case EQUALITY, EXTERNAL_FORM -> answers(o.element(), required, symbols);
-            };
-            case Type.MapOf m -> switch (required) {
-                case EQUALITY, EXTERNAL_FORM -> answers(m.key(), required, symbols)
-                        && answers(m.value(), required, symbols);
-            };
-            case Type.TupleOf tu -> switch (required) {
-                case EQUALITY -> {
-                    for (Type e : tu.elements()) {
-                        if (!answers(e, required, symbols)) {
-                            yield false;
-                        }
-                    }
-                    yield true;
-                }
-                // a tuple carries values through a computation and is never encoded, whatever it holds
-                case EXTERNAL_FORM -> false;
-            };
-            case Type.FnOf _ -> false;
-            case Type.Open _, Type.Nothing _, Type.Never _, Type.Erroneous _ -> switch (required) {
-                case EQUALITY, EXTERNAL_FORM -> true;
-            };
-        };
-    }
-
-    /** What one of a union's members answers. A member that names a primitive is asked as that
-     *  primitive; one that names a declaration answers the way a {@link Type.Ref} does. */
-    private static boolean memberAnswers(TypeSymbol member, Requires required, Symbols symbols) {
-        Type.Prim named = member.primitiveKind();
-        return named == null || answers(named, required, symbols);
-    }
-
-    /**
-     * Whether values of this type can be compared for equality — what {@code ==} requires, and what
-     * a {@code Set} requires of its element and a {@code Map} of its key (ADR-0009, ADR-0039).
-     */
-    public static boolean supportsEquality(Type t) {
-        // No declaration is read to answer it: every declared type is compared by what it holds, so
-        // the question is settled by the shape of the type alone. Asked while a module is being
-        // resolved as well as after, which is what says it cannot need one.
-        return answers(t, Requires.EQUALITY, null);
-    }
-
-    /**
-     * Whether a value of this type has an external representation — what a boundary requires of it
-     * (ADR-0004). A boundary is where a codec is derived or a value crosses one: a data's field, a
-     * newtype's base, a behavior's input and its output.
-     */
-    public static boolean hasExternalForm(Type t, Symbols symbols) {
-        return answers(t, Requires.EXTERNAL_FORM, symbols);
-    }
-
-    /**
-     * The part of {@code t} that has no external form, or null when the whole of it has one. What it
-     * is, is part of the answer: a function and a tuple are both refused at a boundary and for the
-     * same reason, but what an author should write instead differs, so a reader that reports one must
-     * not report it as the other.
-     *
-     * <p>The decision is {@link #answers}'s; this only walks to where it was made. A type that
-     * answers no and is not a collection is itself the part that cannot cross.
-     */
-    public static Type withoutExternalForm(Type t, Symbols symbols) {
-        if (answers(t, Requires.EXTERNAL_FORM, symbols)) {
-            return null;
-        }
-        return switch (t) {
-            case Type.ListOf l -> withoutExternalForm(l.element(), symbols);
-            case Type.SetOf s -> withoutExternalForm(s.element(), symbols);
-            case Type.OptionOf o -> withoutExternalForm(o.element(), symbols);
-            case Type.MapOf m -> {
-                Type inKey = withoutExternalForm(m.key(), symbols);
-                yield inKey != null ? inKey : withoutExternalForm(m.value(), symbols);
-            }
-            // The member that cannot cross, and not the union it stands in: an author whose output is
-            // `Rational | DivisionByZero` is told which half of it the boundary refuses.
-            case Type.Union u -> u.members().stream()
-                    .map(TypeSymbol::primitiveKind)
-                    .filter(p -> p != null && !answers(p, Requires.EXTERNAL_FORM, symbols))
-                    .findFirst()
-                    .map(p -> (Type) p)
-                    .orElse(t);
-            default -> t;
-        };
     }
 
     /** The type a field's written type stands for. A field whose type is not representable at the
@@ -1340,19 +1183,6 @@ public final class TypeOps {
     }
 
     /**
-     * Whether {@code key} may stand as a {@code Map} key in a signature. This is not the question the
-     * codecs ask: a type variable may be written — the {@code core}'s {@code Map<'k, 'a>} signatures
-     * are — and stands for a key rather than being one, so it is admissible and classifies as
-     * nothing. Everything else is admissible exactly when it classifies.
-     */
-    public static boolean isMapKeyAdmissibleInSignature(Type key, Symbols symbols,
-                                                        DeclarationKinds kinds,
-                                                        SumCases sums) {
-        return key instanceof Type.Var
-                || classifyConcreteMapKey(key, symbols, kinds, sums) != null;
-    }
-
-    /**
      * What a concrete {@code key} would be converted through, or null when it has no representation
      * at all. A map's external form is a JSON object, whose keys are strings, so a key that has one
      * renders as and parses from a bare string: {@code String} itself, a temporal as the ISO form a
@@ -1437,27 +1267,6 @@ public final class TypeOps {
                                         SumCases sums) {
         return kinds.isSum(sum.key()) && sums.of(sum) instanceof SumCases.Enumeration;
     }
-
-    /** The key of the first {@code Map} inside {@code t} that cannot cross the boundary, or null when
-     * every one can — what a data field or a behavior's input/output is checked against. */
-    public static Type nonBoundaryMapKey(Type t, Symbols symbols, DeclarationKinds kinds,
-                                         SumCases sums) {
-        if (t instanceof Type.MapOf m
-                && !isMapKeyAdmissibleInSignature(m.key(), symbols, kinds, sums)) {
-            return m.key();
-        }
-        return switch (t) {
-            case Type.ListOf l -> nonBoundaryMapKey(l.element(), symbols, kinds, sums);
-            case Type.SetOf s -> nonBoundaryMapKey(s.element(), symbols, kinds, sums);
-            case Type.OptionOf o -> nonBoundaryMapKey(o.element(), symbols, kinds, sums);
-            case Type.MapOf m -> nonBoundaryMapKey(m.value(), symbols, kinds, sums);
-            case Type.TupleOf tu -> tu.elements().stream()
-                    .map(e -> nonBoundaryMapKey(e, symbols, kinds, sums))
-                    .filter(k -> k != null).findFirst().orElse(null);
-            default -> null;
-        };
-    }
-
 
     public static boolean isSingleValueNewtype(Type t, Symbols symbols) {
         return t instanceof Type.Ref ref
@@ -1803,7 +1612,7 @@ public final class TypeOps {
             case "Map" -> {
                 // The key is not restricted here: a map that stays inside a behavior body renders
                 // nothing, so it may be keyed by any value (`List.groupBy` already builds such maps).
-                // What a key must satisfy is the boundary — see #isBoundaryMapKey, checked where a
+                // What a key must satisfy is the boundary — see #classifyConcreteMapKey, asked where a
                 // type is a data field or a behavior's input/output.
                 Type value = typeArg(ref, "map", 3);
                 Type key = ref.tupleElems() == null
@@ -1858,20 +1667,18 @@ public final class TypeOps {
      * when every one of them can. Walks the whole type, so a set nested in a list or under a map's
      * value is asked the same question as one written on its own.
      */
-    public static UncomparableIn uncomparableCollection(Type t, Symbols symbols) {
+    public static UncomparableIn uncomparableCollection(Type t) {
         return switch (t) {
-            case Type.SetOf s -> !supportsEquality(s.element())
-                    ? new UncomparableIn.SetElement(s.element())
-                    : uncomparableCollection(s.element(), symbols);
-            case Type.MapOf m -> !supportsEquality(m.key())
-                    ? new UncomparableIn.MapKey(m.key())
-                    : firstNonNull(uncomparableCollection(m.key(), symbols),
-                            uncomparableCollection(m.value(), symbols));
-            case Type.ListOf l -> uncomparableCollection(l.element(), symbols);
-            case Type.OptionOf o -> uncomparableCollection(o.element(), symbols);
+            // What is compared holds no function, so no collection inside it compares one either.
+            case Type.SetOf s -> Type.holdsAFunction(s.element())
+                    ? new UncomparableIn.SetElement(s.element()) : null;
+            case Type.MapOf m -> Type.holdsAFunction(m.key())
+                    ? new UncomparableIn.MapKey(m.key()) : uncomparableCollection(m.value());
+            case Type.ListOf l -> uncomparableCollection(l.element());
+            case Type.OptionOf o -> uncomparableCollection(o.element());
             case Type.TupleOf tu -> {
                 for (Type e : tu.elements()) {
-                    UncomparableIn bad = uncomparableCollection(e, symbols);
+                    UncomparableIn bad = uncomparableCollection(e);
                     if (bad != null) {
                         yield bad;
                     }
@@ -1882,13 +1689,9 @@ public final class TypeOps {
         };
     }
 
-    private static UncomparableIn firstNonNull(UncomparableIn a, UncomparableIn b) {
-        return a != null ? a : b;
-    }
-
     /** Refuses a collection whose element or key a function makes uncomparable. */
     private static void requireEquality(Type t, Reference at, boolean aMapKey) {
-        if (!supportsEquality(t)) {
+        if (Type.holdsAFunction(t)) {
             throw CompileException.of(Diagnostic.at(at.pos())
                     .say(aMapKey
                             ? new TypeMessage.AMapKeyIsComparedAndAFunctionIsNot(Type.show(t))

@@ -270,9 +270,6 @@ public sealed interface DataMessage extends Message {
     @Code(DiagnosticCode.E1012)
     record ABehaviorAndADataShareOneSpelling(String name) implements DataMessage, Reported {}
 
-    @Code(DiagnosticCode.E1311)
-    record ATupleCannotBeAField(String data, String field) implements DataMessage, Reported {}
-
     @Code(DiagnosticCode.E1317)
     record AFieldExpectsAnotherType(String field, String expects, String got) implements DataMessage, Reported {}
 
