@@ -10,6 +10,7 @@ import souther.compiler.query.Compilation;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -24,6 +25,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * A call whose signature writes one variable at two parameters takes a case at one and its sum at
@@ -55,6 +57,24 @@ class ACaseIsGivenBesideAValueOfItsSumTest {
     /** The same, where {@code codes} says the code of each. */
     private static void eachRefusedWith(Map<String, String> codes) {
         codes.forEach((each, code) -> eachRefusedWith(code, List.of(each)));
+    }
+
+    /** `g2` is given `T`, and `C`, which goes with neither name of the two cases. The one it takes
+     *  is what `g0` answers, which is given what `g2` answers: each has the other lose its name. */
+    @Test
+    void functionsThatHaveOneAnotherLoseTheNameOfASumAreRefusedForWhatDoesNotGoWithIt() {
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> eachRefusedWith("E1807", List.of("""
+                data C
+
+                let pick (u: S): Int = match u with | A -> 1 | B -> 2
+
+                let t (s: S, t: T, b: Bool): Int = {
+                    let g0 = x -> x
+                    let g2 = if b then g0 else (q -> q)
+                    let h = (x, y) -> (match g0(A) with | A -> g2(C) | B -> x)
+                    List.sum([ pick(g2(g0(A))), pick(h(g0(s), g2(t))), pick(h(s, s)) ])
+                }
+                """)));
     }
 
     @Test

@@ -62,6 +62,9 @@ final class OneTypeForABinding {
     private boolean noneLeftOver;
     /** What was {@linkplain #settledByAnotherName settled again}, and by which readings. */
     private final Set<Again> settledAgain = new HashSet<>();
+    /** Where each reading began that gave a parameter no more than the name of what it takes, what
+     *  else it is given not going with that. */
+    private final Set<ReadAt> namedFrom = new HashSet<>();
     /** The two names of one sum that each parameter was found to be given. */
     private final Set<Named> namedApart = new HashSet<>();
     /** What this reading gave each function, in the order the uses were met. Where one is bound is
@@ -154,6 +157,11 @@ final class OneTypeForABinding {
     /** {@code parameter} settled again by a reading of the whole body, or by one going on past what
      *  that is refused for. */
     private record Again(Parameter parameter, boolean goingOn) {}
+
+    /** What a reading of the body began with that says what the functions take after it. What is
+     *  held of names only grows while {@code foundLost} does not, so how much it is says which. */
+    private record ReadAt(Map<BindingId, List<Type>> settled, boolean goingOn, int foundLost,
+                          int settledAgain, int namedApart, boolean noneLeftOver) {}
 
     /** The part {@code at} of a body {@code refused}, and how many names were {@link #unsaid} by
      *  then. Those bound in it are so for its being refused, and are not why. {@code read} is
@@ -477,10 +485,16 @@ final class OneTypeForABinding {
      * before, and answers whether that is more or another than it was read at. Of what does not go
      * together it takes what was given first, with what goes with that; the rest is refused where
      * it is given, once nothing moves.
+     *
+     * <p>What was given first may only name the cases that a parameter takes under no name. Once it
+     * has the name, what it is given may have it lose that again, and nothing takes more than it
+     * did. So no reading names one where another that began alike did: it would come to what that
+     * one came to, and so on without an end.
      */
     private boolean settleByWhatWasGiven() {
         tookMore = new LinkedHashSet<>();
         Map<Parameter, Type> now = new LinkedHashMap<>();
+        Set<Parameter> onlyNamed = new LinkedHashSet<>();
         gave.forEach((parameter, given) -> {
             Type least = settledOf(parameter);
             boolean more = !known(least) && !given.isEmpty();
@@ -489,8 +503,16 @@ final class OneTypeForABinding {
                         || namesAnother(parameter, least, each);
             }
             Type every = more ? comeTo(given, least) : least;
-            now.put(parameter, every != null ? every : whatGoesTogether(given, least));
+            Type takes = every != null ? every : whatGoesTogether(given, least);
+            if (every == null && known(least) && losesItsName(takes, least)) {
+                onlyNamed.add(parameter);
+            }
+            now.put(parameter, takes);
         });
+        if (!onlyNamed.isEmpty() && !namedFrom.add(new ReadAt(Map.copyOf(settled), goingOn,
+                foundLost.size(), settledAgain.size(), namedApart.size(), noneLeftOver))) {
+            onlyNamed.forEach(parameter -> now.put(parameter, settledOf(parameter)));
+        }
         boolean moved = false;
         for (Map.Entry<Parameter, Type> each : now.entrySet()) {
             Parameter parameter = each.getKey();
