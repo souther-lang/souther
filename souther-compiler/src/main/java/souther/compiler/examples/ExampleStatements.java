@@ -27,6 +27,7 @@ import souther.compiler.observe.FieldTypes;
 import souther.compiler.observe.RowStatements;
 import souther.compiler.observe.Shortage;
 import souther.compiler.observe.WaitShown;
+import souther.compiler.types.Type;
 import souther.compiler.types.TypeSymbol;
 import souther.compiler.types.ValueName;
 
@@ -109,7 +110,7 @@ public final class ExampleStatements {
     /** A reader kept for showing a value that was already built ({@link #shown}), which is the one
      * thing a reader does that reads none of its own state: nothing is expanded, no binding is put in
      * force and no helper is run, so there is no reading here to isolate. What it is for is the
-     * module's encoders and its loader. Every actual reading gets {@link #newFixtureReader()}. */
+     * module's declarations and its loader. Every actual reading gets {@link #newFixtureReader()}. */
     private final FixtureReader rendering;
     /** What one written statement gets to be read within ({@link #within}). Carried rather than
      * looked up, so two compiles in one JVM need not agree on it. */
@@ -825,8 +826,8 @@ public final class ExampleStatements {
                 // The output, not the row: what disagrees is the answer, and the marker lands on it
                 // the way a row's does on its expected.
                 found.add(new Disagreement(wrote(fk),
-                        said(row.expected(), row.answer()),
-                        said(answering.row().output(), stood),
+                        said(row.expected(), row.answer(), sig.outputType()),
+                        said(answering.row().output(), stood, sig.outputType()),
                         false));
             }
         }
@@ -879,8 +880,9 @@ public final class ExampleStatements {
                 for (RecordedRow recordedRow : rows) {
                     if (differs(recordedRow.answer(), constant)) {
                         found.add(new Disagreement(wrote(w),
-                                said(recordedRow.expected(), recordedRow.answer()),
-                                said(w.value(), constant),
+                                said(recordedRow.expected(), recordedRow.answer(),
+                                        depSig.outputType()),
+                                said(w.value(), constant, depSig.outputType()),
                                 true));
                     }
                 }
@@ -893,21 +895,24 @@ public final class ExampleStatements {
      * row that agrees never pays for a description nobody reads.
      *
      * <p>The marker is measured off the written expression and not off the rendering. The rendering is
-     * the value the encoder writes, which is a different length from the text it was written as — a
-     * date is its ISO form, a qualified case name is its short one — so a marker measured from it
-     * underlines the wrong columns and can run past the end of the line.
+     * the value the text came to, which is a different length from the text — a helper's answer is
+     * written out, a qualified case name is its short one — so a marker measured from it underlines
+     * the wrong columns and can run past the end of the line.
+     *
+     * @param answers what the behavior the statement is about answers with
      */
-    private Statement said(Hir.Expr written, Answered asserted) {
-        return new Statement(written.reportedAt(), shown(asserted));
+    private Statement said(Hir.Expr written, Answered asserted, Type answers) {
+        return new Statement(written.reportedAt(), shown(asserted, answers));
     }
 
     /** What an answer says, from what was already read. Rendering from the text again would build
      * the fixture a second time — running whatever helpers it applies, outside the budget the first
      * reading was held to — and could show a value other than the one that was compared. */
-    private String shown(Answered asserted) {
+    private String shown(Answered asserted, Type answers) {
         return switch (asserted) {
             case Answered.CaseOnly only -> only.name().name();
-            case Answered.Whole whole -> rendering.describeActual(whole.fixture().value());
+            case Answered.Whole whole ->
+                    rendering.shown(rendering.structured(whole.fixture().value()), answers);
             case Answered.Unreadable _ ->
                     throw new IllegalStateException("nothing was read, so nothing disagreed");
         };

@@ -671,11 +671,12 @@ public final class ExampleVerifier {
                     new StandinObservation.Reason.AValueCouldNotCross(
                             String.valueOf(fe.getMessage())));
         }
-        return fixtures.holds(stated, answered, sig.outputType())
+        ObservedValue whole = fixtures.structured(answered);
+        return fixtures.holds(stated, whole, sig.outputType())
                 instanceof Verdict.NotHeld(Mismatch differs)
                 ? new StandinObservation.OtherThanStated(entry.stated(),
                         fixtures.observed(answered), fixtures.shown(differs.path(),
-                                NamesInAReport.NONE.and(stated).and(fixtures.structured(answered))))
+                                NamesInAReport.NONE.and(stated).and(whole)))
                 : new StandinObservation.AsStated();
     }
 
@@ -1352,18 +1353,19 @@ public final class ExampleVerifier {
             applicationFailed(fixtures, row, read.stated(), answers, f.getCause(), out, state);
             return;
         }
-        if (!answersWhatTheRowStates(fixtures, row, read.stated(), result, answers, out, state)) {
+        ObservedValue answered =
+                heldToWhatTheRowStates(fixtures, row, read.stated(), result, answers, out, state);
+        if (answered == null) {
             return;
         }
-        if (read.stated() instanceof Expectation.TheValue(Asserted value)) {
+        if (read.stated() instanceof Expectation.TheValue stated) {
             EmptyValueTypes.Apart apart = new EmptyValueTypes(kinds, sums)
-                    .apart(value, typeStatedInAHelpersRow(row), answers);
+                    .apart(stated.value(), typeStatedInAHelpersRow(row), answers);
             if (apart != null) {
-                NamesInAReport names = NamesInAReport.NONE.and(read.stated())
-                        .and(fixtures.structured(result))
+                NamesInAReport names = NamesInAReport.NONE.and(stated).and(answered)
                         .and(apart.stated()).and(apart.answered());
-                out.add(mismatch(row, fixtures.shown(read.stated(), answers, names),
-                        answerShown(fixtures, read.stated(), result, answers, names),
+                out.add(mismatch(row, fixtures.shown(stated, answers, names),
+                        answerShown(fixtures, stated, answered, answers, names),
                         new TypesApart(fixtures.shown(apart.path(), names),
                                 names.of(apart.stated()), names.of(apart.answered()))));
                 state.failed(FailurePhase.COMPARISON);
@@ -2141,7 +2143,8 @@ public final class ExampleVerifier {
                 declared, out, state)) {
             return;
         }
-        if (answersWhatTheRowStates(fixtures, row, stated, result, sig.outputType(), out, state)) {
+        if (heldToWhatTheRowStates(fixtures, row, stated, result, sig.outputType(), out, state)
+                != null) {
             state.held();
         }
     }
@@ -2236,37 +2239,44 @@ public final class ExampleVerifier {
         state.failed(FailurePhase.EXPECTED_FIXTURE);
     }
 
-    /** Whether what was answered is what the row states of it. The row is ended here where it is not,
-     *  and where the row states nothing to hold the answer to. */
-    private boolean answersWhatTheRowStates(FixtureReader fixtures, Hir.ExampleRow row,
-                                            Expectation stated, Object result, Type answers,
-                                            List<Diagnostic> out, RowState state) {
+    /**
+     * What was answered, read whole, where it is what the row states of it. Null where it is not, and
+     * where the row states nothing to hold it to, with the row ended here.
+     *
+     * <p>This is the one place a row's own evaluation reads its answer, and what tells of the row
+     * takes what was read here. Reading is counted, so a reading made to tell of a verdict would be
+     * paid for out of what is left after it: a row found not to hold could spend its last step on
+     * saying so and be reported as one that was never decided.
+     */
+    private ObservedValue heldToWhatTheRowStates(FixtureReader fixtures, Hir.ExampleRow row,
+                                                 Expectation stated, Object result, Type answers,
+                                                 List<Diagnostic> out, RowState state) {
         // Compared where the row states something to compare against. A row whose answer is owed
         // ends here: it was applied and it answered, there is nothing further to hold the answer
         // to, and the answer nobody wrote is the row's own work rather than found here.
         if (!(stated instanceof Expectation.Asserts asserts)) {
             state.disposition = Disposition.NOTHING_TO_HOLD;
             state.failurePhase = FailurePhase.NONE;
-            return false;
+            return null;
         }
         state.got(Stage.COMPARED);
+        ObservedValue answered = fixtures.structured(result);
         // Asked of what the row stated, which is what decides what being the same answer means: a
         // row that wrote a value is held to the value, and one that named a case is held to the
         // case and nothing under it.
-        if (fixtures.holds(asserts, result, answers)
+        if (fixtures.holds(asserts, answered, answers)
                 instanceof Verdict.NotHeld(Mismatch differs)) {
             // The whole of each side, so the two can be read against each other, and then where they
             // part: a row that wrote a name the answer does not wear differs at one position by its
             // type, which reading two whole values does not say on its own.
-            NamesInAReport names =
-                    NamesInAReport.NONE.and(stated).and(fixtures.structured(result));
+            NamesInAReport names = NamesInAReport.NONE.and(stated).and(answered);
             out.add(mismatch(row, fixtures.shown(stated, answers, names),
-                    answerShown(fixtures, stated, result, answers, names),
+                    answerShown(fixtures, asserts, answered, answers, names),
                     typesApart(fixtures, differs, names)));
             state.failed(FailurePhase.COMPARISON);
-            return false;
+            return null;
         }
-        return true;
+        return answered;
     }
 
     /**
@@ -2727,25 +2737,22 @@ public final class ExampleVerifier {
     /**
      * The answer, written beside what the row stated of it.
      *
-     * <p>Rendering and not a second comparison: what a reader is shown of the answer is as much of
-     * it as the row said anything about, so a row that named a case is shown the answer named and a
-     * row that wrote a value is shown the value written out. A switch, so a grain added later is
-     * shown deliberately rather than however the arm it falls into happens to read.
+     * <p>Rendering and not a second comparison, nor a second reading: it is written from the value the
+     * comparison was made of. A switch, so a grain added later is shown deliberately rather than
+     * however the arm it falls into happens to read.
      */
-    private static String answerShown(FixtureReader fixtures, Expectation stated, Object result,
-                                      Type answers, NamesInAReport names) {
+    private static String answerShown(FixtureReader fixtures, Expectation.Asserts stated,
+                                      ObservedValue answered, Type answers, NamesInAReport names) {
         return switch (stated) {
-            case Expectation.TheCase _ -> fixtures.describeActual(result);
+            // The whole answer, and not its case alone: what the wrong case holds is what says how
+            // the answer came to be it. The row states nothing under the case it names, so nothing
+            // is written beside it to put its parts anywhere.
+            case Expectation.TheCase _ -> fixtures.shown(answered, answers, names);
             // Beside what the row stated, which is what tells the two writings which of their parts
             // go together. Neither of them states an order — both went through a table — so where
             // each part is written is settled where they are written out.
             case Expectation.TheValue(Asserted written) ->
-                    fixtures.shown(fixtures.structured(result), answers, written, names);
-            // The whole answer where the row said nothing about it either. A row whose answer is
-            // owed is shown what came back, which is what an author about to write the answer down
-            // is reading the report for; shown a case instead, they would be handed less than the
-            // row is short of. Nothing is written beside it, so nothing puts its pairs anywhere.
-            case Expectation.Owed _ -> fixtures.shown(fixtures.structured(result), answers);
+                    fixtures.shown(answered, answers, written, names);
         };
     }
 

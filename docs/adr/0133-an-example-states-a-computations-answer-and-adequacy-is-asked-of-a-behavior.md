@@ -80,6 +80,10 @@ may write another number of inputs than the target takes. What it writes stands 
 nothing of it is typed. Typed anyway, an expression that needs its position to say its type was reported
 in place of what is wrong with the row, and stopped the rows beside it.
 
+This is of a module whose names resolve. A name in such a row is read as any other is, since a rename and
+a search for references go by what the text names and not by what is run, and one that resolves to nothing
+stops the module's rows as it does wherever it stands.
+
 **What a module ships is worked out from the model.** The classes, and the record of what they copied
 from other modules, start from the behaviors, the module's own definitions, its clauses and the entries
 of the values it publishes. They were what is evaluated less the methods of the rows, which left behind

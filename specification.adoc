@@ -3512,7 +3512,7 @@ What such a row does not do is cover. An arm whose only rows are owed answers is
 [#example-target-is-evaluable]
 The target MUST be something a row's inputs can be handed to: a behavior, or a helper `+let+` written with a parameter list. A `+let+` written without one is a value (<<fn-declaration>>) and takes nothing, so no row can be written about it (<<e1902>>).
 
-[[a-row-that-is-not-run-is-told-why]]A row that cannot be run MUST be reported for the reason it cannot: its target is a value or names nothing, or it writes another number of inputs than the target takes (<<e1903>>). A value written in such a row stands at no position, so a type error inside one is not reported, and the rows that can be run are run. The same goes for a row of a `+fake+` table that writes another number of inputs, and for a table whose target names no behavior.
+[[a-row-that-is-not-run-is-told-why]]A row that cannot be run MUST be reported for the reason it cannot: its target is a value or names nothing, or it writes another number of inputs than the target takes (<<e1903>>). A value written in such a row stands at no position, so a type error inside one is not reported, and the rows that can be run are run. What its inputs and its answer name is still read, as the names a module writes are: one that resolves to nothing is reported where it stands (<<e1023>>), and no row of a module holding one is evaluated, so what else is wrong with the row is told once every name resolves. The same goes for a row of a `+fake+` table that writes another number of inputs, and for a table whose target names no behavior.
 
 A row of a behavior is evaluated where the module can run the behavior: one with a `+let+` implementation, or a `+>->+` composition of them. A row of a behavior that has no body yet is recorded (<<example-pending>>).
 
@@ -7109,11 +7109,13 @@ Emitted when a row's expected arm is not one of the target behavior's output cas
 [,text]
 ----
 This example does not hold.
-found:    Submitted { submittedAt = "2026-07-20T09:00" }
-expected: AwaitingPreApproval { submittedAt = "2026-07-20T09:00" }
+found:    Submitted { submittedAt = DateTime("2026-07-20T09:00:00") }
+expected: AwaitingPreApproval { submittedAt = DateTime("2026-07-20T09:00:00") }
 ----
 
-Emitted when a row's evaluated result does not match the expected arm or value, and for a recorded row whose stated value is no value of what the behavior answers with (<<a-recorded-row-states-a-value-an-answer-can-be>>), which is told so in place of a result. Every failing row of a build is reported. Where the report names two types of one name, declared by two modules, each is written with its module. Both sides are shown as values, encoded through the data's derived Encoder (<<encoder>>) — the arm name alone does not say what went wrong when a row fails inside one arm. A row that asserts only the arm (a bare case name, <<example-expected>>) shows just that name.
+Emitted when a row's evaluated result does not match the expected arm or value, and for a recorded row whose stated value is no value of what the behavior answers with (<<a-recorded-row-states-a-value-an-answer-can-be>>), which is told so in place of a result. Every failing row of a build is reported. Where the report names two types of one name, declared by two modules, each is written with its module. Both sides are shown as values, in the notation a row writes one in (<<fixture-is-written-not-carried>>) — the arm name alone does not say what went wrong when a row fails inside one arm. A row that asserts only the arm (a bare case name, <<example-expected>>) states just that name, and the result beside it is still the whole value.
+
+[[telling-of-a-row-is-not-counted-against-it]]Telling that a row does not hold is no part of evaluating it. A row found not to hold MUST NOT become one its budget stopped (<<e1910>>) because of what it takes to report it.
 
 [#e1906]
 === An examples file contains non-example declarations
@@ -7274,7 +7276,7 @@ What the way through is called comes from the construct as well as from the way.
 [,text]
 ----
 This row and the `fake findMember` row state different answers for the same input.
-Hint: The row says Found { id = "m-1" }; the fake says Missing { why = "no such member" }.
+Hint: The row says Found { id = MemberId("m-1") }; the fake says Missing { why = "no such member" }.
 ----
 
 A warning, and not one the adequacy dial turns on (<<example-adequacy>>): nothing is counted and no behavior is applied, and what it costs is building the fixtures on both sides and comparing them. Emitted when a `+fake+` row, or a `+with+` for a dependency that takes no input, answers an input for which an `+example+` row records a different answer (<<example-pending>>). Which of the two the model is to be held to is not readable from the text, so neither is named as the right one.
