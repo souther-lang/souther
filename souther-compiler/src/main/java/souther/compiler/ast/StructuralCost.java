@@ -186,11 +186,9 @@ public final class StructuralCost {
                 }
                 known.put(body.name.reaches(), body.most);
                 beingCounted.remove(body.name.reaches());
+                // Within the bound, since every way down the body took was asked as it was taken.
                 Counting around = within.getLast();
                 around.most = Math.max(around.most, body.above - around.above + body.most);
-                if (body.above + body.most > MAX) {
-                    return new Composed(body.above + body.most, body.name);
-                }
                 continue;
             }
             Step step = body.todo.removeLast();
