@@ -13,6 +13,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -185,6 +186,22 @@ class AnImplementationIsHeldToTheDeclarationAndNotToTheRecordTest {
                 "and it is what a suite would print: " + seen.shown());
         assertInstanceOf(souther.compiler.observe.ObservedValue.Constructed.class, broken.answered(),
                 "beside the value itself, which is what a machine reads");
+    }
+
+    /** A clause whose working out aborts for what was answered was not decided, and is not said to
+     *  be broken, by either face. */
+    @Test
+    void aClauseThatAbortsForWhatWasAnsweredWasNotDecided() throws Exception {
+        BoundExamples bound = boundTo(declaring("9223372036854775806 + value.id.value > id.value"),
+                ANOTHER_ID);
+        RecordedRow stored = named(bound, "a todo that is stored");
+
+        ContractObservation.Unobserved seen = assertInstanceOf(
+                ContractObservation.Unobserved.class, bound.checkContract(stored));
+        assertInstanceOf(StandinObservation.Reason.TheClauseWasNotDecided.class, seen.why());
+
+        String said = bound.evaluate(stored).shown(Locale.ENGLISH);
+        assertTrue(said.contains("could not be checked against the `ensures`"), said);
     }
 
     /**

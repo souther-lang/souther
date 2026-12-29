@@ -524,13 +524,17 @@ public final class ExampleVerifier {
                     new StandinObservation.Reason.AValueCouldNotCross(
                             String.valueOf(e.getMessage())));
         }
-        String why = ensures.notHeld(module.targeted(behavior), args, here);
+        EnsuresChecks.NotHeld found = ensures.notHeld(module.targeted(behavior), args, here);
         // Written here and not in the arm. What writes a value the way a fixture writes one needs the
         // module's declarations to tell a newtype from what it wraps, and an arm holding neither
         // could only fall back on the value's own `toString` — a shape no report should be written
         // from, and one that would differ from every other value this compiler shows a reader.
-        if (why == null) {
+        if (found == null) {
             return new ContractObservation.NoClauseWasBroken();
+        }
+        if (found instanceof EnsuresChecks.NotHeld.Undecided(String why)) {
+            return new ContractObservation.Unobserved(
+                    new StandinObservation.Reason.TheClauseWasNotDecided(why));
         }
         // Read off what the check was applied to and not off what came back. The two are one value
         // — the second is the first through this module's own decoder — but only one of them is what
@@ -539,7 +543,7 @@ public final class ExampleVerifier {
         // The declared output is the position, which is what tells a set from a list where the
         // answer is one. A union falls through it to the value itself, there being nothing at a
         // union for a renderer to read.
-        return new ContractObservation.Broken(why, observed,
+        return new ContractObservation.Broken(found.why(), observed,
                 fixtures.shown(observed, sig.outputType()));
     }
 
@@ -2088,19 +2092,25 @@ public final class ExampleVerifier {
                                         Evidence evidence, Sig sig, List<Diagnostic> out,
                                         RowState state) {
         ValueName.Behavior behavior = module.targeted(target.name());
-        String why = switch (evidence) {
+        EnsuresChecks.NotHeld found = switch (evidence) {
             case Evidence.Answer(Object value) ->
                     ensures.notHeld(behavior, args,
                             members.asTheValue(behavior, sig.outputType(), value));
             case Evidence.Case(TypeSymbol name) -> ensures.notHeldForCase(behavior, args, name);
         };
-        if (why == null) {
-            return true;
+        switch (found) {
+            case null -> {
+                return true;
+            }
+            case EnsuresChecks.NotHeld.Broken(String why) -> out.add(Diagnostic.at(row.pos())
+                    .say(new ExampleMessage.ARowDoesNotKeepWhatTheBehaviorStates(
+                            target.name(), why))
+                    .hint(new ExampleMessage.TheDeclarationIsWhatSaysWhatItAnswers(target.name()))
+                    .build());
+            case EnsuresChecks.NotHeld.Undecided(String why) -> out.add(Diagnostic.at(row.pos())
+                    .say(new ExampleMessage.AnEnsuresWasNotDecidedForARow(target.name(), why))
+                    .build());
         }
-        out.add(Diagnostic.at(row.pos())
-                .say(new ExampleMessage.ARowDoesNotKeepWhatTheBehaviorStates(target.name(), why))
-                .hint(new ExampleMessage.TheDeclarationIsWhatSaysWhatItAnswers(target.name()))
-                .build());
         state.failed(FailurePhase.ENSURES);
         return false;
     }
@@ -2149,15 +2159,20 @@ public final class ExampleVerifier {
             return false;
         }
         ValueName.Behavior behavior = module.targeted(target.name());
-        String why = ensures.notHeld(behavior, args, here);
-        if (why == null) {
-            return true;
+        switch (ensures.notHeld(behavior, args, here)) {
+            case null -> {
+                return true;
+            }
+            case EnsuresChecks.NotHeld.Broken(String why) -> out.add(Diagnostic.at(row.pos())
+                    .say(new ExampleMessage.AnImplementationDoesNotKeepWhatTheBehaviorStates(
+                            target.name(), why))
+                    .hint(new ExampleMessage.TheDeclarationIsWhatSaysWhatItAnswers(target.name()))
+                    .build());
+            case EnsuresChecks.NotHeld.Undecided(String why) -> out.add(Diagnostic.at(row.pos())
+                    .say(new ExampleMessage.AnEnsuresWasNotDecidedForWhatAnImplementationAnswered(
+                            target.name(), why))
+                    .build());
         }
-        out.add(Diagnostic.at(row.pos())
-                .say(new ExampleMessage.AnImplementationDoesNotKeepWhatTheBehaviorStates(
-                        target.name(), why))
-                .hint(new ExampleMessage.TheDeclarationIsWhatSaysWhatItAnswers(target.name()))
-                .build());
         state.failed(FailurePhase.ENSURES);
         return false;
     }

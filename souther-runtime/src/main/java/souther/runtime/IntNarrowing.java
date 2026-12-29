@@ -85,6 +85,7 @@ final class IntNarrowing {
     }
 
     private static ConstraintViolation noInt(Supplier<String> what) {
-        return new ConstraintViolation(what.get() + " does not fit in an Int");
+        return new ConstraintViolation(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE,
+                what.get() + " does not fit in an Int");
     }
 }

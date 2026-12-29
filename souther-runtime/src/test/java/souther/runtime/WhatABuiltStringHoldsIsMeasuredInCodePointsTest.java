@@ -40,7 +40,8 @@ class WhatABuiltStringHoldsIsMeasuredInCodePointsTest {
     @Test
     void appendIsMeasuredInTheJoinItBuilds() {
         assertEquals("abcde", Strings.append("ab", "cde", LIMIT));
-        assertThrows(ConstraintViolation.class, () -> Strings.append("ab", "cdef", LIMIT));
+        assertEquals(ViolationReason.REQUIRED_FORM_HAS_NO_PLACE, assertThrows(
+                ConstraintViolation.class, () -> Strings.append("ab", "cdef", LIMIT)).reason());
     }
 
     @Test

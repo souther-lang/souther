@@ -62,7 +62,7 @@ final class Sorting {
             to = from;
             from = merged;
         }
-        PersistentVector.Builder<T> out = new PersistentVector.Builder<>();
+        PersistentVector.Builder<T> out = new PersistentVector.Builder<>(Filling.AN_ANSWER);
         for (int i = 0; i < n; i++) {
             checkpoint.pass();
             out.add((T) from.get(i));

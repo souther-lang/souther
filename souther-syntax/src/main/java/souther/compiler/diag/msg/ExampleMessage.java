@@ -202,7 +202,26 @@ public sealed interface ExampleMessage extends Message {
     record AnImplementationDoesNotKeepWhatTheBehaviorStates(String target, String why)
             implements ExampleMessage, Reported {}
 
-    /** What to do about any of them: the declaration is what says what the behavior answers, so a row
+    /**
+     * Working out the {@code ensures} for what a row states ended, so nothing was decided of it.
+     * One code with a clause found broken, since what is refused is the same row at the same place;
+     * a message of its own, since saying the row breaks the clause would be a finding nobody made.
+     */
+    @Code(DiagnosticCode.E1928)
+    record AnEnsuresWasNotDecidedForARow(String target, String why)
+            implements ExampleMessage, Reported {}
+
+    /** The same for a row of a fake's table. */
+    @Code(DiagnosticCode.E1929)
+    record AnEnsuresWasNotDecidedForAFakeRow(String dependency, String why)
+            implements ExampleMessage, Reported {}
+
+    /** The same for what a supplied implementation answered. */
+    @Code(DiagnosticCode.E1930)
+    record AnEnsuresWasNotDecidedForWhatAnImplementationAnswered(String target, String why)
+            implements ExampleMessage, Reported {}
+
+    /** What to do where one was not kept: the declaration is what says what the behavior answers, so a row
      *  stating otherwise records something the behavior will not do. */
     record TheDeclarationIsWhatSaysWhatItAnswers(String target)
             implements ExampleMessage, Supporting {}
