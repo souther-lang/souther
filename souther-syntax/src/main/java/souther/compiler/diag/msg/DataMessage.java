@@ -261,6 +261,9 @@ public sealed interface DataMessage extends Message {
     @Code(DiagnosticCode.E1011)
     record ALetIsAlreadyDefined(String name) implements DataMessage, Reported {}
 
+    @Code(DiagnosticCode.E1011)
+    record ABehaviorIsAlreadyDefined(String name) implements DataMessage, Reported {}
+
     @Code(DiagnosticCode.E1012)
     record ALetAndADataShareOneSpelling(String name) implements DataMessage, Reported {}
 
