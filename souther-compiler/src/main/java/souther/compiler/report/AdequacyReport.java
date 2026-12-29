@@ -9751,7 +9751,7 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
             ObjectNode one = into.addObject();
             switch (row.identity()) {
                 case RowIdentity.Named named -> one.put("name", named.name());
-                case RowIdentity.Unnamed unnamed -> one.put("ordinal", unnamed.ordinal());
+                case RowIdentity.Unnamed(int ordinal) -> one.put("ordinal", ordinal);
             }
             at(one, Citation.of(row.at()), sources);
         }

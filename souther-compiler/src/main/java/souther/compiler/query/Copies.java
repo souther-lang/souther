@@ -275,7 +275,7 @@ public final class Copies {
 
         @Override
         public Answer<SortedMap<CopyTarget, CopyRecord>> compute(Db db) {
-            Answer<Bodies.ShippedMethods.Of> shipped = db.ask(new Bodies.ShippedMethods(name));
+            Answer<Bodies.ShippedMethods.Shipped> shipped = db.ask(new Bodies.ShippedMethods(name));
             Answer<InvariantSettled> settling = db.ask(new Shapes.Settling(name));
             Answer<Hir.Module> settled = db.ask(new Bodies.Settled(name));
             Answer<DerivedSymbols> scope = Names.derivedSymbols(db, name);

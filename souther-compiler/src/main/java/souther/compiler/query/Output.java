@@ -131,7 +131,8 @@ public final class Output {
             // What these classes offer another module to copy, and what they copied: worked out where
             // the bodies were expanded, and stamped with the declarations.
             Answer<CopyContract> copies = db.ask(new Copies.Contract(name));
-            Answer<Bodies.ShippedMethods.Of> methods = db.ask(new Bodies.ShippedMethods(name));
+            Answer<Bodies.ShippedMethods.Shipped> methods =
+                    db.ask(new Bodies.ShippedMethods(name));
             if (!copies.present() || !methods.present()) {
                 return Answer.absent();
             }

@@ -98,8 +98,11 @@ final class ValueRendering {
 
     /** What the {@code i}th part of a tuple at {@code position} is, or null where nothing says. */
     private static Type partOf(Type position, int i) {
-        return position != null && NeutralForm.open(position) instanceof Type.TupleOf t
-                && i < t.elements().size() ? t.elements().get(i) : null;
+        if (position != null && NeutralForm.open(position) instanceof Type.TupleOf t
+                && i < t.elements().size()) {
+            return t.elements().get(i);
+        }
+        return null;
     }
 
     /** What an optional at {@code position} holds, or null where nothing says. */

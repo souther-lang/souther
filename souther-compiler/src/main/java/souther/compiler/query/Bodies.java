@@ -3056,19 +3056,21 @@ public final class Bodies {
      * what the model itself needs a method for, worked out from the model alone: subtracting the
      * rows' own methods from the whole would leave the recursions they brought in.
      */
-    public record ShippedMethods(String name) implements Key<ShippedMethods.Of> {
+    public record ShippedMethods(String name) implements Key<ShippedMethods.Shipped> {
 
         /**
+         * The methods that ship, and what they copied.
+         *
          * @param names  the name each method is emitted under
-         * @param copied every declaration of another module one of them carries a copy of: what the
-         *               expansions of those methods copied, and each method that is itself another
-         *               module's recursive helper taken on here
+         * @param copied every declaration of another module one of them carries a copy of, in the
+         *               order of the targets: what the expansions of those methods copied, and each
+         *               method that is itself another module's recursive helper taken on here
          */
-        public record Of(Set<String> names, SortedSet<CopyTarget> copied) {
+        public record Shipped(Set<String> names, Set<CopyTarget> copied) {
 
-            public Of {
+            public Shipped {
                 names = Collections.unmodifiableSet(new LinkedHashSet<>(names));
-                copied = Collections.unmodifiableSortedSet(new TreeSet<>(copied));
+                copied = Collections.unmodifiableSet(new TreeSet<>(copied));
             }
         }
 
@@ -3078,7 +3080,7 @@ public final class Bodies {
         }
 
         @Override
-        public Answer<Of> compute(Db db) {
+        public Answer<Shipped> compute(Db db) {
             Answer<Hir.Module> settled = db.ask(new Settled(name));
             Answer<Map<String, Hir.FnDef>> minted = db.ask(new MintedDefs(name));
             List<ReachName.Declaration> recursive =
@@ -3116,7 +3118,7 @@ public final class Bodies {
                     }
                 }
             }
-            return Answer.of(new Of(names, new TreeSet<>(copied)));
+            return Answer.of(new Shipped(names, copied));
         }
     }
 
