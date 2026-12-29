@@ -228,8 +228,7 @@ public final class Elaborator {
             return elaborateWhole(e, env, ctx, expected);
         }
         int before = ctx.functions().begins(e);
-        PartsOfABody.Place place = !ctx.functions().parts().standsApart(e, env) ? null
-                : opens(e, env, ctx, expected);
+        PartsOfABody.Place place = opens(e, env, ctx, expected);
         if (place != null) {
             return elaborateAt(place, e, env, ctx, expected);
         }
@@ -263,9 +262,13 @@ public final class Elaborator {
         }
     }
 
-    /** The place {@code e} is read at as a part of the body, or null where it is none. */
+    /** The place {@code e} is read at as a part of the body, or null where it is none, which is
+     *  asked here and not by what reads it: that stands on the call stack while it does. */
     private static PartsOfABody.Place opens(Hir.Expr e, Scope env, CheckContext ctx,
                                             Type expected) {
+        if (!ctx.functions().parts().standsApart(e, env)) {
+            return null;
+        }
         return ctx.functions().parts().opens(e, env, expected, (scope, place) -> {
             Core again = equatableCollections(elaborating(e, scope, ctx, expected), ctx);
             place.comesTo(again, again.type());
@@ -412,6 +415,9 @@ public final class Elaborator {
                 .build());
     }
 
+    /** {@code e} typed as the form it is. Each form that reads what stands in it does so in a method
+     *  of its own: this stands on the call stack once for every expression around the one being read,
+     *  and what one form works with would be room taken by all of them. */
     private static Core elaborating(Hir.Expr e, Scope env, CheckContext ctx,
                                     Type expected) {
         return switch (e) {
@@ -426,60 +432,10 @@ public final class Elaborator {
             case Hir.Unreachable u ->
                     new Core.Unreachable(u.reason(), decided(expected) == null ? Type.NEVER : expected,
                             ctx.lineage(), u.pos());
-            case Hir.Tuple tup -> {
-                // A pushed-down tuple type reaches each element, so a written `(Set<Int>, List<Int>)`
-                // fixes the empty collections the tuple seeds rather than leaving them bottoms (#74).
-                List<Type> want = expected instanceof Type.TupleOf te
-                        && te.elements().size() == tup.elements().size() ? te.elements() : null;
-                List<Core> elems = new ArrayList<>();
-                List<Type> elemTypes = new ArrayList<>();
-                for (int i = 0; i < tup.elements().size(); i++) {
-                    Core el = elaborate(tup.elements().get(i), env, ctx,
-                            want == null ? null : want.get(i));
-                    elems.add(el);
-                    elemTypes.add(el.type());
-                }
-                yield new Core.Tuple(elems, Type.tuple(elemTypes), tup.pos());
-            }
-            case Hir.TupleGet tg -> {
-                Core tuple = elaborate(tg.tuple(), env, ctx, null);
-                Type tt = tuple.type();
-                if (!(tt instanceof Type.TupleOf to)) {
-                    throw CompileException.of(Diagnostic
-                                    .at(tg.pos()).say(new TypeMessage.ATuplePatternNeedsATuple(Type.show(tt))).build());
-                }
-                if (to.elements().size() != tg.arity()) {   // exact arity, in either direction (Elm)
-                    throw CompileException.of(Diagnostic
-                                    .at(tg.pos()).say(new TypeMessage.ThePatternBindsAnotherNumberOfNames(String.valueOf(tg.arity()), String.valueOf(to.elements().size()))).build());
-                }
-                yield new Core.TupleGet(tuple, tg.index(), tg.arity(),
-                        to.elements().get(tg.index()), tg.pos());
-            }
-            case Hir.Neg neg -> {
-                Core operand = elaborate(neg.operand(), env, ctx, null);
-                Type t = operand.type();
-                // A Rational among them: the negation answers the type it is given, and a model able
-                // to write `0 - r` and not `-r` would have the negation of a number depend on which
-                // spelling reaches an operator table (ADR-0116).
-                if (t != Type.INT && t != Type.DECIMAL && t != Type.RATIONAL) {
-                    throw CompileException.of(Diagnostic
-                                    .at(neg.reportedAt())
-                                    .say(new TypeMessage.UnaryMinusNeedsANumber(Type.show(t))).build());
-                }
-                yield new Core.Neg(operand, t, ctx.lineage(), neg.pos());
-            }
-            case Hir.LetIn li -> {
-                // Asked ahead of the body, so that the outermost let is what it is first asked of.
-                boolean onlyChecked = li.value() instanceof Hir.Block
-                        && !ctx.functions().readInTheirScope().reads(li);
-                Bound bound = boundHere(li, env, ctx);
-                Core body = elaborate(li.body(), bound.inner(), ctx, expected);
-                if (onlyChecked) {
-                    yield body;   // it stood here to be checked
-                }
-                yield new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
-                        Core.standingAs(bound.value(), bound.type()), body, body.type(), li.pos());
-            }
+            case Hir.Tuple tup -> elaborateTuple(tup, env, ctx, expected);
+            case Hir.TupleGet tg -> elaborateTupleGet(tg, env, ctx);
+            case Hir.Neg neg -> elaborateNeg(neg, env, ctx);
+            case Hir.LetIn li -> elaborateLetIn(li, env, ctx, expected);
             case Hir.Expansion ex -> ApplicationsRead.of(ex, env, ctx, expected,
                     () -> expansion(ex, env, ctx, expected));
             // A build of a value elaborates as the value does, in the copy the build is: the walk
@@ -499,263 +455,351 @@ public final class Elaborator {
             // declaration says what it takes where no position does. Anywhere else no position
             // says what function it is, so there is nothing to type it as and it is refused where
             // it is written.
-            case Hir.Block block -> {
-                List<Type> takes = declaredTakes(block, env, ctx);
-                if (takes == null && block.named() != null
-                        && block.named().target() instanceof ValueName.Behavior behavior) {
-                    // Its declaration says, and nothing here may reach the behavior it is.
-                    throw CompileException.of(namesAnotherThing(Diagnostic.at(block.pos()),
-                            behavior.name(), "kind.behavior").build());
-                }
-                if (takes == null) {
-                    throw CompileException.of(Diagnostic
-                            .at(block.pos()).say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build());
-                }
-                yield elaborateFunctionValueOfUnknownAnswer(block, takes, env, ctx);
-            }
-            // What the name is was answered when the module's names were resolved; what is left here
-            // is its type. A binding is looked up, a unit data is its own value (spec §unit-data), and
-            // anything else is not a value — reported below under the name that was written.
+            case Hir.Block block -> elaborateBlockNoPositionTypes(block, env, ctx);
             // A name nothing answered has no meaning to work out, and the definition it is in has
             // none either: reported where it is written, and abandoned here.
             case Hir.Var.Unanswered v -> throw new Unanswerable(v.pos());
-            case Hir.Var.Denoting v -> switch (v.denotes()) {
-                // A binding with no type here is not a naming question: an inference probe types a
-                // body before the binding it asks about has one, and reads the report to find out.
-                case ValueName.Local _ when expected instanceof Type.FnOf wanted
-                        && givenTo(v, wanted, ctx) instanceof Type answers ->
-                        new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
-                                v.pos());
-                case ValueName.Local local when env.typeOf(local.id()) != null ->
-                        new Core.Read(v.name(), local.id(), env.typeOf(local.id()), v.pos());
-                case ValueName.OfType named when named.type() instanceof TypeSymbol.AtModule declared
-                        && ctx.kinds().of(declared.key()) == DeclarationKind.UNIT ->
-                        new Core.UnitValue(named.type(), Type.ref(named.type()), v.pos());
-                // `None`: the empty optional. What it is an optional of is the position's to say,
-                // and where the position says nothing it is the bottom a later one fixes, as the
-                // element of `[]` is.
-                case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) ->
-                        new Core.OptionNone(expected instanceof Type.OptionOf ? expected
-                                : Type.option(Type.NOTHING), v.pos());
-                // a library name written with no parameter list where it was declared: a value,
-                // typed from the context as `[]` is
-                case ValueName.Stdlib _ -> {
-                    Core value = CallElaborator.libraryValue(v, ctx, expected);
-                    if (value == null) {
-                        throw notAValue(v, env, ctx);   // a library function, not a library value
-                    }
-                    yield value;
-                }
-                // A value this representation kept standing, read under the signature its own check
-                // settled. What the value is a constant of is not asked here: that is folded into
-                // the reference where the reference is written, so nothing downstream of this has
-                // to learn that a name can stand for one.
-                case ValueName.Helper _ when ctx.preserved().valueKept(v.denotes()) != null ->
-                        keptValue(ctx.preserved().valueKept(v.denotes()), v.origin(), v.pos());
-                default -> throw notAValue(v, env, ctx);
-            };
+            case Hir.Var.Denoting v -> elaborateName(v, env, ctx, expected);
             case Hir.FieldAccess fa -> elaborateFieldAccess(fa, env, ctx);
-            case Hir.Apply call -> {
-                if (expected != null && ctx.functions() != null) {
-                    ctx.functions().statesAnswer(call, expected);
-                }
-                Core answered = ApplicationsRead.of(call, env, ctx, expected,
-                        () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
-                // What it answers is a function this reads by now, and is handed over here.
-                yield expected instanceof Type.FnOf wanted
-                        && givenTo(call, wanted, ctx) instanceof Type answers
-                        ? new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
-                                call.pos())
-                        : answered;
-            }
+            case Hir.Apply call -> elaborateApply(call, env, ctx, expected);
             case Hir.Binary bin -> BinaryElaborator.elaborateBinary(bin, env, ctx, expected);
-            case Hir.NewData nd -> {
-                if (!(nd.typeName() instanceof Hir.Name.Denoting built)) {
-                    // reported where the name is written; this definition has no meaning to work out
-                    throw new Unanswerable(nd.pos());
-                }
-                // Which form the name was declared in, asked of what was settled when its module
-                // was indexed. A construction builds a product and nothing else, and reading the
-                // declaration to find that out is reading a tree to answer a question about its
-                // form — which is how a body came to be checked again for a declaration of another
-                // module that had only moved.
-                if (!(built.type() instanceof TypeSymbol.AtModule constructed)
-                        || ctx.kinds().of(constructed.key()) != DeclarationKind.PRODUCT) {
-                    throw CompileException.of(Diagnostic
-                                    .at(built.name().reportedAt())
-                                    .say(new DataMessage.ItCannotBeConstructedHere(built.name().quoted())).build());
-                }
-                // By here every spread that names a value names a binding in force: a value spread
-                // was bound ahead of the construction when it was inlined, so Core reads the binding
-                // it copies from. What remains unbound is a name that stands for no value — a
-                // behavior, a function, a name nothing declares — and a spread reads a value's
-                // fields, so it is refused the way the name would be anywhere else a value goes.
-                List<Core.Read> spreads = new ArrayList<>();
-                for (Hir.Var s : nd.spreads()) {
-                    if (!(s instanceof Hir.Var.Denoting named
-                            && named.denotes() instanceof ValueName.Local local)) {
-                        throw notAValue(s, env, ctx);
-                    }
-                    spreads.add(new Core.Read(s.name(), local.id(), env.typeOf(local.id()), s.pos()));
-                }
-                List<Core.FieldValue> values = DataChecker.checkConstruction(built.written(),
-                        nd.inits(), spreads, nd.pos(),
-                        ctx.layout().of(constructed), ctx.fieldTypes().of(constructed), env, ctx,
-                        nd.mayOmitOptionalFields());
-                yield new Core.Construct(constructed, values, Type.ref(constructed), ctx.lineage(),
-                        nd.pos());
-            }
+            case Hir.NewData nd -> elaborateNewData(nd, env, ctx);
             case Hir.Match m -> MatchElaborator.elaborateMatch(m, env, ctx, expected);
-            case Hir.If iff -> {
-                Core cond = requireTyped(iff.cond(), Type.BOOL, env, ctx, "if condition");
-                // Each branch is lifted before the join, so a field taking `T?` can be given a value
-                // on one side and `None` on the other and still have one type (spec §algebraic-types).
-                Core then = liftIntoOption(elaborate(iff.then(), env, ctx, expected), expected,
-                        ctx.kinds(), ctx.sums());
-                Core els = liftIntoOption(elaborate(iff.els(), env, ctx, expected), expected,
-                        ctx.kinds(), ctx.sums());
-                Type tt = then.type();
-                Type et = els.type();
-                OneTypeForAPosition one = OneTypeForAPosition.of(expected, List.of(tt, et),
-                        ctx.kinds(), ctx.sums());
-                if (one.goTogether() == 2) {
-                    Type joined = one.type();
-                    yield new Core.If(cond, Core.standingAs(then, joined),
-                            Core.standingAs(els, joined),
-                            new Core.ForkPlace(ctx.occurrenceOf(iff.origin()), ctx.within()),
-                            joined, iff.pos());
-                }
-                if (tt instanceof Type.FnOf && et instanceof Type.FnOf) {
-                    throw CompileException.of(Diagnostic.at(iff.pos(), 2)
-                            .say(new HelperMessage.TheBranchesAnswerDifferentFunctionTypes(
-                                    Type.show(tt), Type.show(et)))
-                            .build());
-                }
-                throw CompileException.of(Diagnostic
-                                .at(iff.pos(), 2)
-                                .secondary(iff.then().reportedAt(),
-                                        new TypeMessage.TheThenBranchProduces(Type.show(tt)))
-                                .secondary(iff.els().reportedAt(),
-                                        new TypeMessage.TheElseBranchProduces(Type.show(et)))
-                                .hint(new TypeMessage.MakeBothBranchesProduceOneType())
-                                .say(new TypeMessage.TheBranchesOfThisIfDisagree()).build());
-            }
-            case Hir.IfConstructed ic -> {
-                Attempted attempted = attempted(ic, env, ctx);
-                Core.Construct construct = attempted.construct();
-                Core then = liftIntoOption(elaborate(ic.then(), attempted.then(), ctx, expected),
-                        expected, ctx.kinds(), ctx.sums());
-                List<Core.ElseArm> arms = new ArrayList<>();
-                List<Type> answers = new ArrayList<>(List.of(then.type()));
-                for (Hir.ElseArm arm : ic.els()) {
-                    Core body = liftIntoOption(elaborate(arm.body(), env, ctx, expected), expected,
-                            ctx.kinds(), ctx.sums());
-                    arms.add(new Core.ElseArm(arm.clause(), body));
-                    answers.add(body.type());
-                }
-                OneTypeForAPosition one = OneTypeForAPosition.of(expected, answers, ctx.kinds(),
-                        ctx.sums());
-                Type joined = one.type();
-                if (one.goTogether() < answers.size()) {
-                    // What the arm conflicts with is what the branches before it come to and not
-                    // the `then` branch's type: labelling `then` with that would name a type the
-                    // arm was not refused at and leave the arms between them out of the report.
-                    throw CompileException.of(Diagnostic
-                                    .at(ic.els().get(one.goTogether() - 1).body().reportedAt())
-                                    .say(new TypeMessage.ThisBranchAndThePrecedingOnes(
-                                            Type.show(answers.get(one.goTogether())),
-                                            Type.show(joined)))
-                                    .hint(new TypeMessage.MakeBothBranchesProduceOneType())
-                                    .build());
-                }
-                // Each arm stands as what all of them joined at, which is known only once the last
-                // has been read.
-                List<Core.ElseArm> standing = new ArrayList<>();
-                for (Core.ElseArm arm : arms) {
-                    standing.add(new Core.ElseArm(arm.clause(), Core.standingAs(arm.body(), joined)));
-                }
-                yield new Core.IfConstructed(construct, CoreBinders.of(ic.binder()),
-                        Core.standingAs(then, joined), standing,
-                        new Core.ForkPlace(ctx.occurrenceOf(ic.origin()), ctx.within()), joined,
-                        ic.pos());
-            }
-            case Hir.ListLit lit -> {
-                if (lit.elements().isEmpty()) {
-                    // `[]`: element type fixed by context (ADR-0028); adopt an expected list type
-                    yield new Core.ListLit(List.of(),
-                            expected instanceof Type.ListOf le ? le : Type.EMPTY_LIST, lit.pos());
-                }
-                List<Core> elements = new ArrayList<>();
-                // an expected list type reaches each element, so a list of functions says what its
-                // elements take without every one of them being annotated
-                Type want = expected instanceof Type.ListOf le ? le.element() : null;
-                for (Hir.Expr el : lit.elements()) {
-                    elements.add(elaborate(el, env, ctx, want));
-                }
-                OneTypeForAPosition one = OneTypeForAPosition.of(want,
-                        elements.stream().map(Core::type).toList(), ctx.kinds(), ctx.sums());
-                Type elem = one.type();
-                if (one.goTogether() < elements.size()) {
-                    // The element that parts from those before it is pointed at. What it conflicts
-                    // with is what they come to — one element's type only when there is one, which
-                    // is a fact about how long the list is rather than about where the type came
-                    // from. It is said instead, so `[1, "x", 2]` and `[1, 2, "x"]` are reported the
-                    // one way.
-                    throw CompileException.of(Diagnostic
-                            .at(lit.elements().get(one.goTogether()).reportedAt())
-                            .say(new TypeMessage.ThisElementAndThePrecedingOnes(
-                                    Type.show(elements.get(one.goTogether()).type()),
-                                    Type.show(elem)))
-                            .hint(new TypeMessage.MakeEveryElementTheSameType())
-                            .build());
-                }
-                // Each element stands as what all of them joined at, which is known only once the
-                // last has been read.
-                List<Core> standing = new ArrayList<>();
-                for (Core element : elements) {
-                    standing.add(Core.standingAs(element, elem));
-                }
-                yield new Core.ListLit(standing, Type.list(elem), lit.pos());
-            }
-            // A row's brackets, which say which collection they are only through the position they
-            // stand at (spec §example-evaluable). Resolved into the form a body writes for that
-            // collection and elaborated as that form, so a row and a body come to one value by one
-            // reading — there is no second account of what a set or a map written this way is.
-            //
-            // What is read from the position is which collection the brackets are and nothing else.
-            // Whether the value belongs at the position is a different question, and one an input is
-            // held to while an expectation is not ({@link RowPosition}), so it is not asked here.
-            case Hir.RowCollection row -> {
-                // The same brackets the author wrote, read as the list they are: one collection of
-                // the source and not a second one made here.
-                Hir.Expr written = new Hir.ListLit(row.elements(), row.origin(), row.pos(),
-                        row.region());
-                Brackets brackets = contextualCollection(expected);
-                // `[ ]` at a set or a map is the empty one, which is the value a body names rather
-                // than a conversion of an empty list: what it holds has no element to say, and the
-                // name takes it from the position as `Set.empty` does wherever it is written.
-                boolean none = row.elements().isEmpty();
-                yield switch (brackets) {
-                    case SET -> elaborate(none ? empty("Set", row) : fromList("Set", written, row),
-                            env, ctx, expected);
-                    case MAP -> elaborate(none ? empty("Map", row) : fromList("Map", written, row),
-                            env, ctx, expected);
-                    case LIST -> elaborate(written, env, ctx, expected);
-                };
-            }
-            case Hir.ListComp comp -> {
-                // A comprehension never reaches the backend: the Lower stage rewrites it to an `if`
-                // before a body is emitted, and the codec emitters desugar the expression they hold
-                // before elaborating it. It still types here, on the pre-lowering paths (a helper's
-                // standalone check), so the node produced is a type carrier, not something to emit.
-                for (Hir.Expr g : comp.guards()) {
-                    requireType(g, Type.BOOL, env, ctx, "guard of a comprehension");
-                }
-                Core element = elaborate(comp.element(), env, ctx,
-                        expected instanceof Type.ListOf le ? le.element() : null);
-                yield new Core.ListLit(List.of(element), Type.list(element.type()), comp.pos());
-            }
+            case Hir.If iff -> elaborateIf(iff, env, ctx, expected);
+            case Hir.IfConstructed ic -> elaborateIfConstructed(ic, env, ctx, expected);
+            case Hir.ListLit lit -> elaborateListLit(lit, env, ctx, expected);
+            case Hir.RowCollection row -> elaborateRowCollection(row, env, ctx, expected);
+            case Hir.ListComp comp -> elaborateListComp(comp, env, ctx, expected);
         };
+    }
+
+    private static Core elaborateTuple(Hir.Tuple tup, Scope env, CheckContext ctx, Type expected) {
+        // A pushed-down tuple type reaches each element, so a written `(Set<Int>, List<Int>)`
+        // fixes the empty collections the tuple seeds rather than leaving them bottoms (#74).
+        List<Type> want = (expected instanceof Type.TupleOf te
+                && te.elements().size() == tup.elements().size()) ? te.elements() : null;
+        List<Core> elems = new ArrayList<>();
+        List<Type> elemTypes = new ArrayList<>();
+        for (int i = 0; i < tup.elements().size(); i++) {
+            Core el = elaborate(tup.elements().get(i), env, ctx,
+                    want == null ? null : want.get(i));
+            elems.add(el);
+            elemTypes.add(el.type());
+        }
+        return new Core.Tuple(elems, Type.tuple(elemTypes), tup.pos());
+    }
+
+    private static Core elaborateTupleGet(Hir.TupleGet tg, Scope env, CheckContext ctx) {
+        Core tuple = elaborate(tg.tuple(), env, ctx, null);
+        Type tt = tuple.type();
+        if (!(tt instanceof Type.TupleOf to)) {
+            throw CompileException.of(Diagnostic
+                            .at(tg.pos()).say(new TypeMessage.ATuplePatternNeedsATuple(Type.show(tt))).build());
+        }
+        if (to.elements().size() != tg.arity()) {   // exact arity, in either direction (Elm)
+            throw CompileException.of(Diagnostic
+                            .at(tg.pos()).say(new TypeMessage.ThePatternBindsAnotherNumberOfNames(String.valueOf(tg.arity()), String.valueOf(to.elements().size()))).build());
+        }
+        return new Core.TupleGet(tuple, tg.index(), tg.arity(),
+                to.elements().get(tg.index()), tg.pos());
+    }
+
+    private static Core elaborateNeg(Hir.Neg neg, Scope env, CheckContext ctx) {
+        Core operand = elaborate(neg.operand(), env, ctx, null);
+        Type t = operand.type();
+        // A Rational among them: the negation answers the type it is given, and a model able
+        // to write `0 - r` and not `-r` would have the negation of a number depend on which
+        // spelling reaches an operator table (ADR-0116).
+        if (t != Type.INT && t != Type.DECIMAL && t != Type.RATIONAL) {
+            throw CompileException.of(Diagnostic
+                            .at(neg.reportedAt())
+                            .say(new TypeMessage.UnaryMinusNeedsANumber(Type.show(t))).build());
+        }
+        return new Core.Neg(operand, t, ctx.lineage(), neg.pos());
+    }
+
+    private static Core elaborateLetIn(Hir.LetIn li, Scope env, CheckContext ctx, Type expected) {
+        // Asked ahead of the body, so that the outermost let is what it is first asked of.
+        boolean onlyChecked = li.value() instanceof Hir.Block
+                && !ctx.functions().readInTheirScope().reads(li);
+        Bound bound = boundHere(li, env, ctx);
+        Core body = elaborate(li.body(), bound.inner(), ctx, expected);
+        if (onlyChecked) {
+            return body;   // it stood here to be checked
+        }
+        return new Core.LetIn(CoreBinders.of(li.binder()), bound.type(),
+                Core.standingAs(bound.value(), bound.type()), body, body.type(), li.pos());
+    }
+
+    /** A block where no position says what function it is. */
+    private static Core elaborateBlockNoPositionTypes(Hir.Block block, Scope env,
+                                                      CheckContext ctx) {
+        List<Type> takes = declaredTakes(block, env, ctx);
+        if (takes == null && block.named() != null
+                && block.named().target() instanceof ValueName.Behavior behavior) {
+            // Its declaration says, and nothing here may reach the behavior it is.
+            throw CompileException.of(namesAnotherThing(Diagnostic.at(block.pos()),
+                    behavior.name(), "kind.behavior").build());
+        }
+        if (takes == null) {
+            throw CompileException.of(Diagnostic
+                    .at(block.pos()).say(new NameMessage.NothingSaysWhatThisFunctionTakes()).build());
+        }
+        return elaborateFunctionValueOfUnknownAnswer(block, takes, env, ctx);
+    }
+
+    /** What the name is was answered when the module's names were resolved; what is left here is its
+     *  type. A binding is looked up, a unit data is its own value (spec §unit-data), and anything
+     *  else is not a value — reported under the name that was written. */
+    private static Core elaborateName(Hir.Var.Denoting v, Scope env, CheckContext ctx,
+                                      Type expected) {
+        return switch (v.denotes()) {
+            // A binding with no type here is not a naming question: an inference probe types a
+            // body before the binding it asks about has one, and reads the report to find out.
+            case ValueName.Local _ when expected instanceof Type.FnOf wanted
+                    && givenTo(v, wanted, ctx) instanceof Type answers ->
+                    new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
+                            v.pos());
+            case ValueName.Local local when env.typeOf(local.id()) != null ->
+                    new Core.Read(v.name(), local.id(), env.typeOf(local.id()), v.pos());
+            case ValueName.OfType named when named.type() instanceof TypeSymbol.AtModule declared
+                    && ctx.kinds().of(declared.key()) == DeclarationKind.UNIT ->
+                    new Core.UnitValue(named.type(), Type.ref(named.type()), v.pos());
+            // `None`: the empty optional. What it is an optional of is the position's to say,
+            // and where the position says nothing it is the bottom a later one fixes, as the
+            // element of `[]` is.
+            case ValueName.Builtin b when b.equals(ValueName.Builtin.NONE) ->
+                    new Core.OptionNone(expected instanceof Type.OptionOf ? expected
+                            : Type.option(Type.NOTHING), v.pos());
+            // a library name written with no parameter list where it was declared: a value,
+            // typed from the context as `[]` is
+            case ValueName.Stdlib _ -> {
+                Core value = CallElaborator.libraryValue(v, ctx, expected);
+                if (value == null) {
+                    throw notAValue(v, env, ctx);   // a library function, not a library value
+                }
+                yield value;
+            }
+            // A value this representation kept standing, read under the signature its own check
+            // settled. What the value is a constant of is not asked here: that is folded into
+            // the reference where the reference is written, so nothing downstream of this has
+            // to learn that a name can stand for one.
+            case ValueName.Helper _ when ctx.preserved().valueKept(v.denotes()) != null ->
+                    keptValue(ctx.preserved().valueKept(v.denotes()), v.origin(), v.pos());
+            default -> throw notAValue(v, env, ctx);
+        };
+    }
+
+    private static Core elaborateApply(Hir.Apply call, Scope env, CheckContext ctx,
+                                       Type expected) {
+        if (expected != null && ctx.functions() != null) {
+            ctx.functions().statesAnswer(call, expected);
+        }
+        Core answered = ApplicationsRead.of(call, env, ctx, expected,
+                () -> CallElaborator.elaborateCall(call, env, ctx, decided(expected)));
+        // What it answers is a function this reads by now, and is handed over here.
+        return (expected instanceof Type.FnOf wanted
+                && givenTo(call, wanted, ctx) instanceof Type answers)
+                ? new Core.Unreachable("", Type.fn(wanted.params(), answers), ctx.lineage(),
+                        call.pos())
+                : answered;
+    }
+
+    private static Core elaborateNewData(Hir.NewData nd, Scope env, CheckContext ctx) {
+        if (!(nd.typeName() instanceof Hir.Name.Denoting built)) {
+            // reported where the name is written; this definition has no meaning to work out
+            throw new Unanswerable(nd.pos());
+        }
+        // Which form the name was declared in, asked of what was settled when its module
+        // was indexed. A construction builds a product and nothing else, and reading the
+        // declaration to find that out is reading a tree to answer a question about its
+        // form — which is how a body came to be checked again for a declaration of another
+        // module that had only moved.
+        if (!(built.type() instanceof TypeSymbol.AtModule constructed)
+                || ctx.kinds().of(constructed.key()) != DeclarationKind.PRODUCT) {
+            throw CompileException.of(Diagnostic
+                            .at(built.name().reportedAt())
+                            .say(new DataMessage.ItCannotBeConstructedHere(built.name().quoted())).build());
+        }
+        // By here every spread that names a value names a binding in force: a value spread
+        // was bound ahead of the construction when it was inlined, so Core reads the binding
+        // it copies from. What remains unbound is a name that stands for no value — a
+        // behavior, a function, a name nothing declares — and a spread reads a value's
+        // fields, so it is refused the way the name would be anywhere else a value goes.
+        List<Core.Read> spreads = new ArrayList<>();
+        for (Hir.Var s : nd.spreads()) {
+            if (!(s instanceof Hir.Var.Denoting named
+                    && named.denotes() instanceof ValueName.Local local)) {
+                throw notAValue(s, env, ctx);
+            }
+            spreads.add(new Core.Read(s.name(), local.id(), env.typeOf(local.id()), s.pos()));
+        }
+        List<Core.FieldValue> values = DataChecker.checkConstruction(built.written(),
+                nd.inits(), spreads, nd.pos(),
+                ctx.layout().of(constructed), ctx.fieldTypes().of(constructed), env, ctx,
+                nd.mayOmitOptionalFields());
+        return new Core.Construct(constructed, values, Type.ref(constructed), ctx.lineage(),
+                nd.pos());
+    }
+
+    private static Core elaborateIf(Hir.If iff, Scope env, CheckContext ctx, Type expected) {
+        Core cond = requireTyped(iff.cond(), Type.BOOL, env, ctx, "if condition");
+        // Each branch is lifted before the join, so a field taking `T?` can be given a value
+        // on one side and `None` on the other and still have one type (spec §algebraic-types).
+        Core then = liftIntoOption(elaborate(iff.then(), env, ctx, expected), expected,
+                ctx.kinds(), ctx.sums());
+        Core els = liftIntoOption(elaborate(iff.els(), env, ctx, expected), expected,
+                ctx.kinds(), ctx.sums());
+        Type tt = then.type();
+        Type et = els.type();
+        OneTypeForAPosition one = OneTypeForAPosition.of(expected, List.of(tt, et),
+                ctx.kinds(), ctx.sums());
+        if (one.goTogether() == 2) {
+            Type joined = one.type();
+            return new Core.If(cond, Core.standingAs(then, joined),
+                    Core.standingAs(els, joined),
+                    new Core.ForkPlace(ctx.occurrenceOf(iff.origin()), ctx.within()),
+                    joined, iff.pos());
+        }
+        if (tt instanceof Type.FnOf && et instanceof Type.FnOf) {
+            throw CompileException.of(Diagnostic.at(iff.pos(), 2)
+                    .say(new HelperMessage.TheBranchesAnswerDifferentFunctionTypes(
+                            Type.show(tt), Type.show(et)))
+                    .build());
+        }
+        throw CompileException.of(Diagnostic
+                        .at(iff.pos(), 2)
+                        .secondary(iff.then().reportedAt(),
+                                new TypeMessage.TheThenBranchProduces(Type.show(tt)))
+                        .secondary(iff.els().reportedAt(),
+                                new TypeMessage.TheElseBranchProduces(Type.show(et)))
+                        .hint(new TypeMessage.MakeBothBranchesProduceOneType())
+                        .say(new TypeMessage.TheBranchesOfThisIfDisagree()).build());
+    }
+
+    private static Core elaborateIfConstructed(Hir.IfConstructed ic, Scope env, CheckContext ctx,
+                                               Type expected) {
+        Attempted attempted = attempted(ic, env, ctx);
+        Core.Construct construct = attempted.construct();
+        Core then = liftIntoOption(elaborate(ic.then(), attempted.then(), ctx, expected),
+                expected, ctx.kinds(), ctx.sums());
+        List<Core.ElseArm> arms = new ArrayList<>();
+        List<Type> answers = new ArrayList<>(List.of(then.type()));
+        for (Hir.ElseArm arm : ic.els()) {
+            Core body = liftIntoOption(elaborate(arm.body(), env, ctx, expected), expected,
+                    ctx.kinds(), ctx.sums());
+            arms.add(new Core.ElseArm(arm.clause(), body));
+            answers.add(body.type());
+        }
+        OneTypeForAPosition one = OneTypeForAPosition.of(expected, answers, ctx.kinds(),
+                ctx.sums());
+        Type joined = one.type();
+        if (one.goTogether() < answers.size()) {
+            // What the arm conflicts with is what the branches before it come to and not
+            // the `then` branch's type: labelling `then` with that would name a type the
+            // arm was not refused at and leave the arms between them out of the report.
+            throw CompileException.of(Diagnostic
+                            .at(ic.els().get(one.goTogether() - 1).body().reportedAt())
+                            .say(new TypeMessage.ThisBranchAndThePrecedingOnes(
+                                    Type.show(answers.get(one.goTogether())),
+                                    Type.show(joined)))
+                            .hint(new TypeMessage.MakeBothBranchesProduceOneType())
+                            .build());
+        }
+        // Each arm stands as what all of them joined at, which is known only once the last
+        // has been read.
+        List<Core.ElseArm> standing = new ArrayList<>();
+        for (Core.ElseArm arm : arms) {
+            standing.add(new Core.ElseArm(arm.clause(), Core.standingAs(arm.body(), joined)));
+        }
+        return new Core.IfConstructed(construct, CoreBinders.of(ic.binder()),
+                Core.standingAs(then, joined), standing,
+                new Core.ForkPlace(ctx.occurrenceOf(ic.origin()), ctx.within()), joined,
+                ic.pos());
+    }
+
+    private static Core elaborateListLit(Hir.ListLit lit, Scope env, CheckContext ctx,
+                                         Type expected) {
+        if (lit.elements().isEmpty()) {
+            // `[]`: element type fixed by context (ADR-0028); adopt an expected list type
+            return new Core.ListLit(List.of(),
+                    expected instanceof Type.ListOf le ? le : Type.EMPTY_LIST, lit.pos());
+        }
+        List<Core> elements = new ArrayList<>();
+        // an expected list type reaches each element, so a list of functions says what its
+        // elements take without every one of them being annotated
+        Type want = expected instanceof Type.ListOf le ? le.element() : null;
+        for (Hir.Expr el : lit.elements()) {
+            elements.add(elaborate(el, env, ctx, want));
+        }
+        OneTypeForAPosition one = OneTypeForAPosition.of(want,
+                elements.stream().map(Core::type).toList(), ctx.kinds(), ctx.sums());
+        Type elem = one.type();
+        if (one.goTogether() < elements.size()) {
+            // The element that parts from those before it is pointed at. What it conflicts
+            // with is what they come to — one element's type only when there is one, which
+            // is a fact about how long the list is rather than about where the type came
+            // from. It is said instead, so `[1, "x", 2]` and `[1, 2, "x"]` are reported the
+            // one way.
+            throw CompileException.of(Diagnostic
+                    .at(lit.elements().get(one.goTogether()).reportedAt())
+                    .say(new TypeMessage.ThisElementAndThePrecedingOnes(
+                            Type.show(elements.get(one.goTogether()).type()),
+                            Type.show(elem)))
+                    .hint(new TypeMessage.MakeEveryElementTheSameType())
+                    .build());
+        }
+        // Each element stands as what all of them joined at, which is known only once the
+        // last has been read.
+        List<Core> standing = new ArrayList<>();
+        for (Core element : elements) {
+            standing.add(Core.standingAs(element, elem));
+        }
+        return new Core.ListLit(standing, Type.list(elem), lit.pos());
+    }
+
+    /**
+     * A row's brackets, which say which collection they are only through the position they stand at
+     * (spec §example-evaluable). Resolved into the form a body writes for that collection and
+     * elaborated as that form, so a row and a body come to one value by one reading — there is no
+     * second account of what a set or a map written this way is.
+     *
+     * <p>What is read from the position is which collection the brackets are and nothing else.
+     * Whether the value belongs at the position is a different question, and one an input is held to
+     * while an expectation is not ({@link RowPosition}), so it is not asked here.
+     */
+    private static Core elaborateRowCollection(Hir.RowCollection row, Scope env, CheckContext ctx,
+                                               Type expected) {
+        // The same brackets the author wrote, read as the list they are: one collection of
+        // the source and not a second one made here.
+        Hir.Expr written = new Hir.ListLit(row.elements(), row.origin(), row.pos(),
+                row.region());
+        Brackets brackets = contextualCollection(expected);
+        // `[ ]` at a set or a map is the empty one, which is the value a body names rather
+        // than a conversion of an empty list: what it holds has no element to say, and the
+        // name takes it from the position as `Set.empty` does wherever it is written.
+        boolean none = row.elements().isEmpty();
+        return switch (brackets) {
+            case SET -> elaborate(none ? empty("Set", row) : fromList("Set", written, row),
+                    env, ctx, expected);
+            case MAP -> elaborate(none ? empty("Map", row) : fromList("Map", written, row),
+                    env, ctx, expected);
+            case LIST -> elaborate(written, env, ctx, expected);
+        };
+    }
+
+    /** A comprehension never reaches the backend: the Lower stage rewrites it to an {@code if}
+     *  before a body is emitted, and the codec emitters desugar the expression they hold before
+     *  elaborating it. It still types here, on the pre-lowering paths (a helper's standalone check),
+     *  so the node produced is a type carrier, not something to emit. */
+    private static Core elaborateListComp(Hir.ListComp comp, Scope env, CheckContext ctx,
+                                          Type expected) {
+        for (Hir.Expr g : comp.guards()) {
+            requireType(g, Type.BOOL, env, ctx, "guard of a comprehension");
+        }
+        Core element = elaborate(comp.element(), env, ctx,
+                expected instanceof Type.ListOf le ? le.element() : null);
+        return new Core.ListLit(List.of(element), Type.list(element.type()), comp.pos());
     }
 
     /** Which collection a row's brackets are, read off the type the position contributes. */
