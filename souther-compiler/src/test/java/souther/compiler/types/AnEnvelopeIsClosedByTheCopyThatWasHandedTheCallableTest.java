@@ -75,8 +75,11 @@ class AnEnvelopeIsClosedByTheCopyThatWasHandedTheCallableTest {
 
     /** Whether the model states a construct standing in {@code lineage}, and in which copy. */
     private static Optional<ExpansionLineage> statedIn(ExpansionLineage lineage) {
-        return ModelOccurrence
-                .statedAt(new ConstructOccurrence(call(9), occurrenceOf(lineage)))
+        return statedAt(occurrenceOf(lineage));
+    }
+
+    private static Optional<ExpansionLineage> statedAt(OccurrenceLineage lineage) {
+        return ModelOccurrence.statedAt(new ConstructOccurrence(call(9), lineage))
                 .map(ModelOccurrence::lineage);
     }
 
@@ -144,5 +147,30 @@ class AnEnvelopeIsClosedByTheCopyThatWasHandedTheCallableTest {
         ExpansionLineage.Expansion second = expanded(first, "any", 1);
         assertEquals(Optional.of(ExpansionLineage.ORIGINAL), statedIn(applied(second, first, 0)));
         assertEquals(Optional.empty(), statedIn(applied(second, second, 0)));
+    }
+
+    /**
+     * And what a value holds stands in no copy the value was built in.
+     *
+     * <p>The build is made where the sharing policy puts it, which may be inside an operation whose
+     * block names the value, and inside a copy of the helper calling that operation. The model
+     * states what the value holds once, and a copy made while building it is the model's own.
+     */
+    @Test
+    void aValueIsStatedOutsideEveryCopyItWasBuiltIn() {
+        ExpansionSite.Written called = new ExpansionSite.Written(call(0));
+        ValueName.Helper helper = new ValueName.Helper("model", "through");
+        MaterialisationSite region = new MaterialisationSite.Body(CALLER);
+        OccurrenceLineage around = OccurrenceLineage.ORIGINAL.copiedInto(helper, called)
+                .copiedInto(operation("any"), new ExpansionSite.Written(call(1)));
+        OccurrenceLineage built =
+                around.builtFor(new ValueName.Helper("model", "limit"), region);
+
+        assertEquals(Optional.of(ExpansionLineage.ORIGINAL), statedAt(built));
+        assertEquals(Optional.of(ExpansionLineage.ORIGINAL.copiedInto(helper, called)),
+                statedAt(built.copiedInto(helper, called)));
+        assertEquals(Optional.empty(), statedAt(built.copiedInto(operation("any"), called)));
+        // The library's own value is its own code wherever it is built.
+        assertEquals(Optional.empty(), statedAt(around.builtFor(operation("empty"), region)));
     }
 }

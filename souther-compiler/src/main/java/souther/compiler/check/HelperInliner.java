@@ -146,6 +146,8 @@ public final class HelperInliner {
     /** What a value is expanded with to ask what it holds, apart from this one: what it copies and
      *  leaves standing is of no tree, and this one answers for the trees it wrote. */
     private HelperInliner asking = null;
+    /** What each value asked about was expanded to, where this is what they are asked with. */
+    private final Map<ReachName.Declaration, Hir.Expr> expandedToAsk = new HashMap<>();
     /** The fold that says which values are constants, the one every reader of a constant asks. */
     private ConstEval constEval = null;
     /** What each value folds to, asked by a build that carries its constant ({@link #foldedValue}). */
@@ -248,8 +250,9 @@ public final class HelperInliner {
      *                     of, each with what the callee declared of the parameter it filled
      *                     written on it, so that an application of the name in the callee's copy
      *                     is held to that as an application of a lambda written at the call is
+     * @param readIn which bindings what is written so far reads, the same in every copy
      *
-     * <p>Those after {@code suppliedFrom} are of one operation's copy and of
+     * <p>Those from {@code pointwise} to {@code declaredHere} are of one operation's copy and of
      * the copies inside it, and of nothing after: a lambda handed over by name is one binding however many operations are handed it, and
      * what one of them makes of it is not what the next does. So they are made where the copy is
      * ({@link #inside}) and go when it does, whether the copy was finished or refused partway.
@@ -265,7 +268,8 @@ public final class HelperInliner {
                            Map<BindingId, BindingId> pointwise,
                            Map<BindingId, ElementProvenance.AssembledFrom> assembling,
                            Map<BindingId, HandingEach> handing,
-                           Map<BindingId, ScopedLambda> declaredHere) {
+                           Map<BindingId, ScopedLambda> declaredHere,
+                           BindingsReadIn readIn) {
 
         /** The lambda {@code binding} holds, under what the copy being written declares of it where
          *  it declares anything, or null where it holds none. */
@@ -314,7 +318,7 @@ public final class HelperInliner {
             return new Writing(destination, root, copy, deeper, binders, dependencies,
                     scopedLambdas, applied, ofNoWrittenType, here, joined(pointwise, walksEach),
                     joined(assembling, assembles), joined(handing, handsEach),
-                    joined(declaredHere, declares));
+                    joined(declaredHere, declares), readIn);
         }
 
         /** {@code outer} with {@code here} over it, or {@code outer} itself where this adds none.
@@ -673,6 +677,9 @@ public final class HelperInliner {
      *  same reason the element bindings are: this is where the call site still stands. */
     private final souther.compiler.coverage.SuppliedRules.Builder supplied =
             new souther.compiler.coverage.SuppliedRules.Builder();
+    /** The binding of the source that each binding a copy made is a copy of: of the body copied, or
+     *  of the parameter it was made for. */
+    private final Map<BindingId, BindingId> writtenAs = new HashMap<>();
     /** Which rule each binding that holds one stands for. Kept by binding rather than by the writing
      *  it was made in: a binding tells itself from every other, and what a name stands for is the
      *  same question wherever the name is read. */
@@ -1521,7 +1528,7 @@ public final class HelperInliner {
         if (known == null) {
             // Put before it is asked as "none", so a value that reaches itself answers.
             heldArities.put(reaches, OptionalInt.empty());
-            known = Elaborator.functionArity(asking().callsExpanded(value));
+            known = Elaborator.functionArity(asking().callsExpanded(reaches, value));
             heldArities.put(reaches, known);
         }
         return known;
@@ -1536,10 +1543,17 @@ public final class HelperInliner {
         return asking;
     }
 
-    /** The body of {@code value} with its calls expanded and the values it names left named. */
-    private Hir.Expr callsExpanded(Hir.FnDef value) {
-        return writing(new BindingOwner.OfValue(moduleName(), value.name()), null, Map.of(),
-                () -> inline(value.writtenBody()));
+    /** The body of {@code value} with its calls expanded and the values it names left named. Worked
+     *  out once for all that is asked of it: a second expansion under the one owner would prove
+     *  again what the first proved of the same bindings. */
+    private Hir.Expr callsExpanded(ReachName.Declaration reaches, Hir.FnDef value) {
+        Hir.Expr known = expandedToAsk.get(reaches);
+        if (known == null) {
+            known = writing(new BindingOwner.OfValue(moduleName(), value.name()), null, Map.of(),
+                    () -> inline(value.writtenBody()));
+            expandedToAsk.put(reaches, known);
+        }
+        return known;
     }
 
     /** The declaration of the library operation {@code name} is, whether or not this expansion holds
@@ -1660,7 +1674,8 @@ public final class HelperInliner {
         // twice — the body cannot tell them apart, and which writing this is is exactly what does.
         writing = new Writing(into, root, mine, ExpansionLineage.ORIGINAL, new Hir.Binders(mine),
                 dependencies, new HashMap<>(), new HashSet<>(), new HashSet<>(),
-                new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(), Map.of());
+                new LinkedHashMap<>(), Map.of(), Map.of(), Map.of(), Map.of(),
+                new BindingsReadIn());
         try {
             return expansion.get();
         } finally {
@@ -1797,8 +1812,8 @@ public final class HelperInliner {
                 }
                 // Walked with this expansion as the copy being written: a call the body still holds
                 // is one this expansion made, not one the body around it made.
-                yield new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
-                        bound, given, ex.declaredReturn(),
+                yield new Hir.Expansion(ex.callee(), ex.asWritten(), ex.applies(), ex.handover(),
+                        ex.application(), ex.at(), bound, given, ex.declaredReturn(),
                         insideThisExpansion(ex, () -> inline(ex.body())),
                         ex.pos(), ex.region());
             }
@@ -2043,7 +2058,8 @@ public final class HelperInliner {
         // And the copy itself, which is what a callable this call hands over crosses into. Worked
         // out before the arguments are bound because that is where a boundary is recorded, and the
         // boundary is this copy.
-        ExpansionLineage.Expansion deeper = writing.lineage().copiedInto(callee.denotes(), site);
+        ExpansionLineage.Expansion deeper =
+                writing.lineage().copiedInto(asWritten(callee.denotes()), site);
         ExpansionLineage.Step crossingInto = deeper.step();
         ScopedLambda held = callee.denotes() instanceof ValueName.Local local
                 ? writing.lambda(local.id()) : null;
@@ -2073,15 +2089,7 @@ public final class HelperInliner {
         // stamp says that is what it is doing, so nothing downstream reads the call as the place the
         // code is written.
         DeclaringCode declaring = whereTheBodyIs(call, helper);
-        Copy copy = new Copy(helper.writtenBody(), ours, supplied,
-                writing.scopedLambdas()::containsKey);
-        // What was proved of the bindings this body has, said again of the ones the copy gives them.
-        // The body being copied is one already expanded — a lambda registered here is registered
-        // with its calls spliced in — so the operation that proved anything of it is gone from what
-        // is copied, and nothing downstream proves it again of the bindings the copy makes. Said
-        // here because this is where the whole renaming is in hand and nothing has been written from
-        // it yet.
-        provenance.carriedAcross(copy.renaming());
+        Copy copy = copyOf(helper.writtenBody(), ours);
         Renaming renaming = new Renaming(arguments.subst(), copy,
                 declaring == null ? null : call.pos().standingInFor(declaring),
                 declaring == null ? null : standingIn(call.region(), declaring));
@@ -2107,11 +2115,37 @@ public final class HelperInliner {
         if (held != null) {
             writing.applied().add(held.binding().id());
         }
-        return new Hir.Expansion(callee.denotes(), held == null ? null : held.named(),
+        return new Hir.Expansion(callee.denotes(), asWritten(callee.denotes()),
+                held == null ? null : held.named(),
                 handedOver == null ? null : handedOver.handover(), mine, site, bound,
                 arguments.given().stream().map(g -> heldTo(g, body)).toList(),
                 instantiated(helper.declaredReturn(), applied), body,
                 call.pos(), call.region());
+    }
+
+    /**
+     * A copy of {@code body} whose bindings are {@code binders}'.
+     *
+     * <p>What was proved of the bindings {@code body} has is said again of the ones the copy gives
+     * them. The body may be one already expanded — a lambda registered here is registered with its
+     * calls spliced in — so the operation that proved anything of it is gone from what is copied,
+     * and nothing downstream proves it again of the bindings the copy makes. So is which binding of
+     * the source each one is. Said here because this is where the whole renaming is in hand and
+     * nothing has been written from it yet.
+     */
+    private Copy copyOf(Hir.Expr body, Hir.Binders binders) {
+        Copy copy = new Copy(body, binders, supplied, writing.scopedLambdas()::containsKey);
+        provenance.carriedAcross(copy.renaming());
+        copy.renaming().forEach((of, here) -> writtenAs.put(here, writtenAs.getOrDefault(of, of)));
+        return copy;
+    }
+
+    /** {@code denotes}, and where that is a binding a copy made, the binding of the source it is a
+     *  copy of. Which copy binds it says how the tree was written, and what stands in a copy of
+     *  the function it holds is told by the site that copy was made at. */
+    private ValueName asWritten(ValueName denotes) {
+        return denotes instanceof ValueName.Local local && writtenAs.containsKey(local.id())
+                ? new ValueName.Local(local.name(), writtenAs.get(local.id())) : denotes;
     }
 
     /**
@@ -2539,6 +2573,8 @@ public final class HelperInliner {
                     }
                 } else if (arg instanceof Hir.Block lambda) {
                     Hir.Binder f = ours.binder(suppliedAs(p.name()), lambda.pos());
+                    writtenAs.put(f.id(), writtenAs.getOrDefault(p.binder().id(),
+                            p.binder().id()));
                     subst.put(p.binder().id(), Substituted.of(f));
                     // The lambda is registered under what the callee declared of the
                     // parameter it was given to, this application's variables written in. So
@@ -2987,14 +3023,12 @@ public final class HelperInliner {
         ExpansionSite site = siteOf(at, call);
         BindingOwner mine = new BindingOwner.Expansion(writing.enclosing(), applied, at);
         Hir.Expr written = value.definition().writtenBody();
-        Copy copy = new Copy(written, new Hir.Binders(mine), supplied,
-                writing.scopedLambdas()::containsKey);
-        provenance.carriedAcross(copy.renaming());
+        Copy copy = copyOf(written, new Hir.Binders(mine));
         Renaming renaming = new Renaming(Map.of(), copy, null, null);
         Hir.Expr body = insideThisCopy(mine,
                 writing.lineage().copiedInto(applied, site), Map.of(),
                 () -> substituted(value.reached().rendered(), rename(written, renaming)));
-        return new Hir.Expansion(applied, null, null, mine, site, List.of(), List.of(),
+        return new Hir.Expansion(applied, applied, null, null, mine, site, List.of(), List.of(),
                 value.definition().declaredReturn(), body, call.pos(), call.region());
     }
 
@@ -3180,7 +3214,7 @@ public final class HelperInliner {
             return;
         }
         if (emittedAsAMethod(named) && declarationArity(named).isEmpty()) {
-            Handover handover = handoverOf(named, site.get());
+            Handover handover = handoverOf(named);
             if (handover.callable()) {
                 materialiseAsACall(named, handover.taken(), here, built, site);
                 return;
@@ -3193,7 +3227,11 @@ public final class HelperInliner {
         // Built here from its body rather than called where it is declared.
         copiesValue(named.reachesADeclaration());
         MaterialisationSite where = site.get();
-        Hir.Expr calls = insideThisBuild(named.denotes(), where, () -> inline(body));
+        // What the body binds is this build's own, as it is a copy's: two builds sharing it would be
+        // two places binding one name.
+        Copy copy = copyOf(body, new Hir.Binders(buildOf(named.denotes(), where)));
+        Hir.Expr calls = insideThisBuild(named.denotes(), where,
+                () -> inline(rename(body, new Renaming(Map.of(), copy, null, null))));
         for (Hir.Var.Denoting each : List.copyOf(demandedHere(calls).values())) {
             materialise(each, here, built, site);
         }
@@ -3468,16 +3506,16 @@ public final class HelperInliner {
      */
     private record Handover(boolean callable, List<Hir.Var.Denoting> taken) { }
 
-    private Handover handoverOf(Hir.Var.Denoting named, MaterialisationSite where) {
+    private Handover handoverOf(Hir.Var.Denoting named) {
         ReachName.Declaration reaches = named.reachesADeclaration();
         Handover known = handovers.get(reaches);
         if (known == null) {
-            Hir.Expr body = materialisable(named);
-            if (body == null) {
+            if (materialisable(named) == null) {
                 known = new Handover(false, List.of());
             } else {
-                Hir.Expr calls = insideThisBuild(named.denotes(), where, () -> inline(body));
-                Map<String, Hir.Var.Denoting> under = demandedHere(calls);
+                // Expanded apart from the tree being written, which may not hold a copy of it.
+                Map<String, Hir.Var.Denoting> under = demandedHere(
+                        asking().callsExpanded(reaches, table.reached(reaches)));
                 List<Hir.Var.Denoting> taken = takenByTheMethod(under);
                 known = new Handover(taken.size() == under.size(), taken);
             }
@@ -3569,7 +3607,7 @@ public final class HelperInliner {
      */
     private Hir.Expr insideThisExpansion(Hir.Expansion ex, Supplier<Hir.Expr> work) {
         return insideThisCopy(ex.application(),
-                writing.lineage().copiedInto(ex.callee(), ex.at()), Map.of(), work);
+                writing.lineage().copiedInto(ex.asWritten(), ex.at()), Map.of(), work);
     }
 
     /**
@@ -3581,8 +3619,12 @@ public final class HelperInliner {
      */
     private Hir.Expr insideThisBuild(ValueName value, MaterialisationSite where,
                                      Supplier<Hir.Expr> work) {
-        BindingOwner build = new BindingOwner.Build(writing.enclosing(), value, where);
-        return insideThisCopy(build, writing.lineage(), Map.of(), work);
+        return insideThisCopy(buildOf(value, where), writing.lineage(), Map.of(), work);
+    }
+
+    /** The build of {@code value} for {@code where}, inside what is being written. */
+    private BindingOwner buildOf(ValueName value, MaterialisationSite where) {
+        return new BindingOwner.Build(writing.enclosing(), value, where);
     }
 
     /**
@@ -3679,8 +3721,8 @@ public final class HelperInliner {
                 for (Hir.Given g : ex.given()) {
                     given.add(g.with(read(g.value())));
                 }
-                yield new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
-                        bound, given, ex.declaredReturn(),
+                yield new Hir.Expansion(ex.callee(), ex.asWritten(), ex.applies(), ex.handover(),
+                        ex.application(), ex.at(), bound, given, ex.declaredReturn(),
                         insideThisExpansion(ex, () -> read(ex.body())),
                         ex.pos(), ex.region());
             }
@@ -4212,7 +4254,7 @@ public final class HelperInliner {
                             rename(g.value(), renaming), g.applied(), copy.of(g.arrivesAs()),
                             g.argument()));
                 }
-                yield new Hir.Expansion(ex.callee(), ex.applies(), ex.handover(),
+                yield new Hir.Expansion(ex.callee(), ex.asWritten(), ex.applies(), ex.handover(),
                         copy.ownerOf(ex.application()), ex.at(), bound, given,
                         copy.of(ex.declaredReturn()), rename(ex.body(), renaming),
                         renaming.at(ex.pos()), renaming.over(ex.region()));
@@ -4397,25 +4439,20 @@ public final class HelperInliner {
                 || graph.recurses(reached) ? null : value;
     }
 
-    /**
-     * Whether anything in {@code e} reads {@code binding}.
-     *
-     * <p>It asks what each name denotes, so a binder inside {@code e} that spells its name the same
-     * is another binding and answers no. Nothing here tracks scope, because the tree already carries
-     * the answer scope decided: that is what resolution is for.
-     */
-    static boolean references(Hir.Expr e, BindingId binding) {
+    /** Whether anything in {@code e} reads {@code binding} ({@link BindingsReadIn}). */
+    private boolean references(Hir.Expr e, BindingId binding) {
+        return writing.readIn().reads(e, binding);
+    }
+
+    /** The binding that {@code e} itself reads, as a name of it or as an application of that name,
+     *  or null where it reads none. What stands inside {@code e} is not asked. */
+    static BindingId readBy(Hir.Expr e) {
         ValueName denotes = switch (e) {
             case Hir.Var.Denoting v -> v.denotes();
             case Hir.Apply c when c.answered() != null -> c.answered().denotes();
             default -> null;
         };
-        if (denotes instanceof ValueName.Local local && local.id().equals(binding)) {
-            return true;
-        }
-        boolean[] found = {false};
-        forEachChild(e, child -> found[0] = found[0] || references(child, binding));
-        return found[0];
+        return denotes instanceof ValueName.Local local ? local.id() : null;
     }
 
     /** Whether an application of what {@code binding} holds stands expanded in {@code e}. */

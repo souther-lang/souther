@@ -1,8 +1,11 @@
 package souther.compiler.ast;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What a source construct costs, and the bound a module is held to.
@@ -165,107 +168,55 @@ public final class StructuralCost {
      * than the expansion that finds the cycle by re-entering it.
      */
     public static Composed composed(Hir.Expr root, Reaches reaches) {
-        return counted(root, reaches, MAX, new java.util.HashMap<>(), 0);
-    }
-
-    /**
-     * What one value's substituted body comes to, held for the rest of the walk.
-     *
-     * <p>What a value costs is the same wherever it is named — the count begins at the body and
-     * nothing above it is part of it — so a value named twice is measured once. Without that, a
-     * chain of values each naming the one before it twice is walked once per way down to it, which
-     * is a count that doubles per link over a source that grows by a line.
-     *
-     * <p>Capped and not exact. {@link #MAX} is the most any of it may come to, so a value past it is
-     * held at one more than the bound: what every caller asks is which side of the bound it puts
-     * them on, and a value already past it puts every caller past it.
-     */
-    private static final int PAST = MAX + 1;
-
-    /** What a value's cost is held at while it is being worked out, so that a module whose values
-     *  reach each other is a walk that stops rather than one that goes round. Such a module is
-     *  refused as the cycle it is, and not by this. */
-    private static final int WORKING = -1;
-
-    /** As above, giving up once the count is past {@code cap} — which is the bound where what is
-     *  being asked is which side of it this falls on, and nothing where the number itself is the
-     *  answer. */
-    private static Composed counted(Hir.Expr root, Reaches reaches, int cap,
-                                    Map<String, Integer> known, int depth) {
-        List<Step> todo = new ArrayList<>();
-        todo.add(new Step(root, 0, null, null));
-        int most = 0;
-        while (!todo.isEmpty()) {
-            Step step = todo.remove(todo.size() - 1);
-            Hir.Expr node = step.node();
-            if (node == null) {
+        // What each value counted to its end comes to. That is the same wherever it is named, since
+        // the count begins at its body and nothing above it is part of it, so a value named twice
+        // is counted once. One that goes past the bound is in none of it: the walk stops there.
+        Map<String, Integer> known = new HashMap<>();
+        // The bodies being counted, each named in the one before it. They are held here and not on
+        // the call stack, since a chain of values is as long as the module makes it.
+        List<Counting> within = new ArrayList<>();
+        Set<String> beingCounted = new HashSet<>();
+        within.add(new Counting(null, 0, root));
+        while (true) {
+            Counting body = within.getLast();
+            if (body.todo.isEmpty()) {
+                within.removeLast();
+                if (within.isEmpty()) {
+                    return new Composed(body.most, null);
+                }
+                known.put(body.name.reaches(), body.most);
+                beingCounted.remove(body.name.reaches());
+                // Within the bound, since every way down the body took was asked as it was taken.
+                Counting around = within.getLast();
+                around.most = Math.max(around.most, body.above - around.above + body.most);
                 continue;
             }
+            Step step = body.todo.removeLast();
             // Asked of the name only where something is being substituted for it. What a name
             // reaches is an answer resolution gives, and the tree this is measured on before that
             // has none — a definition is counted as written the moment it is parsed, and nothing is
             // substituted into it there.
-            if (node instanceof Hir.Var.Denoting name) {
-                Hir.Expr body = reaches.substitutedAt(name);
-                if (body != null && !Path.holds(step.path(), name.reaches())) {
-                    Integer held = costOf(name, body, reaches, known, depth);
-                    if (held != null) {
-                        int at = step.above() + held;
-                        most = Math.max(most, at);
-                        if (at > cap) {
-                            return new Composed(at, took(name, body, reaches, cap - step.above(),
-                                    known, depth));
-                        }
-                        continue;
-                    }
-                    todo.add(new Step(body, step.above(), name,
-                            new Path(name.reaches(), step.path())));
-                    continue;
+            if (step.node() instanceof Hir.Var.Denoting name
+                    && !beingCounted.contains(name.reaches())
+                    && reaches.substitutedAt(name) instanceof Hir.Expr substituted) {
+                int above = body.above + step.above();
+                Integer costs = known.get(name.reaches());
+                if (costs != null && above + costs <= MAX) {
+                    body.most = Math.max(body.most, step.above() + costs);
+                } else {
+                    // Not counted yet, or to be gone into for the name that takes it past from here.
+                    beingCounted.add(name.reaches());
+                    within.add(new Counting(name, above, substituted));
                 }
+                continue;
             }
-            int at = step.above() + here(node, isExpanded(node, reaches));
-            most = Math.max(most, at);
-            if (at > cap) {
-                return new Composed(at, step.by());
+            int at = step.above() + here(step.node(), isExpanded(step.node(), reaches));
+            body.most = Math.max(body.most, at);
+            if (body.above + at > MAX) {
+                return new Composed(body.above + at, body.name);
             }
-            Hir.forEachChild(node, child ->
-                    todo.add(new Step(child, at, step.by(), step.path())));
+            Hir.forEachChild(step.node(), child -> body.comesTo(child, at));
         }
-        return new Composed(most, null);
-    }
-
-    /**
-     * What substituting {@code name} comes to, worked out once and held — or null where it is to be
-     * walked in place.
-     *
-     * <p>In place for the two a held answer would be wrong for: a value already being worked out,
-     * which is a module whose values reach each other, and one reached further down than the bound
-     * itself. The second is what keeps this off the stack — a chain longer than the bound is past
-     * the bound, and the walk that says so is the one above rather than a recursion as long as the
-     * chain.
-     */
-    private static Integer costOf(Hir.Var.Denoting name, Hir.Expr body, Reaches reaches,
-                                  Map<String, Integer> known, int depth) {
-        Integer held = known.get(name.reaches());
-        if (held != null) {
-            return held == WORKING ? null : held;
-        }
-        if (depth >= MAX) {
-            return null;
-        }
-        known.put(name.reaches(), WORKING);
-        int costs = Math.min(counted(body, reaches, MAX, known, depth + 1).costs(), PAST);
-        known.put(name.reaches(), costs);
-        return costs;
-    }
-
-    /** The name whose substitution took the count past the bound, worked out where the held answer
-     *  says it did. Held answers say how much and not where, because where depends on what stood
-     *  above the reference and a value is named from more than one place. */
-    private static Hir.Var took(Hir.Var.Denoting name, Hir.Expr body, Reaches reaches, int left,
-                                Map<String, Integer> known, int depth) {
-        Composed inside = counted(body, reaches, left, known, depth + 1);
-        return inside.past() != null ? inside.past() : name;
     }
 
     /** Whether applying this splices a body here, which is what makes its arguments bindings. */
@@ -275,30 +226,37 @@ public final class StructuralCost {
                 && reaches.substitutedAt(applied) != null;
     }
 
-    /** One node left to count: what is above it, the name whose substitution put it there, and the
-     *  names being substituted around it. */
-    private record Step(Hir.Expr node, int above, Hir.Var by, Path path) {}
+    /** One node left to count, and what is above it in the body it stands in. */
+    private record Step(Hir.Expr node, int above) {}
 
     /**
-     * What a step is inside the substitution of, innermost first. Shared between the steps that came
-     * from one, which is what makes holding one per step cost nothing to copy.
+     * One body being counted: the root, or what a name reaches.
      *
-     * <p>Held by what each name reaches — the key the table is asked with — rather than by how it
-     * was spelled. Two spellings can reach one declaration and one spelling can reach two, so a
-     * path of spellings would call a walk round on itself where it is not, and let one through
+     * <p>That name is known by what it reaches — the key the table is asked with — rather than by
+     * how it was spelled. Two spellings can reach one declaration and one spelling can reach two, so
+     * going by spellings would call a walk round on itself where it is not, and let one through
      * where it is.
      */
-    private record Path(String reaches, Path outer) {
+    private static final class Counting {
 
-        /** Whether {@code looked} is on {@code path} — of which nothing being substituted is one of
-         *  the answers, and the one the root is asked with. */
-        static boolean holds(Path path, String looked) {
-            for (Path at = path; at != null; at = at.outer()) {
-                if (at.reaches().equals(looked)) {
-                    return true;
-                }
+        /** The name it is substituted for, or null for the root. */
+        private final Hir.Var.Denoting name;
+        /** What is above it, from the root down. */
+        private final int above;
+        private final List<Step> todo = new ArrayList<>();
+        /** The most that any way down counted so far comes to, from this body on. */
+        private int most;
+
+        private Counting(Hir.Var.Denoting name, int above, Hir.Expr body) {
+            this.name = name;
+            this.above = above;
+            comesTo(body, 0);
+        }
+
+        private void comesTo(Hir.Expr node, int above) {
+            if (node != null) {
+                todo.add(new Step(node, above));
             }
-            return false;
         }
     }
 }

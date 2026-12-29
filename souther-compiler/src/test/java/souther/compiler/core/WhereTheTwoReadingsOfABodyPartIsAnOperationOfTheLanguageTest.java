@@ -9,6 +9,7 @@ import souther.compiler.query.Compilation;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.ConstructOccurrence;
 import souther.compiler.types.ExpansionLineage;
+import souther.compiler.types.ExpansionSite;
 import souther.compiler.types.OccurrenceLineage;
 import souther.compiler.types.ModelOccurrence;
 import souther.compiler.types.ValueName;
@@ -215,7 +216,7 @@ class WhereTheTwoReadingsOfABodyPartIsAnOperationOfTheLanguageTest {
      * what a reader can see without looking anything up.
      *
      * <p>Nothing here is a projection. Where such a run begins, where it ends, and what the block it
-     * ends at belongs to are the three the models are asked, and a projection would be written from
+     * ends at was handed to are the three the models are asked, and a projection would be written from
      * the answers rather than beside them.
      */
     @Test
@@ -256,7 +257,7 @@ class WhereTheTwoReadingsOfABodyPartIsAnOperationOfTheLanguageTest {
                     heads.merge(armOf(gap.get(0).expanded()), 1, Integer::sum);
                     ExpansionLineage.Expansion tail = gap.get(gap.size() - 1);
                     tails.merge(armOf(tail.expanded()), 1, Integer::sum);
-                    tailOwners.merge(ownerOf(tail, gap.get(0)), 1, Integer::sum);
+                    tailOwners.merge(handedTo(tail, gap.get(0)), 1, Integer::sum);
                 }
             }
         }
@@ -273,7 +274,7 @@ class WhereTheTwoReadingsOfABodyPartIsAnOperationOfTheLanguageTest {
         assertEquals(List.of("Local"), List.copyOf(tails.keySet()),
                 () -> "such a run ends at something other than a block: " + tails);
         assertEquals(List.of("the copy the run begins with"), List.copyOf(tailOwners.keySet()),
-                () -> "the block such a run ends at belongs to something other than the copy the"
+                () -> "the block such a run ends at was handed to something other than the copy the"
                         + " run begins with: " + tailOwners);
         // The lengths are the models' and not the rule's: a run is as long as the operation's own
         // body is deep, and pinning it would make this a test of the models. What it must not become
@@ -322,18 +323,20 @@ class WhereTheTwoReadingsOfABodyPartIsAnOperationOfTheLanguageTest {
         return one.expanded().equals(other.expanded()) && one.at().equals(other.at());
     }
 
-    /** What the block at the end of a gap belongs to, said against the copy the gap begins with. */
-    private static String ownerOf(ExpansionLineage.Expansion tail,
-                                  ExpansionLineage.Expansion head) {
-        if (!(tail.expanded() instanceof ValueName.Local local)) {
-            return "not a block: " + armOf(tail.expanded());
+    /**
+     * What the block at the end of a gap was handed to, said against the copy the gap begins with.
+     *
+     * <p>Read off the site and not off the name. The name is the parameter as the operation's
+     * source binds it, which every copy of that operation shares.
+     */
+    private static String handedTo(ExpansionLineage.Expansion tail,
+                                   ExpansionLineage.Expansion head) {
+        if (!(tail.at() instanceof ExpansionSite.Supplied supplied)) {
+            return "nothing: " + tail.at();
         }
-        if (!(local.id().owner() instanceof BindingOwner.Expansion owner)) {
-            return "owned by " + local.id().owner().getClass().getSimpleName();
-        }
-        return owner.expanded().equals(head.expanded())
+        return supplied.copy().equals(head.step())
                 ? "the copy the run begins with"
-                : "another copy: " + owner.expanded();
+                : "another copy: " + supplied.copy();
     }
 
     private static String armOf(ValueName expanded) {

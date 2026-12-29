@@ -3127,14 +3127,34 @@ public record AdequacyReport(int schemaVersion, String compilerVersion,
      *
      * <p>The facts are a set, so the order they come in is no order at all; this is the one the
      * document's openings sort in, so the page and the document list them alike.
+     *
+     * <p>Two that the document writes alike are one rule of a helper read at two calls, which the
+     * page tells apart by those. They stand by which copies they were read in.
      */
     List<AdequacyUncertainty> whatKeepsTheVerdictOpenInOrder(
             SourceRendering rendering, PublishedRuleHandle.WhereARuleIs places) {
         DocumentSources sources = new DocumentSources(rendering);
         // Without where a fact was met: the order reads the kind, the reason, the sensitivity and
         // what it is about, so walking every behavior for the rest would be work nobody reads.
+        Map<ModelOccurrence, CopyShown> copies = everyCopyShown();
         return PublicationOrders.WHAT_HOLDS_A_VERDICT_OPEN.arrangeBy(
-                whatKeepsTheVerdictOpen(), it -> openingOf(it, sources, places, Map.of()));
+                whatKeepsTheVerdictOpen().stream()
+                        .sorted(Comparator.comparing(it -> whichCopies(it, copies))).toList(),
+                it -> openingOf(it, sources, places, Map.of()));
+    }
+
+    /** Which copies {@code each} was read in and the figures it stopped at there, as what tells it
+     *  from another at the same place. */
+    private static String whichCopies(AdequacyUncertainty each,
+                                      Map<ModelOccurrence, CopyShown> copies) {
+        StringBuilder which = new StringBuilder();
+        for (ModelOccurrence copy : readAt(each, Map.of())) {
+            for (CallSite call : callsAt(copies, copy).calls()) {
+                which.append(StepIdentity.inWords(call.step())).append(" / ");
+            }
+            which.append("; ");
+        }
+        return which.append(each.figures()).toString();
     }
 
     /** The same, for a reader holding no places of its own. */

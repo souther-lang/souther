@@ -2,6 +2,7 @@ package souther.compiler.types;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
@@ -36,6 +37,10 @@ import java.util.Optional;
  * meaning of is the operation, not the walk it turns into, so a construct still inside one when the
  * copies run out is one the model states nowhere. Every other copy left is one the model makes — a
  * helper spliced into each call of it — and those are what a construct of the model stands in.
+ *
+ * <p><b>A value of the model stands in no copy.</b> What it holds is stated once, where it is
+ * defined, and which copies stand around a build of it says only where a tree came to need it. So a
+ * build of one leaves them all, as a crossing does.
  */
 public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lineage) {
 
@@ -70,7 +75,7 @@ public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lin
      * that was handed over, and what stands after that belongs to whoever handed it.
      */
     public static Optional<ModelOccurrence> statedAt(ConstructOccurrence occurrence) {
-        Deque<ExpansionLineage.Expansion> open = openAt(occurrence);
+        Deque<ExpansionLineage.Step> open = openAt(occurrence);
         // What the model states nothing at: a construct standing inside one of the language's own
         // operations, which the reading that states rules never enters. Every other copy still open
         // is a copy the model itself makes — a helper spliced into each call of it — and those are
@@ -81,13 +86,13 @@ public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lin
         // included ({@link souther.compiler.check.HelperTable}), and nothing a module declares is
         // reached under one. So a copy of the language's own code is one of these and a copy of a
         // model's code is not, whichever of them the call that made it was written in.
-        if (open.stream().anyMatch(each -> each.expanded() instanceof ValueName.Stdlib.Operation)) {
+        if (open.stream().anyMatch(ModelOccurrence::isOfAnOperation)) {
             return Optional.empty();
         }
         ExpansionLineage model = ExpansionLineage.ORIGINAL;
-        for (Iterator<ExpansionLineage.Expansion> outermost = open.descendingIterator();
+        for (Iterator<ExpansionLineage.Step> outermost = open.descendingIterator();
                 outermost.hasNext();) {
-            ExpansionLineage.Expansion each = outermost.next();
+            ExpansionLineage.Step each = outermost.next();
             model = model.copiedInto(each.expanded(), each.at());
         }
         return Optional.of(new ModelOccurrence(occurrence.origin(), model));
@@ -105,10 +110,10 @@ public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lin
      */
     public static Optional<ModelOccurrence> operationCalledAround(ConstructOccurrence occurrence) {
         ExpansionLineage model = ExpansionLineage.ORIGINAL;
-        for (Iterator<ExpansionLineage.Expansion> outermost = openAt(occurrence).descendingIterator();
+        for (Iterator<ExpansionLineage.Step> outermost = openAt(occurrence).descendingIterator();
                 outermost.hasNext();) {
-            ExpansionLineage.Expansion each = outermost.next();
-            if (each.expanded() instanceof ValueName.Stdlib.Operation) {
+            ExpansionLineage.Step each = outermost.next();
+            if (isOfAnOperation(each)) {
                 return each.at() instanceof ExpansionSite.Written(SourceConstructOrigin call)
                         ? Optional.of(new ModelOccurrence(call, model)) : Optional.empty();
             }
@@ -132,9 +137,9 @@ public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lin
      * in more than one: an operation reached through another is called by that other.
      */
     public static boolean calledByTheModel(ConstructOccurrence occurrence) {
-        ExpansionLineage.Expansion only = null;
-        for (ExpansionLineage.Expansion each : openAt(occurrence)) {
-            if (each.expanded() instanceof ValueName.Stdlib.Operation) {
+        ExpansionLineage.Step only = null;
+        for (ExpansionLineage.Step each : openAt(occurrence)) {
+            if (isOfAnOperation(each)) {
                 if (only != null) {
                     return false;
                 }
@@ -146,19 +151,34 @@ public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lin
 
     /**
      * The copies {@code occurrence} still stands in, the innermost on top: every copy made on the
-     * way to it, less those a block handed over has crossed out of.
+     * way to it, less those a block handed over has crossed out of and those a value was built in.
      */
-    private static Deque<ExpansionLineage.Expansion> openAt(ConstructOccurrence occurrence) {
+    private static Deque<ExpansionLineage.Step> openAt(ConstructOccurrence occurrence) {
         // Refused rather than met further in: a construct of the model is some construct, and what
         // a walk over one that was not would come back with is an answer about nothing.
         if (occurrence == null) {
             throw new IllegalArgumentException(
                     "a construct with no place is no occurrence of the model");
         }
-        Deque<ExpansionLineage.Expansion> open = new ArrayDeque<>();
-        // The calls alone. What the sharing policy built is no part of what a model states, and
-        // read away here it cannot come between a crossing and the copy it was handed to.
-        for (ExpansionLineage.Expansion step : copiesIn(occurrence.lineage().expansionProjection())) {
+        Deque<ExpansionLineage.Step> open = new ArrayDeque<>();
+        for (OccurrenceLineage each : stepsIn(occurrence.lineage())) {
+            if (each instanceof OccurrenceLineage.Materialisation build) {
+                if (build.materialised() instanceof ValueName.Stdlib) {
+                    // The language's own code, as the body of the operation naming it is.
+                    continue;
+                }
+                // A value is a declaration that takes nothing, and the model states what it holds
+                // once wherever it is named. Which region it was built for, and which copies that
+                // region stands in, is the sharing policy's answer and not the same one in both
+                // readings: where an operation is expanded, a value that a block names may be built
+                // outside the block, in the operation or around the helper that calls it.
+                open.clear();
+                continue;
+            }
+            if (!(each instanceof OccurrenceLineage.Expansion copy)) {
+                continue;
+            }
+            ExpansionLineage.Step step = new ExpansionLineage.Step(copy.expanded(), copy.at());
             // A copy of a block one of the copies still open was handed: running it is that copy
             // reaching the code whoever wrote the call supplied, so what stands inside it was
             // written where that copy was called — and everything opened since is left with it. A
@@ -166,8 +186,8 @@ public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lin
             // runs it is written inside the second while what it runs was handed to the first, so
             // what is left is a level and not a bracket.
             if (step.at() instanceof ExpansionSite.Supplied supplied
-                    && open.stream().anyMatch(each -> each.step().equals(supplied.copy()))) {
-                while (!open.pop().step().equals(supplied.copy())) {
+                    && open.contains(supplied.copy())) {
+                while (!open.pop().equals(supplied.copy())) {
                     // Everything opened on the way to handing the block on.
                 }
                 continue;
@@ -177,14 +197,23 @@ public record ModelOccurrence(SourceConstructOrigin origin, ExpansionLineage lin
         return open;
     }
 
-    /** The copies of {@code lineage}, outermost first. */
-    private static List<ExpansionLineage.Expansion> copiesIn(ExpansionLineage lineage) {
-        List<ExpansionLineage.Expansion> out = new ArrayList<>();
-        for (ExpansionLineage each = lineage;
-                each instanceof ExpansionLineage.Expansion step; each = step.within()) {
-            out.add(0, step);
+    /** Whether {@code copy} is of one of the language's own operations. */
+    private static boolean isOfAnOperation(ExpansionLineage.Step copy) {
+        return copy.expanded() instanceof ValueName.Stdlib.Operation;
+    }
+
+    /** What made the copy {@code lineage} says, outermost first. */
+    private static List<OccurrenceLineage> stepsIn(OccurrenceLineage lineage) {
+        List<OccurrenceLineage> out = new ArrayList<>();
+        for (OccurrenceLineage each = lineage; !(each instanceof OccurrenceLineage.Original); ) {
+            out.add(each);
+            each = switch (each) {
+                case OccurrenceLineage.Expansion copy -> copy.within();
+                case OccurrenceLineage.Materialisation build -> build.within();
+                case OccurrenceLineage.Original original -> original;
+            };
         }
-        return out;
+        return Collections.unmodifiableList(out.reversed());
     }
 
     @Override

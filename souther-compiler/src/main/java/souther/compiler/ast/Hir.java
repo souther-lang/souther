@@ -1973,8 +1973,14 @@ public interface Hir {
      *
      * <p>{@code applies} is the function a name reaches, where that is what the callee holds
      * ({@link Block#named}), and null for every other callee.
+     *
+     * <p>{@code asWritten} is the callee as the source binds it, which is the callee itself unless
+     * that is a function a copied body binds. Each copy binds it anew, so {@code callee} says which
+     * copy's it is; what a construct is a copy of is told by this, which is the same in every tree
+     * the source is written into.
      */
-    record Expansion(ValueName callee, NamedFunction applies, FunctionHandover handover,
+    record Expansion(ValueName callee, ValueName asWritten, NamedFunction applies,
+                     FunctionHandover handover,
                      BindingOwner application,
                      ExpansionSite at, List<Bound> bound, List<Given> given,
                      RetType declaredReturn, Expr body, SourcePos pos, Region region)
@@ -3167,8 +3173,8 @@ public interface Hir {
                 });
                 Expr body = atExpr.apply(ex.body());
                 yield bound == ex.bound() && body == ex.body() ? ex
-                        : new Expansion(ex.callee(), ex.applies(), ex.handover(), ex.application(), ex.at(),
-                                bound, ex.given(), ex.declaredReturn(), body, ex.pos(),
+                        : new Expansion(ex.callee(), ex.asWritten(), ex.applies(), ex.handover(),
+                                ex.application(), ex.at(), bound, ex.given(), ex.declaredReturn(), body, ex.pos(),
                                 ex.region());
             }
             case Materialised m -> {

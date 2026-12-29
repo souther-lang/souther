@@ -66,6 +66,30 @@ class TwoBuildsOfOneValueExpandItsCallsUnderTwoOwnersTest {
     }
 
     /**
+     * What a value's own body binds is each build's own, as what its calls bind is.
+     *
+     * <p>The two arms name two values and not one, so each arm builds {@code base} again. Both arms
+     * come to the same, which is what has the coverage ask where every binding of the body stands.
+     */
+    @Test
+    void whatAValuesBodyBindsInTwoArmsThatReachItThroughTwoValues() {
+        accepted("""
+                let base = {
+                    let q = {
+                        let r = 1
+                        r + 1
+                    }
+                    q + 1
+                }
+                let low = base
+                let high = base
+
+                behavior f : (b: Bool) -> Int
+                let f (b) = if b then low else high
+                """);
+    }
+
+    /**
      * A build made inside a helper's expansion, which is itself expanded twice: the expansion is
      * inside a build and the build is inside an expansion.
      *
@@ -114,6 +138,20 @@ class TwoBuildsOfOneValueExpandItsCallsUnderTwoOwnersTest {
 
         assertEquals(0, inTheBehavior.size(), inTheBehavior::toString);
         assertEquals(1, inTheValue.size(), inTheValue::toString);
+    }
+
+    /**
+     * Whether a value is emitted as a method is asked by expanding it, and what that expansion
+     * writes is no part of the tree the value is then built in.
+     */
+    @Test
+    void aValueWhoseCallsAreExpandedBothToAskOfItAndToBuildIt() {
+        accepted("""
+                let v = List.map(x -> List.map(y -> 2, [1]), [1, viaCall])
+
+                behavior f : (b: Bool) -> List<List<Int>>
+                let f (b) = v
+                """);
     }
 
     /** What each expansion of {@code same} in {@code e} is owned by. */

@@ -86,6 +86,21 @@ class AVariableIsDecidedByAllThatIsSaidOfItTest {
                 && TypeOps.assignable(EITHER, T, KINDS, SUMS), "and it stands as either");
     }
 
+    /** Functions are taken apart as anything else that holds types is, what they take being said of
+     *  the other side: one that takes less and one that answers more come to what does both, and
+     *  what a function takes that is a function is on the first side again. */
+    @Test
+    void functionsComeToOneTypeAtEachPositionOfThem() {
+        assertEquals(fn(A, S), given(fn(A, A), fn(S, S)));
+        assertEquals(fn(S, A), come(true, fn(A, A), fn(S, S)));
+        assertEquals(fn(fn(S, A), A), given(fn(fn(A, A), A), fn(fn(S, S), A)));
+        assertEquals(fn(EITHER, A), given(fn(S, A), fn(T, A)), "and is of neither name");
+        assertNull(given(fn(A, S), fn(B, S)), "nothing is taken by both");
+        assertNull(given(fn(S, A), fn(S, B)), "nothing takes what both answer");
+        assertNull(given(fn(A, Type.list(A)), Type.list(S)));
+        assertNull(given(fn(A, A), Type.fn(List.of(A, A), S)));
+    }
+
     /** A place found to be of the same variable later is weighed with what each before it said, and
      *  not with what they came to. */
     @Test

@@ -82,7 +82,7 @@ import java.util.function.Supplier;
 public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                            Lookup<ALine, SaidOnTheWay> saidByLine,
                            Lookup<ModelOccurrence, List<ConditionOnTheWay>> byOutcome,
-                           Lookup<ModelOccurrence, ConditionOnTheWay> byFork,
+                           Lookup<ModelOccurrence, List<ConditionOnTheWay>> byFork,
                            Lookup<AnAtomOfACase, WhatAnAtomSays> byAtom) {
 
     public static final ReachingCuts NONE = new ReachingCuts(Lookup.built(_ -> { }),
@@ -206,7 +206,13 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      */
     public HeldOutcome.Bringing heldAt(ModelOccurrence application, boolean held,
                                        SearchRegion declarations) {
-        List<ConditionOnTheWay> copies = byOutcome.get(application);
+        return heldAtAnyOf(byOutcome.get(application), held, declarations);
+    }
+
+    /** What brings one of {@code copies} of a condition out {@code held}: a run comes through
+     *  whichever of them it went through. */
+    private static HeldOutcome.Bringing heldAtAnyOf(List<ConditionOnTheWay> copies, boolean held,
+                                                    SearchRegion declarations) {
         if (copies == null) {
             return new HeldOutcome.Bringing.NothingFound();
         }
@@ -233,7 +239,7 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      */
     public HeldOutcome.Bringing heldAtTheArm(ModelOccurrence fork, int part,
                                              SearchRegion declarations) {
-        return held(byFork.get(fork), part == 0, declarations);
+        return heldAtAnyOf(byFork.get(fork), part == 0, declarations);
     }
 
     /**
@@ -262,9 +268,6 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
      */
     private static HeldOutcome.Bringing held(ConditionOnTheWay met, boolean held,
                                              SearchRegion declarations) {
-        if (met == null) {
-            return new HeldOutcome.Bringing.NothingFound();
-        }
         List<OnTheWay> asked = held ? met.holding() : met.failing();
         List<OnTheWay> onTheWay = new ArrayList<>(met.assumed());
         onTheWay.addAll(asked);
@@ -1174,7 +1177,8 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         private final Map<ALine, SaidOnTheWay> saidByLine = new LinkedHashMap<>();
         private final Map<ModelOccurrence, List<ConditionOnTheWay>> byOutcome =
                 new LinkedHashMap<>();
-        private final Map<ModelOccurrence, ConditionOnTheWay> byFork = new LinkedHashMap<>();
+        private final Map<ModelOccurrence, List<ConditionOnTheWay>> byFork =
+                new LinkedHashMap<>();
         private final Map<AnAtomOfACase, WhatAnAtomSays> byAtom = new LinkedHashMap<>();
 
         /**
@@ -1210,14 +1214,13 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
         /**
          * The whole condition of {@code fork}, met as {@code met} says.
          *
-         * <p>Once per fork, since a fork has one condition. A fork inside a non-recursive helper is
-         * read once per call of it, and each of those is a fork of its own.
+         * <p>Every copy of it, for the reason {@link #answered} keeps every copy of what a condition
+         * asks: a fork in a closure applied twice is one fork of the model, and a run goes down its
+         * arm through whichever copy it went through. A fork inside a non-recursive helper is read
+         * once per call of it, and each of those is a fork of its own.
          */
         void decides(ModelOccurrence fork, ConditionOnTheWay met) {
-            if (byFork.putIfAbsent(fork, met) != null) {
-                throw new IllegalStateException(
-                        "two conditions of one reading decide one fork of the model: " + fork);
-            }
+            byFork.computeIfAbsent(fork, _ -> new ArrayList<>()).add(met);
         }
 
         /**
@@ -1287,7 +1290,8 @@ public record ReachingCuts(Lookup<ALine, List<OnTheWay>> byLine,
                     Lookup.built(put -> saidByLine.forEach(put::put)),
                     Lookup.built(put -> byOutcome.forEach((at, copies) ->
                             put.put(at, List.copyOf(copies)))),
-                    Lookup.built(put -> byFork.forEach(put::put)),
+                    Lookup.built(put -> byFork.forEach((at, copies) ->
+                            put.put(at, List.copyOf(copies)))),
                     Lookup.built(put -> byAtom.forEach(put::put)));
         }
     }

@@ -134,6 +134,25 @@ class AJvmClassCollisionIsRefusedByTheCheckTest {
                 """);
     }
 
+    /** The signature is the declaration, so it is refused with one `let` for the two of them, and
+     *  with none, where Java is to supply it. */
+    @Test
+    void aSignatureWrittenTwiceIsRefusedHoweverManyLetsImplementIt() {
+        checkedAndRefusedWith(List.of("E1011"), """
+                module probe
+
+                behavior run : (n: Int) -> Int
+                behavior run : (n: Int) -> Int
+                let run (n) = n
+                """);
+        checkedAndRefusedWith(List.of("E1011"), """
+                module probe
+
+                behavior run : (n: Int) -> Int
+                behavior run : (n: Int) -> Int
+                """);
+    }
+
     @Test
     void twoBehaviorsWhoseClassesDifferOnlyInCaseAreSaidOnce() {
         checkedAndRefusedWith(List.of("E2105"), """
