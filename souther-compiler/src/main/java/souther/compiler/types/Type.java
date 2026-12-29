@@ -734,7 +734,12 @@ public sealed interface Type extends SettledAnswer permits Type.Leaf, Type.Compo
         };
     }
 
-    /** Whether a value of {@code type} is a function or holds one. */
+    /**
+     * Whether a value of {@code type} is a function or holds one. It is what makes a value nothing
+     * to compare: {@code ==} refuses it of an operand, a {@code Set} of its element and a
+     * {@code Map} of its key (ADR-0009, ADR-0039), and nothing else is refused there. The shape of
+     * the type settles it, since a declared type is compared by what it holds.
+     */
     static boolean holdsAFunction(Type type) {
         return mentions(type, each -> each instanceof FnOf);
     }

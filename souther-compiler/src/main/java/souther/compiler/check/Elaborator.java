@@ -229,7 +229,7 @@ public final class Elaborator {
         int before = ctx.functions().begins(e);
         Core read;
         try {
-            read = equatableCollections(elaborating(e, env, ctx, expected), ctx);
+            read = equatableCollections(elaborating(e, env, ctx, expected));
         } catch (CompileException refused) {
             if (!goingOn(ctx)) {
                 throw refused;
@@ -345,8 +345,8 @@ public final class Elaborator {
      * written to exist: {@code List.distinct} grows a seen-set of its elements, and only the
      * elaborated type says what those are.
      */
-    private static Core equatableCollections(Core c, CheckContext ctx) {
-        TypeOps.UncomparableIn bad = TypeOps.uncomparableCollection(c.type(), ctx.symbols());
+    private static Core equatableCollections(Core c) {
+        TypeOps.UncomparableIn bad = TypeOps.uncomparableCollection(c.type());
         if (bad == null) {
             return c;
         }

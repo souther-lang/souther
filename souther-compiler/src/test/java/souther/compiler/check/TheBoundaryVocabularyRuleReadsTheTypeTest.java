@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
@@ -23,29 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  */
 class TheBoundaryVocabularyRuleReadsTheTypeTest {
 
-    /**
-     * A Rational is no scalar the boundary writes, and the capability is why: it has no leaf codec
-     * and it answers no to having an external form (ADR-0116).
-     */
-    @Test
-    void anExactQuotientIsNoScalarTheBoundaryWrites() {
-        assertNull(LeafScalar.of(Type.Prim.RATIONAL));
-        assertFalse(TypeOps.hasExternalForm(Type.Prim.RATIONAL, null));
-    }
-
     /** The primitives no boundary writes, which is what the sweep below is about. Closed here and
      *  read from both sides, so a primitive added to the language is either given a leaf codec or
      *  named here, and one of these growing a codec fails as well. */
     private static final Set<Type.Prim> WRITTEN_BY_NO_BOUNDARY = Set.of(Type.Prim.RATIONAL);
 
-    /** A primitive has an external form exactly when a leaf codec exists for it, so the two answers
-     *  are one fact read twice. */
+    /** A primitive has an external form exactly when a leaf codec exists for it (ADR-0116). */
     @Test
     void theScalarsTheBoundaryWritesAreNamedByALeaf() {
         for (Type.Prim prim : Type.Prim.values()) {
             assertEquals(!WRITTEN_BY_NO_BOUNDARY.contains(prim), LeafScalar.of(prim) != null,
-                    prim.toString());
-            assertEquals(LeafScalar.of(prim) != null, TypeOps.hasExternalForm(prim, null),
                     prim.toString());
         }
     }

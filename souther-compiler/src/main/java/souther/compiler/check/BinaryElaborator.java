@@ -167,9 +167,8 @@ public final class BinaryElaborator {
                 Type rt = right.type();
                 // `==` is value equality, and a function value has none: comparing two would fall
                 // back to whether they are the same object, which is not a question the language asks
-                if (!TypeOps.supportsEquality(lt)
-                        || !TypeOps.supportsEquality(rt)) {
-                    Type carrier = TypeOps.supportsEquality(lt) ? rt : lt;
+                Type carrier = Type.holdsAFunction(lt) ? lt : Type.holdsAFunction(rt) ? rt : null;
+                if (carrier != null) {
                     throw CompileException.of(Diagnostic
                                     .at(bin.pos(), 2).say(new TypeMessage.AFunctionHasNoValueToCompare(Type.show(carrier))).build());
                 }
