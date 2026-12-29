@@ -4,6 +4,7 @@ import souther.compiler.DefaultStdlib;
 import souther.compiler.KeptCalls;
 import souther.compiler.core.Core;
 import souther.compiler.diag.SourcePos;
+import souther.compiler.query.ReadAs;
 import souther.compiler.types.BindingId;
 import souther.compiler.types.BindingOwner;
 import souther.compiler.types.Type;
@@ -303,6 +304,37 @@ class WhatMakesTwoSubjectsOneIsAskedWhereASubjectIsBuiltTest {
         assertEquals(part, terms.subjectOf(
                 new Core.FieldAccess(answer, "rank", Type.INT, POS), at),
                 "and one field of one evaluation is one value");
+    }
+
+    /**
+     * One occurrence in the body of a function value is evaluated on each application of it, so it
+     * is one subject on each: the same one however often that application is read, and another on
+     * the next. What was bound outside the body was evaluated once, and is one subject on all.
+     */
+    @Test
+    void oneOccurrenceInAFunctionValueIsOneSubjectOnEachApplicationOfIt() {
+        Terms terms = RuleReadings.termsOfNoClauseFiled(Symbols.none(DefaultStdlib.get()), ReadAs.THE_COMPILATION_DOES);
+        AppliedOnce outside = AppliedOnce.outside();
+        Core evaluated = unnameable();
+        Core boundOutside = unnameable();
+        BindingId outer = binding(2);
+        Denotations at = Denotations.none().binding(outer, boundOutside, null,
+                terms.subjectOf(boundOutside, Denotations.none()), null, null, null);
+        Core one = new Core.Int(1, Type.INT, POS);
+        Core other = new Core.Int(1, Type.INT, POS);
+        Denotations onOne = at.on(outside.handing(binding(0), one, outside));
+        Denotations onOneAgain = at.on(outside.handing(binding(0), one, outside));
+        Denotations onOther = at.on(outside.handing(binding(0), other, outside));
+
+        assertEquals(terms.subjectOf(evaluated, onOne), terms.subjectOf(evaluated, onOneAgain),
+                "one application read twice is one evaluation");
+        assertNotEquals(terms.subjectOf(evaluated, onOne), terms.subjectOf(evaluated, onOther),
+                "two applications are two");
+        assertNotEquals(terms.subjectOf(evaluated, at), terms.subjectOf(evaluated, onOne),
+                "and neither is what is said of the body on every application");
+        ValueStanding.ReadThrough<Denotations> given = onOne.givenTo(outer);
+        assertEquals(terms.subjectOf(boundOutside, at), terms.subjectOf(given.value(), given.at()),
+                "what was bound outside is read where it was bound");
     }
 
     private static Core length(Core of) {
